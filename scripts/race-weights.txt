@@ -1,22 +1,37 @@
-# Rough race-run seconds per package, used only to balance `just race-cover` shards
-# (scripts/race_split.py --shard). A missing package weighs 5. A stale number only
-# unbalances the shards: every package and isolated invocation still runs exactly once,
-# which `just race-split-check` proves for every shard count.
+# Race-run seconds per package, used to balance `just race-cover` shards (scripts/race_split.py
+# --shard) and, by `just race-split-check`, as the headroom record: every number here must stay
+# under 450 s, 75% of go test's default 600 s timeout, which no race invocation overrides. A missing
+# package weighs 5. A stale number only unbalances the shards: every package and isolated
+# invocation still runs exactly once, which `just race-split-check` proves for every shard count.
 #
-# Format: <package directory relative to the module root> <seconds> [isolated]
+# Format: <package directory relative to the module root> <seconds> [isolated] [race-only]
 # An "isolated" line weighs that package's isolated invocation (race-isolated.txt) instead.
-# Measured from a hosted main run.
-internal/workload/app 410
-cmd/synthkit 235
-cmd/synthkit 120 isolated
-internal/agento11yprovision 275 isolated
-internal/agento11yprovision 60
-cmd/synthkit-control-dash 160
-internal/causal 150
-cmd/synthkit-dash 95
-cmd/sm-provision 80
-internal/archtest 70
-internal/blueprint 50
-internal/construct/nettopo 40
-internal/capture 30
-internal/runner 25
+# Each number is the slowest hosted ubuntu-latest run seen of that invocation: race with atomic
+# coverage from the combined run (its pull request run 46167673242 and main runs 46169325534 and
+# 46176460530), or race alone, marked race-only, for the race-nocover.txt packages (main runs
+# 45883908729, 45901180036 and 45925887250, before the combined run). The check requires the
+# race-only mark exactly on the race-nocover.txt packages. Packages under 10 s are left out.
+internal/workload/app 408 race-only
+internal/agento11yprovision 275 race-only
+internal/agento11yprovision 258 isolated race-only
+cmd/synthkit 267
+cmd/synthkit 19 isolated
+cmd/synthkit-control-dash 220
+internal/causal 152 race-only
+cmd/synthkit-dash 147
+internal/archtest 108
+cmd/sm-provision 89
+internal/construct/nettopo 74
+internal/blueprint 69
+charts/synthkit/tests 59
+internal/runner 37
+internal/capture 36
+internal/inventory 24
+internal/dashgen 23
+internal/workload/webservice 22
+internal/workload/aiagent 21
+cmd/agento11y-provision 19
+internal/construct/k8scluster 18
+internal/construct/lambda 14
+internal/fixture 13
+internal/construct/sqs 12

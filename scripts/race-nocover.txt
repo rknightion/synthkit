@@ -1,0 +1,24 @@
+# Packages the coverage run of the race tier (`just race-cover`) runs under -race WITHOUT coverage.
+#
+# One package directory (relative to the module root) per line. Each still runs under -race exactly
+# once, in its shard's own sweep and isolated invocations, with go test's default 600 s timeout;
+# `just cover-integration` (the go job) measures its coverage without -race through
+# `scripts/race_split.py plaincover`, and the coverage job merges that profile with the rest.
+# `just race` (no coverage) is unchanged. `just race-split-check` proves every package here runs
+# under -race once and uncovered, every other package runs covered, the go job uploads the
+# plaincover profile, and every recorded weight in race-weights.txt stays under 450 s.
+#
+# Admission rule: -race with -covermode=atomic took the package's test binary to 450 s (75% of the
+# 600 s default) or more in a hosted run. Atomic coverage counters are atomic adds, which the race
+# detector intercepts, so a hot CPU loop pays for both. Seconds below are hosted ubuntu-latest
+# runs: race alone from main before the combined run (three runs, 2026-11-26/27), race with
+# atomic coverage from the combined run (its pull request run and the main runs after it), and
+# atomic coverage alone from the old `just cover` on main.
+
+# race 106-152 s; race+cover 500 s, then killed at the 600 s timeout on two main runs; cover 37-52 s.
+internal/causal
+# race 317-408 s; race+cover 495 s and 511 s, then killed at 600 s on a main run; cover 51-62 s.
+internal/workload/app
+# race 197-275 s (sweep) and 206-258 s (isolated); race+cover up to 377 s (sweep) and
+# 470 s (isolated, 78% of the timeout); cover 192-235 s.
+internal/agento11yprovision
