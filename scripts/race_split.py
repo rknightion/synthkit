@@ -296,10 +296,26 @@ def with_coverage(planned, directory):
     return commands, profiles
 
 
-def plaincover_command(packages, coverprofile):
-    """Every test of the race-nocover packages, with atomic coverage, without -race."""
-    command = ["go", "test", "-covermode=atomic", "-coverprofile", coverprofile]
-    return command + ["./" + p for p in packages]
+def plaincover_commands(config, packages, coverprofile):
+    """Every test of the race-nocover packages, with atomic coverage, without -race.
+
+    Shaped like the race tier, so bound-sensitive tests never share the runner with
+    another package: one sweep, skipping the isolated names, over the packages with no
+    race-isolated.txt tests; then, for each package with some, a sweep of that package
+    alone followed by its isolated names alone (-v). Profiles go to coverprofile.N.
+    """
+    shared = [p for p in packages if p not in config]
+    commands = [sweep_command(config, ["./" + p for p in shared])] if shared else []
+    for package in packages:
+        if package in config:
+            commands.append(sweep_command(config, ["./" + package]))
+            commands.append(isolated_commands({package: config[package]})[0])
+    for command in commands:
+        command.remove("-race")
+    return [
+        c[:2] + ["-covermode=atomic", "-coverprofile", f"{coverprofile}.{n}"] + c[2:]
+        for n, c in enumerate(commands)
+    ]
 
 
 def plaincover(args):
@@ -308,9 +324,21 @@ def plaincover(args):
         print("race-split: no race-nocover packages")
         Path(args.coverprofile).write_text("mode: atomic\n")
         return 0
-    command = plaincover_command(packages, args.coverprofile)
-    print("+ " + " ".join(command), flush=True)
-    return subprocess.run(command, cwd=ROOT, check=False).returncode
+    commands = plaincover_commands(load_config(), packages, args.coverprofile)
+    status = 0
+    for command in commands:
+        print("+ " + " ".join(command[:6]) + " ...", flush=True)
+        code = subprocess.run(command, cwd=ROOT, check=False).returncode
+        status = status or (128 - code if code < 0 else code)
+    parts = [f"{args.coverprofile}.{n}" for n in range(len(commands))]
+    written = [p for p in parts if os.path.exists(p)]
+    if written:
+        covermerge.write_merged(args.coverprofile, written)
+    elif not status:
+        raise SystemExit("race-split: plaincover wrote no coverage profile")
+    for part in written:
+        os.remove(part)
+    return status
 
 
 def run(args):
@@ -473,6 +501,41 @@ def check(_args):
             problems.append(
                 f"{package}: race-nocover.txt package with //go:build !race tests, "
                 "which norace and plaincover would both run"
+            )
+    # plaincover must run every test of each race-nocover package exactly once, and its
+    # isolated names only in their own invocation.
+    plain = plaincover_commands(config, nocover, "x")
+    for command in plain:
+        if "-race" in command or "-coverprofile" not in command:
+            problems.append(f"plaincover runs {' '.join(command[:6])} ...")
+    for package in nocover:
+        universe = set(listed(package))
+        swept, alone, sweeps = set(), set(), []
+        for command in plain:
+            if "./" + package not in command:
+                continue
+            if "-run" in command:
+                pattern = command[command.index("-run") + 1]
+                alone |= selected(universe, run_pattern=pattern)
+                continue
+            sweeps.append(command)
+            skip = command[command.index("-skip") + 1] if "-skip" in command else None
+            swept |= selected(universe, skip_pattern=skip) if skip else universe
+        if len(sweeps) != 1 or swept & alone or universe - swept - alone:
+            problems.append(
+                f"{package}: plaincover sweeps it {len(sweeps)} times, runs "
+                f"{sorted(swept & alone)} twice and {sorted(universe - swept - alone)} "
+                "never"
+            )
+        if package in config and any(len(c) - c.index("-skip") != 3 for c in sweeps):
+            problems.append(
+                f"{package}: plaincover sweeps it beside other packages, but it has "
+                "bound-sensitive race-isolated.txt tests"
+            )
+        if alone != set(config.get(package, [])):
+            problems.append(
+                f"{package}: plaincover runs {sorted(alone)} alone, want its "
+                "race-isolated.txt names"
             )
 
     recipe = subprocess.run(["just", "--show", "race"], cwd=ROOT, capture_output=True, text=True, check=False)

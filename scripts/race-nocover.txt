@@ -3,7 +3,8 @@
 # One package directory (relative to the module root) per line. Each still runs under -race exactly
 # once, in its shard's own sweep and isolated invocations, with go test's default 600 s timeout;
 # `just cover-integration` (the go job) measures its coverage without -race through
-# `scripts/race_split.py plaincover`, and the coverage job merges that profile with the rest.
+# `scripts/race_split.py plaincover` (shaped like the race tier: its race-isolated.txt tests run
+# alone, after the sweep), and the coverage job merges that profile with the rest.
 # `just race` (no coverage) is unchanged. `just race-split-check` proves every package here runs
 # under -race once and uncovered, every other package runs covered, the go job uploads the
 # plaincover profile, and every recorded weight in race-weights.txt stays under 450 s.
