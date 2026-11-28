@@ -233,7 +233,7 @@ func TestCIReusablePinContract(t *testing.T) {
 		{"foreign repo", mutate("rknightion/.github/.github/workflows/helm-validate.yml@"+sha, "other/.github/.github/workflows/helm-validate.yml@"+sha), "40-hex"},
 		{"wrong workflow path", mutate("workflows/helm-validate.yml@"+sha, "workflows/other.yml@"+sha), "40-hex"},
 		{"missing version comment", mutate(pinned, ""), "release version"},
-		{"split pin", []byte(strings.Replace(workflow, sha, other, 1)), "different reusable commits"},
+		{"split pin", []byte(strings.Replace(workflow, reusable+sha, reusable+other, 1)), "different reusable commits"},
 		{"parallel HA call", mutate("    needs: [changes, helm-validate]\n", "    needs: [changes]\n"), "serialized"},
 		{"HA skipped on a hub pin bump", mutate(haGate, "  helm-validate-ha:\n    needs: [changes, helm-validate]\n    if: needs.changes.outputs.app == 'true'\n"), "may not skip"},
 		{"schema job skipped on push", mutate(schemaGate, "  helm-validate:\n    needs: changes\n    if: github.event_name == 'pull_request'\n"), "may not skip"},
