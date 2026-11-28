@@ -19,6 +19,7 @@ concurrency:
 jobs:
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,7 @@ jobs:
   # (scripts/race-isolated.txt) still run alone, after that shard's sweep.
   go-race:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       SHARDS: '2'
     strategy:
@@ -84,6 +86,7 @@ jobs:
   coverage:
     needs: [go, go-race]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,6 +110,7 @@ jobs:
   # .forgejo/workflows/ci.yml (bare checkout → parity).
   hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +126,7 @@ jobs:
   # checkout; not mirrored to .forgejo (documented divergence).
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +140,7 @@ jobs:
 
   ui:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,6 +157,7 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,6 +170,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest   # must be docker-capable (automount socket or DinD on Forgejo)
+    timeout-minutes: 30
     # No `needs: [go]`: e2e starts at once instead of waiting on the Go tests. It has its own
     # setup-go module cache below.
     steps:
@@ -187,6 +195,7 @@ jobs:
   # reasoned exemptions remain report-only evidence.
   signal-fidelity:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,6 +213,7 @@ jobs:
   # GitHub's ubuntu images, so no third-party action is needed — which also keeps this mirror-safe.
   helm:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,19 +293,56 @@ jobs:
       contents: read
     uses: rknightion/.github/.github/workflows/privacy-sweep.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
 
-  # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
-  # backlog/ or move them out, never add or change one there. Reads the file list from the API, so
-  # no pull request code is checked out.
-  backlog-freeze:
-    name: backlog/ is frozen
-    if: github.event_name == 'pull_request'
+  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
+  zizmor:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: rknightion/.github/.github/workflows/zizmor.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
+    with:
+      enforce: true
+
+  # Single aggregator the branch ruleset gates on (`ci-success` required status check). Keeping the
+  # ruleset pinned to one check means the job list above can change without touching branch
+  # protection. GitHub-only — not mirrored to .forgejo (no fleet ruleset there; documented divergence). The
+  # GitHub-only pull request jobs ac-evidence and privacy-sweep, and the folded backlog freeze step, are not mirrored either.
+  ci-success:
+    name: ci-success
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    if: always()
+    needs: [go, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, helm-validate, helm-validate-ha]
+    # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
       pull-requests: read
     steps:
+      - name: Fail if any required job did not pass
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+        run: |
+          echo "A required job failed or was cancelled: ${RESULTS}"
+          exit 1
+      # A skipped job reports success, so on a pull request the pull request checks must have
+      # actually run and passed. Off a pull request they are skipped by design.
+      - name: Fail if a pull request check did not run
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          AC_EVIDENCE: ${{ needs.ac-evidence.result }}
+          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
+        run: |
+          if [[ "$AC_EVIDENCE" != "success" || "$PRIVACY_SWEEP" != "success" ]]; then
+            echo "ac-evidence: ${AC_EVIDENCE}, privacy-sweep: ${PRIVACY_SWEEP}; both must pass on a pull request"
+            exit 1
+          fi
+      # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
+      # backlog/ or move them out, never add or change one there. Folded in here from its own job
+      # (a 5 s job that cost a runner start); it still fails ci-success on any offending file. Reads the
+      # file list from the API, so no pull request code is checked out.
       - name: Refuse additions and changes under backlog/
+        if: ${{ always() && github.event_name == 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -320,47 +367,6 @@ jobs:
             exit 1
           fi
           echo "No file under backlog/ is added or changed."
-
-  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
-  zizmor:
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
-    with:
-      enforce: true
-
-  # Single aggregator the branch ruleset gates on (`ci-success` required status check). Keeping the
-  # ruleset pinned to one check means the job list above can change without touching branch
-  # protection. GitHub-only — not mirrored to .forgejo (no fleet ruleset there; documented divergence). The
-  # GitHub-only pull request jobs ac-evidence, privacy-sweep and backlog-freeze are not mirrored either.
-  ci-success:
-    name: ci-success
-    runs-on: ubuntu-latest
-    if: always()
-    needs: [go, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, backlog-freeze, helm-validate, helm-validate-ha]
-    steps:
-      - name: Fail if any required job did not pass
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        env:
-          RESULTS: ${{ join(needs.*.result, ', ') }}
-        run: |
-          echo "A required job failed or was cancelled: ${RESULTS}"
-          exit 1
-      # A skipped job reports success, so on a pull request the pull request checks must have
-      # actually run and passed. Off a pull request they are skipped by design.
-      - name: Fail if a pull request check did not run
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          AC_EVIDENCE: ${{ needs.ac-evidence.result }}
-          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
-          BACKLOG_FREEZE: ${{ needs.backlog-freeze.result }}
-        run: |
-          if [[ "$AC_EVIDENCE" != "success" || "$PRIVACY_SWEEP" != "success" || "$BACKLOG_FREEZE" != "success" ]]; then
-            echo "ac-evidence: ${AC_EVIDENCE}, privacy-sweep: ${PRIVACY_SWEEP}, backlog-freeze: ${BACKLOG_FREEZE}; all must pass on a pull request"
-            exit 1
-          fi
       - name: All required jobs passed
         env:
           RESULTS: ${{ join(needs.*.result, ', ') }}
