@@ -81,19 +81,20 @@ jobs:
   # its coverage comes from the go job. Shards are balanced by scripts/race-weights.txt; keep the matrix
   # equal to 1..SHARDS (`just race-split-check` fails when it is not). Isolated, timing-sensitive tests
   # (scripts/race-isolated.txt) still run alone, after that shard's sweep. Packages in
-  # scripts/race-nocover.txt run under -race in their own invocations without coverage: -race with
-  # atomic coverage took them to go test's 600 s timeout. The go job covers them without -race.
+  # scripts/race-nocover.txt run under -race without coverage, each in a go test call of its own:
+  # -race with atomic coverage took them to go test's 600 s timeout, and so did sharing one call.
+  # The go job covers them without -race. Three shards keep each near 10 minutes of tests.
   go-race:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SHARDS: '2'
+      SHARDS: '3'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

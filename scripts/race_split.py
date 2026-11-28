@@ -213,10 +213,10 @@ def plan(config, packages, shards, weights=None, nocover=()):
     Longest-processing-time-first over the sweep packages and the isolated invocations,
     each placed on the shard whose modelled time it raises least, so the split is
     deterministic and balanced by the recorded weights. A shard's modelled time is its
-    sweeps (the covered one and, given nocover, the race-nocover one: each the longer of
-    its slowest package and its total over PARALLEL) plus its isolated invocations, one
-    after another. Every package and every isolated package directory lands in exactly
-    one shard.
+    covered sweep (the longer of its slowest package and its total over PARALLEL) plus,
+    one after another, each race-nocover package's own invocation (given nocover) and
+    each isolated invocation. Every package and every isolated package directory lands
+    in exactly one shard.
     """
     sweep_w, isolated_w = weights if weights is not None else load_weights()
     prefix = module_prefix(packages)
@@ -237,7 +237,7 @@ def plan(config, packages, shards, weights=None, nocover=()):
         lanes = [list(w) for w in load]
         if extra is not None:
             lanes[extra[0]].append(extra[1])
-        return sweep_cost(lanes[0]) + sweep_cost(lanes[1]) + sum(lanes[2])
+        return sweep_cost(lanes[0]) + sum(lanes[1]) + sum(lanes[2])
 
     for weight, kind, name in sorted(items, key=lambda i: (-i[0], i[1], i[2])):
         extra = (lane(kind, name), weight)
@@ -258,9 +258,10 @@ def module_prefix(packages):
 def build_commands(config, packages, shard, shards, nocover=()):
     """(command, takes coverage) for this shard: sweeps, then isolated invocations.
 
-    nocover (package directories) is given only for a coverage run: those sweep packages
-    move to a second -race sweep that takes no coverage, and their isolated invocations
-    take none either. Without it the shard is one sweep plus the isolated invocations.
+    nocover (package directories) is given only for a coverage run: each of those sweep
+    packages moves to a -race sweep of its own that takes no coverage, because sharing
+    the runner slows them past the timeout, and their isolated invocations take none
+    either. Without it the shard is one sweep plus the isolated invocations.
     """
     sweep_packages, isolated_packages = plan(config, packages, shards, nocover=nocover)[
         shard - 1
@@ -271,8 +272,8 @@ def build_commands(config, packages, shard, shards, nocover=()):
     commands = []
     if covered:
         commands.append((sweep_command(config, covered), True))
-    if bare:
-        commands.append((sweep_command(config, bare), False))
+    for package in bare:
+        commands.append((sweep_command(config, [package]), False))
     for package in config:
         if package in isolated_packages:
             command = isolated_commands({package: config[package]})[0]
@@ -597,6 +598,14 @@ def check(_args):
                         + " ".join(command[:4])
                     )
                 kind = "isolated" if "-run" in command else "sweep"
+                targets = [a for a in command if a.startswith((prefix, "./"))]
+                if not covered and kind == "sweep" and len(targets) != 1:
+                    shared = [t[len(prefix):] for t in targets]
+                    problems.append(
+                        f"{shards} shard(s): race-nocover packages {shared} share one "
+                        "-race invocation; each needs its own (sharing the runner took "
+                        "internal/workload/app past the 600 s timeout)"
+                    )
                 for target in command:
                     if target.startswith(prefix):
                         name = target[len(prefix):]
