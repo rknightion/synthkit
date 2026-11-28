@@ -9,6 +9,9 @@ deadline-margin probe is isolated. Modes:
 
   run --exclude RE   sweep every package not matching RE, then the isolated invocations (with -v)
   show --exclude RE  print those commands without running them
+                     Both take --shard K --shards N to run one balanced slice (every package and
+                     isolated invocation lands in exactly one slice), and run takes
+                     --coverprofile FILE to write a merged atomic coverage profile of what it ran.
   check              prove the split, and that `just race` calls this script
 """
 import argparse
@@ -16,10 +19,15 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+import covermerge
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).with_name("race-isolated.txt")
+WEIGHTS = Path(__file__).with_name("race-weights.txt")
+DEFAULT_WEIGHT = 5
 TEST_NAME = re.compile(r"^Test[A-Za-z0-9_]+$")
 TEST_DEF = re.compile(r"^func (Test[A-Za-z0-9_]+)\(", re.M)
 FUNC_START = re.compile(r"^func ", re.M)
@@ -74,13 +82,81 @@ def module_packages(exclude):
     return [p for p in out if not re.search(exclude, p)]
 
 
+def load_weights(path=WEIGHTS):
+    """Return ({package: seconds}, {package: isolated seconds}); '#' starts a comment."""
+    sweep, isolated = {}, {}
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        fields = line.split()
+        if len(fields) not in (2, 3) or not fields[1].isdigit() or (len(fields) == 3 and fields[2] != "isolated"):
+            raise SystemExit(f"{path}:{number}: want '<package dir> <seconds> [isolated]', got {raw!r}")
+        (isolated if len(fields) == 3 else sweep)[fields[0]] = int(fields[1])
+    return sweep, isolated
+
+
+def plan(config, packages, shards, weights=None):
+    """Split the work into shards: a list of (sweep packages, isolated package dirs).
+
+    Longest-processing-time-first over the sweep packages and the isolated invocations, so the
+    split is deterministic and balanced by the recorded weights. Every package and every isolated
+    package directory lands in exactly one shard.
+    """
+    sweep_w, isolated_w = weights if weights is not None else load_weights()
+    prefix = module_prefix(packages)
+    items = []
+    for package in packages:
+        items.append((sweep_w.get(package[len(prefix):], DEFAULT_WEIGHT), "sweep", package))
+    for package in config:
+        items.append((isolated_w.get(package, DEFAULT_WEIGHT), "isolated", package))
+    load = [0] * shards
+    slices = [([], []) for _ in range(shards)]
+    for weight, kind, name in sorted(items, key=lambda i: (-i[0], i[1], i[2])):
+        target = min(range(shards), key=lambda s: (load[s], s))
+        load[target] += weight
+        slices[target][0 if kind == "sweep" else 1].append(name)
+    return slices
+
+
+def module_prefix(packages):
+    """The module path plus slash, taken from the shortest import path (the root package or its parent)."""
+    if not packages:
+        return ""
+    module = subprocess.run(["go", "list", "-m"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    return module + "/"
+
+
+def build_commands(config, packages, shard, shards):
+    """Commands this shard runs: its sweep (if any packages) then its isolated invocations."""
+    sweep_packages, isolated_packages = plan(config, packages, shards)[shard - 1]
+    commands = []
+    if sweep_packages:
+        commands.append(sweep_command(config, sorted(sweep_packages)))
+    commands += isolated_commands({p: config[p] for p in config if p in isolated_packages})
+    return commands
+
+
+def with_coverprofile(command, path):
+    # -coverprofile defaults to -covermode=atomic under -race; say so to keep the profile mode explicit.
+    return command[:2] + ["-covermode=atomic", "-coverprofile", str(path)] + command[2:]
+
+
 def run(args):
     config = load_config()
-    commands = [sweep_command(config, module_packages(args.exclude))] + isolated_commands(config)
+    if not 1 <= args.shard <= args.shards:
+        raise SystemExit(f"--shard {args.shard} is outside 1..{args.shards}")
+    commands = build_commands(config, module_packages(args.exclude), args.shard, args.shards)
     if args.mode == "show":
         for command in commands:
             print(" ".join(command))
         return 0
+    parts = tempfile.TemporaryDirectory(prefix="race-cover-") if args.coverprofile else None
+    profiles = []
+    if parts:
+        for number, command in enumerate(commands):
+            profiles.append(Path(parts.name) / f"part{number}.out")
+            commands[number] = with_coverprofile(command, profiles[-1])
     status = 0
     for command in commands:
         print("+ " + " ".join(command[:6]) + (" ..." if len(command) > 6 else ""), flush=True)
@@ -88,6 +164,14 @@ def run(args):
         if code < 0:  # killed by a signal (an OOM kill): never let it read as success
             code = 128 - code
         status = status or code
+    if parts:
+        # A failed run can leave a partial or missing profile; the status already says it failed.
+        written = [p for p in profiles if p.exists()]
+        if written:
+            covermerge.write_merged(args.coverprofile, [str(p) for p in written])
+        elif not status:
+            raise SystemExit("race-split: no coverage profile was written")
+        parts.cleanup()
     return status
 
 
@@ -154,9 +238,42 @@ def check(_args):
         if re.search(r"^\s*go test", recipe.stdout, re.M):
             problems.append("the race recipe runs go test itself instead of delegating to the split")
 
+    cover_recipe = subprocess.run(["just", "--show", "race-cover"], cwd=ROOT, capture_output=True, text=True)
+    if cover_recipe.returncode != 0:
+        problems.append(f"just --show race-cover failed: {cover_recipe.stderr.strip()}")
+    else:
+        if "scripts/race_split.py run" not in cover_recipe.stdout or "--coverprofile" not in cover_recipe.stdout:
+            problems.append("the race-cover recipe does not call scripts/race_split.py run --coverprofile")
+        if "/internal/integration$" not in cover_recipe.stdout:
+            problems.append("the race-cover recipe no longer excludes /internal/integration")
+        if re.search(r"^\s*go test", cover_recipe.stdout, re.M):
+            problems.append("the race-cover recipe runs go test itself instead of delegating to the split")
+
+    # CI runs the race tier with coverage through `just race-cover`, sharded: the shard matrix must
+    # cover 1..N exactly, because a missing shard silently drops its packages from the race tier.
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    if not re.search(r"^\s*- run: just race\s*$", workflow, re.M):
-        problems.append(".github/workflows/ci.yml does not run the race tier through `just race`")
+    runs = re.findall(r"^\s*- run: just race-cover shard=(\$\{\{ [^}]+\}\}) shards=(\$\{\{ [^}]+\}\})\s*$", workflow, re.M)
+    if len(runs) != 1:
+        problems.append(".github/workflows/ci.yml must run the race tier once, through `just race-cover shard=... shards=...`")
+    else:
+        matrix = re.search(r"^\s*shard: \[([0-9, ]+)\]\s*$", workflow, re.M)
+        shards = sorted(int(s) for s in matrix.group(1).split(",")) if matrix else []
+        total = re.search(r"^\s*SHARDS: '?(\d+)'?\s*$", workflow, re.M)
+        if not matrix or not total or shards != list(range(1, int(total.group(1)) + 1)):
+            problems.append("the ci.yml race-cover shard matrix is not exactly 1..SHARDS")
+        if (runs[0][0], runs[0][1]) != ("${{ matrix.shard }}", "${{ env.SHARDS }}"):
+            problems.append("ci.yml race-cover must pass shard=${{ matrix.shard }} shards=${{ env.SHARDS }}")
+
+    # Every shard count from 1 to 6 must place every package and every isolated package exactly once.
+    packages = module_packages("/internal/integration$")
+    for shards in range(1, 7):
+        slices = plan(config, packages, shards)
+        swept = sorted(p for s, _ in slices for p in s)
+        isolated = sorted(p for _, i in slices for p in i)
+        if swept != sorted(packages):
+            problems.append(f"{shards} shard(s): the sweep packages are not placed exactly once")
+        if isolated != sorted(config):
+            problems.append(f"{shards} shard(s): the isolated packages are not placed exactly once")
 
     sweep = sweep_command(config, [])
     sweep_skip = sweep[sweep.index("-skip") + 1] if "-skip" in sweep else None
@@ -204,6 +321,10 @@ def main():
     for mode in ("run", "show"):
         p = sub.add_parser(mode)
         p.add_argument("--exclude", required=True, help="regexp of package import paths left out of the sweep")
+        p.add_argument("--shard", type=int, default=1, help="1-based slice to run (default 1)")
+        p.add_argument("--shards", type=int, default=1, help="number of slices (default 1)")
+        if mode == "run":
+            p.add_argument("--coverprofile", help="write a merged atomic coverage profile of the commands run")
         p.set_defaults(func=run)
     sub.add_parser("check").set_defaults(func=check)
     args = parser.parse_args()

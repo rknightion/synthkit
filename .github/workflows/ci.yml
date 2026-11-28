@@ -35,11 +35,63 @@ jobs:
       - run: just gen-check
       - run: just env-check
       - run: just docs-check
-      - run: just cover
-      - run: just race
-      # Go coverage upload to Codacy. GitHub-only (third-party action → not mirrored to
-      # .forgejo, per the header note); just cover already emitted coverage.out.
-      # Skipped on forks where the secret is unavailable.
+      # Coverage for the package the race tier leaves out, plus the helper suites. The race tier and
+      # the rest of the coverage run sharded in go-race, and `coverage` merges the profiles.
+      - run: just cover-integration
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-integration
+          path: coverage-integration.out
+          retention-days: 1
+          if-no-files-found: error
+
+  # One `-race -coverprofile` run per shard replaces the old `just cover` then `just race`, which ran
+  # the same tests twice in series. internal/integration stays out of -race (it OOMs a 16 GB runner);
+  # its coverage comes from the go job. Shards are balanced by scripts/race-weights.txt; keep the matrix
+  # equal to 1..SHARDS (`just race-split-check` fails when it is not). Isolated, timing-sensitive tests
+  # (scripts/race-isolated.txt) still run alone, after that shard's sweep.
+  go-race:
+    runs-on: ubuntu-latest
+    env:
+      SHARDS: '2'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.59.0'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: just race-cover shard=${{ matrix.shard }} shards=${{ env.SHARDS }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-race-${{ matrix.shard }}
+          path: coverage-race-${{ matrix.shard }}.out
+          retention-days: 1
+          if-no-files-found: error
+
+  # Merge the coverage profiles and upload them to Codacy. GitHub-only (third-party action, not
+  # mirrored to .forgejo, per the header note). Skipped on forks where the secret is unavailable.
+  coverage:
+    needs: [go, go-race]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - name: Merge coverage profiles
+        run: python3 scripts/covermerge.py -o coverage.out coverage-integration.out coverage-race-*.out
       - name: Upload coverage to Codacy
         if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
         uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1
@@ -109,7 +161,8 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest   # must be docker-capable (automount socket or DinD on Forgejo)
-    needs: [go]              # warm the module cache + fail fast on a broken build first
+    # No `needs: [go]`: e2e starts at once instead of waiting on the Go tests. It has its own
+    # setup-go module cache below.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -284,7 +337,7 @@ jobs:
     name: ci-success
     runs-on: ubuntu-latest
     if: always()
-    needs: [go, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, backlog-freeze, helm-validate, helm-validate-ha]
+    needs: [go, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, backlog-freeze, helm-validate, helm-validate-ha]
     steps:
       - name: Fail if any required job did not pass
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
