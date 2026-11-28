@@ -62,8 +62,9 @@ jobs:
       - run: just gen-check
       - run: just env-check
       - run: just docs-check
-      # Coverage for the package the race tier leaves out, plus the helper suites. The race tier and
-      # the rest of the coverage run sharded in go-race, and `coverage` merges the profiles.
+      # Coverage for the package the race tier leaves out, the !race tests, the packages go-race runs
+      # under -race without coverage (scripts/race-nocover.txt), plus the helper suites. The race
+      # tier and the rest of the coverage run sharded in go-race, and `coverage` merges the profiles.
       - run: just cover-integration
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -71,6 +72,7 @@ jobs:
           path: |
             coverage-integration.out
             coverage-norace.out
+            coverage-plain.out
           retention-days: 1
           if-no-files-found: error
 
@@ -78,18 +80,21 @@ jobs:
   # the same tests twice in series. internal/integration stays out of -race (it OOMs a 16 GB runner);
   # its coverage comes from the go job. Shards are balanced by scripts/race-weights.txt; keep the matrix
   # equal to 1..SHARDS (`just race-split-check` fails when it is not). Isolated, timing-sensitive tests
-  # (scripts/race-isolated.txt) still run alone, after that shard's sweep.
+  # (scripts/race-isolated.txt) still run alone, after that shard's sweep. Packages in
+  # scripts/race-nocover.txt run under -race without coverage, each in a go test call of its own:
+  # -race with atomic coverage took them to go test's 600 s timeout, and so did sharing one call.
+  # The go job covers them without -race. Three shards keep each near 10 minutes of tests.
   go-race:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SHARDS: '2'
+      SHARDS: '3'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

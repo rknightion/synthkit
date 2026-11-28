@@ -12,7 +12,12 @@ deadline-margin probe is isolated. Modes:
                      Both take --shard K --shards N to run one balanced slice (every package and
                      isolated invocation lands in exactly one slice), and run takes
                      --coverprofile FILE to write a merged atomic coverage profile of what it ran.
+                     With --coverprofile (show takes it too) the race-nocover.txt
+                     packages still run under -race, in their own invocations
+                     without coverage: -race with atomic coverage pushes them past
+                     go test's default 600 s timeout.
   norace             run the tests behind //go:build !race (the race tier cannot compile them) without -race
+  plaincover         coverage of the race-nocover.txt packages without -race
   check              prove the split, and that `just race` calls this script and no !race test drops out
 """
 import argparse
@@ -28,7 +33,17 @@ import covermerge
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).with_name("race-isolated.txt")
 WEIGHTS = Path(__file__).with_name("race-weights.txt")
+NOCOVER = Path(__file__).with_name("race-nocover.txt")
 DEFAULT_WEIGHT = 5
+# go test kills a test binary after 600 s by default, and no race invocation here
+# overrides it. A recorded weight (the slowest hosted run of that invocation, see
+# race-weights.txt) must stay below 75% of it: past that, a slower runner turns the
+# margin into a "test timed out" failure.
+DEFAULT_TIMEOUT = 600
+HEADROOM_LIMIT = DEFAULT_TIMEOUT * 3 // 4
+# go test runs this many packages at once on a hosted ubuntu-latest runner (4 vCPUs,
+# -p defaults to GOMAXPROCS); only shard balancing uses it.
+PARALLEL = 4
 TEST_NAME = re.compile(r"^Test[A-Za-z0-9_]+$")
 TEST_DEF = re.compile(r"^func (Test[A-Za-z0-9_]+)\(", re.MULTILINE)
 FUNC_START = re.compile(r"^func ", re.MULTILINE)
@@ -59,6 +74,24 @@ def load_config(path=CONFIG):
         seen.add(name)
         config.setdefault(package, []).append(name)
     return config
+
+
+def load_nocover(path=NOCOVER):
+    """Package directories, in file order, that the race tier runs without coverage."""
+    packages = []
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        fields = line.split()
+        if len(fields) != 1:
+            raise SystemExit(f"{path}:{number}: want '<package dir>', got {raw!r}")
+        if fields[0] in packages:
+            raise SystemExit(f"{path}:{number}: {fields[0]} is listed twice")
+        if not any((ROOT / fields[0]).glob("*_test.go")):
+            raise SystemExit(f"{path}:{number}: {fields[0]} has no test files")
+        packages.append(fields[0])
+    return packages
 
 
 def anchored(names):
@@ -137,39 +170,79 @@ def module_packages(exclude):
     return [p for p in out if not re.search(exclude, p)]
 
 
-def load_weights(path=WEIGHTS):
-    """Return ({package: seconds}, {package: isolated seconds}); '#' starts a comment."""
-    sweep, isolated = {}, {}
+def weight_lines(path=WEIGHTS):
+    """(package, seconds, isolated, race-only) per weight line; '#' starts a comment."""
+    lines = []
     for number, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
         fields = line.split()
-        if len(fields) not in (2, 3) or not fields[1].isdigit() or (len(fields) == 3 and fields[2] != "isolated"):
-            raise SystemExit(f"{path}:{number}: want '<package dir> <seconds> [isolated]', got {raw!r}")
-        (isolated if len(fields) == 3 else sweep)[fields[0]] = int(fields[1])
+        flags = fields[2:]
+        if (
+            len(fields) < 2
+            or not fields[1].isdigit()
+            or len(set(flags)) != len(flags)
+            or not set(flags) <= {"isolated", "race-only"}
+        ):
+            raise SystemExit(
+                f"{path}:{number}: want '<package dir> <seconds> [isolated] "
+                f"[race-only]', got {raw!r}"
+            )
+        entry = (fields[0], int(fields[1]), "isolated" in flags, "race-only" in flags)
+        lines.append(entry)
+    return lines
+
+
+def load_weights(path=WEIGHTS):
+    """Return ({package: seconds}, {package: isolated seconds})."""
+    sweep, isolated = {}, {}
+    for package, seconds, is_isolated, _ in weight_lines(path):
+        (isolated if is_isolated else sweep)[package] = seconds
     return sweep, isolated
 
 
-def plan(config, packages, shards, weights=None):
+def sweep_cost(weights):
+    """Modelled seconds of one go test invocation over packages of these weights."""
+    return max(max(weights), sum(weights) / PARALLEL) if weights else 0
+
+
+def plan(config, packages, shards, weights=None, nocover=()):
     """Split the work into shards: a list of (sweep packages, isolated package dirs).
 
-    Longest-processing-time-first over the sweep packages and the isolated invocations, so the
-    split is deterministic and balanced by the recorded weights. Every package and every isolated
-    package directory lands in exactly one shard.
+    Longest-processing-time-first over the sweep packages and the isolated invocations,
+    each placed on the shard whose modelled time it raises least, so the split is
+    deterministic and balanced by the recorded weights. A shard's modelled time is its
+    covered sweep (the longer of its slowest package and its total over PARALLEL) plus,
+    one after another, each race-nocover package's own invocation (given nocover) and
+    each isolated invocation. Every package and every isolated package directory lands
+    in exactly one shard.
     """
     sweep_w, isolated_w = weights if weights is not None else load_weights()
     prefix = module_prefix(packages)
+    held = {prefix + p for p in nocover}
     items = []
     for package in packages:
-        items.append((sweep_w.get(package[len(prefix):], DEFAULT_WEIGHT), "sweep", package))
+        weight = sweep_w.get(package[len(prefix):], DEFAULT_WEIGHT)
+        items.append((weight, "sweep", package))
     for package in config:
         items.append((isolated_w.get(package, DEFAULT_WEIGHT), "isolated", package))
-    load = [0] * shards
+    loads = [([], [], []) for _ in range(shards)]  # covered, race-nocover, isolated
     slices = [([], []) for _ in range(shards)]
+
+    def lane(kind, name):
+        return 2 if kind == "isolated" else 1 if name in held else 0
+
+    def cost(load, extra=None):
+        lanes = [list(w) for w in load]
+        if extra is not None:
+            lanes[extra[0]].append(extra[1])
+        return sweep_cost(lanes[0]) + sum(lanes[1]) + sum(lanes[2])
+
     for weight, kind, name in sorted(items, key=lambda i: (-i[0], i[1], i[2])):
-        target = min(range(shards), key=lambda s: (load[s], s))
-        load[target] += weight
+        extra = (lane(kind, name), weight)
+        target = min(range(shards), key=lambda s: (cost(loads[s], extra), s))
+        loads[target][extra[0]].append(weight)
         slices[target][0 if kind == "sweep" else 1].append(name)
     return slices
 
@@ -182,13 +255,29 @@ def module_prefix(packages):
     return module + "/"
 
 
-def build_commands(config, packages, shard, shards):
-    """Commands this shard runs: its sweep (if any packages) then its isolated invocations."""
-    sweep_packages, isolated_packages = plan(config, packages, shards)[shard - 1]
+def build_commands(config, packages, shard, shards, nocover=()):
+    """(command, takes coverage) for this shard: sweeps, then isolated invocations.
+
+    nocover (package directories) is given only for a coverage run: each of those sweep
+    packages moves to a -race sweep of its own that takes no coverage, because sharing
+    the runner slows them past the timeout, and their isolated invocations take none
+    either. Without it the shard is one sweep plus the isolated invocations.
+    """
+    sweep_packages, isolated_packages = plan(config, packages, shards, nocover=nocover)[
+        shard - 1
+    ]
+    held = {module_prefix(packages) + p for p in nocover}
+    covered = sorted(p for p in sweep_packages if p not in held)
+    bare = sorted(p for p in sweep_packages if p in held)
     commands = []
-    if sweep_packages:
-        commands.append(sweep_command(config, sorted(sweep_packages)))
-    commands += isolated_commands({p: config[p] for p in config if p in isolated_packages})
+    if covered:
+        commands.append((sweep_command(config, covered), True))
+    for package in bare:
+        commands.append((sweep_command(config, [package]), False))
+    for package in config:
+        if package in isolated_packages:
+            command = isolated_commands({package: config[package]})[0]
+            commands.append((command, package not in nocover))
     return commands
 
 
@@ -197,21 +286,77 @@ def with_coverprofile(command, path):
     return command[:2] + ["-covermode=atomic", "-coverprofile", str(path)] + command[2:]
 
 
+def with_coverage(planned, directory):
+    """Give each command that takes coverage a profile: (commands, profiles)."""
+    commands, profiles = [], []
+    for number, (command, covered) in enumerate(planned):
+        if covered:
+            profiles.append(Path(directory) / f"part{number}.out")
+            command = with_coverprofile(command, profiles[-1])
+        commands.append(command)
+    return commands, profiles
+
+
+def plaincover_commands(config, packages, coverprofile):
+    """Every test of the race-nocover packages, with atomic coverage, without -race.
+
+    Shaped like the race tier, so bound-sensitive tests never share the runner with
+    another package: one sweep, skipping the isolated names, over the packages with no
+    race-isolated.txt tests; then, for each package with some, a sweep of that package
+    alone followed by its isolated names alone (-v). Profiles go to coverprofile.N.
+    """
+    shared = [p for p in packages if p not in config]
+    commands = [sweep_command(config, ["./" + p for p in shared])] if shared else []
+    for package in packages:
+        if package in config:
+            commands.append(sweep_command(config, ["./" + package]))
+            commands.append(isolated_commands({package: config[package]})[0])
+    for command in commands:
+        command.remove("-race")
+    return [
+        c[:2] + ["-covermode=atomic", "-coverprofile", f"{coverprofile}.{n}"] + c[2:]
+        for n, c in enumerate(commands)
+    ]
+
+
+def plaincover(args):
+    packages = load_nocover()
+    if not packages:
+        print("race-split: no race-nocover packages")
+        Path(args.coverprofile).write_text("mode: atomic\n")
+        return 0
+    commands = plaincover_commands(load_config(), packages, args.coverprofile)
+    status = 0
+    for command in commands:
+        print("+ " + " ".join(command[:6]) + " ...", flush=True)
+        code = subprocess.run(command, cwd=ROOT, check=False).returncode
+        status = status or (128 - code if code < 0 else code)
+    parts = [f"{args.coverprofile}.{n}" for n in range(len(commands))]
+    written = [p for p in parts if os.path.exists(p)]
+    if written:
+        covermerge.write_merged(args.coverprofile, written)
+    elif not status:
+        raise SystemExit("race-split: plaincover wrote no coverage profile")
+    for part in written:
+        os.remove(part)
+    return status
+
+
 def run(args):
     config = load_config()
     if not 1 <= args.shard <= args.shards:
         raise SystemExit(f"--shard {args.shard} is outside 1..{args.shards}")
-    commands = build_commands(config, module_packages(args.exclude), args.shard, args.shards)
+    nocover = load_nocover() if args.coverprofile else ()
+    packages = module_packages(args.exclude)
+    planned = build_commands(config, packages, args.shard, args.shards, nocover)
+    plain = [c for c, _ in planned]
     if args.mode == "show":
+        commands = with_coverage(planned, "$PARTS")[0] if args.coverprofile else plain
         for command in commands:
             print(" ".join(command))
         return 0
     parts = tempfile.TemporaryDirectory(prefix="race-cover-") if args.coverprofile else None
-    profiles = []
-    if parts:
-        for number, command in enumerate(commands):
-            profiles.append(Path(parts.name) / f"part{number}.out")
-            commands[number] = with_coverprofile(command, profiles[-1])
+    commands, profiles = with_coverage(planned, parts.name) if parts else (plain, [])
     status = 0
     for command in commands:
         print("+ " + " ".join(command[:6]) + (" ..." if len(command) > 6 else ""), flush=True)
@@ -224,6 +369,9 @@ def run(args):
         written = [p for p in profiles if p.exists()]
         if written:
             covermerge.write_merged(args.coverprofile, [str(p) for p in written])
+        elif not profiles:
+            # Every command here is a race-nocover one; plaincover covers them.
+            Path(args.coverprofile).write_text("mode: atomic\n")
         elif not status:
             raise SystemExit("race-split: no coverage profile was written")
         parts.cleanup()
@@ -303,6 +451,94 @@ def check(_args):
             if not set(names) <= chosen:
                 problems.append(f"{package}: the norace command skips {sorted(set(names) - chosen)}")
 
+    # race-nocover.txt packages take no coverage in the race tier (a coverage run only),
+    # so their coverage must come from `plaincover`, run without -race by the
+    # cover-integration recipe in the go job, whose artifact must carry that profile to
+    # the coverage job.
+    nocover = load_nocover()
+    packages = module_packages("/internal/integration$")
+    prefix = module_prefix(packages)
+    if nocover:
+        recipe_text = subprocess.run(
+            ["just", "--show", "cover-integration"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        ).stdout
+        profile = re.search(
+            r"scripts/race_split\.py plaincover --coverprofile (\S+)", recipe_text
+        )
+        job = re.search(
+            r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)",
+            (ROOT / ".github/workflows/ci.yml").read_text(),
+            re.MULTILINE | re.DOTALL,
+        )
+        runs_recipe = job and re.search(
+            r"^\s*- run: just cover-integration\s*$", job.group(1), re.MULTILINE
+        )
+        if not profile:
+            problems.append(
+                "the cover-integration recipe does not call scripts/race_split.py "
+                "plaincover --coverprofile FILE, so the race-nocover packages lose "
+                "their coverage"
+            )
+        elif not runs_recipe:
+            problems.append(
+                "the ci.yml go job does not run `just cover-integration`, so the "
+                "race-nocover packages lose their coverage"
+            )
+        elif not re.search(
+            r"^\s+" + re.escape(profile.group(1)) + r"\s*$", job.group(1), re.MULTILINE
+        ):
+            problems.append(
+                f"the ci.yml go job does not upload {profile.group(1)}, so the "
+                "coverage job never merges the race-nocover packages"
+            )
+    for package in nocover:
+        if prefix + package not in packages:
+            problems.append(
+                f"{package}: listed in race-nocover.txt but not a package of the race "
+                "tier, so it never runs under -race"
+            )
+        if package in tests:
+            problems.append(
+                f"{package}: race-nocover.txt package with //go:build !race tests, "
+                "which norace and plaincover would both run"
+            )
+    # plaincover must run every test of each race-nocover package exactly once, and its
+    # isolated names only in their own invocation.
+    plain = plaincover_commands(config, nocover, "x")
+    for command in plain:
+        if "-race" in command or "-coverprofile" not in command:
+            problems.append(f"plaincover runs {' '.join(command[:6])} ...")
+    for package in nocover:
+        universe = set(listed(package))
+        swept, alone, sweeps = set(), set(), []
+        for command in plain:
+            if "./" + package not in command:
+                continue
+            if "-run" in command:
+                pattern = command[command.index("-run") + 1]
+                alone |= selected(universe, run_pattern=pattern)
+                continue
+            sweeps.append(command)
+            skip = command[command.index("-skip") + 1] if "-skip" in command else None
+            swept |= selected(universe, skip_pattern=skip) if skip else universe
+        if len(sweeps) != 1 or swept & alone or universe - swept - alone:
+            problems.append(
+                f"{package}: plaincover sweeps it {len(sweeps)} times, runs "
+                f"{sorted(swept & alone)} twice and {sorted(universe - swept - alone)} "
+                "never"
+            )
+        if package in config and any(len(c) - c.index("-skip") != 3 for c in sweeps):
+            problems.append(
+                f"{package}: plaincover sweeps it beside other packages, but it has "
+                "bound-sensitive race-isolated.txt tests"
+            )
+        if alone != set(config.get(package, [])):
+            problems.append(
+                f"{package}: plaincover runs {sorted(alone)} alone, want its "
+                "race-isolated.txt names"
+            )
+
     recipe = subprocess.run(["just", "--show", "race"], cwd=ROOT, capture_output=True, text=True, check=False)
     if recipe.returncode != 0:
         problems.append(f"just --show race failed: {recipe.stderr.strip()}")
@@ -340,16 +576,109 @@ def check(_args):
         if (runs[0][0], runs[0][1]) != ("${{ matrix.shard }}", "${{ env.SHARDS }}"):
             problems.append("ci.yml race-cover must pass ${{ matrix.shard }} ${{ env.SHARDS }} positionally")
 
-    # Every shard count from 1 to 6 must place every package and every isolated package exactly once.
-    packages = module_packages("/internal/integration$")
+    # Every shard count from 1 to 6 must place every package and every isolated package
+    # exactly once, and the coverage run's commands must run each of them once under
+    # -race, with coverage exactly when the package is not in race-nocover.txt.
     for shards in range(1, 7):
-        slices = plan(config, packages, shards)
+        slices = plan(config, packages, shards, nocover=nocover)
         swept = sorted(p for s, _ in slices for p in s)
         isolated = sorted(p for _, i in slices for p in i)
         if swept != sorted(packages):
             problems.append(f"{shards} shard(s): the sweep packages are not placed exactly once")
         if isolated != sorted(config):
             problems.append(f"{shards} shard(s): the isolated packages are not placed exactly once")
+        runs = {}
+        for shard in range(1, shards + 1):
+            for command, covered in build_commands(
+                config, packages, shard, shards, nocover
+            ):
+                if "-race" not in command:
+                    problems.append(
+                        f"{shards} shard(s): a coverage-run command has no -race: "
+                        + " ".join(command[:4])
+                    )
+                kind = "isolated" if "-run" in command else "sweep"
+                targets = [a for a in command if a.startswith((prefix, "./"))]
+                if not covered and kind == "sweep" and len(targets) != 1:
+                    shared = [t[len(prefix):] for t in targets]
+                    problems.append(
+                        f"{shards} shard(s): race-nocover packages {shared} share one "
+                        "-race invocation; each needs its own (sharing the runner took "
+                        "internal/workload/app past the 600 s timeout)"
+                    )
+                for target in command:
+                    if target.startswith(prefix):
+                        name = target[len(prefix):]
+                    elif target.startswith("./"):
+                        name = target[2:]
+                    else:
+                        continue
+                    runs.setdefault((kind, name), []).append(covered)
+        want = {("sweep", p[len(prefix):]) for p in packages}
+        want |= {("isolated", p) for p in config}
+        if set(runs) != want:
+            problems.append(
+                f"{shards} shard(s): the coverage run does not reach exactly the race "
+                f"tier: missing {sorted(want - set(runs))}, "
+                f"extra {sorted(set(runs) - want)}"
+            )
+        for (kind, package), flags in sorted(runs.items()):
+            if len(flags) != 1:
+                problems.append(
+                    f"{shards} shard(s): {package} ({kind}) runs {len(flags)} times "
+                    "in the coverage run"
+                )
+            elif flags[0] == (package in nocover):
+                state = "takes" if flags[0] else "lacks"
+                problems.append(
+                    f"{shards} shard(s): {package} ({kind}) {state} coverage under "
+                    "-race, against race-nocover.txt"
+                )
+
+    # Headroom: every recorded weight is the slowest hosted run of that invocation
+    # (race with coverage, or race alone for a race-nocover package), and must stay
+    # under HEADROOM_LIMIT.
+    sweep_w, isolated_w = load_weights()
+    race_only = {(p, i) for p, _, i, r in weight_lines() if r}
+    limit = (
+        f"at or past {HEADROOM_LIMIT} s (75% of go test's default "
+        f"{DEFAULT_TIMEOUT} s timeout)"
+    )
+    for kind, weights in (("sweep", sweep_w), ("isolated", isolated_w)):
+        for package, seconds in sorted(weights.items()):
+            if seconds < HEADROOM_LIMIT:
+                continue
+            if package in nocover:
+                problems.append(
+                    f"{package}: its race-only {kind} run is recorded at {seconds} s, "
+                    f"{limit}; split the package or isolate its slowest tests"
+                )
+            else:
+                problems.append(
+                    f"{package}: its race-with-coverage {kind} run is recorded at "
+                    f"{seconds} s, {limit}; list it in race-nocover.txt with its "
+                    "race-only seconds"
+                )
+    # A race-nocover package records its race-only seconds, marked race-only, for its
+    # sweep and for its isolated invocation when it has one; any other package records
+    # its race-with-coverage seconds. Dropping a package from race-nocover.txt without
+    # recording its race-with-coverage seconds therefore fails here.
+    for package in nocover:
+        wanted = [False, True] if package in config else [False]
+        if any((package, i) not in race_only for i in wanted):
+            problems.append(
+                f"{package}: race-nocover.txt package without its race-only seconds "
+                "in race-weights.txt (a sweep line, and an isolated line when it has "
+                "isolated tests, each marked race-only), so its headroom is unchecked"
+            )
+    for package, is_isolated in sorted(race_only):
+        if package not in nocover:
+            kind = "isolated" if is_isolated else "sweep"
+            problems.append(
+                f"{package}: its {kind} weight is marked race-only, but the package "
+                "takes coverage under -race; record its race-with-coverage seconds "
+                "or list it in race-nocover.txt"
+            )
 
     sweep = sweep_command(config, [])
     sweep_skip = sweep[sweep.index("-skip") + 1] if "-skip" in sweep else None
@@ -388,6 +717,11 @@ def check(_args):
     if not problems:
         total = sum(len(ns) for ns in config.values())
         print(f"race-split: {total} isolated tests across {len(config)} package(s) run exactly once")
+        print(
+            f"race-split: {len(nocover)} race-nocover package(s) run once under -race "
+            f"without coverage, plaincover covers them; every weight is under "
+            f"{HEADROOM_LIMIT} s"
+        )
     return 1 if problems else 0
 
 
@@ -399,12 +733,17 @@ def main():
         p.add_argument("--exclude", required=True, help="regexp of package import paths left out of the sweep")
         p.add_argument("--shard", type=int, default=1, help="1-based slice to run (default 1)")
         p.add_argument("--shards", type=int, default=1, help="number of slices (default 1)")
-        if mode == "run":
-            p.add_argument("--coverprofile", help="write a merged atomic coverage profile of the commands run")
+        p.add_argument(
+            "--coverprofile",
+            help="write a merged atomic coverage profile of the commands run",
+        )
         p.set_defaults(func=run)
     nr = sub.add_parser("norace")
     nr.add_argument("--coverprofile", help="write a merged atomic coverage profile of what it ran")
     nr.set_defaults(func=norace)
+    pc = sub.add_parser("plaincover")
+    pc.add_argument("--coverprofile", required=True, help="atomic coverage profile")
+    pc.set_defaults(func=plaincover)
     sub.add_parser("check").set_defaults(func=check)
     args = parser.parse_args()
     return args.func(args)

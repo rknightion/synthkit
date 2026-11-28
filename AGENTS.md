@@ -431,6 +431,11 @@ evidence. Provenance never reaches the wire; captured reality and the sole exemp
   join the existing isolated package invocation, retaining all cases, `-race`, caller bounds and
   Go's default 600 s timeout; all other forecast tests stay in the sweep. The canonical rationale
   and exact names are in `scripts/race-isolated.txt`; see `docs/contributing.md` for the split proof.
+- CI's race tier takes atomic coverage in the same run (`just race-cover`), except the packages in
+  `scripts/race-nocover.txt`: -race with atomic coverage took them to Go's default 600 s timeout,
+  so they run under -race uncovered and `just cover-integration` covers them without -race.
+  `just race-split-check` holds every weight in `scripts/race-weights.txt` under 450 s, 75% of
+  that timeout; a package past it joins that list rather than getting a longer `-timeout`.
 
 ## Task interface
 
