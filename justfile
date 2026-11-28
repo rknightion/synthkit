@@ -109,17 +109,18 @@ race:
 race-cover shard="1" shards="1":
     python3 scripts/race_split.py run --exclude '/internal/integration$' --shard {{ shard }} --shards {{ shards }} --coverprofile coverage-race-{{ shard }}.out
 
-# coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
+# coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), the tests behind //go:build !race (which -race cannot compile) run without -race, plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
 [group('check')]
 [no-exit-message]
 cover-integration: test-helpers test-deploy test-docs test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage-integration.out ./internal/integration
+    python3 scripts/race_split.py norace --coverprofile coverage-norace.out
 
-# merge the coverage-integration.out and coverage-race-*.out profiles into coverage.out
+# merge the coverage-*.out profiles (integration, norace, one per race shard) into coverage.out
 [group('check')]
 [no-exit-message]
 cover-merge:
-    python3 scripts/covermerge.py -o coverage.out coverage-integration.out coverage-race-*.out
+    python3 scripts/covermerge.py -o coverage.out coverage-*.out
 
 # prove the race split runs every test exactly once, and that CI reaches it through `just race`
 [group('check')]
@@ -396,7 +397,7 @@ image tag="synthkit:ci":
 # remove build outputs that `just setup` and `just build` reproduce
 [group('build')]
 clean:
-    rm -rf dist internal/control/ui/dist internal/control/ui/node_modules coverage.out coverage-integration.out coverage-race-*.out
+    rm -rf dist internal/control/ui/dist internal/control/ui/node_modules coverage.out coverage-*.out
 
 # run synthkit against the current .env (long-running; ctrl-c to stop)
 [group('dev')]

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import covermerge  # noqa: E402
+import covermerge
 
 
 def profile(directory, name, lines, mode="atomic"):
@@ -22,8 +22,10 @@ class MergeTest(unittest.TestCase):
             b = profile(d, "b.out", ["p/x.go:1.1,2.2 3 4", "q/y.go:1.1,2.2 1 7"])
             out = os.path.join(d, "m.out")
             covermerge.write_merged(out, [a, b])
+            with open(out) as handle:
+                merged = handle.read().splitlines()
             self.assertEqual(
-                open(out).read().splitlines(),
+                merged,
                 ["mode: atomic", "p/x.go:1.1,2.2 3 5", "p/x.go:3.1,4.2 2 0", "q/y.go:1.1,2.2 1 7"],
             )
 

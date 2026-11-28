@@ -41,7 +41,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-integration
-          path: coverage-integration.out
+          path: |
+            coverage-integration.out
+            coverage-norace.out
           retention-days: 1
           if-no-files-found: error
 
@@ -69,7 +71,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: just race-cover shard=${{ matrix.shard }} shards=${{ env.SHARDS }}
+      - run: just race-cover ${{ matrix.shard }} ${{ env.SHARDS }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-race-${{ matrix.shard }}
@@ -91,7 +93,7 @@ jobs:
           pattern: coverage-*
           merge-multiple: true
       - name: Merge coverage profiles
-        run: python3 scripts/covermerge.py -o coverage.out coverage-integration.out coverage-race-*.out
+        run: python3 scripts/covermerge.py -o coverage.out coverage-*.out
       - name: Upload coverage to Codacy
         if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
         uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1
