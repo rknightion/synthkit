@@ -1,0 +1,22 @@
+# Rough race-run seconds per package, used only to balance `just race-cover` shards
+# (scripts/race_split.py --shard). A missing package weighs 5. A stale number only
+# unbalances the shards: every package and isolated invocation still runs exactly once,
+# which `just race-split-check` proves for every shard count.
+#
+# Format: <package directory relative to the module root> <seconds> [isolated]
+# An "isolated" line weighs that package's isolated invocation (race-isolated.txt) instead.
+# Measured from a hosted main run.
+internal/workload/app 410
+cmd/synthkit 235
+cmd/synthkit 120 isolated
+internal/agento11yprovision 275 isolated
+internal/agento11yprovision 60
+cmd/synthkit-control-dash 160
+internal/causal 150
+cmd/synthkit-dash 95
+cmd/sm-provision 80
+internal/archtest 70
+internal/blueprint 50
+internal/construct/nettopo 40
+internal/capture 30
+internal/runner 25
