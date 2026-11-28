@@ -15,10 +15,10 @@
 # atomic coverage from the combined run (its pull request run and the main runs after it), and
 # atomic coverage alone from the old `just cover` on main.
 
-# race 106-152 s; race+cover 500 s, then killed at the 600 s timeout on two main runs; cover 37-52 s.
+# race 106-152 s; race+cover 500 s, then killed at the 600 s timeout on three main runs; cover 37-52 s.
 internal/causal
-# race 317-408 s; race+cover 495 s and 511 s, then killed at 600 s on a main run; cover 51-62 s.
+# race 317-408 s; race+cover 495 s and 511 s, then killed at 600 s on two main runs; cover 51-62 s.
 internal/workload/app
 # race 197-275 s (sweep) and 206-258 s (isolated); race+cover up to 377 s (sweep) and
-# 470 s (isolated, 78% of the timeout); cover 192-235 s.
+# 449 s and 470 s (isolated, 75% and 78% of the timeout); cover 192-235 s.
 internal/agento11yprovision
