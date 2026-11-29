@@ -64,13 +64,10 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   `:main` image on every push.
 
 ## Mutexes
-- gate: synthkit-check | timeout 3600 gaterun -- just check </dev/null
-- gate: synthkit-race | timeout 3600 gaterun -- just race </dev/null
 - gate: synthkit-check-local | env CI=true timeout 2400 just check </dev/null
 - gate: synthkit-e2e | timeout 2400 just e2e </dev/null
-- `synthkit-check` and `synthkit-race` run on the remote gate runner; `synthkit-check-local` only
-  after gaterun exits 70 or 124 or is missing, with the reason recorded. `synthkit-e2e` needs the
-  local Docker daemon, an exclusive resource.
+- `synthkit-check-local` is the narrow local leg; the full gate (go, go-race shards, e2e, ui, helm) runs in
+  hosted CI on the PR. `synthkit-e2e` needs the local Docker daemon, an exclusive resource.
 - Single-owner files, serialised: `internal/runner/`, `go.mod`, `go.sum`, shared core, fixture, shape,
   state and ledger types, each `blueprints/*.yaml`, `signals/<area>.md`, generated
   `BLUEPRINT-SCHEMA.md` and `fielddocs.json`, `cantfind.md`, `.env`, `.env.example`,
