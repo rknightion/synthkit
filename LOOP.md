@@ -53,9 +53,9 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   file needs the AGPL SPDX header (`just spdx-check`).
 - `just race` excludes `internal/integration` on purpose (OOMs a 16 GB runner); `just test` covers it.
   Do not "fix" the exclusion.
-- Slow tier: `just lab` (about 35 minutes in CI) and `just race` (about 10 minutes): run once on the
+- Slow tier: `just lab` (about 35 minutes) and `just race` (about 10 minutes) run in hosted CI, once on the
   final candidate. Never relax a timeout or assertion, or drop a `scripts/race-isolated.txt` case, to
-  get green; a local timeout under host load proves nothing.
+  get green.
 - Keep scratch off macOS's symlinked `/tmp`: private snapshot path validation fails under it.
 - Docker `just secret-scan` from a linked worktree cannot read the worktree's git metadata: "0 commits
   scanned" is not a pass. Mount the metadata and confirm the commit count, or leave it to CI.
@@ -64,10 +64,7 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   `:main` image on every push.
 
 ## Mutexes
-- gate: synthkit-check-local | env CI=true timeout 2400 just check </dev/null
-- gate: synthkit-e2e | timeout 2400 just e2e </dev/null
-- `synthkit-check-local` is the narrow local leg; the full gate (go, go-race shards, e2e, ui, helm) runs in
-  hosted CI on the PR. `synthkit-e2e` needs the local Docker daemon, an exclusive resource.
+- The full gate (go, go-race shards, e2e, ui, helm) runs in hosted CI on the PR; no lane runs it locally.
 - Single-owner files, serialised: `internal/runner/`, `go.mod`, `go.sum`, shared core, fixture, shape,
   state and ledger types, each `blueprints/*.yaml`, `signals/<area>.md`, generated
   `BLUEPRINT-SCHEMA.md` and `fielddocs.json`, `cantfind.md`, `.env`, `.env.example`,
@@ -81,7 +78,7 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 ## Lane brief
 
-- A lane runs `go build ./... && go vet ./... && go test ./...` scoped to its own packages. The full
-  `just check` (race leg, SPDX sweep, forbidden-words guard) runs once on the integrated tree.
+- A lane writes source and tests and runs no build, vet or test on the host: hosted CI runs the full
+  `just check` (race leg, SPDX sweep, forbidden-words guard) once per head.
 - One construct kind per lane under `internal/construct/<kind>/` and one workload kind per lane under
   `internal/workload/<kind>/` are disjoint by the isolation rule.
