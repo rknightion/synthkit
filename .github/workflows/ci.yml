@@ -28,7 +28,7 @@ jobs:
   changes:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/changes.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/changes.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
     with:
       vended-paths: |
         .agents/skills/**
@@ -304,7 +304,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
     with:
       chart-path: charts/synthkit
       release-name: synthkit
@@ -322,7 +322,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
     with:
       chart-path: charts/synthkit
       release-name: synthkit
@@ -341,7 +341,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
 
   # The lines a pull request adds carry no identifier, email address, public address or credential
   # shape. Pull requests only, like ac-evidence. Check run: `privacy-sweep / Privacy sweep`.
@@ -349,7 +349,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
 
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
@@ -357,7 +357,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
     with:
       enforce: true
 
