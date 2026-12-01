@@ -11,7 +11,7 @@ go 1.27.3
 //   github.com/grafana/grafana-foundation-sdk/go  — Grafana dashboard builder (GA v2 schema), TOOLING ONLY (cmd/synthkit-dash; never the emit binary)
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/golang/snappy v1.0.0
 	github.com/grafana/grafana-foundation-sdk/go v0.0.22
 	github.com/grafana/nanogit v1.7.8
