@@ -12,10 +12,10 @@ Issues are public: no tenant id, hostname, address or email in any issue, pull r
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
 
 ## Queue
-- The queue is `just tracker queue`: open issues at Project Status Ready on the rknightion Project.
-- A charter selects by labels (`type:*`, `priority:*`, `needs-owner`, `needs-triage`) and Project
-  fields (Status, Priority, Effort, Lane). Never queue a `needs-owner` or `needs-triage` issue.
-- Only the root writes issues and the Project, through `just tracker`. A lane returns the status and
+- The queue is open issues labelled `ready` (`gh issue list --state open --label ready`).
+- A charter selects among ready issues by kind, area, repo-local labels and priority (`p1` to `p3`).
+  Never queue a `needs-owner` or `needs-triage` issue.
+- Only the root writes issues and labels, using `gh`. A lane returns the status and
   the AC ticks it wants.
 - A queue row names the issue as `#N`. A legacy board id (`SKT-0123`) resolves with `just issue <ID>`;
   `.github/tracker/id-map.json` is the map. `SK-N` ids in `cantfind.md` are not issue ids.
