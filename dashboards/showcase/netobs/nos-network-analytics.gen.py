@@ -82,8 +82,15 @@ def js(body):
 
 
 def prom(ref, expr, instant=True, fmt="table", interval=None, legend=None):
-    t = {"datasource": PROM, "refId": ref, "expr": expr, "editorMode": "code",
-         "instant": instant, "range": not instant, "format": fmt}
+    t = {
+        "datasource": PROM,
+        "refId": ref,
+        "expr": expr,
+        "editorMode": "code",
+        "instant": instant,
+        "range": not instant,
+        "format": fmt,
+    }
     if interval:
         t["interval"] = interval
     if legend:
@@ -93,29 +100,48 @@ def prom(ref, expr, instant=True, fmt="table", interval=None, legend=None):
 
 def echarts(pid, title, desc, grid, targets, body):
     return {
-        "id": pid, "type": "volkovlabs-echarts-panel", "title": title, "description": desc,
-        "gridPos": grid, "datasource": {"type": "datasource", "uid": "-- Mixed --"} if any(
-            t["datasource"]["type"] == "loki" for t in targets) and any(
-            t["datasource"]["type"] == "prometheus" for t in targets) else targets[0]["datasource"],
+        "id": pid,
+        "type": "volkovlabs-echarts-panel",
+        "title": title,
+        "description": desc,
+        "gridPos": grid,
+        "datasource": {"type": "datasource", "uid": "-- Mixed --"}
+        if any(t["datasource"]["type"] == "loki" for t in targets)
+        and any(t["datasource"]["type"] == "prometheus" for t in targets)
+        else targets[0]["datasource"],
         "targets": targets,
-        "options": {"renderer": "canvas", "map": "none", "themeEditor": {"name": "default", "config": "{}"},
-                    "editorMode": "code", "editor": {"format": "auto"}, "getOption": js(body)},
+        "options": {
+            "renderer": "canvas",
+            "map": "none",
+            "themeEditor": {"name": "default", "config": "{}"},
+            "editorMode": "code",
+            "editor": {"format": "auto"},
+            "getOption": js(body),
+        },
     }
 
 
 panels = []
 
 # ---------------------------------------------------------------- header text
-panels.append({
-    "id": 1, "type": "text", "title": "", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 4},
-    "options": {"mode": "markdown", "content":
-        "### Network analytics\n"
-        "Multi-dimensional views of the discovered estate across the enterprise DC, the global Clos core and the "
-        "regional spokes. Fabric KPIs and the exporter health radar come from the SNMP topology discovery exporters "
-        "(`network_topology_*`); composition, degree and tier-to-tier link flow are computed from "
-        "`network_topology_device_info` and `network_topology_edge_info`; event flow is read from the exporter's "
-        "topology change log stream in Loki; the host matrix uses `node_network_*` and `windows_net_*` interface counters. "
-        "Use the Exporter selector to scope the device-level charts."}})
+panels.append(
+    {
+        "id": 1,
+        "type": "text",
+        "title": "",
+        "gridPos": {"x": 0, "y": 0, "w": 24, "h": 4},
+        "options": {
+            "mode": "markdown",
+            "content": "### Network analytics\n"
+            "Multi-dimensional views of the discovered estate across the enterprise DC, the global Clos core and the "
+            "regional spokes. Fabric KPIs and the exporter health radar come from the SNMP topology discovery exporters "
+            "(`network_topology_*`); composition, degree and tier-to-tier link flow are computed from "
+            "`network_topology_device_info` and `network_topology_edge_info`; event flow is read from the exporter's "
+            "topology change log stream in Loki; the host matrix uses `node_network_*` and `windows_net_*` interface counters. "
+            "Use the Exporter selector to scope the device-level charts.",
+        },
+    }
+)
 
 # ---------------------------------------------------------------- 2 gauge cluster
 gauge_body = r"""
@@ -149,21 +175,38 @@ const ser = k.map((g, i) => {
 });
 return { backgroundColor: 'transparent', series: ser };
 """
-panels.append(echarts(
-    2, "Fabric health KPIs",
-    "Estate-wide discovery and federation health over the selected range. Walk success = ok share of "
-    "network_topology_snmp_walks_total; credential success = ok share of network_topology_credential_trials_total; "
-    "pool hit ratio = session_pool_hits / (hits + misses); modules healthy = share of network_topology_module_last_status at 0; "
-    "graph freshness = share of the range with network_topology_graph_stale at 0; spokes reporting = time-averaged network_topology_federation_spoke_up across hub spokes.",
-    {"x": 0, "y": 4, "w": 24, "h": 7},
-    [
-        prom("A", 'sum(increase(network_topology_snmp_walks_total{status="ok"}[$__range])) / sum(increase(network_topology_snmp_walks_total[$__range]))'),
-        prom("B", 'sum(increase(network_topology_credential_trials_total{status="ok"}[$__range])) / sum(increase(network_topology_credential_trials_total[$__range]))'),
-        prom("C", 'sum(increase(network_topology_snmp_session_pool_hits_total[$__range])) / (sum(increase(network_topology_snmp_session_pool_hits_total[$__range])) + sum(increase(network_topology_snmp_session_pool_misses_total[$__range])))'),
-        prom("D", 'count(network_topology_module_last_status == 0) / count(network_topology_module_last_status) or vector(0)'),
-        prom("E", '1 - avg(avg_over_time(network_topology_graph_stale[$__range]))'),
-        prom("F", 'avg(avg_over_time(network_topology_federation_spoke_up[$__range]))'),
-    ], gauge_body))
+panels.append(
+    echarts(
+        2,
+        "Fabric health KPIs",
+        "Estate-wide discovery and federation health over the selected range. Walk success = ok share of "
+        "network_topology_snmp_walks_total; credential success = ok share of network_topology_credential_trials_total; "
+        "pool hit ratio = session_pool_hits / (hits + misses); modules healthy = share of network_topology_module_last_status at 0; "
+        "graph freshness = share of the range with network_topology_graph_stale at 0; spokes reporting = time-averaged network_topology_federation_spoke_up across hub spokes.",
+        {"x": 0, "y": 4, "w": 24, "h": 7},
+        [
+            prom(
+                "A",
+                'sum(increase(network_topology_snmp_walks_total{status="ok"}[$__range])) / sum(increase(network_topology_snmp_walks_total[$__range]))',
+            ),
+            prom(
+                "B",
+                'sum(increase(network_topology_credential_trials_total{status="ok"}[$__range])) / sum(increase(network_topology_credential_trials_total[$__range]))',
+            ),
+            prom(
+                "C",
+                "sum(increase(network_topology_snmp_session_pool_hits_total[$__range])) / (sum(increase(network_topology_snmp_session_pool_hits_total[$__range])) + sum(increase(network_topology_snmp_session_pool_misses_total[$__range])))",
+            ),
+            prom(
+                "D",
+                "count(network_topology_module_last_status == 0) / count(network_topology_module_last_status) or vector(0)",
+            ),
+            prom("E", "1 - avg(avg_over_time(network_topology_graph_stale[$__range]))"),
+            prom("F", "avg(avg_over_time(network_topology_federation_spoke_up[$__range]))"),
+        ],
+        gauge_body,
+    )
+)
 
 # ---------------------------------------------------------------- 3 sunburst
 sun_body = r"""
@@ -209,12 +252,17 @@ return {
   }],
 };
 """
-panels.append(echarts(
-    3, "Estate composition - site, tier, vendor, OS",
-    "Drill-down of every discovered device (network_topology_device_info): site -> tier (from the device_id prefix) -> "
-    "vendor -> OS version (outer ring). Click a segment to zoom in; click the centre to zoom out.",
-    {"x": 0, "y": 11, "w": 12, "h": 14},
-    [prom("A", f'network_topology_device_info{{{EXP}}}')], sun_body))
+panels.append(
+    echarts(
+        3,
+        "Estate composition - site, tier, vendor, OS",
+        "Drill-down of every discovered device (network_topology_device_info): site -> tier (from the device_id prefix) -> "
+        "vendor -> OS version (outer ring). Click a segment to zoom in; click the centre to zoom out.",
+        {"x": 0, "y": 11, "w": 12, "h": 14},
+        [prom("A", f"network_topology_device_info{{{EXP}}}")],
+        sun_body,
+    )
+)
 
 # ---------------------------------------------------------------- 4 radar
 radar_body = r"""
@@ -256,22 +304,47 @@ return {
   })),
 };
 """
-panels.append(echarts(
-    4, "Discovery health profile per exporter",
-    "Each exporter normalised 0-1 on six axes over the selected range: SNMP walk success, credential success, session pool "
-    "hit ratio, share of discovery modules at status 0, cycle budget adherence (1 - cycle_budget_skips / discovery cycles) and "
-    "graph freshness (share of the range with graph_stale at 0). A full hexagon is a healthy exporter; a dent shows which subsystem is degrading. "
-    "Tooltip adds the p95 discovery cycle time.",
-    {"x": 12, "y": 11, "w": 12, "h": 14},
-    [
-        prom("A", 'sum by (instance)(increase(network_topology_snmp_walks_total{status="ok"}[$__range])) / sum by (instance)(increase(network_topology_snmp_walks_total[$__range]))'),
-        prom("B", 'sum by (instance)(increase(network_topology_credential_trials_total{status="ok"}[$__range])) / sum by (instance)(increase(network_topology_credential_trials_total[$__range]))'),
-        prom("C", 'sum by (instance)(increase(network_topology_snmp_session_pool_hits_total[$__range])) / (sum by (instance)(increase(network_topology_snmp_session_pool_hits_total[$__range])) + sum by (instance)(increase(network_topology_snmp_session_pool_misses_total[$__range])))'),
-        prom("D", '(count by (instance)(network_topology_module_last_status == 0) or (count by (instance)(network_topology_module_last_status) * 0)) / count by (instance)(network_topology_module_last_status)'),
-        prom("E", '1 - (sum by (instance)(increase(network_topology_cycle_budget_skips_total[$__range])) / sum by (instance)(increase(network_topology_discovery_cycle_duration_seconds_count[$__range])))'),
-        prom("F", '1 - max by (instance)(avg_over_time(network_topology_graph_stale[$__range]))'),
-        prom("G", 'histogram_quantile(0.95, sum by (instance, le)(rate(network_topology_discovery_cycle_duration_seconds_bucket[$__range])))'),
-    ], radar_body))
+panels.append(
+    echarts(
+        4,
+        "Discovery health profile per exporter",
+        "Each exporter normalised 0-1 on six axes over the selected range: SNMP walk success, credential success, session pool "
+        "hit ratio, share of discovery modules at status 0, cycle budget adherence (1 - cycle_budget_skips / discovery cycles) and "
+        "graph freshness (share of the range with graph_stale at 0). A full hexagon is a healthy exporter; a dent shows which subsystem is degrading. "
+        "Tooltip adds the p95 discovery cycle time.",
+        {"x": 12, "y": 11, "w": 12, "h": 14},
+        [
+            prom(
+                "A",
+                'sum by (instance)(increase(network_topology_snmp_walks_total{status="ok"}[$__range])) / sum by (instance)(increase(network_topology_snmp_walks_total[$__range]))',
+            ),
+            prom(
+                "B",
+                'sum by (instance)(increase(network_topology_credential_trials_total{status="ok"}[$__range])) / sum by (instance)(increase(network_topology_credential_trials_total[$__range]))',
+            ),
+            prom(
+                "C",
+                "sum by (instance)(increase(network_topology_snmp_session_pool_hits_total[$__range])) / (sum by (instance)(increase(network_topology_snmp_session_pool_hits_total[$__range])) + sum by (instance)(increase(network_topology_snmp_session_pool_misses_total[$__range])))",
+            ),
+            prom(
+                "D",
+                "(count by (instance)(network_topology_module_last_status == 0) or (count by (instance)(network_topology_module_last_status) * 0)) / count by (instance)(network_topology_module_last_status)",
+            ),
+            prom(
+                "E",
+                "1 - (sum by (instance)(increase(network_topology_cycle_budget_skips_total[$__range])) / sum by (instance)(increase(network_topology_discovery_cycle_duration_seconds_count[$__range])))",
+            ),
+            prom(
+                "F", "1 - max by (instance)(avg_over_time(network_topology_graph_stale[$__range]))"
+            ),
+            prom(
+                "G",
+                "histogram_quantile(0.95, sum by (instance, le)(rate(network_topology_discovery_cycle_duration_seconds_bucket[$__range])))",
+            ),
+        ],
+        radar_body,
+    )
+)
 
 # ---------------------------------------------------------------- 5 parallel coordinates
 par_body = r"""
@@ -319,15 +392,22 @@ return {
   })),
 };
 """
-panels.append(echarts(
-    5, "Device profile - parallel coordinates",
-    "One line per discovered device across exporter, site, tier, vendor, uptime (network_topology_device_uptime_seconds), "
-    "degree (distinct neighbours) and number of discovery protocols seeing it (both from network_topology_edge_info). "
-    "Drag along any axis to brush a range, for example low-uptime high-degree devices.",
-    {"x": 0, "y": 25, "w": 16, "h": 14},
-    [prom("A", f'network_topology_device_info{{{EXP}}}'),
-     prom("B", f'network_topology_device_uptime_seconds{{{EXP}}}'),
-     prom("C", f'network_topology_edge_info{{{EXP}}}')], par_body))
+panels.append(
+    echarts(
+        5,
+        "Device profile - parallel coordinates",
+        "One line per discovered device across exporter, site, tier, vendor, uptime (network_topology_device_uptime_seconds), "
+        "degree (distinct neighbours) and number of discovery protocols seeing it (both from network_topology_edge_info). "
+        "Drag along any axis to brush a range, for example low-uptime high-degree devices.",
+        {"x": 0, "y": 25, "w": 16, "h": 14},
+        [
+            prom("A", f"network_topology_device_info{{{EXP}}}"),
+            prom("B", f"network_topology_device_uptime_seconds{{{EXP}}}"),
+            prom("C", f"network_topology_edge_info{{{EXP}}}"),
+        ],
+        par_body,
+    )
+)
 
 # ---------------------------------------------------------------- 6 polar
 polar_body = r"""
@@ -352,12 +432,17 @@ return {
   })),
 };
 """
-panels.append(echarts(
-    6, "Links by discovery protocol",
-    "Radial stacked bar of discovered links per exporter, split by discovery protocol: count by (instance, discovery_proto) "
-    "of network_topology_edge_info. Ring order is exporter; the arc length is the link count, total in brackets.",
-    {"x": 16, "y": 25, "w": 8, "h": 14},
-    [prom("A", f'count by (instance, discovery_proto)(network_topology_edge_info{{{EXP}}})')], polar_body))
+panels.append(
+    echarts(
+        6,
+        "Links by discovery protocol",
+        "Radial stacked bar of discovered links per exporter, split by discovery protocol: count by (instance, discovery_proto) "
+        "of network_topology_edge_info. Ring order is exporter; the arc length is the link count, total in brackets.",
+        {"x": 16, "y": 25, "w": 8, "h": 14},
+        [prom("A", f"count by (instance, discovery_proto)(network_topology_edge_info{{{EXP}}})")],
+        polar_body,
+    )
+)
 
 # ---------------------------------------------------------------- 7 boxplot degree per tier
 box_body = r"""
@@ -396,14 +481,21 @@ return {
   ],
 };
 """
-panels.append(echarts(
-    7, "Device degree distribution by tier",
-    "Box plot of distinct neighbours per device, grouped by tier (device_id prefix), computed from network_topology_edge_info "
-    "joined to network_topology_device_info. Whiskers at 1.5 IQR; red points are outliers such as an under-cabled leaf "
-    "or a host with an extra adjacency.",
-    {"x": 0, "y": 39, "w": 9, "h": 13},
-    [prom("A", f'network_topology_device_info{{{EXP}}}'),
-     prom("B", f'network_topology_edge_info{{{EXP}}}')], box_body))
+panels.append(
+    echarts(
+        7,
+        "Device degree distribution by tier",
+        "Box plot of distinct neighbours per device, grouped by tier (device_id prefix), computed from network_topology_edge_info "
+        "joined to network_topology_device_info. Whiskers at 1.5 IQR; red points are outliers such as an under-cabled leaf "
+        "or a host with an extra adjacency.",
+        {"x": 0, "y": 39, "w": 9, "h": 13},
+        [
+            prom("A", f"network_topology_device_info{{{EXP}}}"),
+            prom("B", f"network_topology_edge_info{{{EXP}}}"),
+        ],
+        box_body,
+    )
+)
 
 # ---------------------------------------------------------------- 8 sankey tier to tier
 sankey_body = r"""
@@ -444,12 +536,17 @@ return {
   }],
 };
 """
-panels.append(echarts(
-    8, "Tier-to-tier link flow",
-    "Sankey of discovered adjacencies between tiers, one link per device pair and protocol from network_topology_edge_info, "
-    "oriented from the upper tier (external peer, edge, WAN core) down to hosts. Hover a band for its protocol mix.",
-    {"x": 9, "y": 39, "w": 15, "h": 13},
-    [prom("A", f'network_topology_edge_info{{{EXP}}}')], sankey_body))
+panels.append(
+    echarts(
+        8,
+        "Tier-to-tier link flow",
+        "Sankey of discovered adjacencies between tiers, one link per device pair and protocol from network_topology_edge_info, "
+        "oriented from the upper tier (external peer, edge, WAN core) down to hosts. Hover a band for its protocol mix.",
+        {"x": 9, "y": 39, "w": 15, "h": 13},
+        [prom("A", f"network_topology_edge_info{{{EXP}}}")],
+        sankey_body,
+    )
+)
 
 # ---------------------------------------------------------------- 9 themeRiver (Loki)
 river_body = r"""
@@ -484,15 +581,28 @@ return {
   series: [{ type: 'themeRiver', data, label: { show: false }, emphasis: { focus: 'self' } }],
 };
 """
-river_target = {"datasource": LOKI, "refId": "A", "editorMode": "code", "queryType": "range",
-                "expr": 'sum by (instance, change_kind, conflict_type)(count_over_time({source="network-topology-exporter", ' + EXP + '}[$__auto]))',
-                "step": "2m", "legendFormat": ""}
-panels.append(echarts(
-    9, "Topology event flow",
-    "ThemeRiver of topology change and conflict log events per exporter, from the exporter's Loki stream "
-    "{source=\"network-topology-exporter\"} counted by change_kind / conflict_type. Band width is events per 2 minute step.",
-    {"x": 0, "y": 52, "w": 12, "h": 12},
-    [river_target], river_body))
+river_target = {
+    "datasource": LOKI,
+    "refId": "A",
+    "editorMode": "code",
+    "queryType": "range",
+    "expr": 'sum by (instance, change_kind, conflict_type)(count_over_time({source="network-topology-exporter", '
+    + EXP
+    + "}[$__auto]))",
+    "step": "2m",
+    "legendFormat": "",
+}
+panels.append(
+    echarts(
+        9,
+        "Topology event flow",
+        "ThemeRiver of topology change and conflict log events per exporter, from the exporter's Loki stream "
+        '{source="network-topology-exporter"} counted by change_kind / conflict_type. Band width is events per 2 minute step.',
+        {"x": 0, "y": 52, "w": 12, "h": 12},
+        [river_target],
+        river_body,
+    )
+)
 
 # ---------------------------------------------------------------- 10 matrix heatmap
 heat_body = r"""
@@ -529,36 +639,100 @@ return {
     emphasis: { itemStyle: { borderColor: TXT, borderWidth: 1 } } }],
 };
 """
-heat_expr = ('(sum by (instance)(rate(node_network_receive_bytes_total{device!="lo"}[$__rate_interval]) + rate(node_network_transmit_bytes_total{device!="lo"}[$__rate_interval])) * 8)'
-             ' or (sum by (instance)(rate(windows_net_bytes_received_total[$__rate_interval]) + rate(windows_net_bytes_sent_total[$__rate_interval])) * 8)')
-panels.append(echarts(
-    10, "Server fleet interface throughput matrix",
-    "Host x time matrix of total interface throughput (receive + transmit, bits per second) from node_network_receive/transmit_bytes_total "
-    "(Linux and macOS, loopback excluded) and windows_net_bytes_received/sent_total (Windows), sampled every 2 minutes.",
-    {"x": 12, "y": 52, "w": 12, "h": 12},
-    [prom("A", heat_expr, instant=False, fmt="time_series", interval="2m", legend="{{instance}}")], heat_body))
+heat_expr = (
+    '(sum by (instance)(rate(node_network_receive_bytes_total{device!="lo"}[$__rate_interval]) + rate(node_network_transmit_bytes_total{device!="lo"}[$__rate_interval])) * 8)'
+    " or (sum by (instance)(rate(windows_net_bytes_received_total[$__rate_interval]) + rate(windows_net_bytes_sent_total[$__rate_interval])) * 8)"
+)
+panels.append(
+    echarts(
+        10,
+        "Server fleet interface throughput matrix",
+        "Host x time matrix of total interface throughput (receive + transmit, bits per second) from node_network_receive/transmit_bytes_total "
+        "(Linux and macOS, loopback excluded) and windows_net_bytes_received/sent_total (Windows), sampled every 2 minutes.",
+        {"x": 12, "y": 52, "w": 12, "h": 12},
+        [
+            prom(
+                "A",
+                heat_expr,
+                instant=False,
+                fmt="time_series",
+                interval="2m",
+                legend="{{instance}}",
+            )
+        ],
+        heat_body,
+    )
+)
 
 dash = {
     "apiVersion": "dashboard.grafana.app/v1beta1",
     "kind": "Dashboard",
-    "metadata": {"name": "nos-network-analytics", "annotations": {"grafana.app/folder": "netobs-showcase"}},
+    "metadata": {
+        "name": "nos-network-analytics",
+        "annotations": {"grafana.app/folder": "netobs-showcase"},
+    },
     "spec": {
         "title": "Network Observability - Network Analytics",
         "description": "Multi-dimensional analytics of the discovered global network: fabric health KPIs, exporter health radar, estate composition, device profiles, link flow, degree distribution, topology event flow and server fleet throughput.",
         "uid": "nos-network-analytics",
         "tags": ["netobs-showcase", "analytics"],
-        "editable": True, "graphTooltip": 1, "schemaVersion": 41, "refresh": "1m",
-        "time": {"from": "now-1h", "to": "now"}, "timezone": "browser",
-        "links": [{"type": "dashboards", "tags": ["netobs-showcase"], "asDropdown": True, "title": "Network Observability",
-                   "includeVars": False, "keepTime": True, "targetBlank": False, "icon": "external link", "tooltip": "", "url": ""}],
-        "templating": {"list": [{
-            "type": "query", "name": "exporter", "label": "Exporter", "datasource": PROM,
-            "query": {"qryType": 1, "query": "label_values(network_topology_device_info, instance)", "refId": "PrometheusVariableQueryEditor-VariableQuery"},
-            "definition": "label_values(network_topology_device_info, instance)", "refresh": 2, "sort": 1,
-            "multi": True, "includeAll": True, "allValue": ".*",
-            "current": {"text": ["All"], "value": ["$__all"]}, "options": [], "hide": 0}]},
-        "annotations": {"list": [{"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"}, "enable": True, "hide": True,
-                                  "iconColor": "rgba(0, 211, 255, 1)", "name": "Annotations & Alerts", "type": "dashboard"}]},
+        "editable": True,
+        "graphTooltip": 1,
+        "schemaVersion": 41,
+        "refresh": "1m",
+        "time": {"from": "now-1h", "to": "now"},
+        "timezone": "browser",
+        "links": [
+            {
+                "type": "dashboards",
+                "tags": ["netobs-showcase"],
+                "asDropdown": True,
+                "title": "Network Observability",
+                "includeVars": False,
+                "keepTime": True,
+                "targetBlank": False,
+                "icon": "external link",
+                "tooltip": "",
+                "url": "",
+            }
+        ],
+        "templating": {
+            "list": [
+                {
+                    "type": "query",
+                    "name": "exporter",
+                    "label": "Exporter",
+                    "datasource": PROM,
+                    "query": {
+                        "qryType": 1,
+                        "query": "label_values(network_topology_device_info, instance)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery",
+                    },
+                    "definition": "label_values(network_topology_device_info, instance)",
+                    "refresh": 2,
+                    "sort": 1,
+                    "multi": True,
+                    "includeAll": True,
+                    "allValue": ".*",
+                    "current": {"text": ["All"], "value": ["$__all"]},
+                    "options": [],
+                    "hide": 0,
+                }
+            ]
+        },
+        "annotations": {
+            "list": [
+                {
+                    "builtIn": 1,
+                    "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+                    "enable": True,
+                    "hide": True,
+                    "iconColor": "rgba(0, 211, 255, 1)",
+                    "name": "Annotations & Alerts",
+                    "type": "dashboard",
+                }
+            ]
+        },
         "panels": panels,
     },
 }

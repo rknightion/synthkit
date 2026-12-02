@@ -174,7 +174,13 @@ def atomic_exchange(first: Path, second: Path) -> None:
             renameat2 = libc.renameat2
         except AttributeError as exc:
             raise DeployError("atomic_exchange_unsupported") from exc
-        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        renameat2.argtypes = [
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_uint,
+        ]
         renameat2.restype = ctypes.c_int
         result = renameat2(-100, first_bytes, -100, second_bytes, 2)  # AT_FDCWD, RENAME_EXCHANGE
     elif sys.platform == "darwin":
@@ -199,7 +205,7 @@ def replace_selector(content: bytes, reference: str) -> bytes:
     for index, line in enumerate(lines):
         body = line.rstrip(b"\r\n")
         ending = line[len(body) :]
-        match = re.match(br"^[ \t]*(export[ \t]+)?SYNTHKIT_IMAGE_REF[ \t]*=", body)
+        match = re.match(rb"^[ \t]*(export[ \t]+)?SYNTHKIT_IMAGE_REF[ \t]*=", body)
         if match:
             found += 1
             export_prefix = b"export " if match.group(1) else b""
@@ -213,7 +219,9 @@ def replace_selector(content: bytes, reference: str) -> bytes:
     return b"".join(lines)
 
 
-def set_image(env_file: Path, expected_sha256: str, reference: str, allow_mutable: bool) -> dict[str, object]:
+def set_image(
+    env_file: Path, expected_sha256: str, reference: str, allow_mutable: bool
+) -> dict[str, object]:
     validate_image_ref(reference)
     if not SHA256_RE.fullmatch(expected_sha256):
         raise DeployError("expected_env_hash_invalid")
@@ -266,7 +274,9 @@ def set_image(env_file: Path, expected_sha256: str, reference: str, allow_mutabl
             updated = replace_selector(content, reference)
             updated_hash = sha256_bytes(updated)
 
-            temp_fd, temp_name = tempfile.mkstemp(prefix=env_file.name + ".tmp-", dir=env_file.parent)
+            temp_fd, temp_name = tempfile.mkstemp(
+                prefix=env_file.name + ".tmp-", dir=env_file.parent
+            )
             try:
                 os.fchmod(temp_fd, opened_stat.st_mode & 0o777)
                 os.fchown(temp_fd, opened_stat.st_uid, opened_stat.st_gid)
@@ -447,7 +457,10 @@ def copy_snapshot_tree(source: Path, destination: Path) -> list[dict[str, object
                 child_destination_fd = os.open(name, directory_flags, dir_fd=destination_fd)
                 try:
                     opened_stat = os.fstat(child_source_fd)
-                    if opened_stat.st_dev != child_stat.st_dev or opened_stat.st_ino != child_stat.st_ino:
+                    if (
+                        opened_stat.st_dev != child_stat.st_dev
+                        or opened_stat.st_ino != child_stat.st_ino
+                    ):
                         raise DeployError("state_entry_changed")
                     entries.append(
                         {
@@ -498,7 +511,10 @@ def copy_snapshot_tree(source: Path, destination: Path) -> list[dict[str, object
             finally:
                 os.close(source_fd_child)
                 os.close(target_fd)
-            if final_stat.st_size != opened_stat.st_size or final_stat.st_mtime_ns != opened_stat.st_mtime_ns:
+            if (
+                final_stat.st_size != opened_stat.st_size
+                or final_stat.st_mtime_ns != opened_stat.st_mtime_ns
+            ):
                 raise DeployError("state_entry_changed")
             os.fsync(destination_fd)
             entries.append(
@@ -640,7 +656,9 @@ def safe_relative_path(value: object) -> Path:
     return path
 
 
-def validate_snapshot_entries(snapshot_dir: Path, manifest: dict[str, object]) -> list[dict[str, object]]:
+def validate_snapshot_entries(
+    snapshot_dir: Path, manifest: dict[str, object]
+) -> list[dict[str, object]]:
     data_dir = snapshot_dir / "data"
     reject_symlink_components(data_dir)
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -679,13 +697,21 @@ def validate_snapshot_entries(snapshot_dir: Path, manifest: dict[str, object]) -
                 try:
                     stored_stat = os.fstat(stored_fd)
                     if kind == "directory":
-                        if not stat.S_ISDIR(stored_stat.st_mode) or stat.S_IMODE(stored_stat.st_mode) != 0o700:
+                        if (
+                            not stat.S_ISDIR(stored_stat.st_mode)
+                            or stat.S_IMODE(stored_stat.st_mode) != 0o700
+                        ):
                             raise DeployError("snapshot_directory_invalid")
                     else:
-                        if not stat.S_ISREG(stored_stat.st_mode) or stat.S_IMODE(stored_stat.st_mode) != 0o600:
+                        if (
+                            not stat.S_ISREG(stored_stat.st_mode)
+                            or stat.S_IMODE(stored_stat.st_mode) != 0o600
+                        ):
                             raise DeployError("snapshot_file_invalid")
                         content = read_all(stored_fd)
-                        if sha256_bytes(content) != raw.get("sha256") or len(content) != raw.get("size"):
+                        if sha256_bytes(content) != raw.get("sha256") or len(content) != raw.get(
+                            "size"
+                        ):
                             raise DeployError("snapshot_file_hash_mismatch")
                 finally:
                     os.close(stored_fd)
@@ -753,7 +779,9 @@ def restore_metadata(descriptor: int, uid: int, gid: int, mode: int) -> None:
         raise
 
 
-def restore_snapshot_tree(snapshot_dir: Path, staging_fd: int, entries: list[dict[str, object]]) -> None:
+def restore_snapshot_tree(
+    snapshot_dir: Path, staging_fd: int, entries: list[dict[str, object]]
+) -> None:
     data_dir = snapshot_dir / "data"
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     data_fd = os.open(data_dir, directory_flags)
@@ -849,7 +877,10 @@ def restore_state(
     reject_symlink_components(expected_root)
     reject_symlink_components(state_dir)
     reject_symlink_components(records_dir)
-    if os.path.commonpath((state_dir, expected_root)) != str(expected_root) or state_dir == expected_root:
+    if (
+        os.path.commonpath((state_dir, expected_root)) != str(expected_root)
+        or state_dir == expected_root
+    ):
         raise DeployError("state_outside_expected_root")
     if not stat.S_ISDIR(state_dir.lstat().st_mode):
         raise DeployError("state_not_directory")
@@ -873,7 +904,10 @@ def restore_state(
     parent_fd = os.open(parent, directory_flags)
     parent_stat = os.fstat(parent_fd)
     current_parent_stat = parent.lstat()
-    if parent_stat.st_dev != current_parent_stat.st_dev or parent_stat.st_ino != current_parent_stat.st_ino:
+    if (
+        parent_stat.st_dev != current_parent_stat.st_dev
+        or parent_stat.st_ino != current_parent_stat.st_ino
+    ):
         os.close(parent_fd)
         raise DeployError("state_parent_changed")
     state_fd = os.open(state_dir.name, directory_flags, dir_fd=parent_fd)
@@ -934,7 +968,12 @@ def parse_record_fields(values: list[str]) -> dict[str, str]:
     if set(fields) != RECORD_FIELDS:
         raise DeployError("record_fields_incomplete")
     validate_image_ref(fields["configured_ref"])
-    for key in ("index_digest", "platform_manifest_digest", "oci_config_digest", "running_image_id"):
+    for key in (
+        "index_digest",
+        "platform_manifest_digest",
+        "oci_config_digest",
+        "running_image_id",
+    ):
         if not DIGEST_RE.fullmatch(fields[key]):
             raise DeployError("record_digest_invalid")
     if not SHA256_RE.fullmatch(fields["state_manifest_sha256"]):
@@ -943,7 +982,10 @@ def parse_record_fields(values: list[str]) -> dict[str, str]:
         raise DeployError("record_revision_invalid")
     if not VERSION_RE.fullmatch(fields["version"]):
         raise DeployError("record_version_invalid")
-    if "@" in fields["configured_ref"] and fields["configured_ref"].rsplit("@", 1)[1] != fields["index_digest"]:
+    if (
+        "@" in fields["configured_ref"]
+        and fields["configured_ref"].rsplit("@", 1)[1] != fields["index_digest"]
+    ):
         raise DeployError("record_index_mismatch")
     if fields["running_image_id"] not in {fields["oci_config_digest"], fields["index_digest"]}:
         raise DeployError("record_runtime_identity_mismatch")
@@ -1018,7 +1060,9 @@ def verify_image(
         raise DeployError("image_digest_required")
     if not VERSION_RE.fullmatch(expected_version):
         raise DeployError("expected_version_invalid")
-    if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?", expected_oci_version):
+    if not re.fullmatch(
+        r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?", expected_oci_version
+    ):
         raise DeployError("expected_oci_version_invalid")
     if not REVISION_RE.fullmatch(expected_revision):
         raise DeployError("expected_revision_invalid")
@@ -1055,7 +1099,15 @@ def verify_image(
         "platform_inspection_failed",
     )
     image_raw = run_closed(
-        [docker_bin, "buildx", "imagetools", "inspect", "--format", "{{json .Image}}", platform_ref],
+        [
+            docker_bin,
+            "buildx",
+            "imagetools",
+            "inspect",
+            "--format",
+            "{{json .Image}}",
+            platform_ref,
+        ],
         "config_inspection_failed",
     )
     try:
@@ -1264,7 +1316,11 @@ def inspect_running(
         raise DeployError("running_repo_digest_invalid") from exc
     if not isinstance(repo_digests, list):
         raise DeployError("running_repo_digest_invalid")
-    matching = [value for value in repo_digests if isinstance(value, str) and value.startswith(IMAGE_REPOSITORY + "@")]
+    matching = [
+        value
+        for value in repo_digests
+        if isinstance(value, str) and value.startswith(IMAGE_REPOSITORY + "@")
+    ]
     if not matching:
         raise DeployError("running_repo_digest_invalid")
     # A platform pull can add a second repository digest to the same local image. Bind the
@@ -1295,7 +1351,14 @@ def inspect_running(
         raise DeployError("platform_manifest_invalid")
     platform_digest = manifests[0]["digest"]
     platform_raw = run_closed(
-        [docker_bin, "buildx", "imagetools", "inspect", "--raw", f"{IMAGE_REPOSITORY}@{platform_digest}"],
+        [
+            docker_bin,
+            "buildx",
+            "imagetools",
+            "inspect",
+            "--raw",
+            f"{IMAGE_REPOSITORY}@{platform_digest}",
+        ],
         "platform_inspection_failed",
     )
     try:
@@ -1410,7 +1473,9 @@ def main() -> None:
         if args.command == "resolve-image":
             report = resolve_image(args.env_file, args.default_ref)
         elif args.command == "set-image":
-            report = set_image(args.env_file, args.expected_sha256, args.reference, args.allow_mutable)
+            report = set_image(
+                args.env_file, args.expected_sha256, args.reference, args.allow_mutable
+            )
         elif args.command == "snapshot-state":
             report = snapshot_state(
                 args.state_dir,
@@ -1444,7 +1509,9 @@ def main() -> None:
                 args.gh_bin,
             )
         elif args.command == "check-compose":
-            report = check_compose(args.compose_file, args.env_file, args.expected_reference, args.docker_bin)
+            report = check_compose(
+                args.compose_file, args.env_file, args.expected_reference, args.docker_bin
+            )
         elif args.command == "inspect-running":
             report = inspect_running(
                 args.container,

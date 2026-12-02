@@ -20,6 +20,7 @@ deadline-margin probe is isolated. Modes:
   plaincover         coverage of the race-nocover.txt packages without -race
   check              prove the split, and that `just race` calls this script and no !race test drops out
 """
+
 import argparse
 import os
 import re
@@ -108,7 +109,10 @@ def sweep_command(config, packages):
 
 def isolated_commands(config):
     # -v prints each isolated test's duration in the hosted log; the sweep stays quiet.
-    return [["go", "test", "-race", "-v", "-run", anchored(names), "./" + package] for package, names in config.items()]
+    return [
+        ["go", "test", "-race", "-v", "-run", anchored(names), "./" + package]
+        for package, names in config.items()
+    ]
 
 
 NO_RACE_BUILD = re.compile(r"^//go:build\b.*!race\b", re.MULTILINE)
@@ -166,7 +170,9 @@ def norace(args):
 
 
 def module_packages(exclude):
-    out = subprocess.run(["go", "list", "./..."], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    out = subprocess.run(
+        ["go", "list", "./..."], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.split()
     return [p for p in out if not re.search(exclude, p)]
 
 
@@ -223,7 +229,7 @@ def plan(config, packages, shards, weights=None, nocover=()):
     held = {prefix + p for p in nocover}
     items = []
     for package in packages:
-        weight = sweep_w.get(package[len(prefix):], DEFAULT_WEIGHT)
+        weight = sweep_w.get(package[len(prefix) :], DEFAULT_WEIGHT)
         items.append((weight, "sweep", package))
     for package in config:
         items.append((isolated_w.get(package, DEFAULT_WEIGHT), "isolated", package))
@@ -251,7 +257,9 @@ def module_prefix(packages):
     """The module path plus slash, taken from the shortest import path (the root package or its parent)."""
     if not packages:
         return ""
-    module = subprocess.run(["go", "list", "-m"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    module = subprocess.run(
+        ["go", "list", "-m"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.strip()
     return module + "/"
 
 
@@ -263,9 +271,7 @@ def build_commands(config, packages, shard, shards, nocover=()):
     the runner slows them past the timeout, and their isolated invocations take none
     either. Without it the shard is one sweep plus the isolated invocations.
     """
-    sweep_packages, isolated_packages = plan(config, packages, shards, nocover=nocover)[
-        shard - 1
-    ]
+    sweep_packages, isolated_packages = plan(config, packages, shards, nocover=nocover)[shard - 1]
     held = {module_prefix(packages) + p for p in nocover}
     covered = sorted(p for p in sweep_packages if p not in held)
     bare = sorted(p for p in sweep_packages if p in held)
@@ -381,8 +387,10 @@ def run(args):
 def selected(names, run_pattern=None, skip_pattern=None):
     """Apply go test's -run and -skip to top-level names (patterns are unanchored searches)."""
     return {
-        n for n in names
-        if (run_pattern is None or re.search(run_pattern, n)) and (skip_pattern is None or not re.search(skip_pattern, n))
+        n
+        for n in names
+        if (run_pattern is None or re.search(run_pattern, n))
+        and (skip_pattern is None or not re.search(skip_pattern, n))
     }
 
 
@@ -390,10 +398,20 @@ def listed(package):
     # `go test -list` ignores -run and -skip, so it supplies the universe and the selection
     # is applied with the same patterns the recipe passes. Names are plain anchored
     # alternations, where Go (RE2) and Python regex semantics agree.
-    out = subprocess.run(["go", "test", "-list", ".*", "./" + package], cwd=ROOT, capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        ["go", "test", "-list", ".*", "./" + package],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if out.returncode != 0:
         raise SystemExit(f"go test -list ./{package} failed:\n{out.stdout}{out.stderr}")
-    return [line for line in out.stdout.splitlines() if re.match(r"^(Test|Benchmark|Example|Fuzz)\w*$", line)]
+    return [
+        line
+        for line in out.stdout.splitlines()
+        if re.match(r"^(Test|Benchmark|Example|Fuzz)\w*$", line)
+    ]
 
 
 def definitions(names):
@@ -435,21 +453,41 @@ def check(_args):
     # recipe, and every such test must be listed and selected by the command `norace` builds.
     tests = norace_tests()
     if tests:
-        recipe_text = subprocess.run(["just", "--show", "cover-integration"], cwd=ROOT, capture_output=True, text=True, check=False).stdout
+        recipe_text = subprocess.run(
+            ["just", "--show", "cover-integration"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
         if "scripts/race_split.py norace" not in recipe_text:
-            problems.append("the cover-integration recipe does not call scripts/race_split.py norace, so !race tests never run in CI")
-        job = re.search(r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)", (ROOT / ".github/workflows/ci.yml").read_text(), re.MULTILINE | re.DOTALL)
-        if not job or not re.search(r"^\s*- run: just cover-integration\s*$", job.group(1), re.MULTILINE):
-            problems.append("the ci.yml go job does not run `just cover-integration`, so !race tests never run in CI")
+            problems.append(
+                "the cover-integration recipe does not call scripts/race_split.py norace, so !race tests never run in CI"
+            )
+        job = re.search(
+            r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)",
+            (ROOT / ".github/workflows/ci.yml").read_text(),
+            re.MULTILINE | re.DOTALL,
+        )
+        if not job or not re.search(
+            r"^\s*- run: just cover-integration\s*$", job.group(1), re.MULTILINE
+        ):
+            problems.append(
+                "the ci.yml go job does not run `just cover-integration`, so !race tests never run in CI"
+            )
         for package, names in tests.items():
             universe = listed(package)
             command = norace_commands({package: names})[0]
             chosen = selected(universe, run_pattern=command[command.index("-run") + 1])
             missing = sorted(set(names) - set(universe))
             if missing:
-                problems.append(f"{package}: !race tests that a plain go test does not list: {missing}")
+                problems.append(
+                    f"{package}: !race tests that a plain go test does not list: {missing}"
+                )
             if not set(names) <= chosen:
-                problems.append(f"{package}: the norace command skips {sorted(set(names) - chosen)}")
+                problems.append(
+                    f"{package}: the norace command skips {sorted(set(names) - chosen)}"
+                )
 
     # race-nocover.txt packages take no coverage in the race tier (a coverage run only),
     # so their coverage must come from `plaincover`, run without -race by the
@@ -461,11 +499,12 @@ def check(_args):
     if nocover:
         recipe_text = subprocess.run(
             ["just", "--show", "cover-integration"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
         ).stdout
-        profile = re.search(
-            r"scripts/race_split\.py plaincover --coverprofile (\S+)", recipe_text
-        )
+        profile = re.search(r"scripts/race_split\.py plaincover --coverprofile (\S+)", recipe_text)
         job = re.search(
             r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)",
             (ROOT / ".github/workflows/ci.yml").read_text(),
@@ -539,34 +578,55 @@ def check(_args):
                 "race-isolated.txt names"
             )
 
-    recipe = subprocess.run(["just", "--show", "race"], cwd=ROOT, capture_output=True, text=True, check=False)
+    recipe = subprocess.run(
+        ["just", "--show", "race"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
     if recipe.returncode != 0:
         problems.append(f"just --show race failed: {recipe.stderr.strip()}")
     else:
         if "scripts/race_split.py run" not in recipe.stdout:
-            problems.append("the race recipe does not call scripts/race_split.py run, so nothing is split")
+            problems.append(
+                "the race recipe does not call scripts/race_split.py run, so nothing is split"
+            )
         if "/internal/integration$" not in recipe.stdout:
             problems.append("the race recipe no longer excludes /internal/integration")
         if re.search(r"^\s*go test", recipe.stdout, re.MULTILINE):
-            problems.append("the race recipe runs go test itself instead of delegating to the split")
+            problems.append(
+                "the race recipe runs go test itself instead of delegating to the split"
+            )
 
-    cover_recipe = subprocess.run(["just", "--show", "race-cover"], cwd=ROOT, capture_output=True, text=True, check=False)
+    cover_recipe = subprocess.run(
+        ["just", "--show", "race-cover"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
     if cover_recipe.returncode != 0:
         problems.append(f"just --show race-cover failed: {cover_recipe.stderr.strip()}")
     else:
-        if "scripts/race_split.py run" not in cover_recipe.stdout or "--coverprofile" not in cover_recipe.stdout:
-            problems.append("the race-cover recipe does not call scripts/race_split.py run --coverprofile")
+        if (
+            "scripts/race_split.py run" not in cover_recipe.stdout
+            or "--coverprofile" not in cover_recipe.stdout
+        ):
+            problems.append(
+                "the race-cover recipe does not call scripts/race_split.py run --coverprofile"
+            )
         if "/internal/integration$" not in cover_recipe.stdout:
             problems.append("the race-cover recipe no longer excludes /internal/integration")
         if re.search(r"^\s*go test", cover_recipe.stdout, re.MULTILINE):
-            problems.append("the race-cover recipe runs go test itself instead of delegating to the split")
+            problems.append(
+                "the race-cover recipe runs go test itself instead of delegating to the split"
+            )
 
     # CI runs the race tier with coverage through `just race-cover`, sharded: the shard matrix must
     # cover 1..N exactly, because a missing shard silently drops its packages from the race tier.
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    runs = re.findall(r"^\s*- run: just race-cover (\$\{\{ [^}]+\}\}) (\$\{\{ [^}]+\}\})\s*$", workflow, re.MULTILINE)
+    runs = re.findall(
+        r"^\s*- run: just race-cover (\$\{\{ [^}]+\}\}) (\$\{\{ [^}]+\}\})\s*$",
+        workflow,
+        re.MULTILINE,
+    )
     if len(runs) != 1:
-        problems.append(".github/workflows/ci.yml must run the race tier once, through `just race-cover <shard> <shards>` (positional: just reads `shard=1` after a recipe name as the value of the first parameter)")
+        problems.append(
+            ".github/workflows/ci.yml must run the race tier once, through `just race-cover <shard> <shards>` (positional: just reads `shard=1` after a recipe name as the value of the first parameter)"
+        )
     else:
         matrix = re.search(r"^\s*shard: \[([0-9, ]+)\]\s*$", workflow, re.MULTILINE)
         shards = sorted(int(s) for s in matrix.group(1).split(",")) if matrix else []
@@ -574,7 +634,9 @@ def check(_args):
         if not matrix or not total or shards != list(range(1, int(total.group(1)) + 1)):
             problems.append("the ci.yml race-cover shard matrix is not exactly 1..SHARDS")
         if (runs[0][0], runs[0][1]) != ("${{ matrix.shard }}", "${{ env.SHARDS }}"):
-            problems.append("ci.yml race-cover must pass ${{ matrix.shard }} ${{ env.SHARDS }} positionally")
+            problems.append(
+                "ci.yml race-cover must pass ${{ matrix.shard }} ${{ env.SHARDS }} positionally"
+            )
 
     # Every shard count from 1 to 6 must place every package and every isolated package
     # exactly once, and the coverage run's commands must run each of them once under
@@ -589,9 +651,7 @@ def check(_args):
             problems.append(f"{shards} shard(s): the isolated packages are not placed exactly once")
         runs = {}
         for shard in range(1, shards + 1):
-            for command, covered in build_commands(
-                config, packages, shard, shards, nocover
-            ):
+            for command, covered in build_commands(config, packages, shard, shards, nocover):
                 if "-race" not in command:
                     problems.append(
                         f"{shards} shard(s): a coverage-run command has no -race: "
@@ -600,7 +660,7 @@ def check(_args):
                 kind = "isolated" if "-run" in command else "sweep"
                 targets = [a for a in command if a.startswith((prefix, "./"))]
                 if not covered and kind == "sweep" and len(targets) != 1:
-                    shared = [t[len(prefix):] for t in targets]
+                    shared = [t[len(prefix) :] for t in targets]
                     problems.append(
                         f"{shards} shard(s): race-nocover packages {shared} share one "
                         "-race invocation; each needs its own (sharing the runner took "
@@ -608,13 +668,13 @@ def check(_args):
                     )
                 for target in command:
                     if target.startswith(prefix):
-                        name = target[len(prefix):]
+                        name = target[len(prefix) :]
                     elif target.startswith("./"):
                         name = target[2:]
                     else:
                         continue
                     runs.setdefault((kind, name), []).append(covered)
-        want = {("sweep", p[len(prefix):]) for p in packages}
+        want = {("sweep", p[len(prefix) :]) for p in packages}
         want |= {("isolated", p) for p in config}
         if set(runs) != want:
             problems.append(
@@ -640,10 +700,7 @@ def check(_args):
     # under HEADROOM_LIMIT.
     sweep_w, isolated_w = load_weights()
     race_only = {(p, i) for p, _, i, r in weight_lines() if r}
-    limit = (
-        f"at or past {HEADROOM_LIMIT} s (75% of go test's default "
-        f"{DEFAULT_TIMEOUT} s timeout)"
-    )
+    limit = f"at or past {HEADROOM_LIMIT} s (75% of go test's default {DEFAULT_TIMEOUT} s timeout)"
     for kind, weights in (("sweep", sweep_w), ("isolated", isolated_w)):
         for package, seconds in sorted(weights.items()):
             if seconds < HEADROOM_LIMIT:
@@ -688,7 +745,9 @@ def check(_args):
         universe = listed(package)
         missing = [n for n in names if n not in universe]
         if missing:
-            problems.append(f"{package}: isolated names that no longer exist (they would run zero times): {missing}")
+            problems.append(
+                f"{package}: isolated names that no longer exist (they would run zero times): {missing}"
+            )
         sweep_run = selected(universe, skip_pattern=sweep_skip) if sweep_skip else set(universe)
         command = isolated_commands({package: names})[0]
         isolated_run = selected(universe, run_pattern=command[command.index("-run") + 1])
@@ -699,24 +758,32 @@ def check(_args):
         if neither:
             problems.append(f"{package}: runs zero times: {sorted(neither)}")
         if isolated_run != set(names):
-            problems.append(f"{package}: isolated invocation selects {sorted(isolated_run)}, want {sorted(names)}")
+            problems.append(
+                f"{package}: isolated invocation selects {sorted(isolated_run)}, want {sorted(names)}"
+            )
         if sweep_run & set(names):
             problems.append(f"{package}: the sweep still runs {sorted(sweep_run & set(names))}")
 
     for name, directories in definitions([n for ns in config.values() for n in ns]).items():
         owners = {p for p, ns in config.items() if name in ns}
         if directories - owners:
-            problems.append(f"{name} is also defined in {sorted(directories - owners)}; the sweep skip would hide it there")
+            problems.append(
+                f"{name} is also defined in {sorted(directories - owners)}; the sweep skip would hide it there"
+            )
 
     for package, name in margin_tests():
         if name not in config.get(package, []):
-            problems.append(f"{package}: {name} calls the deadline-margin probe but is not isolated: the quiet sweep hides its margins and contends its caller budget")
+            problems.append(
+                f"{package}: {name} calls the deadline-margin probe but is not isolated: the quiet sweep hides its margins and contends its caller budget"
+            )
 
     for problem in problems:
         print("race-split: " + problem, file=sys.stderr)
     if not problems:
         total = sum(len(ns) for ns in config.values())
-        print(f"race-split: {total} isolated tests across {len(config)} package(s) run exactly once")
+        print(
+            f"race-split: {total} isolated tests across {len(config)} package(s) run exactly once"
+        )
         print(
             f"race-split: {len(nocover)} race-nocover package(s) run once under -race "
             f"without coverage, plaincover covers them; every weight is under "
@@ -726,11 +793,15 @@ def check(_args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="mode", required=True)
     for mode in ("run", "show"):
         p = sub.add_parser(mode)
-        p.add_argument("--exclude", required=True, help="regexp of package import paths left out of the sweep")
+        p.add_argument(
+            "--exclude", required=True, help="regexp of package import paths left out of the sweep"
+        )
         p.add_argument("--shard", type=int, default=1, help="1-based slice to run (default 1)")
         p.add_argument("--shards", type=int, default=1, help="number of slices (default 1)")
         p.add_argument(

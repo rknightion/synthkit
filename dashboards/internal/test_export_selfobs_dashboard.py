@@ -17,9 +17,21 @@ EXPORTER = HERE / "export_selfobs_dashboard.py"
 class ExportCLITest(unittest.TestCase):
     def run_export(self, directory, *extra):
         return subprocess.run(
-            [sys.executable, str(EXPORTER), "--namespace", "demo-a",
-             "--deployment", "alpha", "--out", str(directory), *extra],
-            text=True, capture_output=True, timeout=15, check=False,
+            [
+                sys.executable,
+                str(EXPORTER),
+                "--namespace",
+                "demo-a",
+                "--deployment",
+                "alpha",
+                "--out",
+                str(directory),
+                *extra,
+            ],
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
         )
 
     def test_exports_scoped_resources_and_complete_query_inventory(self):
@@ -30,7 +42,10 @@ class ExportCLITest(unittest.TestCase):
             folder = json.loads((out / "folder.json").read_text())
             dashboard = json.loads((out / "dashboard.json").read_text())
             inventory = json.loads((out / "queries.json").read_text())
-            self.assertEqual(folder["metadata"]["name"], dashboard["metadata"]["annotations"]["grafana.app/folder"])
+            self.assertEqual(
+                folder["metadata"]["name"],
+                dashboard["metadata"]["annotations"]["grafana.app/folder"],
+            )
             self.assertEqual(inventory["deployment"], "alpha")
             self.assertEqual(inventory["dashboard"], dashboard["metadata"]["name"])
             queries = []
@@ -39,14 +54,31 @@ class ExportCLITest(unittest.TestCase):
                     spec = query["spec"]
                     model = spec["query"]["spec"]
                     expression = model.get("expr", model.get("query", model.get("labelSelector")))
-                    queries.append(("panel", key, spec["refId"], expression, spec["datasource"]["uid"]))
+                    queries.append(
+                        ("panel", key, spec["refId"], expression, spec["datasource"]["uid"])
+                    )
             for variable in dashboard["spec"]["variables"]:
                 spec = variable["spec"]
-                queries.append(("variable", spec["name"], spec["name"],
-                                spec["query"]["spec"]["query"], spec["datasource"]["uid"]))
-            self.assertCountEqual(queries, [(q["owner_kind"], q["owner"], q["ref_id"],
-                                             q["expression"], q["datasource"]) for q in inventory["queries"]])
-            self.assertEqual({q["signal"] for q in inventory["queries"]}, {"metrics", "logs", "traces", "profiles"})
+                queries.append(
+                    (
+                        "variable",
+                        spec["name"],
+                        spec["name"],
+                        spec["query"]["spec"]["query"],
+                        spec["datasource"]["uid"],
+                    )
+                )
+            self.assertCountEqual(
+                queries,
+                [
+                    (q["owner_kind"], q["owner"], q["ref_id"], q["expression"], q["datasource"])
+                    for q in inventory["queries"]
+                ],
+            )
+            self.assertEqual(
+                {q["signal"] for q in inventory["queries"]},
+                {"metrics", "logs", "traces", "profiles"},
+            )
             self.assertTrue(inventory["omissions"])
             self.assertTrue(all(x["signal"] == "spanmetrics" for x in inventory["omissions"]))
 
@@ -55,12 +87,27 @@ class ExportCLITest(unittest.TestCase):
             root = Path(tmp)
             names = []
             first_bytes = None
-            for index, namespace in enumerate(("shared-prefix-alpha", "shared-prefix-alpha", "shared-prefix-beta")):
+            for index, namespace in enumerate(
+                ("shared-prefix-alpha", "shared-prefix-alpha", "shared-prefix-beta")
+            ):
                 out = root / str(index)
-                result = self.run_export(out, "--namespace", namespace,
-                    "--metrics-datasource", "metrics-fixture", "--logs-datasource", "logs-fixture",
-                    "--traces-datasource", "traces-fixture", "--profiles-datasource", "profiles-fixture",
-                    "--folder", "operations", "--folder-title", "Operations")
+                result = self.run_export(
+                    out,
+                    "--namespace",
+                    namespace,
+                    "--metrics-datasource",
+                    "metrics-fixture",
+                    "--logs-datasource",
+                    "logs-fixture",
+                    "--traces-datasource",
+                    "traces-fixture",
+                    "--profiles-datasource",
+                    "profiles-fixture",
+                    "--folder",
+                    "operations",
+                    "--folder-title",
+                    "Operations",
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 tree = {p.name: p.read_bytes() for p in out.iterdir()}
                 if index == 0:
@@ -82,12 +129,18 @@ class ExportCLITest(unittest.TestCase):
 
     def test_bad_scope_or_binding_refuses_without_output(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for index, extra in enumerate((
-                ("--deployment", "$instance"), ("--deployment", ""),
-                ("--deployment", 'alpha"beta'), ("--deployment", "alpha\\beta"),
-                ("--namespace", "../escape"), ("--metrics-datasource", ""),
-                ("--folder", "bad/folder"), ("--signals", "metrics,spanmetrics"),
-            )):
+            for index, extra in enumerate(
+                (
+                    ("--deployment", "$instance"),
+                    ("--deployment", ""),
+                    ("--deployment", 'alpha"beta'),
+                    ("--deployment", "alpha\\beta"),
+                    ("--namespace", "../escape"),
+                    ("--metrics-datasource", ""),
+                    ("--folder", "bad/folder"),
+                    ("--signals", "metrics,spanmetrics"),
+                )
+            ):
                 with self.subTest(extra=extra):
                     out = Path(tmp) / str(index)
                     result = self.run_export(out, *extra)
@@ -98,8 +151,15 @@ class ExportCLITest(unittest.TestCase):
     def test_omitted_signals_have_no_panels_or_layout_references(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "export"
-            result = self.run_export(out, "--signals", "metrics", "--folder", "shared-folder",
-                                     "--folder-title", "Shared operations")
+            result = self.run_export(
+                out,
+                "--signals",
+                "metrics",
+                "--folder",
+                "shared-folder",
+                "--folder-title",
+                "Shared operations",
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             dashboard = json.loads((out / "dashboard.json").read_text())
             inventory = json.loads((out / "queries.json").read_text())
@@ -107,7 +167,10 @@ class ExportCLITest(unittest.TestCase):
             self.assertNotEqual(folder["metadata"]["name"], "shared-folder")
             self.assertEqual(folder["spec"]["title"], "Shared operations (demo-a)")
             self.assertEqual({q["signal"] for q in inventory["queries"]}, {"metrics"})
-            self.assertEqual({x["signal"] for x in inventory["omissions"]}, {"logs", "traces", "profiles", "spanmetrics"})
+            self.assertEqual(
+                {x["signal"] for x in inventory["omissions"]},
+                {"logs", "traces", "profiles", "spanmetrics"},
+            )
             omitted = {x["panel"] for x in inventory["omissions"]}
             self.assertFalse(omitted.intersection(dashboard["spec"]["elements"]))
 
@@ -127,18 +190,28 @@ class ExportCLITest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             generator = Path(tmp) / "build_selfobs_dashboard.py"
             shutil.copy2(HERE / generator.name, generator)
-            result = subprocess.run([sys.executable, str(generator)], cwd=tmp,
-                                    text=True, capture_output=True, timeout=10, check=False)
+            result = subprocess.run(
+                [sys.executable, str(generator)],
+                cwd=tmp,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((Path(tmp) / "synthkit-selfobs.json").read_bytes(),
-                             (HERE / "synthkit-selfobs.json").read_bytes())
+            self.assertEqual(
+                (Path(tmp) / "synthkit-selfobs.json").read_bytes(),
+                (HERE / "synthkit-selfobs.json").read_bytes(),
+            )
 
     def test_metric_queries_execute_without_cross_deployment_results(self):
         promtool = shutil.which("promtool")
         if promtool is None:
             if os.environ.get("REQUIRE_PROMTOOL") == "1":
                 self.fail("REQUIRE_PROMTOOL=1 but promtool is missing")
-            self.skipTest("promtool is required for real PromQL execution; CLI contract tests still run")
+            self.skipTest(
+                "promtool is required for real PromQL execution; CLI contract tests still run"
+            )
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "export"
             result = self.run_export(out)
@@ -160,41 +233,89 @@ class ExportCLITest(unittest.TestCase):
                 expressions.append({"expr": expression, "eval_time": "10m", "exp_samples": []})
             # Receiver-projected foreign resources include the same process ID as the selected
             # deployment, so an instance-only filter cannot pass this isolation proof.
-            foreign_series = [{"series": name + '{job="beta/synthkit",instance="same-process",'
-                'service_name="synthkit",run_mode="live",sink="promrw",blueprint="fixture",'
-                'construct_instance="fixture",outcome="error",le="+Inf"}', "values": "1+1x10"}
-                for name in sorted(metric_names)]
-            positive = [
-                {"series": 'go_goroutine_count{job="alpha/synthkit",instance="old-process"}', "values": "3+0x10"},
-                {"series": 'go_goroutine_count{job="alpha/synthkit",instance="same-process"}', "values": "5+0x10"},
-                {"series": 'go_goroutine_count{job="beta/synthkit",instance="same-process"}', "values": "91+0x10"},
-                {"series": 'go_memory_used_bytes{job="alpha/synthkit",instance="old-process"}', "values": "100+0x10"},
-                {"series": 'go_memory_used_bytes{job="alpha/synthkit",instance="same-process"}', "values": "200+0x10"},
-                {"series": 'go_memory_used_bytes{job="beta/synthkit",instance="same-process"}', "values": "9000+0x10"},
+            foreign_series = [
+                {
+                    "series": name + '{job="beta/synthkit",instance="same-process",'
+                    'service_name="synthkit",run_mode="live",sink="promrw",blueprint="fixture",'
+                    'construct_instance="fixture",outcome="error",le="+Inf"}',
+                    "values": "1+1x10",
+                }
+                for name in sorted(metric_names)
             ]
-            query_by_owner = {q["owner"]: q["expression"].replace("$instance", ".*")
-                              for q in inventory["queries"] if q["owner_kind"] == "panel"}
-            fixture = {"evaluation_interval": "1m", "tests": [
-                {"name": "foreign deployment excluded from every metric and variable selector",
-                 "interval": "1m", "input_series": foreign_series, "promql_expr_test": expressions},
-                {"name": "both local processes remain visible after process replacement",
-                 "interval": "1m", "input_series": positive, "promql_expr_test": [
-                     {"expr": query_by_owner["ov_goroutines"], "eval_time": "10m",
-                      "exp_samples": [{"labels": "{}", "value": 5}]},
-                     {"expr": query_by_owner["ov_heap"], "eval_time": "10m",
-                      "exp_samples": [{"labels": "{}", "value": 300}]},
-                 ]},
-            ]}
+            positive = [
+                {
+                    "series": 'go_goroutine_count{job="alpha/synthkit",instance="old-process"}',
+                    "values": "3+0x10",
+                },
+                {
+                    "series": 'go_goroutine_count{job="alpha/synthkit",instance="same-process"}',
+                    "values": "5+0x10",
+                },
+                {
+                    "series": 'go_goroutine_count{job="beta/synthkit",instance="same-process"}',
+                    "values": "91+0x10",
+                },
+                {
+                    "series": 'go_memory_used_bytes{job="alpha/synthkit",instance="old-process"}',
+                    "values": "100+0x10",
+                },
+                {
+                    "series": 'go_memory_used_bytes{job="alpha/synthkit",instance="same-process"}',
+                    "values": "200+0x10",
+                },
+                {
+                    "series": 'go_memory_used_bytes{job="beta/synthkit",instance="same-process"}',
+                    "values": "9000+0x10",
+                },
+            ]
+            query_by_owner = {
+                q["owner"]: q["expression"].replace("$instance", ".*")
+                for q in inventory["queries"]
+                if q["owner_kind"] == "panel"
+            }
+            fixture = {
+                "evaluation_interval": "1m",
+                "tests": [
+                    {
+                        "name": "foreign deployment excluded from every metric and variable selector",
+                        "interval": "1m",
+                        "input_series": foreign_series,
+                        "promql_expr_test": expressions,
+                    },
+                    {
+                        "name": "both local processes remain visible after process replacement",
+                        "interval": "1m",
+                        "input_series": positive,
+                        "promql_expr_test": [
+                            {
+                                "expr": query_by_owner["ov_goroutines"],
+                                "eval_time": "10m",
+                                "exp_samples": [{"labels": "{}", "value": 5}],
+                            },
+                            {
+                                "expr": query_by_owner["ov_heap"],
+                                "eval_time": "10m",
+                                "exp_samples": [{"labels": "{}", "value": 300}],
+                            },
+                        ],
+                    },
+                ],
+            }
             path = Path(tmp) / "queries.test.json"
             path.write_text(json.dumps(fixture))
-            proof = subprocess.run([promtool, "test", "rules", str(path)],
-                                   text=True, capture_output=True, timeout=30, check=False)
+            proof = subprocess.run(
+                [promtool, "test", "rules", str(path)],
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
             self.assertEqual(proof.returncode, 0, proof.stdout + proof.stderr)
 
     def test_selector_scan_preserves_quoted_labels_and_bounds_unmatched_work(self):
         # Expressions are generator-owned. This bound catches repeated suffix scans of one
         # malformed token; it is not an operational emission or backend latency budget.
-        script = r'''
+        script = r"""
 import json
 import sys
 
@@ -216,9 +337,14 @@ except ValueError:
     pass
 else:
     raise AssertionError("an unmatched metric token was accepted")
-'''
-        result = subprocess.run([sys.executable, "-c", script, str(HERE)],
-                                text=True, capture_output=True, timeout=5, check=False)
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(HERE)],
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

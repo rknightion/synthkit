@@ -4,6 +4,7 @@
 Operator drilldown for one discovered device: identity, reachability, adjacencies, a 2-hop ego
 network, change/conflict events and the health of the exporter that polls it.
 """
+
 import os
 import json
 
@@ -30,14 +31,19 @@ ADJ_L = "neighbour, local_port, remote_port, discovery_proto, link_kind, directi
 
 def adj(rng=None):
     def sel(extra):
-        s = f'network_topology_edge_info{{{EX},{extra}}}'
+        s = f"network_topology_edge_info{{{EX},{extra}}}"
         return f"last_over_time({s}[{rng}])" if rng else f"max_over_time({s}[{NOW}])"
-    out_ = (f'label_replace(label_replace(label_replace(label_replace({sel("src_device=\"$device\"")},'
-            f' "neighbour", "$1", "dst_device", "(.*)"), "local_port", "$1", "src_port", "(.*)"),'
-            f' "remote_port", "$1", "dst_port", "(.*)"), "side", "outbound", "", "")')
-    in_ = (f'label_replace(label_replace(label_replace(label_replace({sel("dst_device=\"$device\"")},'
-           f' "neighbour", "$1", "src_device", "(.*)"), "local_port", "$1", "dst_port", "(.*)"),'
-           f' "remote_port", "$1", "src_port", "(.*)"), "side", "inbound", "", "")')
+
+    out_ = (
+        f"label_replace(label_replace(label_replace(label_replace({sel('src_device="$device"')},"
+        f' "neighbour", "$1", "dst_device", "(.*)"), "local_port", "$1", "src_port", "(.*)"),'
+        f' "remote_port", "$1", "dst_port", "(.*)"), "side", "outbound", "", "")'
+    )
+    in_ = (
+        f"label_replace(label_replace(label_replace(label_replace({sel('dst_device="$device"')},"
+        f' "neighbour", "$1", "src_device", "(.*)"), "local_port", "$1", "dst_port", "(.*)"),'
+        f' "remote_port", "$1", "src_port", "(.*)"), "side", "inbound", "", "")'
+    )
     return f"max by ({ADJ_L}) ({out_} or {in_})"
 
 
@@ -46,15 +52,19 @@ ADJ_STATE = f"({adj()} or (0 * {adj('1h')}))"
 
 # Device present (1) / seen in the last hour but absent (0) for a whole exporter.
 DEV_L = "instance, device_id, vendor, os_version, site"
-DEV_STATE_EX = (f"(max by ({DEV_L}) (max_over_time(network_topology_device_info{{{EX}}}[{NOW}]))"
-                f" or (0 * max by ({DEV_L}) (last_over_time(network_topology_device_info{{{EX}}}[1h]))))")
+DEV_STATE_EX = (
+    f"(max by ({DEV_L}) (max_over_time(network_topology_device_info{{{EX}}}[{NOW}]))"
+    f" or (0 * max by ({DEV_L}) (last_over_time(network_topology_device_info{{{EX}}}[1h]))))"
+)
 EDGE_L = "src_device, src_port, dst_device, dst_port, discovery_proto, link_kind, direction"
-EDGE_STATE_EX = (f"(max by ({EDGE_L}) (max_over_time(network_topology_edge_info{{{EX}}}[{NOW}]))"
-                 f" or (0 * max by ({EDGE_L}) (last_over_time(network_topology_edge_info{{{EX}}}[1h]))))")
+EDGE_STATE_EX = (
+    f"(max by ({EDGE_L}) (max_over_time(network_topology_edge_info{{{EX}}}[{NOW}]))"
+    f" or (0 * max by ({EDGE_L}) (last_over_time(network_topology_edge_info{{{EX}}}[1h]))))"
+)
 
 # Card values (instant, table).
 CARD_ID = f"max by (device_id, vendor, os_version, site) (last_over_time({INFO}[1h]))"
-CARD_STATE = (f"(2 * (count(max_over_time({UP}[{NOW}]) < 3600) > 0)) or count(max_over_time({INFO}[{NOW}])) or (0 * count(last_over_time({INFO}[1h])))")
+CARD_STATE = f"(2 * (count(max_over_time({UP}[{NOW}]) < 3600) > 0)) or count(max_over_time({INFO}[{NOW}])) or (0 * count(last_over_time({INFO}[1h])))"
 CARD_UPTIME = f"max(max_over_time({UP}[{NOW}]))"
 CARD_BOOT = f"max(last_over_time((timestamp({UP}) - {UP})[1h:1m]))"
 CARD_LASTSEEN = f"max(last_over_time(timestamp({INFO})[1h:1m]))"
@@ -93,14 +103,30 @@ def row(title, y):
 
 
 VENDOR_COLORS = {"arista": "#5794F2", "cisco": "#73BF69", "juniper": "#FF9830", "nokia": "#B877D9"}
-VENDOR_MAP = [{"type": "value", "options": {v: {"color": c, "index": i}
-                                            for i, (v, c) in enumerate(VENDOR_COLORS.items())}}]
-PRESENCE_MAP = [{"type": "value", "options": {
-    "1": {"text": "Reachable", "color": "green", "index": 0},
-    "0": {"text": "Unreachable", "color": "red", "index": 1}}}]
-LINK_MAP = [{"type": "value", "options": {
-    "1": {"text": "Up", "color": "green", "index": 0},
-    "0": {"text": "Lost", "color": "red", "index": 1}}}]
+VENDOR_MAP = [
+    {
+        "type": "value",
+        "options": {v: {"color": c, "index": i} for i, (v, c) in enumerate(VENDOR_COLORS.items())},
+    }
+]
+PRESENCE_MAP = [
+    {
+        "type": "value",
+        "options": {
+            "1": {"text": "Reachable", "color": "green", "index": 0},
+            "0": {"text": "Unreachable", "color": "red", "index": 1},
+        },
+    }
+]
+LINK_MAP = [
+    {
+        "type": "value",
+        "options": {
+            "1": {"text": "Up", "color": "green", "index": 0},
+            "0": {"text": "Lost", "color": "red", "index": 1},
+        },
+    }
+]
 
 # ---------------------------------------------------------------- identity card (Business Text)
 CARD_HELPERS = r"""
@@ -208,63 +234,156 @@ CARD_CSS = """
 .ni-kpi .s{font-size:12px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 """
 
-add({
-    "type": "marcusolsson-dynamictext-panel", "title": "",
-    "description": "Identity from network_topology_device_info (last hour, so an unreachable device still shows), "
-                   "state from presence of the device in the current poll and network_topology_device_uptime_seconds "
-                   "(under one hour = recently rebooted), last reboot = sample time minus sysUpTime, adjacencies from "
-                   "network_topology_edge_info, exporter health from network_topology_graph_stale and "
-                   "network_topology_module_last_status.",
-    "targets": [q(CARD_ID, "A"), q(CARD_STATE, "B"), q(CARD_UPTIME, "C"), q(CARD_BOOT, "D"),
-                q(CARD_LASTSEEN, "E"), q(CARD_ADJ, "F"), q(CARD_ADJ_LOST, "G"), q(CARD_STALE, "H"),
-                q(CARD_MODS, "I")],
-    "options": {"renderMode": "data", "content": os.environ.get("CARD_DEBUG") and "<pre style='font-size:10px'>{{dbg}}</pre>" or "{{deviceCard}}",
-                "defaultContent": "<p>The selected device has not been reported by $exporter in the last hour.</p>",
-                "helpers": CARD_HELPERS.strip(), "styles": CARD_CSS.strip(), "wrap": True, "status": "",
-                "editors": ["default", "styles", "helpers"], "externalStyles": [], "afterRender": "",
-                "contentPartials": [], "editor": {"language": "html", "format": "auto"}},
-    "transparent": True,
-}, 0, 0, 24, 4)
+add(
+    {
+        "type": "marcusolsson-dynamictext-panel",
+        "title": "",
+        "description": "Identity from network_topology_device_info (last hour, so an unreachable device still shows), "
+        "state from presence of the device in the current poll and network_topology_device_uptime_seconds "
+        "(under one hour = recently rebooted), last reboot = sample time minus sysUpTime, adjacencies from "
+        "network_topology_edge_info, exporter health from network_topology_graph_stale and "
+        "network_topology_module_last_status.",
+        "targets": [
+            q(CARD_ID, "A"),
+            q(CARD_STATE, "B"),
+            q(CARD_UPTIME, "C"),
+            q(CARD_BOOT, "D"),
+            q(CARD_LASTSEEN, "E"),
+            q(CARD_ADJ, "F"),
+            q(CARD_ADJ_LOST, "G"),
+            q(CARD_STALE, "H"),
+            q(CARD_MODS, "I"),
+        ],
+        "options": {
+            "renderMode": "data",
+            "content": os.environ.get("CARD_DEBUG")
+            and "<pre style='font-size:10px'>{{dbg}}</pre>"
+            or "{{deviceCard}}",
+            "defaultContent": "<p>The selected device has not been reported by $exporter in the last hour.</p>",
+            "helpers": CARD_HELPERS.strip(),
+            "styles": CARD_CSS.strip(),
+            "wrap": True,
+            "status": "",
+            "editors": ["default", "styles", "helpers"],
+            "externalStyles": [],
+            "afterRender": "",
+            "contentPartials": [],
+            "editor": {"language": "html", "format": "auto"},
+        },
+        "transparent": True,
+    },
+    0,
+    0,
+    24,
+    4,
+)
 
 # ---------------------------------------------------------------- reachability and uptime
 row("Reachability and uptime", 4)
-add({
-    "type": "status-history", "title": "Reachability - $device",
-    "description": "Reachable when the device appears in the exporter's current poll (network_topology_device_info); "
-                   "Unreachable when the exporter is reporting but the device is missing. Gaps mean the exporter "
-                   "itself was not reporting. The second row shows whether the exporter's discovery graph was fresh "
-                   "(network_topology_graph_stale = 0) at the same time.",
-    "targets": [
-        q(f"(count(max_over_time({INFO}[{NOW}])) or (0 * {EXPORTER_ALIVE}))", "A", fmt="time_series", instant=False, legend="Device"),
-        q(f"1 - max(network_topology_graph_stale{{{EX}}})", "B", fmt="time_series", instant=False,
-          legend="Discovery graph"),
-    ],
-    "fieldConfig": {"defaults": {"mappings": PRESENCE_MAP, "color": {"mode": "thresholds"},
-                                 "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": None},
-                                                                              {"color": "green", "value": 1}]},
-                                 "custom": {"fillOpacity": 85, "lineWidth": 0}, "min": 0, "max": 1},
-                    "overrides": [{"matcher": {"id": "byName", "options": "Discovery graph"}, "properties": [
-                        {"id": "mappings", "value": [{"type": "value", "options": {
-                            "1": {"text": "Fresh", "color": "green", "index": 0},
-                            "0": {"text": "Stale", "color": "#FF9830", "index": 1}}}]}]}]},
-    "options": {"showValue": "never", "rowHeight": 0.85, "colWidth": 0.95,
-                "legend": {"showLegend": False}, "tooltip": {"mode": "single", "sort": "none"}},
-    "interval": "1m",
-}, 0, 5, 12, 7)
+add(
+    {
+        "type": "status-history",
+        "title": "Reachability - $device",
+        "description": "Reachable when the device appears in the exporter's current poll (network_topology_device_info); "
+        "Unreachable when the exporter is reporting but the device is missing. Gaps mean the exporter "
+        "itself was not reporting. The second row shows whether the exporter's discovery graph was fresh "
+        "(network_topology_graph_stale = 0) at the same time.",
+        "targets": [
+            q(
+                f"(count(max_over_time({INFO}[{NOW}])) or (0 * {EXPORTER_ALIVE}))",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="Device",
+            ),
+            q(
+                f"1 - max(network_topology_graph_stale{{{EX}}})",
+                "B",
+                fmt="time_series",
+                instant=False,
+                legend="Discovery graph",
+            ),
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "mappings": PRESENCE_MAP,
+                "color": {"mode": "thresholds"},
+                "thresholds": {
+                    "mode": "absolute",
+                    "steps": [{"color": "red", "value": None}, {"color": "green", "value": 1}],
+                },
+                "custom": {"fillOpacity": 85, "lineWidth": 0},
+                "min": 0,
+                "max": 1,
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Discovery graph"},
+                    "properties": [
+                        {
+                            "id": "mappings",
+                            "value": [
+                                {
+                                    "type": "value",
+                                    "options": {
+                                        "1": {"text": "Fresh", "color": "green", "index": 0},
+                                        "0": {"text": "Stale", "color": "#FF9830", "index": 1},
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
+        "options": {
+            "showValue": "never",
+            "rowHeight": 0.85,
+            "colWidth": 0.95,
+            "legend": {"showLegend": False},
+            "tooltip": {"mode": "single", "sort": "none"},
+        },
+        "interval": "1m",
+    },
+    0,
+    5,
+    12,
+    7,
+)
 
-add({
-    "type": "timeseries", "title": "Uptime (SNMP sysUpTime)",
-    "description": "network_topology_device_uptime_seconds for the device. A drop back towards zero is a reboot or "
-                   "an SNMP agent restart; a gap is a period when the device did not answer polls.",
-    "targets": [q(f"max({UP}) / 86400", "A", fmt="time_series", instant=False, legend="sysUpTime")],
-    "fieldConfig": {"defaults": {"unit": "suffix: days", "decimals": 2,
-                                 "color": {"mode": "fixed", "fixedColor": "#5794F2"},
-                                 "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12,
-                                            "gradientMode": "opacity", "showPoints": "never",
-                                            "spanNulls": False, "lineInterpolation": "linear"}},
-                    "overrides": []},
-    "options": {"legend": {"showLegend": False}, "tooltip": {"mode": "single", "sort": "none"}},
-}, 12, 5, 12, 7)
+add(
+    {
+        "type": "timeseries",
+        "title": "Uptime (SNMP sysUpTime)",
+        "description": "network_topology_device_uptime_seconds for the device. A drop back towards zero is a reboot or "
+        "an SNMP agent restart; a gap is a period when the device did not answer polls.",
+        "targets": [
+            q(f"max({UP}) / 86400", "A", fmt="time_series", instant=False, legend="sysUpTime")
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "suffix: days",
+                "decimals": 2,
+                "color": {"mode": "fixed", "fixedColor": "#5794F2"},
+                "custom": {
+                    "drawStyle": "line",
+                    "lineWidth": 2,
+                    "fillOpacity": 12,
+                    "gradientMode": "opacity",
+                    "showPoints": "never",
+                    "spanNulls": False,
+                    "lineInterpolation": "linear",
+                },
+            },
+            "overrides": [],
+        },
+        "options": {"legend": {"showLegend": False}, "tooltip": {"mode": "single", "sort": "none"}},
+    },
+    12,
+    5,
+    12,
+    7,
+)
 
 # ---------------------------------------------------------------- neighbours and ego network
 row("Neighbours and ego network", 13)
@@ -466,257 +585,693 @@ return {
 };
 """
 
-add({
-    "type": "volkovlabs-echarts-panel",
-    "title": "Ego network - $device and two hops out",
-    "description": "The selected device at the centre, its direct neighbours on the inner ring and their "
-                   "neighbours on the outer ring, from network_topology_edge_info (links reported in the last hour) "
-                   "and network_topology_device_info. Fill = vendor, shape = tier, red outline = device seen in the "
-                   "last hour but missing from the current poll, red dotted line = link no longer reported. "
-                   "Click any node to re-centre this dashboard on it.",
-    "targets": [q(DEV_STATE_EX, "A"), q(EDGE_STATE_EX, "B")],
-    "options": {"renderer": "canvas", "map": "none", "themeEditor": {"name": "default", "config": "{}"},
-                "editorMode": "code", "editor": {"format": "auto"}, "getOption": EGO_JS.strip()},
-}, 0, 14, 13, 21)
+add(
+    {
+        "type": "volkovlabs-echarts-panel",
+        "title": "Ego network - $device and two hops out",
+        "description": "The selected device at the centre, its direct neighbours on the inner ring and their "
+        "neighbours on the outer ring, from network_topology_edge_info (links reported in the last hour) "
+        "and network_topology_device_info. Fill = vendor, shape = tier, red outline = device seen in the "
+        "last hour but missing from the current poll, red dotted line = link no longer reported. "
+        "Click any node to re-centre this dashboard on it.",
+        "targets": [q(DEV_STATE_EX, "A"), q(EDGE_STATE_EX, "B")],
+        "options": {
+            "renderer": "canvas",
+            "map": "none",
+            "themeEditor": {"name": "default", "config": "{}"},
+            "editorMode": "code",
+            "editor": {"format": "auto"},
+            "getOption": EGO_JS.strip(),
+        },
+    },
+    0,
+    14,
+    13,
+    21,
+)
 
-add({
-    "type": "table", "title": "Adjacencies",
-    "description": "Every link in network_topology_edge_info where the device is the source (outbound) or the "
-                   "destination (inbound) during the last hour, seen from the device's side. Lost = reported earlier "
-                   "in the hour but missing from the current poll. Click a neighbour to investigate it.",
-    "targets": [q(ADJ_STATE, "A")],
-    "transformations": [
-        {"id": "organize", "options": {
-            "excludeByName": {"Time": True},
-            "indexByName": {"Value": 0, "local_port": 1, "neighbour": 2, "remote_port": 3, "discovery_proto": 4,
-                            "link_kind": 5, "direction": 6, "side": 7},
-            "renameByName": {"Value": "State", "local_port": "Local port", "neighbour": "Neighbour",
-                             "remote_port": "Remote port", "discovery_proto": "Protocol", "link_kind": "Link kind",
-                             "direction": "Direction", "side": "Seen as"}}},
-        {"id": "sortBy", "options": {"sort": [{"field": "Neighbour", "desc": False}]}},
-    ],
-    "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": False},
-                                 "noValue": "-"},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "State"}, "properties": [
-            {"id": "mappings", "value": LINK_MAP}, {"id": "custom.width", "value": 70},
-            {"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]},
-        {"matcher": {"id": "byName", "options": "Neighbour"}, "properties": [
-            {"id": "links", "value": [{"title": "Investigate ${__value.raw}", "url": SELF_LINK}]}]},
-        {"matcher": {"id": "byName", "options": "Protocol"}, "properties": [{"id": "custom.width", "value": 80}]},
-        {"matcher": {"id": "byName", "options": "Link kind"}, "properties": [{"id": "custom.width", "value": 80}]},
-        {"matcher": {"id": "byName", "options": "Seen as"}, "properties": [{"id": "custom.width", "value": 80}]},
-    ]},
-    "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
-}, 13, 14, 11, 11)
+add(
+    {
+        "type": "table",
+        "title": "Adjacencies",
+        "description": "Every link in network_topology_edge_info where the device is the source (outbound) or the "
+        "destination (inbound) during the last hour, seen from the device's side. Lost = reported earlier "
+        "in the hour but missing from the current poll. Click a neighbour to investigate it.",
+        "targets": [q(ADJ_STATE, "A")],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True},
+                    "indexByName": {
+                        "Value": 0,
+                        "local_port": 1,
+                        "neighbour": 2,
+                        "remote_port": 3,
+                        "discovery_proto": 4,
+                        "link_kind": 5,
+                        "direction": 6,
+                        "side": 7,
+                    },
+                    "renameByName": {
+                        "Value": "State",
+                        "local_port": "Local port",
+                        "neighbour": "Neighbour",
+                        "remote_port": "Remote port",
+                        "discovery_proto": "Protocol",
+                        "link_kind": "Link kind",
+                        "direction": "Direction",
+                        "side": "Seen as",
+                    },
+                },
+            },
+            {"id": "sortBy", "options": {"sort": [{"field": "Neighbour", "desc": False}]}},
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": False},
+                "noValue": "-",
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "State"},
+                    "properties": [
+                        {"id": "mappings", "value": LINK_MAP},
+                        {"id": "custom.width", "value": 70},
+                        {
+                            "id": "custom.cellOptions",
+                            "value": {"type": "color-background", "mode": "basic"},
+                        },
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Neighbour"},
+                    "properties": [
+                        {
+                            "id": "links",
+                            "value": [{"title": "Investigate ${__value.raw}", "url": SELF_LINK}],
+                        }
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Protocol"},
+                    "properties": [{"id": "custom.width", "value": 80}],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Link kind"},
+                    "properties": [{"id": "custom.width", "value": 80}],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Seen as"},
+                    "properties": [{"id": "custom.width", "value": 80}],
+                },
+            ],
+        },
+        "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+    },
+    13,
+    14,
+    11,
+    11,
+)
 
-add({
-    "type": "status-history", "title": "Link presence per adjacency",
-    "description": "One row per adjacency (local port -> neighbour : remote port, protocol). Up while "
-                   "network_topology_edge_info reports the link, Lost when the exporter is polling but the link is "
-                   "missing (tracked for an hour after it was last seen). Gaps mean the exporter was not reporting.",
-    "targets": [q(f"{ADJ_STATE} and on() ({EXPORTER_ALIVE} > 0)", "A", fmt="time_series", instant=False,
-                  legend="{{neighbour}} - {{local_port}} ({{discovery_proto}})")],
-    "fieldConfig": {"defaults": {"mappings": LINK_MAP, "color": {"mode": "thresholds"},
-                                 "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": None},
-                                                                              {"color": "green", "value": 1}]},
-                                 "custom": {"fillOpacity": 80, "lineWidth": 0}, "min": 0, "max": 1},
-                    "overrides": []},
-    "options": {"showValue": "never", "rowHeight": 0.8, "colWidth": 0.95,
-                "legend": {"showLegend": False}, "tooltip": {"mode": "single", "sort": "none"}},
-    "interval": "1m",
-}, 13, 25, 11, 10)
+add(
+    {
+        "type": "status-history",
+        "title": "Link presence per adjacency",
+        "description": "One row per adjacency (local port -> neighbour : remote port, protocol). Up while "
+        "network_topology_edge_info reports the link, Lost when the exporter is polling but the link is "
+        "missing (tracked for an hour after it was last seen). Gaps mean the exporter was not reporting.",
+        "targets": [
+            q(
+                f"{ADJ_STATE} and on() ({EXPORTER_ALIVE} > 0)",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="{{neighbour}} - {{local_port}} ({{discovery_proto}})",
+            )
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "mappings": LINK_MAP,
+                "color": {"mode": "thresholds"},
+                "thresholds": {
+                    "mode": "absolute",
+                    "steps": [{"color": "red", "value": None}, {"color": "green", "value": 1}],
+                },
+                "custom": {"fillOpacity": 80, "lineWidth": 0},
+                "min": 0,
+                "max": 1,
+            },
+            "overrides": [],
+        },
+        "options": {
+            "showValue": "never",
+            "rowHeight": 0.8,
+            "colWidth": 0.95,
+            "legend": {"showLegend": False},
+            "tooltip": {"mode": "single", "sort": "none"},
+        },
+        "interval": "1m",
+    },
+    13,
+    25,
+    11,
+    10,
+)
 
 # ---------------------------------------------------------------- change and conflict events
 row("Change and conflict events involving $device", 35)
 LSEL = '{source="network-topology-exporter", instance="$exporter"} | src_device="$device" or dst_device="$device"'
-add({
-    "type": "timeseries", "title": "Events over time",
-    "description": "Topology change (added / removed / changed) and conflict events from the exporter log stream "
-                   "where the device is src_device or dst_device (structured metadata), counted per interval.",
-    "datasource": LOKI,
-    "targets": [q(f'sum by (change_kind, conflict_type) (count_over_time({LSEL} [$__auto]))', "A", ds=LOKI,
-                  legend="{{change_kind}}{{conflict_type}}")],
-    "interval": "2m",
-    "fieldConfig": {"defaults": {"unit": "none", "decimals": 0, "color": {"mode": "palette-classic"},
-                                 "noValue": "No change or conflict events involve this device in the selected range",
-                                 "min": 0,
-                                 "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 1,
-                                            "stacking": {"mode": "normal", "group": "A"}, "showPoints": "never"}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "added"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}]},
-        {"matcher": {"id": "byName", "options": "removed"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]},
-        {"matcher": {"id": "byName", "options": "changed"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
-        {"matcher": {"id": "byName", "options": "neighbour_disagreement"}, "properties": [
-            {"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}},
-            {"id": "displayName", "value": "conflict: neighbour disagreement"}]},
-    ]},
-    "options": {"legend": {"showLegend": True, "displayMode": "list", "placement": "bottom", "calcs": ["sum"]},
-                "tooltip": {"mode": "multi", "sort": "desc"}},
-}, 0, 36, 9, 10)
+add(
+    {
+        "type": "timeseries",
+        "title": "Events over time",
+        "description": "Topology change (added / removed / changed) and conflict events from the exporter log stream "
+        "where the device is src_device or dst_device (structured metadata), counted per interval.",
+        "datasource": LOKI,
+        "targets": [
+            q(
+                f"sum by (change_kind, conflict_type) (count_over_time({LSEL} [$__auto]))",
+                "A",
+                ds=LOKI,
+                legend="{{change_kind}}{{conflict_type}}",
+            )
+        ],
+        "interval": "2m",
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "decimals": 0,
+                "color": {"mode": "palette-classic"},
+                "noValue": "No change or conflict events involve this device in the selected range",
+                "min": 0,
+                "custom": {
+                    "drawStyle": "bars",
+                    "fillOpacity": 80,
+                    "lineWidth": 1,
+                    "stacking": {"mode": "normal", "group": "A"},
+                    "showPoints": "never",
+                },
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "added"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "removed"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "changed"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "neighbour_disagreement"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}},
+                        {"id": "displayName", "value": "conflict: neighbour disagreement"},
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "legend": {
+                "showLegend": True,
+                "displayMode": "list",
+                "placement": "bottom",
+                "calcs": ["sum"],
+            },
+            "tooltip": {"mode": "multi", "sort": "desc"},
+        },
+    },
+    0,
+    36,
+    9,
+    10,
+)
 
-add({
-    "type": "logs", "title": "Change and conflict log - $device",
-    "description": "Raw topology_change and topology_conflict lines from {source=\"network-topology-exporter\"} for "
-                   "the selected exporter, filtered on the src_device / dst_device structured metadata.",
-    "datasource": LOKI,
-    "targets": [q(LSEL, "A", ds=LOKI)],
-    "options": {"showTime": True, "showLabels": False, "showCommonLabels": False, "wrapLogMessage": True,
-                "prettifyLogMessage": False, "enableLogDetails": True, "dedupStrategy": "none",
-                "sortOrder": "Descending", "enableInfiniteScrolling": False},
-}, 9, 36, 15, 10)
+add(
+    {
+        "type": "logs",
+        "title": "Change and conflict log - $device",
+        "description": 'Raw topology_change and topology_conflict lines from {source="network-topology-exporter"} for '
+        "the selected exporter, filtered on the src_device / dst_device structured metadata.",
+        "datasource": LOKI,
+        "targets": [q(LSEL, "A", ds=LOKI)],
+        "options": {
+            "showTime": True,
+            "showLabels": False,
+            "showCommonLabels": False,
+            "wrapLogMessage": True,
+            "prettifyLogMessage": False,
+            "enableLogDetails": True,
+            "dedupStrategy": "none",
+            "sortOrder": "Descending",
+            "enableInfiniteScrolling": False,
+        },
+    },
+    9,
+    36,
+    15,
+    10,
+)
 
 # ---------------------------------------------------------------- exporter context
 row("Polling context - is it the device or the poller? ($exporter)", 46)
-STATUS_MAP = [{"type": "value", "options": {
-    "0": {"text": "OK", "color": "green", "index": 0},
-    "1": {"text": "Degraded", "color": "#FF9830", "index": 1},
-    "2": {"text": "Hard-failed", "color": "red", "index": 2}}}]
-add({
-    "type": "state-timeline", "title": "Discovery module status",
-    "description": "network_topology_module_last_status per discovery module of the exporter that polls this "
-                   "device: 0 OK, 1 Degraded, 2 Hard-failed. A failing module explains missing links better than "
-                   "a device fault does.",
-    "targets": [q(f"max by (module) (network_topology_module_last_status{{{EX}}})", "A", fmt="time_series",
-                  instant=False, legend="{{module}}")],
-    "fieldConfig": {"defaults": {"mappings": STATUS_MAP, "color": {"mode": "thresholds"},
-                                 "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": None},
-                                                                              {"color": "#FF9830", "value": 1},
-                                                                              {"color": "red", "value": 2}]},
-                                 "custom": {"fillOpacity": 80, "lineWidth": 0}},
-                    "overrides": []},
-    "options": {"showValue": "never", "rowHeight": 0.8, "mergeValues": True, "alignValue": "left",
-                "legend": {"showLegend": False}, "tooltip": {"mode": "single", "sort": "none"}},
-    "interval": "1m",
-}, 0, 47, 8, 9)
+STATUS_MAP = [
+    {
+        "type": "value",
+        "options": {
+            "0": {"text": "OK", "color": "green", "index": 0},
+            "1": {"text": "Degraded", "color": "#FF9830", "index": 1},
+            "2": {"text": "Hard-failed", "color": "red", "index": 2},
+        },
+    }
+]
+add(
+    {
+        "type": "state-timeline",
+        "title": "Discovery module status",
+        "description": "network_topology_module_last_status per discovery module of the exporter that polls this "
+        "device: 0 OK, 1 Degraded, 2 Hard-failed. A failing module explains missing links better than "
+        "a device fault does.",
+        "targets": [
+            q(
+                f"max by (module) (network_topology_module_last_status{{{EX}}})",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="{{module}}",
+            )
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "mappings": STATUS_MAP,
+                "color": {"mode": "thresholds"},
+                "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                        {"color": "green", "value": None},
+                        {"color": "#FF9830", "value": 1},
+                        {"color": "red", "value": 2},
+                    ],
+                },
+                "custom": {"fillOpacity": 80, "lineWidth": 0},
+            },
+            "overrides": [],
+        },
+        "options": {
+            "showValue": "never",
+            "rowHeight": 0.8,
+            "mergeValues": True,
+            "alignValue": "left",
+            "legend": {"showLegend": False},
+            "tooltip": {"mode": "single", "sort": "none"},
+        },
+        "interval": "1m",
+    },
+    0,
+    47,
+    8,
+    9,
+)
 
-add({
-    "type": "timeseries", "title": "Discovery cycle duration p95",
-    "description": "95th percentile of network_topology_discovery_cycle_duration_seconds (whole cycle) and the "
-                   "slowest module from network_topology_discovery_module_duration_seconds, over 10 minute windows.",
-    "targets": [
-        q(f"histogram_quantile(0.95, sum by (le) (rate(network_topology_discovery_cycle_duration_seconds_bucket{{{EX}}}[10m])))",
-          "A", fmt="time_series", instant=False, legend="Full cycle p95"),
-        q(f"max(histogram_quantile(0.95, sum by (le, module) (rate(network_topology_discovery_module_duration_seconds_bucket{{{EX}}}[10m]))))",
-          "B", fmt="time_series", instant=False, legend="Slowest module p95"),
-    ],
-    "fieldConfig": {"defaults": {"unit": "s", "decimals": 1, "color": {"mode": "palette-classic"},
-                                 "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 10,
-                                            "gradientMode": "opacity", "showPoints": "never", "spanNulls": False}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "Full cycle p95"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
-        {"matcher": {"id": "byName", "options": "Slowest module p95"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#B877D9"}}]},
-    ]},
-    "options": {"legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"},
-                "tooltip": {"mode": "multi", "sort": "desc"}},
-}, 8, 47, 8, 9)
+add(
+    {
+        "type": "timeseries",
+        "title": "Discovery cycle duration p95",
+        "description": "95th percentile of network_topology_discovery_cycle_duration_seconds (whole cycle) and the "
+        "slowest module from network_topology_discovery_module_duration_seconds, over 10 minute windows.",
+        "targets": [
+            q(
+                f"histogram_quantile(0.95, sum by (le) (rate(network_topology_discovery_cycle_duration_seconds_bucket{{{EX}}}[10m])))",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="Full cycle p95",
+            ),
+            q(
+                f"max(histogram_quantile(0.95, sum by (le, module) (rate(network_topology_discovery_module_duration_seconds_bucket{{{EX}}}[10m]))))",
+                "B",
+                fmt="time_series",
+                instant=False,
+                legend="Slowest module p95",
+            ),
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "s",
+                "decimals": 1,
+                "color": {"mode": "palette-classic"},
+                "custom": {
+                    "drawStyle": "line",
+                    "lineWidth": 2,
+                    "fillOpacity": 10,
+                    "gradientMode": "opacity",
+                    "showPoints": "never",
+                    "spanNulls": False,
+                },
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Full cycle p95"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Slowest module p95"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#B877D9"}}
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"},
+            "tooltip": {"mode": "multi", "sort": "desc"},
+        },
+    },
+    8,
+    47,
+    8,
+    9,
+)
 
-add({
-    "type": "timeseries", "title": "SNMP walk and credential outcomes",
-    "description": "Per-minute rate of network_topology_snmp_walks_total by status and "
-                   "network_topology_credential_trials_total by status for the exporter. Rising timeouts or failed "
-                   "credential trials point at the poller or the access path, not the device graph.",
-    "targets": [
-        q(f"sum by (status) (rate(network_topology_snmp_walks_total{{{EX}}}[$__rate_interval])) * 60", "A",
-          fmt="time_series", instant=False, legend="walk {{status}}"),
-        q(f"sum by (status) (rate(network_topology_credential_trials_total{{{EX}}}[$__rate_interval])) * 60", "B",
-          fmt="time_series", instant=False, legend="credential {{status}}"),
-    ],
-    "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "palette-classic"},
-                                 "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0,
-                                            "showPoints": "never", "scaleDistribution": {"type": "log", "log": 10},
-                                            "axisLabel": "per minute"}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "walk ok"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}]},
-        {"matcher": {"id": "byName", "options": "walk timeout"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}]},
-        {"matcher": {"id": "byName", "options": "credential ok"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
-        {"matcher": {"id": "byName", "options": "credential failed"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]},
-    ]},
-    "options": {"legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"},
-                "tooltip": {"mode": "multi", "sort": "desc"}},
-}, 16, 47, 8, 9)
+add(
+    {
+        "type": "timeseries",
+        "title": "SNMP walk and credential outcomes",
+        "description": "Per-minute rate of network_topology_snmp_walks_total by status and "
+        "network_topology_credential_trials_total by status for the exporter. Rising timeouts or failed "
+        "credential trials point at the poller or the access path, not the device graph.",
+        "targets": [
+            q(
+                f"sum by (status) (rate(network_topology_snmp_walks_total{{{EX}}}[$__rate_interval])) * 60",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="walk {{status}}",
+            ),
+            q(
+                f"sum by (status) (rate(network_topology_credential_trials_total{{{EX}}}[$__rate_interval])) * 60",
+                "B",
+                fmt="time_series",
+                instant=False,
+                legend="credential {{status}}",
+            ),
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "decimals": 1,
+                "color": {"mode": "palette-classic"},
+                "custom": {
+                    "drawStyle": "line",
+                    "lineWidth": 2,
+                    "fillOpacity": 0,
+                    "showPoints": "never",
+                    "scaleDistribution": {"type": "log", "log": 10},
+                    "axisLabel": "per minute",
+                },
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "walk ok"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "walk timeout"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "credential ok"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "credential failed"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"},
+            "tooltip": {"mode": "multi", "sort": "desc"},
+        },
+    },
+    16,
+    47,
+    8,
+    9,
+)
 
-BOUND = (f'max by (reporting_device, src_port, peer_a, peer_b, proto) ('
-         f'network_topology_boundary_observation_info{{{EX},reporting_device="$device"}}'
-         f' or network_topology_boundary_observation_info{{{EX},peer_a="$device"}}'
-         f' or network_topology_boundary_observation_info{{{EX},peer_b="$device"}})')
-add({
-    "type": "table", "title": "Federation boundary observations involving $device",
-    "description": "network_topology_boundary_observation_info rows on the federation hub where the device is the "
-                   "reporting_device or one of the peers: links that cross out of this exporter's discovery scope. "
-                   "Only the hub reports these.",
-    "targets": [q(BOUND, "A")],
-    "transformations": [{"id": "organize", "options": {
-        "excludeByName": {"Time": True, "Value": True},
-        "indexByName": {"reporting_device": 0, "src_port": 1, "peer_a": 2, "peer_b": 3, "proto": 4},
-        "renameByName": {"reporting_device": "Reporting device", "src_port": "Port", "peer_a": "Peer A",
-                         "peer_b": "Peer B", "proto": "Protocol"}}}],
-    "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}},
-                                 "noValue": "No boundary observations involve this device"}, "overrides": []},
-    "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
-}, 0, 56, 10, 6)
+BOUND = (
+    f"max by (reporting_device, src_port, peer_a, peer_b, proto) ("
+    f'network_topology_boundary_observation_info{{{EX},reporting_device="$device"}}'
+    f' or network_topology_boundary_observation_info{{{EX},peer_a="$device"}}'
+    f' or network_topology_boundary_observation_info{{{EX},peer_b="$device"}})'
+)
+add(
+    {
+        "type": "table",
+        "title": "Federation boundary observations involving $device",
+        "description": "network_topology_boundary_observation_info rows on the federation hub where the device is the "
+        "reporting_device or one of the peers: links that cross out of this exporter's discovery scope. "
+        "Only the hub reports these.",
+        "targets": [q(BOUND, "A")],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True, "Value": True},
+                    "indexByName": {
+                        "reporting_device": 0,
+                        "src_port": 1,
+                        "peer_a": 2,
+                        "peer_b": 3,
+                        "proto": 4,
+                    },
+                    "renameByName": {
+                        "reporting_device": "Reporting device",
+                        "src_port": "Port",
+                        "peer_a": "Peer A",
+                        "peer_b": "Peer B",
+                        "proto": "Protocol",
+                    },
+                },
+            }
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "custom": {"align": "auto", "cellOptions": {"type": "auto"}},
+                "noValue": "No boundary observations involve this device",
+            },
+            "overrides": [],
+        },
+        "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+    },
+    0,
+    56,
+    10,
+    6,
+)
 
-add({
-    "type": "stat", "title": "Exporter at a glance",
-    "description": "For the exporter polling this device: devices and links in its current graph "
-                   "(network_topology_graph_devices_total, network_topology_graph_edges_total), devices seen in the "
-                   "last hour but missing now, and discovery modules not OK (network_topology_module_last_status > 0).",
-    "targets": [
-        q(f"max(network_topology_graph_devices_total{{{EX}}})", "A", fmt="time_series", instant=False, legend="Devices"),
-        q(f"max(network_topology_graph_edges_total{{{EX}}})", "B", fmt="time_series", instant=False, legend="Links"),
-        q(f"count(max by (device_id) (last_over_time(network_topology_device_info{{{EX}}}[1h])) unless on (device_id) "
-          f"max_over_time(network_topology_device_info{{{EX}}}[{NOW}])) or vector(0)", "C", fmt="time_series", instant=False,
-          legend="Unreachable now"),
-        q(f"count(network_topology_module_last_status{{{EX}}} > 0) or vector(0)", "D", fmt="time_series",
-          instant=False, legend="Modules not OK"),
-    ],
-    "fieldConfig": {"defaults": {"unit": "none", "decimals": 0, "color": {"mode": "fixed", "fixedColor": "#5794F2"}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "Links"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#8F3BB8"}}]},
-        {"matcher": {"id": "byRegexp", "options": "Unreachable now|Modules not OK"}, "properties": [
-            {"id": "color", "value": {"mode": "thresholds"}},
-            {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "green", "value": None},
-                                                                         {"color": "red", "value": 1}]}}]},
-    ]},
-    "options": {"colorMode": "background", "graphMode": "area", "justifyMode": "center", "textMode": "value_and_name",
-                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
-                "orientation": "horizontal", "wideLayout": True, "showPercentChange": False},
-}, 10, 56, 14, 6)
+add(
+    {
+        "type": "stat",
+        "title": "Exporter at a glance",
+        "description": "For the exporter polling this device: devices and links in its current graph "
+        "(network_topology_graph_devices_total, network_topology_graph_edges_total), devices seen in the "
+        "last hour but missing now, and discovery modules not OK (network_topology_module_last_status > 0).",
+        "targets": [
+            q(
+                f"max(network_topology_graph_devices_total{{{EX}}})",
+                "A",
+                fmt="time_series",
+                instant=False,
+                legend="Devices",
+            ),
+            q(
+                f"max(network_topology_graph_edges_total{{{EX}}})",
+                "B",
+                fmt="time_series",
+                instant=False,
+                legend="Links",
+            ),
+            q(
+                f"count(max by (device_id) (last_over_time(network_topology_device_info{{{EX}}}[1h])) unless on (device_id) "
+                f"max_over_time(network_topology_device_info{{{EX}}}[{NOW}])) or vector(0)",
+                "C",
+                fmt="time_series",
+                instant=False,
+                legend="Unreachable now",
+            ),
+            q(
+                f"count(network_topology_module_last_status{{{EX}}} > 0) or vector(0)",
+                "D",
+                fmt="time_series",
+                instant=False,
+                legend="Modules not OK",
+            ),
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "decimals": 0,
+                "color": {"mode": "fixed", "fixedColor": "#5794F2"},
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Links"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#8F3BB8"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byRegexp", "options": "Unreachable now|Modules not OK"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "thresholds"}},
+                        {
+                            "id": "thresholds",
+                            "value": {
+                                "mode": "absolute",
+                                "steps": [
+                                    {"color": "green", "value": None},
+                                    {"color": "red", "value": 1},
+                                ],
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "colorMode": "background",
+            "graphMode": "area",
+            "justifyMode": "center",
+            "textMode": "value_and_name",
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+            "orientation": "horizontal",
+            "wideLayout": True,
+            "showPercentChange": False,
+        },
+    },
+    10,
+    56,
+    14,
+    6,
+)
 
 # ---------------------------------------------------------------- find a device
 row("Find a device (all exporters)", 62)
 FIND_L = "instance, device_id, vendor, os_version, site"
-FIND = (f"label_replace((max by ({FIND_L}) (max_over_time(network_topology_device_info[{NOW}]))"
-        f" or (0 * max by ({FIND_L}) (last_over_time(network_topology_device_info[1h])))),"
-        f' "tier", "$1", "device_id", "{TIER_RE}")')
-add({
-    "type": "table", "title": "Device finder",
-    "description": "Every device reported by any discovery exporter in the last hour, with its current state "
-                   "(Reachable = in the current poll, Unreachable = seen in the last hour but missing now). Filter a "
-                   "column header to search; click a device to investigate it.",
-    "targets": [q(FIND, "A")],
-    "transformations": [
-        {"id": "organize", "options": {
-            "excludeByName": {"Time": True},
-            "indexByName": {"device_id": 0, "Value": 1, "tier": 2, "vendor": 3, "os_version": 4, "site": 5, "instance": 6},
-            "renameByName": {"device_id": "Device", "Value": "State", "tier": "Tier", "vendor": "Vendor",
-                             "os_version": "OS version", "site": "Site", "instance": "Exporter"}}},
-        {"id": "sortBy", "options": {"sort": [{"field": "State", "desc": False}]}},
-    ],
-    "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": True}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "Device"}, "properties": [
-            {"id": "links", "value": [{"title": "Investigate ${__value.raw}",
-                                       "url": "/d/" + UID + "/?var-exporter=${__data.fields.Exporter}"
-                                              "&var-device=${__value.raw}&${__url_time_range}"}]}]},
-        {"matcher": {"id": "byName", "options": "State"}, "properties": [
-            {"id": "mappings", "value": PRESENCE_MAP}, {"id": "custom.width", "value": 120},
-            {"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]},
-        {"matcher": {"id": "byName", "options": "Vendor"}, "properties": [
-            {"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "mappings", "value": VENDOR_MAP}]},
-    ]},
-    "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": True, "reducer": ["count"], "fields": ["Device"]}},
-}, 0, 63, 24, 12)
+FIND = (
+    f"label_replace((max by ({FIND_L}) (max_over_time(network_topology_device_info[{NOW}]))"
+    f" or (0 * max by ({FIND_L}) (last_over_time(network_topology_device_info[1h])))),"
+    f' "tier", "$1", "device_id", "{TIER_RE}")'
+)
+add(
+    {
+        "type": "table",
+        "title": "Device finder",
+        "description": "Every device reported by any discovery exporter in the last hour, with its current state "
+        "(Reachable = in the current poll, Unreachable = seen in the last hour but missing now). Filter a "
+        "column header to search; click a device to investigate it.",
+        "targets": [q(FIND, "A")],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True},
+                    "indexByName": {
+                        "device_id": 0,
+                        "Value": 1,
+                        "tier": 2,
+                        "vendor": 3,
+                        "os_version": 4,
+                        "site": 5,
+                        "instance": 6,
+                    },
+                    "renameByName": {
+                        "device_id": "Device",
+                        "Value": "State",
+                        "tier": "Tier",
+                        "vendor": "Vendor",
+                        "os_version": "OS version",
+                        "site": "Site",
+                        "instance": "Exporter",
+                    },
+                },
+            },
+            {"id": "sortBy", "options": {"sort": [{"field": "State", "desc": False}]}},
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": True}
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Device"},
+                    "properties": [
+                        {
+                            "id": "links",
+                            "value": [
+                                {
+                                    "title": "Investigate ${__value.raw}",
+                                    "url": "/d/" + UID + "/?var-exporter=${__data.fields.Exporter}"
+                                    "&var-device=${__value.raw}&${__url_time_range}",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "State"},
+                    "properties": [
+                        {"id": "mappings", "value": PRESENCE_MAP},
+                        {"id": "custom.width", "value": 120},
+                        {
+                            "id": "custom.cellOptions",
+                            "value": {"type": "color-background", "mode": "basic"},
+                        },
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Vendor"},
+                    "properties": [
+                        {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                        {"id": "mappings", "value": VENDOR_MAP},
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "showHeader": True,
+            "cellHeight": "sm",
+            "footer": {"show": True, "reducer": ["count"], "fields": ["Device"]},
+        },
+    },
+    0,
+    63,
+    24,
+    12,
+)
 
 
 # ---------------------------------------------------------------- dashboard
@@ -727,43 +1282,112 @@ dash = {
     "spec": {
         "title": "Network Observability - Device Investigation",
         "description": "Troubleshoot one device anywhere on the global network: identity and state, reachability "
-                       "history, adjacencies and ego network, change and conflict events, and the health of the "
-                       "discovery exporter that polls it.",
+        "history, adjacencies and ego network, change and conflict events, and the health of the "
+        "discovery exporter that polls it.",
         "uid": UID,
         "tags": ["netobs-showcase", "device", "troubleshooting"],
-        "editable": True, "graphTooltip": 1, "schemaVersion": 41, "refresh": "1m",
-        "time": {"from": "now-1h", "to": "now"}, "timezone": "browser",
+        "editable": True,
+        "graphTooltip": 1,
+        "schemaVersion": 41,
+        "refresh": "1m",
+        "time": {"from": "now-1h", "to": "now"},
+        "timezone": "browser",
         "links": [
-            {"type": "dashboards", "tags": ["netobs-showcase"], "asDropdown": True, "title": "Network Observability",
-             "includeVars": False, "keepTime": True, "targetBlank": False, "icon": "external link", "tooltip": "", "url": ""},
-            {"type": "link", "title": "Topology Explorer for this exporter", "url": "/d/nos-topology-explorer/",
-             "includeVars": False, "keepTime": True, "targetBlank": False, "icon": "dashboard", "tooltip": "",
-             "tags": [], "asDropdown": False},
-            {"type": "link", "title": "Change and discovery health", "url": "/d/nos-change-and-discovery/",
-             "includeVars": False, "keepTime": True, "targetBlank": False, "icon": "dashboard", "tooltip": "",
-             "tags": [], "asDropdown": False},
+            {
+                "type": "dashboards",
+                "tags": ["netobs-showcase"],
+                "asDropdown": True,
+                "title": "Network Observability",
+                "includeVars": False,
+                "keepTime": True,
+                "targetBlank": False,
+                "icon": "external link",
+                "tooltip": "",
+                "url": "",
+            },
+            {
+                "type": "link",
+                "title": "Topology Explorer for this exporter",
+                "url": "/d/nos-topology-explorer/",
+                "includeVars": False,
+                "keepTime": True,
+                "targetBlank": False,
+                "icon": "dashboard",
+                "tooltip": "",
+                "tags": [],
+                "asDropdown": False,
+            },
+            {
+                "type": "link",
+                "title": "Change and discovery health",
+                "url": "/d/nos-change-and-discovery/",
+                "includeVars": False,
+                "keepTime": True,
+                "targetBlank": False,
+                "icon": "dashboard",
+                "tooltip": "",
+                "tags": [],
+                "asDropdown": False,
+            },
         ],
-        "templating": {"list": [
-            {"type": "query", "name": "exporter", "label": "Exporter", "datasource": PROM,
-             "query": {"qryType": 1, "query": "label_values(network_topology_graph_devices_total, instance)",
-                       "refId": "PrometheusVariableQueryEditor-VariableQuery"},
-             "definition": "label_values(network_topology_graph_devices_total, instance)",
-             "refresh": 2, "sort": 1, "multi": False, "includeAll": False, "hide": 0, "options": [],
-             "current": {"text": "netobs-glb-hub:9100", "value": "netobs-glb-hub:9100"}},
-            {"type": "query", "name": "device", "label": "Device", "datasource": PROM,
-             "description": "Devices in the current poll plus any seen in the last hour, so an unreachable device "
-                            "can still be selected.",
-             "query": {"qryType": 3,
-                       "query": 'query_result(max by (device_id) (last_over_time(network_topology_device_info{instance="$exporter"}[1h])))',
-                       "refId": "PrometheusVariableQueryEditor-VariableQuery"},
-             "definition": 'query_result(max by (device_id) (last_over_time(network_topology_device_info{instance="$exporter"}[1h])))',
-             "regex": '/device_id="([^"]+)"/',
-             "refresh": 2, "sort": 7, "multi": False, "includeAll": False, "hide": 0, "options": [],
-             "current": {"text": "spine-01", "value": "spine-01"}},
-        ]},
-        "annotations": {"list": [{"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"},
-                                  "enable": True, "hide": True, "iconColor": "rgba(0, 211, 255, 1)",
-                                  "name": "Annotations & Alerts", "type": "dashboard"}]},
+        "templating": {
+            "list": [
+                {
+                    "type": "query",
+                    "name": "exporter",
+                    "label": "Exporter",
+                    "datasource": PROM,
+                    "query": {
+                        "qryType": 1,
+                        "query": "label_values(network_topology_graph_devices_total, instance)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery",
+                    },
+                    "definition": "label_values(network_topology_graph_devices_total, instance)",
+                    "refresh": 2,
+                    "sort": 1,
+                    "multi": False,
+                    "includeAll": False,
+                    "hide": 0,
+                    "options": [],
+                    "current": {"text": "netobs-glb-hub:9100", "value": "netobs-glb-hub:9100"},
+                },
+                {
+                    "type": "query",
+                    "name": "device",
+                    "label": "Device",
+                    "datasource": PROM,
+                    "description": "Devices in the current poll plus any seen in the last hour, so an unreachable device "
+                    "can still be selected.",
+                    "query": {
+                        "qryType": 3,
+                        "query": 'query_result(max by (device_id) (last_over_time(network_topology_device_info{instance="$exporter"}[1h])))',
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery",
+                    },
+                    "definition": 'query_result(max by (device_id) (last_over_time(network_topology_device_info{instance="$exporter"}[1h])))',
+                    "regex": '/device_id="([^"]+)"/',
+                    "refresh": 2,
+                    "sort": 7,
+                    "multi": False,
+                    "includeAll": False,
+                    "hide": 0,
+                    "options": [],
+                    "current": {"text": "spine-01", "value": "spine-01"},
+                },
+            ]
+        },
+        "annotations": {
+            "list": [
+                {
+                    "builtIn": 1,
+                    "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+                    "enable": True,
+                    "hide": True,
+                    "iconColor": "rgba(0, 211, 255, 1)",
+                    "name": "Annotations & Alerts",
+                    "type": "dashboard",
+                }
+            ]
+        },
         "panels": panels,
     },
 }
