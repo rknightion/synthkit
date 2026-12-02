@@ -60,8 +60,11 @@ RUN case "$TARGETARCH" in amd64|arm64) ;; *) echo "unsupported architecture: $TA
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # Upgrade base packages so the pinned base cannot retain a fixed vulnerability.
-# Explicit CA versions invalidate older cached upgrade layers and regenerate the active store.
-RUN apk upgrade --no-cache && apk add --no-cache ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0
+# Keep the active CA store patched and require at least the fixed BusyBox and OpenSSL packages.
+RUN apk upgrade --no-cache && apk add --no-cache \
+    ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0 \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+    'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY --from=kubectl-builder /kubectl /usr/local/bin/kubectl
 
 # Copy the skcapture binary from the builder stage.
