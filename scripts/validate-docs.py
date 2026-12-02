@@ -36,9 +36,15 @@ def nav_pages(value: object) -> list[str]:
 
 # These exact files are injected by the documentation hub, not repository assets.
 # Keep in sync with the documented hub-output exclusions in .gitignore.
-HUB_ASSETS = frozenset({"assets/social-card.png", "assets/social-card.svg",
-                        "assets/project-icon.svg", "assets/project-icon-solid.svg",
-                        "stylesheets/brand.css"})
+HUB_ASSETS = frozenset(
+    {
+        "assets/social-card.png",
+        "assets/social-card.svg",
+        "assets/project-icon.svg",
+        "assets/project-icon-solid.svg",
+        "stylesheets/brand.css",
+    }
+)
 
 
 def without_fences(markdown: str) -> str:
@@ -47,7 +53,12 @@ def without_fences(markdown: str) -> str:
     for line in markdown.splitlines():
         match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence:
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
+            if (
+                match
+                and match[1][0] == fence[0]
+                and len(match[1]) >= len(fence)
+                and not match[2].strip()
+            ):
                 fence = None
             lines.append("")
         elif match:
@@ -78,14 +89,19 @@ def markdown_anchors(markdown: str) -> set[str]:
     for index, line in enumerate(lines):
         match = re.match(r"^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$", line)
         heading = match[1] if match else None
-        if heading is None and index + 1 < len(lines) and line.strip() and re.fullmatch(r" {0,3}(?:=+|-+)\s*", lines[index + 1]):
+        if (
+            heading is None
+            and index + 1 < len(lines)
+            and line.strip()
+            and re.fullmatch(r" {0,3}(?:=+|-+)\s*", lines[index + 1])
+        ):
             heading = line.strip()
         if heading is None:
             continue
         explicit = re.search(r"\{#([^ }]+)[^}]*}\s*$", heading)
         if explicit:
             anchors.add(explicit[1])
-            heading = heading[:explicit.start()]
+            heading = heading[: explicit.start()]
         heading = re.sub(r"<[^>]+>", "", heading)
         heading = re.sub(r"!?\[([^]]+)\]\([^)]*\)", r"\1", heading)
         heading = html.unescape(heading).lower().replace("`", "")
@@ -116,7 +132,10 @@ def normalize_reference_label(label: str) -> str:
 
 
 def reference_definitions(markdown: str) -> set[str]:
-    return {normalize_reference_label(match.group(1)) for match in REFERENCE_LABEL_RE.finditer(without_code(markdown))}
+    return {
+        normalize_reference_label(match.group(1))
+        for match in REFERENCE_LABEL_RE.finditer(without_code(markdown))
+    }
 
 
 def reference_uses(markdown: str) -> list[str]:
@@ -130,7 +149,9 @@ def link_targets(markdown: str) -> list[str]:
         raw_target = match.group(1).strip()
         targets.append(raw_target.split()[0].strip("<>") if raw_target else "")
     targets.extend(HTML_LINK_RE.findall(markdown))
-    targets.extend(match.group(1) or match.group(2) for match in REFERENCE_DEFINITION_RE.finditer(markdown))
+    targets.extend(
+        match.group(1) or match.group(2) for match in REFERENCE_DEFINITION_RE.finditer(markdown)
+    )
     return targets
 
 
@@ -143,7 +164,9 @@ def validate(root: Path) -> list[str]:
     if not docs.is_dir():
         return [f"missing {docs}"]
     if sys.version_info < MIN_PYTHON:
-        return ["Python 3.11 or newer is required (tomllib is part of the standard library from 3.11)"]
+        return [
+            "Python 3.11 or newer is required (tomllib is part of the standard library from 3.11)"
+        ]
     import tomllib
 
     try:
@@ -176,7 +199,8 @@ def validate(root: Path) -> list[str]:
     authored = {
         path.relative_to(docs).as_posix()
         for path in docs.rglob("*.md")
-        if path.name != "404.md" and not {"includes", "superpowers"}.intersection(path.relative_to(docs).parts)
+        if path.name != "404.md"
+        and not {"includes", "superpowers"}.intersection(path.relative_to(docs).parts)
     }
     errors.extend(
         f"authored page is not reachable from docs.toml nav: {page}"
@@ -227,14 +251,20 @@ def validate(root: Path) -> list[str]:
             except ValueError:
                 errors.append(f"{source.relative_to(root)}: link escapes repository: {target}")
                 continue
-            if source.resolve().is_relative_to(docs_resolved) and not destination.is_relative_to(docs_resolved):
-                errors.append(f"{source.relative_to(root)}: link escapes published docs directory: {target}; use an external repository URL")
+            if source.resolve().is_relative_to(docs_resolved) and not destination.is_relative_to(
+                docs_resolved
+            ):
+                errors.append(
+                    f"{source.relative_to(root)}: link escapes published docs directory: {target}; use an external repository URL"
+                )
                 continue
             if not destination.exists():
                 errors.append(f"{source.relative_to(root)}: broken relative link: {target}")
             elif parsed.fragment and destination.suffix.lower() == ".md" and destination.is_file():
                 if destination not in anchor_cache:
-                    anchor_cache[destination] = markdown_anchors(destination.read_text(encoding="utf-8"))
+                    anchor_cache[destination] = markdown_anchors(
+                        destination.read_text(encoding="utf-8")
+                    )
                 if unquote(parsed.fragment) not in anchor_cache[destination]:
                     errors.append(f"{source.relative_to(root)}: missing Markdown anchor: {target}")
     return errors
@@ -242,8 +272,12 @@ def validate(root: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent,
-                        help="repository root (default: this script's repository)")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent,
+        help="repository root (default: this script's repository)",
+    )
     args = parser.parse_args()
     if sys.version_info < MIN_PYTHON:
         print("docs-check: ERROR: Python 3.11 or newer is required", file=sys.stderr)
@@ -253,7 +287,9 @@ def main() -> int:
         for error in errors:
             print(f"docs-check: ERROR: {error}", file=sys.stderr)
         return 1
-    print("docs-check: OK — navigation, maintained Markdown links/anchors, assets, and docs/404.md validated")
+    print(
+        "docs-check: OK — navigation, maintained Markdown links/anchors, assets, and docs/404.md validated"
+    )
     return 0
 
 

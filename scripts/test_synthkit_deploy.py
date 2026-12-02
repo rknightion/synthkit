@@ -88,7 +88,7 @@ class DeployCLITest(unittest.TestCase):
         reference = f"{IMAGE}@{DIGEST}"
         selectors = deploy.selector_values_bytes(
             (
-                f"SYNTHKIT_IMAGE_REF=\"{reference}\" # standing pin\n"
+                f'SYNTHKIT_IMAGE_REF="{reference}" # standing pin\n'
                 "SYNTHKIT_IMAGE_TAG=release#candidate # legacy comment\n"
             ).encode()
         )
@@ -121,7 +121,10 @@ class DeployCLITest(unittest.TestCase):
                 f"{IMAGE}@{DIGEST}",
             )
 
-            self.assertEqual(env_file.read_text(encoding="utf-8"), f"export SYNTHKIT_IMAGE_REF={IMAGE}@{DIGEST}\n")
+            self.assertEqual(
+                env_file.read_text(encoding="utf-8"),
+                f"export SYNTHKIT_IMAGE_REF={IMAGE}@{DIGEST}\n",
+            )
 
     def test_set_image_replaces_only_the_preferred_selector(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -150,7 +153,9 @@ class DeployCLITest(unittest.TestCase):
             after = env_file.read_text(encoding="utf-8")
             self.assertEqual(
                 after,
-                before.replace(f"SYNTHKIT_IMAGE_REF={IMAGE}:1.2.0", f"SYNTHKIT_IMAGE_REF={IMAGE}@{DIGEST}"),
+                before.replace(
+                    f"SYNTHKIT_IMAGE_REF={IMAGE}:1.2.0", f"SYNTHKIT_IMAGE_REF={IMAGE}@{DIGEST}"
+                ),
             )
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertNotIn("deployment-secret-value", result.stdout + result.stderr)
@@ -225,8 +230,9 @@ class DeployCLITest(unittest.TestCase):
 
     def test_atomic_exchange_reports_a_missing_platform_symbol_as_unsupported(self) -> None:
         deploy = load_deploy_module()
-        with mock.patch.object(deploy.sys, "platform", "linux"), mock.patch.object(
-            deploy.ctypes, "CDLL", return_value=object()
+        with (
+            mock.patch.object(deploy.sys, "platform", "linux"),
+            mock.patch.object(deploy.ctypes, "CDLL", return_value=object()),
         ):
             with self.assertRaisesRegex(deploy.DeployError, "atomic_exchange_unsupported"):
                 deploy.atomic_exchange(Path("candidate"), Path("selected"))
@@ -338,7 +344,9 @@ class DeployCLITest(unittest.TestCase):
             self.assertEqual(env_file.read_text(encoding="utf-8"), before)
             self.assertIn("mutable_reference_requires_acknowledgement", result.stderr)
 
-    def test_snapshot_state_requires_a_stopped_container_and_writes_private_integrity_record(self) -> None:
+    def test_snapshot_state_requires_a_stopped_container_and_writes_private_integrity_record(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             checkout = root / "checkout"
@@ -381,9 +389,13 @@ class DeployCLITest(unittest.TestCase):
             self.assertEqual((snapshot / "data" / "runtime").stat().st_mode & 0o777, 0o700)
             manifest_path = snapshot / "manifest.json"
             self.assertEqual(manifest_path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual((snapshot / "data" / "runtime" / "control.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                (snapshot / "data" / "runtime" / "control.json").stat().st_mode & 0o777, 0o600
+            )
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            entry = next(item for item in manifest["entries"] if item["path"] == "runtime/control.json")
+            entry = next(
+                item for item in manifest["entries"] if item["path"] == "runtime/control.json"
+            )
             self.assertEqual(entry["sha256"], hashlib.sha256(secret).hexdigest())
             self.assertEqual(entry["mode"], "0600")
             self.assertNotIn(secret.decode(), result.stdout + result.stderr)
@@ -581,7 +593,9 @@ class DeployCLITest(unittest.TestCase):
 
     def test_restore_metadata_reports_when_elevated_privileges_are_required(self) -> None:
         deploy = load_deploy_module()
-        with mock.patch.object(deploy.os, "fchown", side_effect=PermissionError(deploy.errno.EPERM, "denied")):
+        with mock.patch.object(
+            deploy.os, "fchown", side_effect=PermissionError(deploy.errno.EPERM, "denied")
+        ):
             with self.assertRaisesRegex(deploy.DeployError, "restore_requires_elevated_privileges"):
                 deploy.restore_metadata(1, 65532, 65532, 0o600)
 
@@ -638,9 +652,7 @@ class DeployCLITest(unittest.TestCase):
             oci_version = "v" + version
             reference = f"{IMAGE}@{index}"
             docker.write_text(
-                PYTHON_SHEBANG
-                +
-                "import json, os, sys\n"
+                PYTHON_SHEBANG + "import json, os, sys\n"
                 f"index={index!r}; manifest={manifest!r}; config={config!r}; revision={revision!r}; version={version!r}; oci_version={oci_version!r}\n"
                 "args=sys.argv[1:]\n"
                 "log=os.environ.get('VERIFY_ORDER_LOG')\n"
@@ -659,7 +671,9 @@ class DeployCLITest(unittest.TestCase):
                 encoding="utf-8",
             )
             docker.chmod(0o700)
-            gh.write_text("#!/bin/sh\nprintf 'gh %s\\n' \"$*\" >> \"$VERIFY_ORDER_LOG\"\n", encoding="utf-8")
+            gh.write_text(
+                '#!/bin/sh\nprintf \'gh %s\\n\' "$*" >> "$VERIFY_ORDER_LOG"\n', encoding="utf-8"
+            )
             gh.chmod(0o700)
             order_log = root / "verify-order.log"
             environment = dict(os.environ)
@@ -704,10 +718,16 @@ class DeployCLITest(unittest.TestCase):
             events = order_log.read_text(encoding="utf-8").splitlines()
             platform_reference = f"{IMAGE}@{manifest}"
             candidate_probe = next(
-                index for index, event in enumerate(events) if platform_reference in event and " -version" in event
+                index
+                for index, event in enumerate(events)
+                if platform_reference in event and " -version" in event
             )
             signature = next(index for index, event in enumerate(events) if COSIGN_IMAGE in event)
-            provenance = next(index for index, event in enumerate(events) if event.startswith("gh attestation verify"))
+            provenance = next(
+                index
+                for index, event in enumerate(events)
+                if event.startswith("gh attestation verify")
+            )
             signature_event = events[signature]
             provenance_event = events[provenance]
             self.assertLess(signature, candidate_probe)
@@ -722,8 +742,12 @@ class DeployCLITest(unittest.TestCase):
                 "--certificate-oidc-issuer https://token.actions.githubusercontent.com",
                 signature_event,
             )
-            self.assertNotIn("f31690684f4292d1fe8e528618f7c8306fe27d9a", signature_event + provenance_event)
-            self.assertIn("--cert-oidc-issuer https://token.actions.githubusercontent.com", provenance_event)
+            self.assertNotIn(
+                "f31690684f4292d1fe8e528618f7c8306fe27d9a", signature_event + provenance_event
+            )
+            self.assertIn(
+                "--cert-oidc-issuer https://token.actions.githubusercontent.com", provenance_event
+            )
             self.assertIn("--repo rknightion/synthkit", provenance_event)
             self.assertIn(
                 "--signer-workflow rknightion/.github/.github/workflows/container-publish.yml",
@@ -733,7 +757,10 @@ class DeployCLITest(unittest.TestCase):
             self.assertIn(f"--source-digest {revision}", provenance_event)
             self.assertIn("--source-ref refs/heads/main", provenance_event)
             self.assertNotIn(f" {reference} -version", events[candidate_probe])
-            self.assertIn("--network none --read-only --cap-drop ALL --security-opt no-new-privileges", events[candidate_probe])
+            self.assertIn(
+                "--network none --read-only --cap-drop ALL --security-opt no-new-privileges",
+                events[candidate_probe],
+            )
 
     def test_publish_verification_uses_the_release_label_contract(self) -> None:
         # Execute the maintained workflow shell and the real verification CLI.
@@ -763,10 +790,17 @@ class DeployCLITest(unittest.TestCase):
                 manifest = "sha256:" + "c" * 64
                 (published / manifest.removeprefix("sha256:")).touch()
                 (published / ("e" * 64)).touch()
-                index_raw = json.dumps({
-                    "mediaType": "application/vnd.oci.image.index.v1+json",
-                    "manifests": [{"digest": manifest, "platform": {"os": "linux", "architecture": "amd64"}}],
-                })
+                index_raw = json.dumps(
+                    {
+                        "mediaType": "application/vnd.oci.image.index.v1+json",
+                        "manifests": [
+                            {
+                                "digest": manifest,
+                                "platform": {"os": "linux", "architecture": "amd64"},
+                            }
+                        ],
+                    }
+                )
                 index = "sha256:" + hashlib.sha256(index_raw.encode()).hexdigest()
                 fixture = {
                     "index": index,
@@ -782,8 +816,7 @@ class DeployCLITest(unittest.TestCase):
                 fixture_file.write_text(json.dumps(fixture), encoding="utf-8")
                 docker = tools / "docker"
                 docker.write_text(
-                    PYTHON_SHEBANG
-                    + "import json, os, sys\n"
+                    PYTHON_SHEBANG + "import json, os, sys\n"
                     "from pathlib import Path\n"
                     "f=json.loads(Path(os.environ['PUBLISH_FIXTURE']).read_text())\n"
                     "args=sys.argv[1:]\n"
@@ -802,8 +835,7 @@ class DeployCLITest(unittest.TestCase):
                 )
                 gh = tools / "gh"
                 gh.write_text(
-                    PYTHON_SHEBANG
-                    + "import json, os, sys\n"
+                    PYTHON_SHEBANG + "import json, os, sys\n"
                     "from pathlib import Path\n"
                     "f=json.loads(Path(os.environ['PUBLISH_FIXTURE']).read_text())\n"
                     "args=sys.argv[1:]\n"
@@ -831,11 +863,18 @@ class DeployCLITest(unittest.TestCase):
                 )
                 result = subprocess.run(
                     ["bash", "-e", "-c", shell],
-                    cwd=root, env=environment, capture_output=True, text=True, timeout=10,
+                    cwd=root,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 report_raw = (root / "verification.json").read_text(encoding="utf-8")
-                self.assertTrue(report_raw.strip(), "workflow succeeded without a verification report: " + result.stderr)
+                self.assertTrue(
+                    report_raw.strip(),
+                    "workflow succeeded without a verification report: " + result.stderr,
+                )
                 report = json.loads(report_raw)
                 self.assertEqual(report["oci_version"], label)
                 self.assertEqual(report["version"], tag.removeprefix("v"))
@@ -853,10 +892,16 @@ class DeployCLITest(unittest.TestCase):
                     ("version", "9.9.9", "binary_identity_mismatch"),
                 ):
                     with self.subTest(tag=tag, mismatch=field):
-                        fixture_file.write_text(json.dumps(fixture | {field: value}), encoding="utf-8")
+                        fixture_file.write_text(
+                            json.dumps(fixture | {field: value}), encoding="utf-8"
+                        )
                         result = subprocess.run(
                             ["bash", "-e", "-c", shell],
-                            cwd=root, env=environment, capture_output=True, text=True, timeout=10,
+                            cwd=root,
+                            env=environment,
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
                         )
                         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                         self.assertIn(error_code, result.stderr)
@@ -887,19 +932,28 @@ class DeployCLITest(unittest.TestCase):
         cases = (
             (
                 "version label",
-                {"org.opencontainers.image.version": "v9.9.9", "org.opencontainers.image.revision": revision},
+                {
+                    "org.opencontainers.image.version": "v9.9.9",
+                    "org.opencontainers.image.revision": revision,
+                },
                 {"version": version, "revision": revision},
                 "oci_version_mismatch",
             ),
             (
                 "revision label",
-                {"org.opencontainers.image.version": oci_version, "org.opencontainers.image.revision": "e" * 40},
+                {
+                    "org.opencontainers.image.version": oci_version,
+                    "org.opencontainers.image.revision": "e" * 40,
+                },
                 {"version": version, "revision": revision},
                 "oci_revision_mismatch",
             ),
             (
                 "binary identity",
-                {"org.opencontainers.image.version": oci_version, "org.opencontainers.image.revision": revision},
+                {
+                    "org.opencontainers.image.version": oci_version,
+                    "org.opencontainers.image.revision": revision,
+                },
                 {"version": version, "revision": "e" * 40},
                 "binary_identity_mismatch",
             ),
@@ -938,11 +992,11 @@ class DeployCLITest(unittest.TestCase):
             docker = root / "docker"
             docker.write_text(
                 "#!/bin/sh\n"
-                "case \" $* \" in *\" compose version --short \"*) printf '2.24.4\\n'; exit 0 ;; esac\n"
-                "[ -z \"${SYNTHKIT_IMAGE_REF:-}\" ] || exit 2\n"
-                "[ -z \"${SYNTHKIT_IMAGE_TAG:-}\" ] || exit 2\n"
-                "case \" $* \" in\n"
-                f"  *\" --profile sm-provision \"*\" --images \"*) printf '%s\\n%s\\n' {reference!r} {reference!r} ;;\n"
+                'case " $* " in *" compose version --short "*) printf \'2.24.4\\n\'; exit 0 ;; esac\n'
+                '[ -z "${SYNTHKIT_IMAGE_REF:-}" ] || exit 2\n'
+                '[ -z "${SYNTHKIT_IMAGE_TAG:-}" ] || exit 2\n'
+                'case " $* " in\n'
+                f'  *" --profile sm-provision "*" --images "*) printf \'%s\\n%s\\n\' {reference!r} {reference!r} ;;\n'
                 f"  *\" --images \"*) printf '%s\\n' {reference!r} ;;\n"
                 "  *) exit 0 ;;\n"
                 "esac\n",
@@ -971,7 +1025,9 @@ class DeployCLITest(unittest.TestCase):
             self.assertEqual(report["reference"], reference)
             self.assertEqual(report["services"], 2)
 
-    def test_inspect_running_distinguishes_configured_index_platform_config_and_runtime_identity(self) -> None:
+    def test_inspect_running_distinguishes_configured_index_platform_config_and_runtime_identity(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             docker = root / "docker"
@@ -984,9 +1040,7 @@ class DeployCLITest(unittest.TestCase):
             version = "1.3.0"
             reference = f"{IMAGE}@{index}"
             docker.write_text(
-                PYTHON_SHEBANG
-                +
-                "import json, sys\nfrom pathlib import Path\n"
+                PYTHON_SHEBANG + "import json, sys\nfrom pathlib import Path\n"
                 f"observed=json.loads(Path({str(observations)!r}).read_text())\n"
                 f"index={index!r}; manifest={manifest!r}; config={config!r}; revision={revision!r}; version={version!r}; reference={reference!r}\n"
                 "args=sys.argv[1:]; joined=' '.join(args)\n"
@@ -1037,8 +1091,17 @@ class DeployCLITest(unittest.TestCase):
                 with self.subTest(aliases=aliases):
                     observations.write_text(json.dumps({"repo_digests": aliases}), encoding="utf-8")
                     result = self.run_cli(
-                        "inspect-running", "--container", "container-id", "--expected-reference", reference,
-                        "--expected-version", version, "--expected-revision", revision, "--docker-bin", str(docker),
+                        "inspect-running",
+                        "--container",
+                        "container-id",
+                        "--expected-reference",
+                        reference,
+                        "--expected-version",
+                        version,
+                        "--expected-revision",
+                        revision,
+                        "--docker-bin",
+                        str(docker),
                     )
                     self.assertEqual(json.loads(result.stdout)["index_digest"], index)
 
@@ -1047,8 +1110,14 @@ class DeployCLITest(unittest.TestCase):
                 ({"repo_digests": []}, "running_repo_digest_invalid"),
                 ({"repo_digests": {reference: True}}, "running_repo_digest_invalid"),
                 ({"repo_digests": [f"{IMAGE}@{manifest}"]}, "running_index_mismatch"),
-                ({"repo_digests": [f"{IMAGE}@{manifest}", f"{IMAGE}@{wrong_digest}"]}, "running_index_mismatch"),
-                ({"repo_digests": ["ghcr.io/example/other@" + index, f"{IMAGE}@{manifest}"]}, "running_index_mismatch"),
+                (
+                    {"repo_digests": [f"{IMAGE}@{manifest}", f"{IMAGE}@{wrong_digest}"]},
+                    "running_index_mismatch",
+                ),
+                (
+                    {"repo_digests": ["ghcr.io/example/other@" + index, f"{IMAGE}@{manifest}"]},
+                    "running_index_mismatch",
+                ),
                 ({"configured_ref": f"{IMAGE}@{wrong_digest}"}, "configured_reference_mismatch"),
                 ({"running_id": wrong_digest}, "running_config_mismatch"),
                 ({"registry_config": wrong_digest}, "running_config_mismatch"),
@@ -1059,14 +1128,25 @@ class DeployCLITest(unittest.TestCase):
                 with self.subTest(observed=observed):
                     observations.write_text(json.dumps(observed), encoding="utf-8")
                     result = self.run_cli(
-                        "inspect-running", "--container", "container-id", "--expected-reference", reference,
-                        "--expected-version", version, "--expected-revision", revision, "--docker-bin", str(docker),
+                        "inspect-running",
+                        "--container",
+                        "container-id",
+                        "--expected-reference",
+                        reference,
+                        "--expected-version",
+                        version,
+                        "--expected-revision",
+                        revision,
+                        "--docker-bin",
+                        str(docker),
                         check=False,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(json.loads(result.stderr)["code"], error)
 
-    def test_inspect_running_accepts_containerd_index_id_with_selected_platform_descriptor(self) -> None:
+    def test_inspect_running_accepts_containerd_index_id_with_selected_platform_descriptor(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             docker = root / "docker"
@@ -1079,9 +1159,7 @@ class DeployCLITest(unittest.TestCase):
             version = "1.3.0"
             reference = f"{IMAGE}@{index}"
             docker.write_text(
-                PYTHON_SHEBANG
-                +
-                "import json, sys\nfrom pathlib import Path\n"
+                PYTHON_SHEBANG + "import json, sys\nfrom pathlib import Path\n"
                 f"observed=json.loads(Path({str(observations)!r}).read_text())\n"
                 f"index={index!r}; manifest={manifest!r}; config={config!r}; revision={revision!r}; version={version!r}; reference={reference!r}\n"
                 "args=sys.argv[1:]\n"
@@ -1134,8 +1212,17 @@ class DeployCLITest(unittest.TestCase):
                 with self.subTest(observed=observed):
                     observations.write_text(json.dumps(observed), encoding="utf-8")
                     result = self.run_cli(
-                        "inspect-running", "--container", "container-id", "--expected-reference", reference,
-                        "--expected-version", version, "--expected-revision", revision, "--docker-bin", str(docker),
+                        "inspect-running",
+                        "--container",
+                        "container-id",
+                        "--expected-reference",
+                        reference,
+                        "--expected-version",
+                        version,
+                        "--expected-revision",
+                        revision,
+                        "--docker-bin",
+                        str(docker),
                         check=False,
                     )
                     self.assertNotEqual(result.returncode, 0)
@@ -1148,9 +1235,7 @@ class DeployCLITest(unittest.TestCase):
             registry_marker = root / "registry-requested"
             reference = f"{IMAGE}@{DIGEST}"
             docker.write_text(
-                PYTHON_SHEBANG
-                +
-                "import pathlib, sys\n"
+                PYTHON_SHEBANG + "import pathlib, sys\n"
                 f"reference={reference!r}; marker=pathlib.Path({str(registry_marker)!r})\n"
                 "args=sys.argv[1:]\n"
                 "if args[:2] == ['inspect','--format']:\n"

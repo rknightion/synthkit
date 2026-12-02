@@ -17,8 +17,12 @@ DEPLOYMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 SELECTOR = re.compile(
     r'(?<![A-Za-z0-9_:])([A-Za-z_:][A-Za-z0-9_:]*+)\{((?:[^"{}]|"(?:\\.|[^"\\])*+")*+)\}'
 )
-SIGNALS = {"prometheus": "metrics", "loki": "logs", "tempo": "traces",
-           "grafana-pyroscope-datasource": "profiles"}
+SIGNALS = {
+    "prometheus": "metrics",
+    "loki": "logs",
+    "tempo": "traces",
+    "grafana-pyroscope-datasource": "profiles",
+}
 LANGUAGES = {"metrics": "PromQL", "logs": "LogQL", "traces": "TraceQL", "profiles": "Pyroscope"}
 
 
@@ -62,7 +66,9 @@ def scope_query(kind, model, deployment):
     if kind == "tempo":
         if model["query"] != '{ resource.service.name="synthkit" }':
             raise ValueError("unsupported operational trace selector")
-        model["query"] = '{ resource.service.name="synthkit" && resource.service.namespace=' + value + " }"
+        model["query"] = (
+            '{ resource.service.name="synthkit" && resource.service.namespace=' + value + " }"
+        )
         return model["query"]
     if kind == "grafana-pyroscope-datasource":
         if model["labelSelector"] != '{service_name="synthkit"}':
@@ -103,19 +109,43 @@ def export(args):
         "the matching service.namespace resource attribute; profiles require the matching env tag. "
         "The process picker applies to metrics. See queries.json for coverage and omissions."
     )
-    inventory = {"dashboard": result["metadata"]["name"], "deployment": args.deployment,
-                 "resource_attribute": "service.namespace", "queries": [], "omissions": []}
-    bindings = {"metrics": args.metrics_datasource, "logs": args.logs_datasource,
-                "traces": args.traces_datasource, "profiles": args.profiles_datasource}
-    scopes = {"metrics": {"dimension": "job", "value": args.deployment + "/synthkit", "process_variable": "instance"},
-              "logs": {"dimension": "service_namespace", "value": args.deployment},
-              "traces": {"dimension": "resource.service.namespace", "value": args.deployment},
-              "profiles": {"dimension": "env", "value": args.deployment}}
+    inventory = {
+        "dashboard": result["metadata"]["name"],
+        "deployment": args.deployment,
+        "resource_attribute": "service.namespace",
+        "queries": [],
+        "omissions": [],
+    }
+    bindings = {
+        "metrics": args.metrics_datasource,
+        "logs": args.logs_datasource,
+        "traces": args.traces_datasource,
+        "profiles": args.profiles_datasource,
+    }
+    scopes = {
+        "metrics": {
+            "dimension": "job",
+            "value": args.deployment + "/synthkit",
+            "process_variable": "instance",
+        },
+        "logs": {"dimension": "service_namespace", "value": args.deployment},
+        "traces": {"dimension": "resource.service.namespace", "value": args.deployment},
+        "profiles": {"dimension": "env", "value": args.deployment},
+    }
 
     def record(owner_kind, owner, ref_id, signal, expression):
-        inventory["queries"].append({"owner_kind": owner_kind, "owner": owner, "ref_id": ref_id,
-            "signal": signal, "language": LANGUAGES[signal], "datasource": bindings[signal],
-            "scope": scopes[signal], "expression": expression})
+        inventory["queries"].append(
+            {
+                "owner_kind": owner_kind,
+                "owner": owner,
+                "ref_id": ref_id,
+                "signal": signal,
+                "language": LANGUAGES[signal],
+                "datasource": bindings[signal],
+                "scope": scopes[signal],
+                "expression": expression,
+            }
+        )
 
     removed = set()
     for key, panel in result["spec"]["elements"].items():
@@ -127,7 +157,10 @@ def export(args):
             signal = SIGNALS[kind]
             model = query["spec"]["query"]["spec"]
             if kind == "prometheus" and "traces_spanmetrics_" in model["expr"]:
-                signal, reason = "spanmetrics", "backend-derived spanmetrics have no guaranteed deployment dimension"
+                signal, reason = (
+                    "spanmetrics",
+                    "backend-derived spanmetrics have no guaranteed deployment dimension",
+                )
                 break
             if signal not in args.signals:
                 reason = "signal not selected for this export"
@@ -150,7 +183,9 @@ def export(args):
         spec = variable["spec"]
         query = spec["query"]["spec"]["query"]
         # Bare metric selectors in label_values need the same job constraint as panel queries.
-        query = re.sub(r"label_values\(([A-Za-z_:][A-Za-z0-9_:]*),", r'label_values(\1{job="synthkit"},', query)
+        query = re.sub(
+            r"label_values\(([A-Za-z_:][A-Za-z0-9_:]*),", r'label_values(\1{job="synthkit"},', query
+        )
         query = scope_metrics(query, args.deployment)
         spec["definition"] = spec["query"]["spec"]["query"] = query
         spec["datasource"]["uid"] = args.metrics_datasource
@@ -163,39 +198,75 @@ def export(args):
         "default projection does not establish deployment identity. Query filtering is not "
         "datasource authorization. Consult the export's `queries.json` for all queries and omissions."
     )
-    folder = {"apiVersion": "folder.grafana.app/v1", "kind": "Folder",
-              "metadata": {"name": folder_uid}, "spec": {
-                  "title": (args.folder_title or "synthkit - Self-Monitoring") + f" ({args.namespace})"}}
+    folder = {
+        "apiVersion": "folder.grafana.app/v1",
+        "kind": "Folder",
+        "metadata": {"name": folder_uid},
+        "spec": {
+            "title": (args.folder_title or "synthkit - Self-Monitoring") + f" ({args.namespace})"
+        },
+    }
     return {"folder.json": folder, "dashboard.json": result, "queries.json": inventory}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--namespace", required=True, help="resource identity namespace, independent of telemetry scope")
-    parser.add_argument("--deployment", required=True, help="exact service.namespace value of this deployment")
-    parser.add_argument("--out", required=True, type=Path, help="new directory for offline resources and query inventory")
-    parser.add_argument("--folder", help="base folder UID, always namespaced; defaults to synthkit-selfmon")
-    parser.add_argument("--folder-title", help="base folder title, always suffixed by the namespace")
+    parser.add_argument(
+        "--namespace",
+        required=True,
+        help="resource identity namespace, independent of telemetry scope",
+    )
+    parser.add_argument(
+        "--deployment", required=True, help="exact service.namespace value of this deployment"
+    )
+    parser.add_argument(
+        "--out",
+        required=True,
+        type=Path,
+        help="new directory for offline resources and query inventory",
+    )
+    parser.add_argument(
+        "--folder", help="base folder UID, always namespaced; defaults to synthkit-selfmon"
+    )
+    parser.add_argument(
+        "--folder-title", help="base folder title, always suffixed by the namespace"
+    )
     parser.add_argument("--metrics-datasource", default="grafanacloud-prom")
     parser.add_argument("--logs-datasource", default="grafanacloud-logs")
     parser.add_argument("--traces-datasource", default="grafanacloud-traces")
     parser.add_argument("--profiles-datasource", default="grafanacloud-profiles")
-    parser.add_argument("--signals", default="metrics,logs,traces,profiles", help="comma-separated enabled signals; metrics is required")
+    parser.add_argument(
+        "--signals",
+        default="metrics,logs,traces,profiles",
+        help="comma-separated enabled signals; metrics is required",
+    )
     args = parser.parse_args()
     try:
         if not UID.fullmatch(args.namespace):
             raise ValueError("namespace must be 1..40 letters, digits, underscores or hyphens")
         if not DEPLOYMENT.fullmatch(args.deployment):
-            raise ValueError("deployment must be 1..128 letters, digits, dots, underscores or hyphens, starting with a letter or digit")
-        for name in ("folder", "metrics_datasource", "logs_datasource", "traces_datasource", "profiles_datasource"):
+            raise ValueError(
+                "deployment must be 1..128 letters, digits, dots, underscores or hyphens, starting with a letter or digit"
+            )
+        for name in (
+            "folder",
+            "metrics_datasource",
+            "logs_datasource",
+            "traces_datasource",
+            "profiles_datasource",
+        ):
             value = getattr(args, name)
             if value is not None and not UID.fullmatch(value):
-                raise ValueError(f"{name} must be a UID of 1..40 letters, digits, underscores or hyphens")
+                raise ValueError(
+                    f"{name} must be a UID of 1..40 letters, digits, underscores or hyphens"
+                )
         if args.folder_title is not None and not args.folder_title.strip():
             raise ValueError("folder title must not be blank")
         args.signals = set(args.signals.split(","))
         if "metrics" not in args.signals or args.signals - set(SIGNALS.values()):
-            raise ValueError("signals must include metrics and use only metrics,logs,traces,profiles; spanmetrics scope is unsupported")
+            raise ValueError(
+                "signals must include metrics and use only metrics,logs,traces,profiles; spanmetrics scope is unsupported"
+            )
         resources = export(args)
         # Finish all scope and binding validation before publishing any output.
         args.out.mkdir(parents=True, exist_ok=False)
@@ -204,8 +275,15 @@ def main():
     except (ValueError, OSError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2
-    print(json.dumps({"output": str(args.out), "dashboard": resources["dashboard.json"]["metadata"]["name"],
-                      "omissions": resources["queries.json"]["omissions"]}))
+    print(
+        json.dumps(
+            {
+                "output": str(args.out),
+                "dashboard": resources["dashboard.json"]["metadata"]["name"],
+                "omissions": resources["queries.json"]["omissions"],
+            }
+        )
+    )
     return 0
 
 

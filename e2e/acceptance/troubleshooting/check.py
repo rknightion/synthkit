@@ -63,18 +63,26 @@ def load_matrix() -> tuple[dict[str, object], str]:
     return matrix, docs
 
 
-def validate_contract(matrix: dict[str, object], docs: str) -> tuple[list[dict[str, object]], list[str]]:
+def validate_contract(
+    matrix: dict[str, object], docs: str
+) -> tuple[list[dict[str, object]], list[str]]:
     rows_obj = matrix["rows"]
     assert isinstance(rows_obj, list)
     rows: list[dict[str, object]] = []
     for index, row_obj in enumerate(rows_obj, start=1):
         if not isinstance(row_obj, dict):
             raise MatrixError(f"matrix row {index} is not an object")
-        missing = [field for field in REQUIRED_ROW_FIELDS if not isinstance(row_obj.get(field), str) or not row_obj[field].strip()]
+        missing = [
+            field
+            for field in REQUIRED_ROW_FIELDS
+            if not isinstance(row_obj.get(field), str) or not row_obj[field].strip()
+        ]
         if missing:
             raise MatrixError(f"matrix row {index} is missing fields: {', '.join(missing)}")
         if row_obj["proof_boundary"] not in {"local-startup-only", "live-delivery-required"}:
-            raise MatrixError(f"{row_obj['id']}: proof_boundary must state local startup or live delivery")
+            raise MatrixError(
+                f"{row_obj['id']}: proof_boundary must state local startup or live delivery"
+            )
         rows.append(row_obj)
 
     ids = [str(row["id"]) for row in rows]
@@ -92,13 +100,21 @@ def validate_contract(matrix: dict[str, object], docs: str) -> tuple[list[dict[s
     for row in rows:
         marker = f"<!-- troubleshooting-symptom: {row['id']} -->"
         marker_offset = docs.find(marker)
-        after_marker = docs[marker_offset + len(marker):]
-        heading = after_marker.splitlines()[1] if after_marker.startswith("\n") else after_marker.splitlines()[0]
+        after_marker = docs[marker_offset + len(marker) :]
+        heading = (
+            after_marker.splitlines()[1]
+            if after_marker.startswith("\n")
+            else after_marker.splitlines()[0]
+        )
         if heading.strip() != row["source_heading"]:
             raise MatrixError(f"{row['id']}: source heading does not match the marked heading")
-        table_id_count = len(re.findall(rf"^\|\s*{re.escape(str(row['id']))}\s*\|", docs, re.MULTILINE))
+        table_id_count = len(
+            re.findall(rf"^\|\s*{re.escape(str(row['id']))}\s*\|", docs, re.MULTILINE)
+        )
         if table_id_count != 1:
-            raise MatrixError(f"{row['id']}: expected exactly one documentation matrix row, found {table_id_count}")
+            raise MatrixError(
+                f"{row['id']}: expected exactly one documentation matrix row, found {table_id_count}"
+            )
 
     external = matrix.get("external_dispositions")
     if not isinstance(external, list) or not external:
@@ -106,9 +122,15 @@ def validate_contract(matrix: dict[str, object], docs: str) -> tuple[list[dict[s
     for index, item in enumerate(external, start=1):
         if not isinstance(item, dict):
             raise MatrixError(f"external disposition {index} is not an object")
-        missing = [field for field in REQUIRED_EXTERNAL_FIELDS if not isinstance(item.get(field), str) or not item[field].strip()]
+        missing = [
+            field
+            for field in REQUIRED_EXTERNAL_FIELDS
+            if not isinstance(item.get(field), str) or not item[field].strip()
+        ]
         if missing:
-            raise MatrixError(f"external disposition {index} is missing fields: {', '.join(missing)}")
+            raise MatrixError(
+                f"external disposition {index} is missing fields: {', '.join(missing)}"
+            )
         if not str(item["disposition"]).startswith("blocked-external-"):
             raise MatrixError(f"external disposition {item['lane']} is not explicitly blocked")
         if "skip" in str(item["disposition"]).casefold():
@@ -123,7 +145,9 @@ class CleanRunner:
         inherited_path = os.environ.get("PATH", "/usr/bin:/bin")
         # Reuse the selected toolchain, including an already-downloaded Go patch.
         # GOTOOLCHAIN=local below still prevents toolchain downloads inside fixtures.
-        selected_goroot = subprocess.check_output(["go", "env", "GOROOT"], text=True, cwd=ROOT).strip()
+        selected_goroot = subprocess.check_output(
+            ["go", "env", "GOROOT"], text=True, cwd=ROOT
+        ).strip()
         inherited_path = str(Path(selected_goroot) / "bin") + os.pathsep + inherited_path
         clean_home = temp_root / "home"
         clean_gopath = temp_root / "go"
@@ -176,10 +200,14 @@ class CleanRunner:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise MatrixError(f"command failed to execute: {args[0]}: {exc}") from exc
         if result.returncode != expected_returncode:
-            raise MatrixError(f"command returned {result.returncode}, expected {expected_returncode}: {' '.join(args)}")
+            raise MatrixError(
+                f"command returned {result.returncode}, expected {expected_returncode}: {' '.join(args)}"
+            )
         for needle in contains:
             if needle not in result.stdout:
-                raise MatrixError(f"command output omitted expected diagnostic {needle!r}: {' '.join(args)}")
+                raise MatrixError(
+                    f"command output omitted expected diagnostic {needle!r}: {' '.join(args)}"
+                )
 
 
 def env_file(path: Path, values: dict[str, str]) -> None:
@@ -200,7 +228,15 @@ def base_env(temp_root: Path, *, dry_run: str, names: str = "otlp-native") -> di
 
 def check_dry_run(runner: CleanRunner, temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./cmd/synthkit", "-run", "^TestOrdinaryDryRunRemainsCredentialFreeAndOffline$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./cmd/synthkit",
+            "-run",
+            "^TestOrdinaryDryRunRemainsCredentialFreeAndOffline$",
+            "-count=1",
+        ]
     )
     values = base_env(temp_root, dry_run="true")
     env_path = temp_root / "dry-run.env"
@@ -244,35 +280,77 @@ def check_credentials(runner: CleanRunner, temp_root: Path) -> None:
         if parsed.scheme != "https" or parsed.path != expected_path or not parsed.hostname:
             raise MatrixError(f"TS-02: {key} has the wrong endpoint shape")
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/config", "-run", "^TestValidateLiveRejectsInvalidMandatory", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/config",
+            "-run",
+            "^TestValidateLiveRejectsInvalidMandatory",
+            "-count=1",
+        ]
     )
 
 
 def check_inline_comment(runner: CleanRunner, _temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/config", "-run", "^TestParseEnvFileStripsInlineComments$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/config",
+            "-run",
+            "^TestParseEnvFileStripsInlineComments$",
+            "-count=1",
+        ]
     )
 
 
 def check_independent_sinks(runner: CleanRunner, _temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/pushstatus", "-run", "^TestDeliverySnapshotFoldsFailureRecoveryAndStaleness$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/pushstatus",
+            "-run",
+            "^TestDeliverySnapshotFoldsFailureRecoveryAndStaleness$",
+            "-count=1",
+        ]
     )
     status = {
         "sinks": [
-            {"sink": "promrw", "failures": 1, "last_error_code": "authentication", "last_success_ms": 200},
+            {
+                "sink": "promrw",
+                "failures": 1,
+                "last_error_code": "authentication",
+                "last_success_ms": 200,
+            },
             {"sink": "otlp", "failures": 0, "last_error_code": "", "last_success_ms": 300},
             {"sink": "loki", "failures": 0, "last_error_code": "", "last_success_ms": 300},
         ]
     }
     by_sink = {item["sink"]: item for item in status["sinks"]}
-    if by_sink["promrw"]["last_error_code"] != "authentication" or by_sink["otlp"]["last_success_ms"] <= 0:
-        raise MatrixError("TS-04: independent sink status fixture does not preserve per-sink outcomes")
+    if (
+        by_sink["promrw"]["last_error_code"] != "authentication"
+        or by_sink["otlp"]["last_success_ms"] <= 0
+    ):
+        raise MatrixError(
+            "TS-04: independent sink status fixture does not preserve per-sink outcomes"
+        )
 
 
 def check_series_cap(runner: CleanRunner, temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/sink/promrw", "-run", "^TestSeriesCap(TruncatesBatch|ZeroMeansUnlimited)$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/sink/promrw",
+            "-run",
+            "^TestSeriesCap(TruncatesBatch|ZeroMeansUnlimited)$",
+            "-count=1",
+        ]
     )
     values = base_env(temp_root, dry_run="true")
     values["SERIES_CAP"] = "2"
@@ -286,22 +364,54 @@ def check_series_cap(runner: CleanRunner, temp_root: Path) -> None:
 
 def check_high_cardinality(runner: CleanRunner, _temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/sink/loki", "-run", "^TestHighCardAssertion", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/sink/loki",
+            "-run",
+            "^TestHighCardAssertion",
+            "-count=1",
+        ]
     )
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/telemetryspec", "-run", "^TestCapabilityMatrix_", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/telemetryspec",
+            "-run",
+            "^TestCapabilityMatrix_",
+            "-count=1",
+        ]
     )
 
 
 def check_control_exposure(runner: CleanRunner, _temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./cmd/synthkit", "-run", "^TestValidateControlExposure$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./cmd/synthkit",
+            "-run",
+            "^TestValidateControlExposure$",
+            "-count=1",
+        ]
     )
 
 
 def check_state_persistence(runner: CleanRunner, temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/control", "-run", "^TestProbeWriteAtomicallyProvesSnapshotDirectoryWritable$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/control",
+            "-run",
+            "^TestProbeWriteAtomicallyProvesSnapshotDirectoryWritable$",
+            "-count=1",
+        ]
     )
     state_dir = temp_root / "state"
     state_dir.mkdir()
@@ -319,11 +429,31 @@ def check_state_persistence(runner: CleanRunner, temp_root: Path) -> None:
 
 def check_offline_push(runner: CleanRunner, _temp_root: Path) -> None:
     runner.run(
-        ["go", "test", "-mod=readonly", "./internal/sink/httpretry", "-run", "^(TestRetriesOn503|TestRetriesOnTransportError|TestGivesUpAfterMaxElapsed)$", "-count=1"]
+        [
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/sink/httpretry",
+            "-run",
+            "^(TestRetriesOn503|TestRetriesOnTransportError|TestGivesUpAfterMaxElapsed)$",
+            "-count=1",
+        ]
     )
-    queue = {"depth": 0, "dropped_items": 3, "current_loss": False, "last_loss_ms": 100, "last_recovery_ms": 200}
-    if queue["dropped_items"] <= 0 or queue["current_loss"] or queue["last_recovery_ms"] <= queue["last_loss_ms"]:
-        raise MatrixError("TS-09: queue recovery fixture does not preserve historical loss semantics")
+    queue = {
+        "depth": 0,
+        "dropped_items": 3,
+        "current_loss": False,
+        "last_loss_ms": 100,
+        "last_recovery_ms": 200,
+    }
+    if (
+        queue["dropped_items"] <= 0
+        or queue["current_loss"]
+        or queue["last_recovery_ms"] <= queue["last_loss_ms"]
+    ):
+        raise MatrixError(
+            "TS-09: queue recovery fixture does not preserve historical loss semantics"
+        )
 
 
 def check_offline_dump(runner: CleanRunner, temp_root: Path) -> None:
@@ -360,7 +490,10 @@ def main() -> int:
         print("troubleshooting-check: ERROR: Python 3.11 or newer is required", file=sys.stderr)
         return 2
     if shutil.which("go") is None:
-        print("troubleshooting-check: ERROR: Go is required for the local executable rows", file=sys.stderr)
+        print(
+            "troubleshooting-check: ERROR: Go is required for the local executable rows",
+            file=sys.stderr,
+        )
         return 2
     try:
         matrix, docs = load_matrix()
@@ -374,7 +507,9 @@ def main() -> int:
                 if check is None:
                     raise MatrixError(f"{row['id']}: no executable handler for {check_name}")
                 check(runner, temp_root)
-                print(f"PASS {row['id']}: local precondition, remedy, and post-remedy assertion executed")
+                print(
+                    f"PASS {row['id']}: local precondition, remedy, and post-remedy assertion executed"
+                )
     except MatrixError as exc:
         print(f"troubleshooting-check: ERROR: {exc}", file=sys.stderr)
         return 1
@@ -383,11 +518,15 @@ def main() -> int:
     assert isinstance(external, list)
     for item in external:
         assert isinstance(item, dict)
-        print(f"BLOCKED_EXTERNAL {item['lane']}: prerequisite declared; no external operation executed")
+        print(
+            f"BLOCKED_EXTERNAL {item['lane']}: prerequisite declared; no external operation executed"
+        )
     print(f"source symptom count: {len(marker_ids)}")
     print(f"matrix row count: {len(rows)}")
     print(f"executable row count: {len(rows)}")
-    print("troubleshooting-check: OK — all local rows executed; external prerequisites are explicitly dispositioned")
+    print(
+        "troubleshooting-check: OK — all local rows executed; external prerequisites are explicitly dispositioned"
+    )
     return 0
 
 

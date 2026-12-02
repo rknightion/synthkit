@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate nos-topology-explorer.json (lane topo)."""
+
 import os
 import json
 
@@ -17,14 +18,16 @@ def relabel(expr, dst, src):
 # Edge selector honouring exporter, protocol and vendor (both endpoints) filters.
 E = (
     '(network_topology_edge_info{instance="$exporter",discovery_proto=~"$proto"}'
-    f' and on(instance, src_device) {relabel(DEV, "src_device", "device_id")}'
-    f' and on(instance, dst_device) {relabel(DEV, "dst_device", "device_id")})'
+    f" and on(instance, src_device) {relabel(DEV, 'src_device', 'device_id')}"
+    f" and on(instance, dst_device) {relabel(DEV, 'dst_device', 'device_id')})"
 )
 
 
 def tiers(expr):
-    return (f'label_replace(label_replace({expr}, "src_tier", "$1", "src_device", "{TIER_RE}"),'
-            f' "dst_tier", "$1", "dst_device", "{TIER_RE}")')
+    return (
+        f'label_replace(label_replace({expr}, "src_tier", "$1", "src_device", "{TIER_RE}"),'
+        f' "dst_tier", "$1", "dst_device", "{TIER_RE}")'
+    )
 
 
 DEV_TIER = f'label_replace({DEV}, "tier", "$1", "device_id", "{TIER_RE}")'
@@ -36,12 +39,12 @@ def vend(side):
 
 
 VENDOR_PAIR = (
-    f'count by (pair) (label_join(({E} * on(instance, src_device) group_left(src_vendor) {vend("src")})'
+    f"count by (pair) (label_join(({E} * on(instance, src_device) group_left(src_vendor) {vend('src')})"
     f' * on(instance, dst_device) group_left(dst_vendor) {vend("dst")}, "pair", " -> ", "src_vendor", "dst_vendor"))'
 )
 
 DEGREE = (
-    'count by (instance, device_id) ('
+    "count by (instance, device_id) ("
     f'label_replace(label_replace({E}, "device_id", "$1", "src_device", "(.*)"), "end", "src", "", "")'
     f' or label_replace(label_replace({E}, "device_id", "$1", "dst_device", "(.*)"), "end", "dst", "", ""))'
 )
@@ -49,8 +52,15 @@ INV_LABELS = "instance, device_id, tier, vendor, os_version, site"
 
 
 def q(expr, ref, fmt="table", instant=True, legend=None):
-    t = {"datasource": PROM, "refId": ref, "expr": expr, "format": fmt, "instant": instant,
-         "range": not instant, "editorMode": "code"}
+    t = {
+        "datasource": PROM,
+        "refId": ref,
+        "expr": expr,
+        "format": fmt,
+        "instant": instant,
+        "range": not instant,
+        "editorMode": "code",
+    }
     if legend:
         t["legendFormat"] = legend
     return t
@@ -70,38 +80,83 @@ def add(p, x, y, w, h):
 
 
 # ---------------------------------------------------------------- header
-add({
-    "type": "text", "title": "",
-    "options": {"mode": "markdown", "content": (
-        "### Topology Explorer\n"
-        "The discovered L2/L3 graph of the selected discovery exporter, as reconciled from LLDP, CDP, "
-        "FDB, BGP, OSPF, IS-IS and MPLS-TE walks. Filter by **vendor** (both link ends must match) and "
-        "**discovery protocol**, and switch the graph between a **layered** tier view and a "
-        "**force** layout. Tier is derived from the device name prefix "
-        "(edge-fw, wan-core, spine, leaf, host).\n\n"
-        "Source: `network_topology_device_info`, `network_topology_edge_info`, "
-        "`network_topology_device_uptime_seconds`.")},
-    "transparent": True,
-}, 0, 0, 9, 6)
+add(
+    {
+        "type": "text",
+        "title": "",
+        "options": {
+            "mode": "markdown",
+            "content": (
+                "### Topology Explorer\n"
+                "The discovered L2/L3 graph of the selected discovery exporter, as reconciled from LLDP, CDP, "
+                "FDB, BGP, OSPF, IS-IS and MPLS-TE walks. Filter by **vendor** (both link ends must match) and "
+                "**discovery protocol**, and switch the graph between a **layered** tier view and a "
+                "**force** layout. Tier is derived from the device name prefix "
+                "(edge-fw, wan-core, spine, leaf, host).\n\n"
+                "Source: `network_topology_device_info`, `network_topology_edge_info`, "
+                "`network_topology_device_uptime_seconds`."
+            ),
+        },
+        "transparent": True,
+    },
+    0,
+    0,
+    9,
+    6,
+)
 
 
 def stat(title, expr, color, x, unit="none", decimals=0, desc=""):
-    add({
-        "type": "stat", "title": title, "description": desc,
-        "targets": [q(expr, "A", fmt="time_series")],
-        "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals,
-                                     "color": {"mode": "fixed", "fixedColor": color}},
-                        "overrides": []},
-        "options": {"colorMode": "background_solid", "graphMode": "none", "justifyMode": "center",
-                    "textMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
-                    "orientation": "auto", "wideLayout": True, "showPercentChange": False},
-    }, x, 0, 3, 6)
+    add(
+        {
+            "type": "stat",
+            "title": title,
+            "description": desc,
+            "targets": [q(expr, "A", fmt="time_series")],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": unit,
+                    "decimals": decimals,
+                    "color": {"mode": "fixed", "fixedColor": color},
+                },
+                "overrides": [],
+            },
+            "options": {
+                "colorMode": "background_solid",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "textMode": "value",
+                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+                "orientation": "auto",
+                "wideLayout": True,
+                "showPercentChange": False,
+            },
+        },
+        x,
+        0,
+        3,
+        6,
+    )
 
 
-stat("Devices", f"count({DEV})", "#1F60C4", 9, desc="Discovered devices matching the vendor filter.")
-stat("Links", f"count({E})", "#8F3BB8", 12, desc="Reconciled edges matching the vendor and protocol filters.")
-stat("Links per device", f"2 * count({E}) / count({DEV})", "#37872D", 15, decimals=2,
-     desc="Mean degree: each edge counts at both ends.")
+stat(
+    "Devices", f"count({DEV})", "#1F60C4", 9, desc="Discovered devices matching the vendor filter."
+)
+stat(
+    "Links",
+    f"count({E})",
+    "#8F3BB8",
+    12,
+    desc="Reconciled edges matching the vendor and protocol filters.",
+)
+stat(
+    "Links per device",
+    f"2 * count({E}) / count({DEV})",
+    "#37872D",
+    15,
+    decimals=2,
+    desc="Mean degree: each edge counts at both ends.",
+)
 stat("Discovery protocols", f"count(count by (discovery_proto) ({E}))", "#C4162A", 18)
 stat("Vendors", f"count(count by (vendor) ({DEV}))", "#E0752D", 21)
 
@@ -268,58 +323,137 @@ return {
 };
 """
 
-add({
-    "type": "volkovlabs-echarts-panel",
-    "title": "Discovered topology - $exporter",
-    "description": "All discovered devices and reconciled links. Node colour = vendor, shape = tier, size = link "
-                   "count (degree). Line style = discovery protocol. Hover a node to isolate its neighbours; "
-                   "scroll to zoom, drag to pan. Driven by network_topology_device_info (nodes) and "
-                   "network_topology_edge_info (links).",
-    "targets": [
-        q(DEV, "A"),
-        q(E, "B"),
-    ],
-    "options": {"renderer": "canvas", "map": "none", "themeEditor": {"name": "default", "config": "{}"},
-                "editorMode": "code", "editor": {"format": "auto"}, "getOption": GRAPH_JS.strip()},
-}, 0, 6, 24, 22)
+add(
+    {
+        "type": "volkovlabs-echarts-panel",
+        "title": "Discovered topology - $exporter",
+        "description": "All discovered devices and reconciled links. Node colour = vendor, shape = tier, size = link "
+        "count (degree). Line style = discovery protocol. Hover a node to isolate its neighbours; "
+        "scroll to zoom, drag to pan. Driven by network_topology_device_info (nodes) and "
+        "network_topology_edge_info (links).",
+        "targets": [
+            q(DEV, "A"),
+            q(E, "B"),
+        ],
+        "options": {
+            "renderer": "canvas",
+            "map": "none",
+            "themeEditor": {"name": "default", "config": "{}"},
+            "editorMode": "code",
+            "editor": {"format": "auto"},
+            "getOption": GRAPH_JS.strip(),
+        },
+    },
+    0,
+    6,
+    24,
+    22,
+)
 
 # ---------------------------------------------------------------- Sankey + treemap
-add({
-    "type": "netsage-sankey-panel",
-    "title": "Link flow: source tier -> discovery protocol -> destination tier",
-    "description": "Link counts from network_topology_edge_info grouped by the tier of each end (from the device "
-                   "name prefix) and the protocol that discovered the link. Ribbon width = number of links.",
-    "targets": [q(f"count by (src_tier, discovery_proto, dst_tier) ({tiers(E)})", "A")],
-    "transformations": [{"id": "organize", "options": {
-        "excludeByName": {"Time": True},
-        "indexByName": {"src_tier": 0, "discovery_proto": 1, "dst_tier": 2, "Value": 3},
-        "renameByName": {"src_tier": "Source tier", "discovery_proto": "Protocol", "dst_tier": "Destination tier",
-                         "Value": "Links"}}}],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "thresholds"}}, "overrides": []},
-    "options": {"monochrome": False, "nodeColor": "#9FA7B3", "nodeWidth": 22, "nodePadding": 26,
-                "labelSize": 13, "iteration": 15, "valueField": "Links"},
-}, 0, 28, 14, 13)
+add(
+    {
+        "type": "netsage-sankey-panel",
+        "title": "Link flow: source tier -> discovery protocol -> destination tier",
+        "description": "Link counts from network_topology_edge_info grouped by the tier of each end (from the device "
+        "name prefix) and the protocol that discovered the link. Ribbon width = number of links.",
+        "targets": [q(f"count by (src_tier, discovery_proto, dst_tier) ({tiers(E)})", "A")],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True},
+                    "indexByName": {"src_tier": 0, "discovery_proto": 1, "dst_tier": 2, "Value": 3},
+                    "renameByName": {
+                        "src_tier": "Source tier",
+                        "discovery_proto": "Protocol",
+                        "dst_tier": "Destination tier",
+                        "Value": "Links",
+                    },
+                },
+            }
+        ],
+        "fieldConfig": {
+            "defaults": {"unit": "none", "color": {"mode": "thresholds"}},
+            "overrides": [],
+        },
+        "options": {
+            "monochrome": False,
+            "nodeColor": "#9FA7B3",
+            "nodeWidth": 22,
+            "nodePadding": 26,
+            "labelSize": 13,
+            "iteration": 15,
+            "valueField": "Links",
+        },
+    },
+    0,
+    28,
+    14,
+    13,
+)
 
-add({
-    "type": "marcusolsson-treemap-panel",
-    "title": "Estate composition: site / vendor / OS version (all exporters)",
-    "description": "Every discovered device across all three exporters, nested by site, then vendor, then OS "
-                   "version. Tile area = device count. Driven by count(network_topology_device_info).",
-    "targets": [q('count by (path) (label_join(network_topology_device_info{vendor=~"$vendor"}, "path", "/", '
-                  '"site", "vendor", "os_version"))', "A")],
-    "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": True},
-                                                        "renameByName": {"Value": "Devices"}}}],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "continuous-BlPu"},
-                                 "custom": {"separator": "/"}}, "overrides": []},
-    "options": {"tiling": "treemapSquarify"},
-}, 14, 28, 10, 13)
+add(
+    {
+        "type": "marcusolsson-treemap-panel",
+        "title": "Estate composition: site / vendor / OS version (all exporters)",
+        "description": "Every discovered device across all three exporters, nested by site, then vendor, then OS "
+        "version. Tile area = device count. Driven by count(network_topology_device_info).",
+        "targets": [
+            q(
+                'count by (path) (label_join(network_topology_device_info{vendor=~"$vendor"}, "path", "/", '
+                '"site", "vendor", "os_version"))',
+                "A",
+            )
+        ],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {"excludeByName": {"Time": True}, "renameByName": {"Value": "Devices"}},
+            }
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "color": {"mode": "continuous-BlPu"},
+                "custom": {"separator": "/"},
+            },
+            "overrides": [],
+        },
+        "options": {"tiling": "treemapSquarify"},
+    },
+    14,
+    28,
+    10,
+    13,
+)
 
 # ---------------------------------------------------------------- matrices
-PROTO_CODES = [("lldp", 1), ("cdp", 2), ("fdb", 3), ("ospf", 4), ("isis", 5), ("bgp", 6), ("mpls_te", 7),
-               ("configured", 8)]
-PROTO_COLORS = {"lldp": "#8AB8FF", "cdp": "#96D98D", "fdb": "#8E8E8E", "ospf": "#FADE2A", "isis": "#F2CC0C",
-                "bgp": "#FF9830", "mpls_te": "#F2495C", "configured": "#CCCCDC"}
-fab_sel = E.replace('discovery_proto=~"$proto"}', 'discovery_proto=~"$proto",src_device!~"host-.*"}', 1)
+PROTO_CODES = [
+    ("lldp", 1),
+    ("cdp", 2),
+    ("fdb", 3),
+    ("ospf", 4),
+    ("isis", 5),
+    ("bgp", 6),
+    ("mpls_te", 7),
+    ("configured", 8),
+]
+PROTO_COLORS = {
+    "lldp": "#8AB8FF",
+    "cdp": "#96D98D",
+    "fdb": "#8E8E8E",
+    "ospf": "#FADE2A",
+    "isis": "#F2CC0C",
+    "bgp": "#FF9830",
+    "mpls_te": "#F2495C",
+    "configured": "#CCCCDC",
+}
+fab_sel = E.replace(
+    'discovery_proto=~"$proto"}', 'discovery_proto=~"$proto",src_device!~"host-.*"}', 1
+)
+
+
 def _proto_sel(p):
     return fab_sel.replace("discovery_proto=~", 'discovery_proto="' + p + '",discovery_proto=~', 1)
 
@@ -327,144 +461,381 @@ def _proto_sel(p):
 code_expr = " or ".join("(" + _proto_sel(p) + " * " + str(c) + ")" for p, c in PROTO_CODES)
 FABRIC = f"max by (src_device, dst_device, src_tier, dst_tier) ({tiers('(' + code_expr + ')')})"
 
-add({
-    "type": "esnet-matrix-panel",
-    "title": "Fabric adjacency matrix - cell colour = discovery protocol (blue lldp, orange bgp, red mpls_te)",
-    "description": "Rows = link source device, columns = link destination device, grouped by tier. Cell colour "
-                   "= the protocol that discovered the link. Driven by network_topology_edge_info with "
-                   "src_device not a host.",
-    "targets": [q(FABRIC, "A")],
-    "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": True}}}],
-    "fieldConfig": {"defaults": {
-        "unit": "none", "color": {"mode": "thresholds"},
-        "thresholds": {"mode": "absolute", "steps": [{"color": "#9FA7B3", "value": None}]},
-        "mappings": [{"type": "value", "options": {
-            str(c): {"text": p, "color": PROTO_COLORS[p], "index": i} for i, (p, c) in enumerate(PROTO_CODES)}}],
-    }, "overrides": []},
-    "options": {"sourceField": "src_device", "targetField": "dst_device", "valueField": "Value",
-                "enableRowGrouping": True, "rowCategoryField": "src_tier", "rowCategoryHeaderWidth": 110,
-                "rowCategoryGap": 6,
-                "enableColGrouping": False, "colCategoryField": "dst_tier", "colCategoryHeaderHeight": 30,
-                "colCategoryGap": 6,
-                "showLegend": False, "legendType": "categorical", "sortType": "natural-asc",
-                "sourceText": "From", "targetText": "To", "valueText": "Protocol",
-                "cellSize": 30, "cellPadding": 10, "txtLength": 14, "txtSize": 11,
-                "nullColor": "#2A2D35", "defaultColor": "#22252B", "inputList": False, "addUrl": False},
-}, 0, 41, 16, 11)
+add(
+    {
+        "type": "esnet-matrix-panel",
+        "title": "Fabric adjacency matrix - cell colour = discovery protocol (blue lldp, orange bgp, red mpls_te)",
+        "description": "Rows = link source device, columns = link destination device, grouped by tier. Cell colour "
+        "= the protocol that discovered the link. Driven by network_topology_edge_info with "
+        "src_device not a host.",
+        "targets": [q(FABRIC, "A")],
+        "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": True}}}],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "color": {"mode": "thresholds"},
+                "thresholds": {"mode": "absolute", "steps": [{"color": "#9FA7B3", "value": None}]},
+                "mappings": [
+                    {
+                        "type": "value",
+                        "options": {
+                            str(c): {"text": p, "color": PROTO_COLORS[p], "index": i}
+                            for i, (p, c) in enumerate(PROTO_CODES)
+                        },
+                    }
+                ],
+            },
+            "overrides": [],
+        },
+        "options": {
+            "sourceField": "src_device",
+            "targetField": "dst_device",
+            "valueField": "Value",
+            "enableRowGrouping": True,
+            "rowCategoryField": "src_tier",
+            "rowCategoryHeaderWidth": 110,
+            "rowCategoryGap": 6,
+            "enableColGrouping": False,
+            "colCategoryField": "dst_tier",
+            "colCategoryHeaderHeight": 30,
+            "colCategoryGap": 6,
+            "showLegend": False,
+            "legendType": "categorical",
+            "sortType": "natural-asc",
+            "sourceText": "From",
+            "targetText": "To",
+            "valueText": "Protocol",
+            "cellSize": 30,
+            "cellPadding": 10,
+            "txtLength": 14,
+            "txtSize": 11,
+            "nullColor": "#2A2D35",
+            "defaultColor": "#22252B",
+            "inputList": False,
+            "addUrl": False,
+        },
+    },
+    0,
+    41,
+    16,
+    11,
+)
 
-add({
-    "type": "esnet-matrix-panel",
-    "title": "Tier-to-tier link counts",
-    "description": "Number of links from each source tier (rows) to each destination tier (columns). Driven by "
-                   "count by (src_tier, dst_tier) over network_topology_edge_info.",
-    "targets": [q(f"count by (src_tier, dst_tier) ({tiers(E)})", "A")],
-    "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": True}}}],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "continuous-GrYlRd"}}, "overrides": []},
-    "options": {"sourceField": "src_tier", "targetField": "dst_tier", "valueField": "Value",
-                "showLegend": True, "legendType": "range", "sortType": "natural-asc",
-                "sourceText": "From tier", "targetText": "To tier", "valueText": "Links",
-                "cellSize": 50, "cellPadding": 6, "txtLength": 12, "txtSize": 13,
-                "nullColor": "#2A2D35", "defaultColor": "#22252B", "inputList": False, "addUrl": False,
-                "enableRowGrouping": False, "enableColGrouping": False},
-}, 16, 41, 8, 11)
+add(
+    {
+        "type": "esnet-matrix-panel",
+        "title": "Tier-to-tier link counts",
+        "description": "Number of links from each source tier (rows) to each destination tier (columns). Driven by "
+        "count by (src_tier, dst_tier) over network_topology_edge_info.",
+        "targets": [q(f"count by (src_tier, dst_tier) ({tiers(E)})", "A")],
+        "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": True}}}],
+        "fieldConfig": {
+            "defaults": {"unit": "none", "color": {"mode": "continuous-GrYlRd"}},
+            "overrides": [],
+        },
+        "options": {
+            "sourceField": "src_tier",
+            "targetField": "dst_tier",
+            "valueField": "Value",
+            "showLegend": True,
+            "legendType": "range",
+            "sortType": "natural-asc",
+            "sourceText": "From tier",
+            "targetText": "To tier",
+            "valueText": "Links",
+            "cellSize": 50,
+            "cellPadding": 6,
+            "txtLength": 12,
+            "txtSize": 13,
+            "nullColor": "#2A2D35",
+            "defaultColor": "#22252B",
+            "inputList": False,
+            "addUrl": False,
+            "enableRowGrouping": False,
+            "enableColGrouping": False,
+        },
+    },
+    16,
+    41,
+    8,
+    11,
+)
 
 # ---------------------------------------------------------------- pies + bar
-PROTO_OVR = [{"matcher": {"id": "byName", "options": p},
-              "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": PROTO_COLORS[p]}}]}
-             for p, _ in PROTO_CODES]
-add({
-    "type": "piechart", "title": "Links by discovery protocol",
-    "description": "count by (discovery_proto) of network_topology_edge_info.",
-    "targets": [q(f"count by (discovery_proto) ({E})", "A", fmt="time_series", legend="{{discovery_proto}}")],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "palette-classic"}}, "overrides": PROTO_OVR},
-    "options": {"pieType": "donut", "displayLabels": ["percent"],
-                "legend": {"displayMode": "table", "placement": "right", "showLegend": True, "values": ["value", "percent"]},
-                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
-                "tooltip": {"mode": "single", "sort": "none"}},
-}, 0, 52, 7, 9)
+PROTO_OVR = [
+    {
+        "matcher": {"id": "byName", "options": p},
+        "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": PROTO_COLORS[p]}}],
+    }
+    for p, _ in PROTO_CODES
+]
+add(
+    {
+        "type": "piechart",
+        "title": "Links by discovery protocol",
+        "description": "count by (discovery_proto) of network_topology_edge_info.",
+        "targets": [
+            q(
+                f"count by (discovery_proto) ({E})",
+                "A",
+                fmt="time_series",
+                legend="{{discovery_proto}}",
+            )
+        ],
+        "fieldConfig": {
+            "defaults": {"unit": "none", "color": {"mode": "palette-classic"}},
+            "overrides": PROTO_OVR,
+        },
+        "options": {
+            "pieType": "donut",
+            "displayLabels": ["percent"],
+            "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": True,
+                "values": ["value", "percent"],
+            },
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+            "tooltip": {"mode": "single", "sort": "none"},
+        },
+    },
+    0,
+    52,
+    7,
+    9,
+)
 
-add({
-    "type": "piechart", "title": "Links by link kind",
-    "description": "count by (link_kind) of network_topology_edge_info.",
-    "targets": [q(f"count by (link_kind) ({E})", "A", fmt="time_series", legend="{{link_kind}}")],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "palette-classic"}}, "overrides": [
-        {"matcher": {"id": "byName", "options": "ethernet"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
-        {"matcher": {"id": "byName", "options": "ip"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}]},
-        {"matcher": {"id": "byName", "options": "mpls-te"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]},
-    ]},
-    "options": {"pieType": "pie", "displayLabels": ["name"],
-                "legend": {"displayMode": "table", "placement": "right", "showLegend": True, "values": ["value", "percent"]},
-                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
-                "tooltip": {"mode": "single", "sort": "none"}},
-}, 7, 52, 7, 9)
+add(
+    {
+        "type": "piechart",
+        "title": "Links by link kind",
+        "description": "count by (link_kind) of network_topology_edge_info.",
+        "targets": [
+            q(f"count by (link_kind) ({E})", "A", fmt="time_series", legend="{{link_kind}}")
+        ],
+        "fieldConfig": {
+            "defaults": {"unit": "none", "color": {"mode": "palette-classic"}},
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "ethernet"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "ip"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "mpls-te"},
+                    "properties": [
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "pieType": "pie",
+            "displayLabels": ["name"],
+            "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": True,
+                "values": ["value", "percent"],
+            },
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+            "tooltip": {"mode": "single", "sort": "none"},
+        },
+    },
+    7,
+    52,
+    7,
+    9,
+)
 
-add({
-    "type": "barchart", "title": "Links by vendor pair (source -> destination)",
-    "description": "network_topology_edge_info joined to network_topology_device_info on each end to get the "
-                   "source and destination vendor.",
-    "targets": [q(VENDOR_PAIR, "A")],
-    "transformations": [
-        {"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {"Value": "Links", "pair": "Vendor pair"}}},
-        {"id": "sortBy", "options": {"sort": [{"field": "Links", "desc": True}]}},
-    ],
-    "fieldConfig": {"defaults": {"unit": "none", "color": {"mode": "continuous-BlPu"},
-                                 "custom": {"fillOpacity": 85, "lineWidth": 0, "gradientMode": "scheme"}},
-                    "overrides": []},
-    "options": {"orientation": "horizontal", "xField": "Vendor pair", "showValue": "always", "barWidth": 0.8,
-                "groupWidth": 0.7, "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
-                "tooltip": {"mode": "single", "sort": "none"}, "xTickLabelRotation": 0, "stacking": "none",
-                "colorByField": "Links"},
-}, 14, 52, 10, 9)
+add(
+    {
+        "type": "barchart",
+        "title": "Links by vendor pair (source -> destination)",
+        "description": "network_topology_edge_info joined to network_topology_device_info on each end to get the "
+        "source and destination vendor.",
+        "targets": [q(VENDOR_PAIR, "A")],
+        "transformations": [
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True},
+                    "renameByName": {"Value": "Links", "pair": "Vendor pair"},
+                },
+            },
+            {"id": "sortBy", "options": {"sort": [{"field": "Links", "desc": True}]}},
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "unit": "none",
+                "color": {"mode": "continuous-BlPu"},
+                "custom": {"fillOpacity": 85, "lineWidth": 0, "gradientMode": "scheme"},
+            },
+            "overrides": [],
+        },
+        "options": {
+            "orientation": "horizontal",
+            "xField": "Vendor pair",
+            "showValue": "always",
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
+            "tooltip": {"mode": "single", "sort": "none"},
+            "xTickLabelRotation": 0,
+            "stacking": "none",
+            "colorByField": "Links",
+        },
+    },
+    14,
+    52,
+    10,
+    9,
+)
 
 # ---------------------------------------------------------------- inventory table
-UPTIME = (f"max by ({INV_LABELS}) (network_topology_device_uptime_seconds{{instance=\"$exporter\"}}"
-          f" * on(instance, device_id) group_left(vendor, os_version, site, tier) {DEV_TIER})")
+UPTIME = (
+    f'max by ({INV_LABELS}) (network_topology_device_uptime_seconds{{instance="$exporter"}}'
+    f" * on(instance, device_id) group_left(vendor, os_version, site, tier) {DEV_TIER})"
+)
 DEG = f"max by ({INV_LABELS}) ({DEGREE} * on(instance, device_id) group_left(vendor, os_version, site, tier) {DEV_TIER})"
-add({
-    "type": "table", "title": "Device inventory - $exporter",
-    "description": "One row per discovered device: identity from network_topology_device_info, uptime from "
-                   "network_topology_device_uptime_seconds (SNMP sysUpTime) and link count from "
-                   "network_topology_edge_info.",
-    "targets": [q(UPTIME, "A"), q(DEG, "B")],
-    "transformations": [
-        {"id": "merge", "options": {}},
-        {"id": "organize", "options": {
-            "excludeByName": {"Time": True, "instance": True},
-            "indexByName": {"device_id": 0, "tier": 1, "vendor": 2, "os_version": 3, "site": 4, "Value #B": 5, "Value #A": 6},
-            "renameByName": {"device_id": "Device", "tier": "Tier", "vendor": "Vendor", "os_version": "OS version",
-                             "site": "Site", "Value #A": "Uptime", "Value #B": "Links"}}},
-        {"id": "sortBy", "options": {"sort": [{"field": "Links", "desc": True}]}},
-    ],
-    "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": True}},
-                    "overrides": [
-        {"matcher": {"id": "byName", "options": "Uptime"}, "properties": [
-            {"id": "unit", "value": "s"}, {"id": "decimals", "value": 1},
-            {"id": "min", "value": 0},
-            {"id": "custom.cellOptions", "value": {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}},
-            {"id": "color", "value": {"mode": "thresholds"}},
-            {"id": "thresholds", "value": {"mode": "absolute", "steps": [
-                {"color": "red", "value": None}, {"color": "orange", "value": 86400},
-                {"color": "green", "value": 604800}]}},
-            {"id": "custom.width", "value": 520}]},
-        {"matcher": {"id": "byName", "options": "Links"}, "properties": [
-            {"id": "custom.cellOptions", "value": {"type": "color-text"}},
-            {"id": "color", "value": {"mode": "continuous-BlPu"}}, {"id": "custom.width", "value": 90}]},
-        {"matcher": {"id": "byName", "options": "Vendor"}, "properties": [
-            {"id": "custom.cellOptions", "value": {"type": "color-text"}},
-            {"id": "mappings", "value": [{"type": "value", "options": {
-                "arista": {"color": "#5794F2", "index": 0}, "cisco": {"color": "#73BF69", "index": 1},
-                "juniper": {"color": "#FF9830", "index": 2}, "nokia": {"color": "#B877D9", "index": 3}}}]}]},
-    ]},
-    "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": True, "reducer": ["count"], "fields": ["Device"]},
-                "sortBy": [{"displayName": "Links", "desc": True}]},
-}, 0, 61, 24, 14)
+add(
+    {
+        "type": "table",
+        "title": "Device inventory - $exporter",
+        "description": "One row per discovered device: identity from network_topology_device_info, uptime from "
+        "network_topology_device_uptime_seconds (SNMP sysUpTime) and link count from "
+        "network_topology_edge_info.",
+        "targets": [q(UPTIME, "A"), q(DEG, "B")],
+        "transformations": [
+            {"id": "merge", "options": {}},
+            {
+                "id": "organize",
+                "options": {
+                    "excludeByName": {"Time": True, "instance": True},
+                    "indexByName": {
+                        "device_id": 0,
+                        "tier": 1,
+                        "vendor": 2,
+                        "os_version": 3,
+                        "site": 4,
+                        "Value #B": 5,
+                        "Value #A": 6,
+                    },
+                    "renameByName": {
+                        "device_id": "Device",
+                        "tier": "Tier",
+                        "vendor": "Vendor",
+                        "os_version": "OS version",
+                        "site": "Site",
+                        "Value #A": "Uptime",
+                        "Value #B": "Links",
+                    },
+                },
+            },
+            {"id": "sortBy", "options": {"sort": [{"field": "Links", "desc": True}]}},
+        ],
+        "fieldConfig": {
+            "defaults": {
+                "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": True}
+            },
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Uptime"},
+                    "properties": [
+                        {"id": "unit", "value": "s"},
+                        {"id": "decimals", "value": 1},
+                        {"id": "min", "value": 0},
+                        {
+                            "id": "custom.cellOptions",
+                            "value": {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"},
+                        },
+                        {"id": "color", "value": {"mode": "thresholds"}},
+                        {
+                            "id": "thresholds",
+                            "value": {
+                                "mode": "absolute",
+                                "steps": [
+                                    {"color": "red", "value": None},
+                                    {"color": "orange", "value": 86400},
+                                    {"color": "green", "value": 604800},
+                                ],
+                            },
+                        },
+                        {"id": "custom.width", "value": 520},
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Links"},
+                    "properties": [
+                        {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                        {"id": "color", "value": {"mode": "continuous-BlPu"}},
+                        {"id": "custom.width", "value": 90},
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "Vendor"},
+                    "properties": [
+                        {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                        {
+                            "id": "mappings",
+                            "value": [
+                                {
+                                    "type": "value",
+                                    "options": {
+                                        "arista": {"color": "#5794F2", "index": 0},
+                                        "cisco": {"color": "#73BF69", "index": 1},
+                                        "juniper": {"color": "#FF9830", "index": 2},
+                                        "nokia": {"color": "#B877D9", "index": 3},
+                                    },
+                                }
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        "options": {
+            "showHeader": True,
+            "cellHeight": "sm",
+            "footer": {"show": True, "reducer": ["count"], "fields": ["Device"]},
+            "sortBy": [{"displayName": "Links", "desc": True}],
+        },
+    },
+    0,
+    61,
+    24,
+    14,
+)
+
 
 # ---------------------------------------------------------------- dashboard
 def qvar(name, label, query, multi, include_all, current):
-    v = {"type": "query", "name": name, "label": label, "datasource": PROM,
-         "query": {"qryType": 1, "query": query, "refId": "PrometheusVariableQueryEditor-VariableQuery"},
-         "definition": query, "refresh": 2, "sort": 1, "multi": multi, "includeAll": include_all,
-         "current": current, "options": [], "hide": 0}
+    v = {
+        "type": "query",
+        "name": name,
+        "label": label,
+        "datasource": PROM,
+        "query": {
+            "qryType": 1,
+            "query": query,
+            "refId": "PrometheusVariableQueryEditor-VariableQuery",
+        },
+        "definition": query,
+        "refresh": 2,
+        "sort": 1,
+        "multi": multi,
+        "includeAll": include_all,
+        "current": current,
+        "options": [],
+        "hide": 0,
+    }
     if include_all:
         v["allValue"] = ".*"
     return v
@@ -473,32 +844,91 @@ def qvar(name, label, query, multi, include_all, current):
 dash = {
     "apiVersion": "dashboard.grafana.app/v1beta1",
     "kind": "Dashboard",
-    "metadata": {"name": "nos-topology-explorer", "annotations": {"grafana.app/folder": "netobs-showcase"}},
+    "metadata": {
+        "name": "nos-topology-explorer",
+        "annotations": {"grafana.app/folder": "netobs-showcase"},
+    },
     "spec": {
         "title": "Network Observability - Topology Explorer",
         "description": "Interactive analysis of the discovered network graph: topology, link flow, adjacency, "
-                       "estate composition and device inventory.",
+        "estate composition and device inventory.",
         "uid": "nos-topology-explorer",
         "tags": ["netobs-showcase", "topology"],
-        "editable": True, "graphTooltip": 1, "schemaVersion": 41, "refresh": "1m",
-        "time": {"from": "now-1h", "to": "now"}, "timezone": "browser",
-        "links": [{"type": "dashboards", "tags": ["netobs-showcase"], "asDropdown": True, "title": "Network Observability",
-                   "includeVars": False, "keepTime": True, "targetBlank": False, "icon": "external link", "tooltip": "", "url": ""}],
-        "templating": {"list": [
-            qvar("exporter", "Exporter", "label_values(network_topology_device_info, instance)", False, False,
-                 {"text": "netobs-glb-hub:9100", "value": "netobs-glb-hub:9100"}),
-            qvar("vendor", "Vendor", 'label_values(network_topology_device_info{instance="$exporter"}, vendor)', True, True,
-                 {"text": ["All"], "value": ["$__all"]}),
-            qvar("proto", "Discovery protocol", 'label_values(network_topology_edge_info{instance="$exporter"}, discovery_proto)',
-                 True, True, {"text": ["All"], "value": ["$__all"]}),
-            {"type": "custom", "name": "layout", "label": "Graph layout", "query": "layered,force",
-             "current": {"text": "layered", "value": "layered"}, "multi": False, "includeAll": False, "hide": 0,
-             "options": [{"text": "layered", "value": "layered", "selected": True},
-                         {"text": "force", "value": "force", "selected": False}]},
-        ]},
-        "annotations": {"list": [{"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"},
-                                  "enable": True, "hide": True, "iconColor": "rgba(0, 211, 255, 1)",
-                                  "name": "Annotations & Alerts", "type": "dashboard"}]},
+        "editable": True,
+        "graphTooltip": 1,
+        "schemaVersion": 41,
+        "refresh": "1m",
+        "time": {"from": "now-1h", "to": "now"},
+        "timezone": "browser",
+        "links": [
+            {
+                "type": "dashboards",
+                "tags": ["netobs-showcase"],
+                "asDropdown": True,
+                "title": "Network Observability",
+                "includeVars": False,
+                "keepTime": True,
+                "targetBlank": False,
+                "icon": "external link",
+                "tooltip": "",
+                "url": "",
+            }
+        ],
+        "templating": {
+            "list": [
+                qvar(
+                    "exporter",
+                    "Exporter",
+                    "label_values(network_topology_device_info, instance)",
+                    False,
+                    False,
+                    {"text": "netobs-glb-hub:9100", "value": "netobs-glb-hub:9100"},
+                ),
+                qvar(
+                    "vendor",
+                    "Vendor",
+                    'label_values(network_topology_device_info{instance="$exporter"}, vendor)',
+                    True,
+                    True,
+                    {"text": ["All"], "value": ["$__all"]},
+                ),
+                qvar(
+                    "proto",
+                    "Discovery protocol",
+                    'label_values(network_topology_edge_info{instance="$exporter"}, discovery_proto)',
+                    True,
+                    True,
+                    {"text": ["All"], "value": ["$__all"]},
+                ),
+                {
+                    "type": "custom",
+                    "name": "layout",
+                    "label": "Graph layout",
+                    "query": "layered,force",
+                    "current": {"text": "layered", "value": "layered"},
+                    "multi": False,
+                    "includeAll": False,
+                    "hide": 0,
+                    "options": [
+                        {"text": "layered", "value": "layered", "selected": True},
+                        {"text": "force", "value": "force", "selected": False},
+                    ],
+                },
+            ]
+        },
+        "annotations": {
+            "list": [
+                {
+                    "builtIn": 1,
+                    "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+                    "enable": True,
+                    "hide": True,
+                    "iconColor": "rgba(0, 211, 255, 1)",
+                    "name": "Annotations & Alerts",
+                    "type": "dashboard",
+                }
+            ]
+        },
         "panels": panels,
     },
 }

@@ -8,6 +8,7 @@ is what `go tool cover` and codecov-style merges do; "set" mode keeps the maximu
 
   covermerge.py -o coverage.out part1.out part2.out ...
 """
+
 import argparse
 import sys
 
@@ -21,7 +22,7 @@ def merge(paths):
             lines = handle.read().splitlines()
         if not lines or not lines[0].startswith("mode: "):
             raise SystemExit(f"{path}: not a Go coverage profile (no 'mode:' header)")
-        this = lines[0][len("mode: "):]
+        this = lines[0][len("mode: ") :]
         if mode is not None and this != mode:
             raise SystemExit(f"{path}: cover mode {this} differs from {mode}")
         mode = this
@@ -37,7 +38,9 @@ def merge(paths):
             if seen is None:
                 blocks[block] = [statements, count]
             elif seen[0] != statements:
-                raise SystemExit(f"{path}:{number}: block {block} changed statement count ({seen[0]} vs {statements})")
+                raise SystemExit(
+                    f"{path}:{number}: block {block} changed statement count ({seen[0]} vs {statements})"
+                )
             elif mode == "set":
                 seen[1] = max(seen[1], count)
             else:
@@ -46,7 +49,9 @@ def merge(paths):
 
 
 def render(mode, blocks):
-    return "mode: " + mode + "\n" + "".join(f"{b} {s} {c}\n" for b, (s, c) in sorted(blocks.items()))
+    return (
+        "mode: " + mode + "\n" + "".join(f"{b} {s} {c}\n" for b, (s, c) in sorted(blocks.items()))
+    )
 
 
 def write_merged(output, paths):
@@ -59,7 +64,9 @@ def write_merged(output, paths):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("-o", "--output", required=True)
     parser.add_argument("profiles", nargs="+")
     args = parser.parse_args()
