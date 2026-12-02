@@ -59,9 +59,12 @@ RUN case "$TARGETARCH" in amd64|arm64) ;; *) echo "unsupported architecture: $TA
 # Alpine base + source-built kubectl. No compiler or source in the final image.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-# Upgrade base packages so the pinned base cannot retain a fixed vulnerability.
-# Explicit CA versions invalidate older cached upgrade layers and regenerate the active store.
-RUN apk upgrade --no-cache && apk add --no-cache ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0
+# Require the patched Alpine 3.24 packages even when older upgrade layers are cached.
+# Keep both CA packages pinned so the active trust store is regenerated.
+RUN apk upgrade --no-cache && apk add --no-cache \
+    'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+    'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
+    ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0
 COPY --from=kubectl-builder /kubectl /usr/local/bin/kubectl
 
 # Copy the skcapture binary from the builder stage.
