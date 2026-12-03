@@ -146,6 +146,9 @@ func projectMail(t *common.Tick, from, end time.Time, row MailObservation) (otlp
 		if !r.Time.Equal(t.Now) || row.NetworkIDPresent {
 			return otlp.LogRecord{}, errors.New("quarantine requires poll time and derives its network key from Identity")
 		}
+		// The pinned quarantine twin reports held state, not an arrival event.
+		// The exporter supplies the observation clock; received_time stays metadata.
+		r.Time = time.Time{}
 	} else if !r.Time.After(from) || r.Time.After(end) || row.QuarantineIdentity != "" {
 		return otlp.LogRecord{}, errors.New("invalid blob window or quarantine identity on a blob row")
 	}

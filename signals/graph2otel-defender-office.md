@@ -25,10 +25,12 @@ when the episode is known.
 Quarantine gets its network key from the segment before the first backslash in the source
 `Identity`. No separator or an empty prefix means there is no network key; this does not erase the
 held observation or its stock count, even without a known episode. A non-empty prefix must match
-the supplied episode. The compound identity never leaves the projection. Held rows retain the
-supplied receive time separately from the snapshot time. The `defender.quarantine.held_messages.total`
-gauge counts those rows by their present native dimensions, `quarantine_type`, `direction` and
-`entity_type`.
+the supplied episode. The compound identity never leaves the projection. Unlike the four dated
+Blob events, `defender.quarantine` over `exchange_online` is a snapshot: its native source timestamp
+is unset and its observation time is the collection tick. The supplied `received_time` stays
+metadata, so repeated sightings of the same held message do not look like new arrivals. The
+`defender.quarantine.held_messages.total` gauge counts those rows by their present native dimensions,
+`quarantine_type`, `direction` and `entity_type`.
 
 Each record's body follows its pinned mapper's format. Columns outside the admitted metadata leave
 their slots empty:

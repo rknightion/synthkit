@@ -23,7 +23,10 @@ edges, advisory records or configuration assessments in this slice.
   bucket in gauges and is omitted from logs.
 - `defender.exposure_graph_node` uses separate graph `node_id` and `DeviceInventoryId` keys. Only
   the device node can carry the roster's `aad_device_id`, and only when supplied. Registration
-  is not evidence of hybrid join. For applications, the principal's `AadObjectId` wraps the
+  is not evidence of hybrid join. The pinned [node samples](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/exposuregraph/testdata/node_samples.json)
+  show raw `osVersion` on a VM, not on a `device` node. The endpoint node leaves `os_version`
+  unasserted. Windows platform stays comparable across the projections; the software inventory
+  retains its own build string. For applications, the principal's `AadObjectId` wraps the
   tenant and principal object ID; `app_id` and the app node's `AadApplicationId` use the shared
   logical app ID, not the registration object ID. `defender.exposure_graph.nodes` counts only
   projected nodes, in `{node}`, by `node_label` and `twinned`.

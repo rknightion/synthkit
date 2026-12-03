@@ -78,6 +78,9 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 			t.Fatal("software did not use supplied hunting identity")
 		}
 		seen[id] = true
+		if r.Attrs["os_platform"] != "Windows11" || r.Attrs["os_version"] != "10.0.26100" {
+			t.Fatal("software must carry the Windows platform and build for its hunting identity")
+		}
 		if _, found := r.Attrs["aad_device_id"]; found {
 			t.Fatal("software must not acquire an AadDeviceId projection")
 		}
@@ -100,6 +103,12 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 		switch a["node_label"] {
 		case "device":
 			deviceNodes++
+			if a["os_platform"] != "Windows11" || a["os_platform_friendly_name"] != "Windows11" || a["os_version_friendly_name"] != "24H2" {
+				t.Fatal("graph device lost the Windows platform or release label")
+			}
+			if _, found := a["os_version"]; found {
+				t.Error("graph device must not claim an unsupported OS version")
+			}
 			name, _ := a["device_name"].(string)
 			d, ok := byName[name]
 			if !ok {

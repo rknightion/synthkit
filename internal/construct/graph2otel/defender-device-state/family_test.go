@@ -42,8 +42,8 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 		"defender.device_network":      event + " " + process + " initiating_process_account_upn initiating_process_token_elevation initiating_process_version_info_company_name local_ip local_ip_type local_port:D protocol remote_ip remote_ip_type remote_port:D",
 		"defender.device_logon":        event + " " + process + " account_domain account_name account_sid initiating_process_token_elevation logon_type",
 		"defender.device_event":        event + " " + process + " additional_fields initiating_process_logon_id:D initiating_process_version_info_company_name is_process_remote_session sha256",
-		"defender.device_info":         device + " aad_device_id connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model os_architecture os_distribution os_platform os_version public_ip sensor_health_state vendor",
-		"defender.device_network_info": device + " ip_addresses mac_address network_adapter_name network_adapter_status network_adapter_type tunnel_type",
+		"defender.device_info":         device + " aad_device_id connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model os_architecture os_platform os_version public_ip sensor_health_state vendor",
+		"defender.device_network_info": device + " ip_addresses mac_address network_adapter_status tunnel_type",
 	}
 	world := testWorld(t, 20)
 	model := fullRoster(t, world)
@@ -103,7 +103,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 				if err := json.Unmarshal([]byte(a["logged_on_users"].(string)), &users); err != nil || len(users) != 1 || users[0].UserName != account {
 					t.Fatalf("device %q user projection: %v %v", name, users, err)
 				}
-				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["os_architecture"] != "64-bit" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
+				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["os_version"] != "10.0.26100" || a["os_architecture"] != "64-bit" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
 					t.Fatalf("wrong inventory state or body: %v", row)
 				}
 				assertDocumentationIP(t, a["public_ip"].(string))
@@ -120,7 +120,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 					t.Fatalf("adapter address changed for %q", id)
 				}
 				addresses[id] = ips[0].IPAddress
-				if a["network_adapter_status"] != "Up" || a["tunnel_type"] != "None" || row.Body != name+" network info: "+a["mac_address"].(string)+" ("+a["network_adapter_name"].(string)+")" {
+				if a["network_adapter_status"] != "Up" || a["tunnel_type"] != "None" || row.Body != name+" network info: "+a["mac_address"].(string)+" ()" {
 					t.Fatalf("wrong adapter state or body: %v", row)
 				}
 			case "defender.device_network":

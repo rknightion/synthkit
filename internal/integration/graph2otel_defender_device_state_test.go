@@ -12,6 +12,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/construct/graph2otel"
 	devicestate "github.com/rknightion/synthkit/internal/construct/graph2otel/defender-device-state"
+	tvm "github.com/rknightion/synthkit/internal/construct/graph2otel/defender-tvm"
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
@@ -121,6 +122,28 @@ func TestGraph2otelDefenderDeviceStateOptionalNative(t *testing.T) {
 						if !selected || a["device_id"].GetStringValue() != string(row.DefenderID) {
 							t.Fatalf("%s: wrong machine key or unselected device %q", event, name)
 						}
+						switch event {
+						case "defender.device_info":
+							if _, present := a["os_distribution"]; present {
+								t.Error("DeviceInfo asserted an unsupported Windows distribution")
+							}
+							if a["os_platform"].GetStringValue() != "Windows11" || a["os_version"].GetStringValue() != "10.0.26100" {
+								t.Fatal("DeviceInfo lost the Windows platform or build")
+							}
+						case "defender.device_network_info":
+							for _, key := range []string{"network_adapter_name", "network_adapter_type"} {
+								if _, present := a[key]; present {
+									t.Errorf("DeviceNetworkInfo asserted unsupported Windows %s", key)
+								}
+							}
+							mac := a["mac_address"].GetStringValue()
+							if mac == "" || a["network_adapter_status"].GetStringValue() != "Up" || a["tunnel_type"].GetStringValue() != "None" || a["ip_addresses"].GetStringValue() == "" {
+								t.Fatal("DeviceNetworkInfo lost the adapter state or address")
+							}
+							if record.GetBody().GetStringValue() != name+" network info: "+mac+" ()" {
+								t.Error("DeviceNetworkInfo body did not render the absent adapter name as the pinned mapper does")
+							}
+						}
 						wantRegistration := ""
 						if event == "defender.device_info" {
 							wantRegistration = string(row.EntraID)
@@ -165,6 +188,65 @@ func TestGraph2otelDefenderDeviceStateOptionalNative(t *testing.T) {
 		}
 	}
 	t.Log("decoded five Defender blob event names; verified machine and optional registration keys, tenant scope and no legacy native logs")
+}
+
+func TestGraph2otelDefenderTVMWindowsNative(t *testing.T) {
+	topology, err := common.ResolveTopology("fictional-defender-tvm", common.TenantConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := topology.NewWorld()
+	roster, err := devicefacts.NewRoster(world, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	family, err := (tvm.Config{Enabled: true}).BuildWithFacts(world.TenantID, roster, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := graph2otel.BuildWithTopology(topology, []common.Family{family}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, sink := deviceStateNativeSink(t)
+	if err := x.Tick(t.Context(), time.Date(2030, 1, 7, 8, 17, 0, 0, time.UTC), sink); err != nil {
+		t.Fatal(err)
+	}
+	var req *logspb.ExportLogsServiceRequest
+	select {
+	case req = <-post:
+	default:
+		t.Fatal("missing native TVM log export")
+	}
+	nodes, software := 0, 0
+	for _, r := range req.GetResourceLogs() {
+		for _, s := range r.GetScopeLogs() {
+			for _, record := range s.GetLogRecords() {
+				a := deviceStateNativeAttrs(record.GetAttributes())
+				switch record.GetEventName() {
+				case "defender.exposure_graph_node":
+					if a["node_label"].GetStringValue() != "device" {
+						continue
+					}
+					nodes++
+					if _, present := a["os_version"]; present {
+						t.Error("device graph node asserted an unsupported OS version")
+					}
+					if a["os_platform"].GetStringValue() != "Windows11" || a["os_version_friendly_name"].GetStringValue() != "24H2" || a["entity_id_types"].GetStringValue() != "DeviceInventoryId" || a["entity_ids"].GetStringValue() == "" {
+						t.Fatal("device graph node lost existing platform, release label or inventory identity")
+					}
+				case "defender.software":
+					software++
+					if a["os_platform"].GetStringValue() != "Windows11" || a["os_version"].GetStringValue() != "10.0.26100" || a["device_id"].GetStringValue() == "" {
+						t.Fatal("software inventory lost the Windows platform, build or hunting identity")
+					}
+				}
+			}
+		}
+	}
+	if nodes == 0 || software == 0 {
+		t.Fatalf("missing native graph or software witness: nodes=%d software=%d", nodes, software)
+	}
 }
 
 func deviceStateNativeAttrs(items []*commonpb.KeyValue) map[string]*commonpb.AnyValue {

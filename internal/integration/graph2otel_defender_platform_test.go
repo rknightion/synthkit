@@ -80,10 +80,18 @@ func TestGraph2otelDefenderDevicePlatformJoin(t *testing.T) {
 			if id, ok := r.Attrs["device_id"].(string); ok {
 				seen[id] = true
 			}
-			if platform, ok := r.Attrs["os_platform"]; ok {
+			platform, hasPlatform := r.Attrs["os_platform"]
+			version, hasVersion := r.Attrs["os_version"]
+			if r.EventName == "defender.exposure_graph_node" && r.Attrs["node_label"] == "device" {
+				// Raw OS version is table-specific, not a key for the platform join.
 				platforms++
-				if platform != "Windows11" || r.Attrs["os_version"] != "10.0.26100" {
-					t.Fatalf("%s: %s describes %v %v", tc.name, r.EventName, platform, r.Attrs["os_version"])
+				if platform != "Windows11" || hasVersion {
+					t.Errorf("%s: device node has platform %v and version %v (present: %t)", tc.name, platform, version, hasVersion)
+				}
+			} else if hasPlatform {
+				platforms++
+				if platform != "Windows11" || version != "10.0.26100" {
+					t.Fatalf("%s: %s describes %v %v", tc.name, r.EventName, platform, version)
 				}
 			}
 			for key, value := range r.Attrs {

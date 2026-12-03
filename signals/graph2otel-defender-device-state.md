@@ -21,6 +21,13 @@ Use `tenant_id` and the roster's Defender `device_id` to join these tables. Devi
 
 The source time precedes collection by a modelled delay; only the newest poll window is observed. The connection's local IP matches the adapter snapshot. When the declared site runs out of addresses, the snapshot omits its address list and the connection observation is absent. Following the pinned mappers, stream report IDs and numeric process fields are doubles, known boolean flags are strings, and JSON-valued columns stay strings. The two snapshots omit action, process and report fields.
 
+DeviceInfo leaves `os_distribution` unasserted: the pinned mapper reads it independently of
+`os_platform`, and the [macOS sample](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/deviceinfo/deviceinfo_test.go)
+does not establish a Windows value. DeviceNetworkInfo omits `network_adapter_name` and
+`network_adapter_type`: the [tunnel sample](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/devicenetworkinfo/devicenetworkinfo_test.go)
+does not establish a pair for this Windows adapter. The mapper's body keeps empty parentheses
+when the adapter name is absent. Reported adapter status and addresses are unchanged.
+
 The endpoint models Windows only. The shared roster declares no operating system, so the projection
 follows the Intune families' census rule: one cohort in five is macOS and is not modelled here, and
 every remaining device is the same Windows 11 endpoint that Intune, device activity and the

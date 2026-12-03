@@ -24,12 +24,27 @@ transport at the 15-minute interval. It adds no product metric, and it connects 
 | `defender.cloud_app_event` | [cloudapp.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/cloudapp/cloudapp.go) |
 | `defender.url_click_event` | [urlclickevents.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/urlclickevents/urlclickevents.go) |
 
-Only the latest due window is observed, without backfill. Identity snapshots cover every user each
-poll. Activity volumes follow the site's working hours; the per-user daily rates are operator
-assumptions for an office estate, not measurements. Alerts and behaviours are rare. High-cardinality
-identifiers stay on logs.
+Only the latest due window is observed, without backfill. Activity volumes follow the site's working
+hours; the per-user daily rates are operator assumptions for an office estate, not measurements.
+Alerts and behaviours are rare. High-cardinality identifiers stay on logs.
 
 The URL observation carries no destination, URL chain or verdict, so those attributes are absent and
 the body keeps the mapper's empty slots. It carries `network_message_id` only when a caller supplies
 a known synthetic mail episode whose tenant, recipient and address all match; the model's own polls
 supply none.
+
+## IdentityInfo snapshots
+
+The passive [projection](../internal/construct/graph2otel/defender-alerts/projection.go) writes one
+`defender.identity_info` row for each user in the whole fictional user census on each due snapshot
+poll, even when activity volume is zero. That is a synthetic assumption and does not describe which
+accounts the real source includes. In pinned graph2otel, the default 15-minute interval determines
+only how often it re-lists the source container. It is not a per-account snapshot refresh interval
+or an output SLA. Before activation, establish separate source evidence for per-account refresh
+cadence and row volume.
+
+The pinned IdentityInfo mapper takes the log timestamp from `properties.Timestamp` and drops rows
+without a valid source timestamp rather than using listing or arrival time. The passive model uses
+its synthetic snapshot window end. Separately, `account_object_id` joins records that share the
+account within the fictional tenant. The `report_id` identifies a row and is not an account join
+key. An account match alone does not establish a device or activity-event match.
