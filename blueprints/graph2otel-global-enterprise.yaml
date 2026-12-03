@@ -190,5 +190,13 @@ integrations:
     # reports that refresh daily. Do not scale polling frequency with headcount.
     teams_network: {enabled: true}
     m365_teams: {enabled: true}
+    # Pinned Graph2otel 752c2ae polls these Graph and Blob streams every 5m.
+    # Foreground sessions and token refreshes scale with 22,000 staff (about 3,200 human sign-ins
+    # if all sites were fully active); site-local activity spreads this across the day. Graph
+    # integrations and delegated reads model up to about 715 rows in that window, not a measured rate.
+    entra_signin: {enabled: true}
+    # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
+    # member (22,000 logs plus six configuration rows); bounded gauges are read every 60s.
+    exchange_config: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true} # Tenant poll health only; no process writer.
