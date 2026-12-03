@@ -262,7 +262,9 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 	for _, l := range first.logs["intune.windows_update_policy"] {
 		assertSnapshot(t, first, l, common.TransportGraph)
 		a := l.Attrs
-		category := a["auto_enrollment_update_categories"].([]string)[0]
+		// graph2otel's log path joins a []string with "," and SetBool stamps
+		// "true"/"false" strings, so these are plain strings on the wire.
+		category, _ := a["auto_enrollment_update_categories"].(string)
 		if category == "driver" {
 			if _, ok := a["content_filter_classifications"]; ok {
 				t.Error("driver policy emitted a quality-only classification")
@@ -273,7 +275,7 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 			if a["rules_never_evaluated"] != int64(1) {
 				t.Error("missing native count of unevaluated rules")
 			}
-		} else if a["is_hotpatch_enabled"] != true || a["offer_as_optional"] != false {
+		} else if a["is_hotpatch_enabled"] != "true" || a["offer_as_optional"] != "false" || a["content_filter_classifications"] != "security" {
 			t.Error("quality policy booleans changed type or spelling")
 		}
 	}
@@ -284,8 +286,8 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 			if _, ok := a["catalog_entry_id"]; ok || a["days_until_forced_reboot"] != int64(0) {
 				t.Error("quality deployment did not preserve omission and measured zero")
 			}
-		} else if a["deployment_state_matches_request"] != false || l.Severity != otlp.SeverityWarn || !reflect.DeepEqual(a["deployment_state_reasons"], []string{"safeguardHold"}) {
-			t.Error("deployment state mismatch did not preserve bool, reason array and WARN")
+		} else if a["deployment_state_matches_request"] != "false" || l.Severity != otlp.SeverityWarn || a["deployment_state_reasons"] != "safeguardHold" {
+			t.Error("deployment state mismatch did not preserve string flag, joined reasons and WARN")
 		}
 	}
 }
@@ -372,8 +374,8 @@ var logShapes = map[string]string{
 	"intune.autopilot_deployment_scripts": "device_id display_name policy_id policy_install_status",
 	"intune.autopilot_event":              "account_setup_duration_seconds:double account_setup_status deployment_duration_seconds:double deployment_state device_id device_serial_number device_setup_duration_seconds:double device_setup_status enrollment_failure_details enrollment_type id",
 	"intune.feature_update_device":        "aggregate_state aggregate_state_localized device_id device_name device_update_status device_update_status_localized feature_update_version latest_alert_message latest_alert_message_localized policy_name upn",
-	"intune.windows_update_deployment":    "audience_id catalog_entry_id catalog_entry_type created_date_time days_until_forced_reboot:int deployment_effective_state deployment_id deployment_requested_state deployment_state_matches_request:bool deployment_state_reasons:array display_name is_expeditable:bool is_expedited:bool is_readiness_test:bool last_modified_date_time update_cadence update_classification update_content_type update_release_date_time",
-	"intune.windows_update_policy":        "audience_id auto_enrollment_update_categories:array compliance_change_rule_types:array content_filter_cadences:array content_filter_classifications:array content_filter_types:array created_date_time deployment_start_delays:array is_hotpatch_enabled:bool offer_as_optional:bool offer_while_recommended_by:array policy_id rule_last_evaluated_date_times:array rules_never_evaluated:int",
+	"intune.windows_update_deployment":    "audience_id catalog_entry_id catalog_entry_type created_date_time days_until_forced_reboot:int deployment_effective_state deployment_id deployment_requested_state deployment_state_matches_request deployment_state_reasons display_name is_expeditable is_expedited is_readiness_test last_modified_date_time update_cadence update_classification update_content_type update_release_date_time",
+	"intune.windows_update_policy":        "audience_id auto_enrollment_update_categories compliance_change_rule_types content_filter_cadences content_filter_classifications content_filter_types created_date_time deployment_start_delays is_hotpatch_enabled offer_as_optional offer_while_recommended_by policy_id rule_last_evaluated_date_times rules_never_evaluated:int",
 }
 
 func assertLogTypes(t *testing.T, row otlp.LogRecord) {

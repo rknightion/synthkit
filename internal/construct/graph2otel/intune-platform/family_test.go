@@ -182,6 +182,10 @@ func TestPlatformPopulationAndEventWindows(t *testing.T) {
 	if definitions, assignments := first.logs["intune.role_definition"], first.logs["intune.role_assignment"]; len(definitions) != 1 || len(assignments) != 1 || definitions[0].Attrs["assignment_count"] != 1 || definitions[0].Attrs["role_id"] != assignments[0].Attrs["role_id"] {
 		t.Fatal("RBAC definitions and assignments do not reconcile")
 	}
+	// graph2otel's SetBool stamps log-twin flags as "true"/"false" strings.
+	if d, a := first.logs["intune.role_definition"][0].Attrs, first.logs["intune.role_assignment"][0].Attrs; d["is_built_in"] != "true" || d["is_built_in_role_definition"] != "true" || a["is_built_in"] != "true" {
+		t.Errorf("RBAC built-in flags are not pinned strings: definition %v/%v, assignment %v", d["is_built_in"], d["is_built_in_role_definition"], a["is_built_in"])
+	}
 
 	initial := checkEPM(t, first, devices, users, start.Add(-30*24*time.Hour), start, 0, map[any]bool{})
 	for _, suffix := range []string{"epm_elevations.count", "epm_elevations_by_publisher.count", "epm_elevations_by_user.count"} {

@@ -81,10 +81,14 @@ func TestEndpointAnalyticsRejectsForeignRosterWithMatchingPlacement(t *testing.T
 	// A single foreign key in an otherwise local roster must also fail closed.
 	mixed := slices.Clone(localRows)
 	mixed[0].IntuneID = foreignRows[0].IntuneID
+	// The whole canonical row is the contract, not only the managed key.
+	renamed, foreignDefender := slices.Clone(localRows), slices.Clone(localRows)
+	renamed[0].Name = "renamed-device"
+	foreignDefender[0].DefenderID = foreignRows[0].DefenderID
 	for _, tc := range []struct {
 		name string
 		rows []devicefacts.Device
-	}{{"foreign roster", foreignRows}, {"mixed roster", mixed}} {
+	}{{"foreign roster", foreignRows}, {"mixed roster", mixed}, {"renamed device", renamed}, {"foreign Defender ID", foreignDefender}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := (Config{Enabled: true}).BuildWithRoster(local, tc.rows)
 			if err == nil && f.Emit != nil {

@@ -157,6 +157,8 @@ func TestIntuneRosterAdmission(t *testing.T) {
 		{"swapped user keys", func(r []devicefacts.Device) { r[0].IntuneID, r[1].IntuneID = r[1].IntuneID, r[0].IntuneID }},
 		{"duplicate user", func(r []devicefacts.Device) { r[1].UserID, r[1].SiteID = r[0].UserID, r[0].SiteID }},
 		{"wrong site", func(r []devicefacts.Device) { r[0].SiteID = "not-a-site" }},
+		{"renamed device", func(r []devicefacts.Device) { r[0].Name = "renamed-device" }},
+		{"other tenant Defender ID", func(r []devicefacts.Device) { r[0].DefenderID = sharedRoster(t, other, 1)[0].DefenderID }},
 		{"other tenant row", func(r []devicefacts.Device) { r[0] = sharedRoster(t, other, 1)[0] }},
 	}
 	cfg := Config{Enabled: true}
