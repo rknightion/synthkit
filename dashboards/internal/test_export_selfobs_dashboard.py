@@ -225,7 +225,8 @@ class ExportCLITest(unittest.TestCase):
                 expression = query["expression"]
                 if query["owner_kind"] == "variable":
                     match = re.fullmatch(r"label_values\((.*),\s*[a-z_]+\)", expression)
-                    self.assertIsNotNone(match, expression)
+                    if match is None:
+                        self.fail(f"unsupported label_values expression: {expression}")
                     expression = match.group(1)
                 expression = expression.replace("$__rate_interval", "2m").replace("$__range", "5m")
                 expression = expression.replace("$instance", ".*").replace("$sink", ".*")

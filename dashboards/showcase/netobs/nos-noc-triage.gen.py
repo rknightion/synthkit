@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build nos-noc-triage.json: the NOC shift triage board (active issues across every exporter)."""
 
-import os
 import json
+import os
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-noc-triage.json")
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
@@ -706,8 +706,10 @@ HIST = [
     ),
     (
         "Federation push",
-        f"((sum by (instance) (increase(network_topology_federation_spoke_push_failures_total{{{E}}}[5m])) > 0) * 0 + 1)"
-        f" or on (instance) (sum by (instance) (increase(network_topology_federation_spoke_push_failures_total{{{E}}}[5m])) * 0)",
+        (
+            f"((sum by (instance) (increase(network_topology_federation_spoke_push_failures_total{{{E}}}[5m])) > 0) * 0 + 1)"
+            f" or on (instance) (sum by (instance) (increase(network_topology_federation_spoke_push_failures_total{{{E}}}[5m])) * 0)"
+        ),
     ),
     (
         "Federation updates",

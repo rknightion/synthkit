@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build nos-noc-wallboard.json (NOC wallboard) with a hand-authored flow-panel SVG."""
 
-import os
 import json
+import os
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-noc-wallboard.json")
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
@@ -67,12 +67,12 @@ for i, l in enumerate(LEAVES):
 
 
 def bottom(d):
-    x, y, w, h = pos[d]
+    x, y, _w, h = pos[d]
     return x, y + h / 2
 
 
 def top(d):
-    x, y, w, h = pos[d]
+    x, y, _w, h = pos[d]
     return x, y - h / 2
 
 

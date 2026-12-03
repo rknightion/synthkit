@@ -7,10 +7,10 @@
 # a package.json/lockfile out of sync and broke the `docker build`.
 #
 # Assumptions (adjust for your runner): a Forgejo Actions runner labelled `ubuntu-latest`
-# with the standard actions (checkout/setup-go/setup-node) reachable. setup-just is the second
-# documented divergence from GitHub: Forgejo needs its full GitHub URL; GitHub can use a bare name.
-# The first is the omitted secret-scan job. GitHub shards the race tier into go-race and merges the
-# coverage in a `coverage` job; Forgejo keeps the serial `just cover` then `just race` (same tests,
+# with the standard actions (checkout/setup-go/setup-node) reachable. Third-party actions use full
+# GitHub URLs, and uv disables the GitHub-hosted cache. Forgejo omits the GitHub secret-scan job.
+# GitHub shards the race tier into go-race and merges coverage in a `coverage` job; Forgejo keeps
+# the serial `just cover` then `just race` (same tests,
 # same recipes). The GitHub-only `ac-evidence`, `privacy-sweep` and
 # `backlog-freeze` pull request jobs (and the `ci-success` sentinel that waits on them) are omitted too.
 # The `docker` job needs a docker-capable runner (DinD or
@@ -34,8 +34,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: https://github.com/astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: '0.13.12'
+          enable-cache: 'false'
+          github-token: ''
+          download-from-astral-mirror: 'false'
+      - run: uv sync --locked
       - run: just fmt-check
       - run: just lint
+      - run: just typecheck
       - run: just gen-check
       - run: just env-check
       - run: just docs-check

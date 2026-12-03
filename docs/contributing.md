@@ -21,7 +21,7 @@ compiler:
 | A C compiler supported by Go | The race detector, even though the production binary is built without CGO |
 | Node.js 24 and npm | Match the CI UI toolchain; install the lockfile and build/test embedded UI assets |
 | Bash 5+ and `just` 1.58.0+ | Repository recipes and helper checks; ensure the intended Bash is on `PATH` |
-| Python 3.11+ | Documentation and deployment-helper validation |
+| uv | Install Python 3.15 and the exact helper-tool versions from the project lockfile |
 | Helm | Chart render checks; versions 3.19.0, 3.20.0, and 4.3.0 have been locally verified |
 | `jq`, Mike Farah `yq` v4, and `rg` (ripgrep) | JSON/YAML and capture-lab scaffold validation |
 | Docker CLI with Compose 2.24.4+ | Local Compose rendering; Docker Engine 24+ is needed for daemon-backed checks |
@@ -37,12 +37,15 @@ just setup </dev/null
 just build </dev/null
 ```
 
-`setup` installs module/UI dependencies. `just build` compile-checks the module and installs no
+`setup` installs Go modules, UI dependencies and the locked Python environment. Standalone operator
+and documentation commands still use system `python3` (3.11 or newer). If uv manages Python 3.15
+for you, keep a system `python3` available too. `just build` compile-checks the module and installs no
 binary; build a single command with `just build-packages ./cmd/<name>`, as
 [agent-observability provisioning](agent-observability-provisioning.md) does. That command's
 `TestPublic*` proofs need Linux, where `SSL_CERT_FILE` is honoured; on macOS they fail the TLS
-handshake. The `lint` recipe runs `go vet`; no unused linter
-installation is required. Run `just ui` before building a binary whose operator UI you will use. You do not need to configure
+handshake. `just lint` runs Go vet and Ruff without fixing files; `just typecheck` runs ty on the
+Python helpers. The extensionless privacy sweep is hub-owned and remains a separate CI check.
+Run `just ui` before building a binary whose operator UI you will use. You do not need to configure
 a live `.env` to contribute. Preserve any existing `.env` and never commit credentials.
 
 Run private-file provisioning proofs with a process umask of `0022` and a canonical temporary
