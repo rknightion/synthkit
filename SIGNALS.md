@@ -104,6 +104,38 @@ Cross-cutting rules that span ALL families (area files reference these by slug, 
 | [`signals/profiles.md`](./signals/profiles.md) | Grafana Pyroscope continuous-profiling types + labels (eBPF/pprof-scrape/java/SDK-push emitter shapes) | blueprint + substrate | pyroscope | `profiles-discriminators`, `profiles-runtime-map`, `profiles-ebpf`, `profiles-pprof`, `profiles-java`, `profiles-sdk-go`, `profiles-sdk-python`, `profiles-pending` |
 | [`signals/host.md`](./signals/host.md) | Standalone (non-k8s) host exporters via Alloy integrations — Linux node_exporter, macOS macos-node, windows_exporter, Docker cAdvisor (+ per-OS log streams); `integration`/`full` profiles; shares `internal/nodeexp` with the k8s profile | substrate | promrw + loki | `host-identity`, `host-node-linux`, `host-node-macos`, `host-windows`, `host-docker`, `host-logs` |
 | [`signals/sigil.md`](./signals/sigil.md) | Grafana AI Observability / sigil — three concurrent lanes: native HTTP protojson generation ingest (Lane A; content-bearing sanctioned exception), OTLP traces (Lane B; coding 2-level + general 3-scope span trees), and `gen_ai_client_*` + `agento11y_eval_*` metrics (Lane C); no Loki lane; `ai_agent` workload | substrate | sigil + otlp + promrw | `sigil-lane-a`, `sigil-lane-b`, `sigil-spans-coding`, `sigil-spans-coding-tool`, `sigil-spans-general-envelope`, `sigil-spans-general-llm`, `sigil-lane-c`, `sigil-gen-ai-metrics`, `sigil-eval-metrics`, `sigil-archetypes`, `sigil-failure-modes`, `sigil-cardinality` |
+| [`signals/graph2otel-teams-calls.md`](./signals/graph2otel-teams-calls.md) | Graph2otel Teams calls | substrate | otlp | `graph2otel-teams-calls` |
+| [`signals/graph2otel-teams-call-metrics.md`](./signals/graph2otel-teams-call-metrics.md) | Graph2otel Teams call metrics | substrate | otlp | `graph2otel-teams-call-metrics` |
+| [`signals/graph2otel-teams-pstn.md`](./signals/graph2otel-teams-pstn.md) | Graph2otel Teams PSTN | substrate | otlp | `graph2otel-teams-pstn` |
+| [`signals/graph2otel-teams-voiceapps.md`](./signals/graph2otel-teams-voiceapps.md) | Graph2otel Teams voice apps | substrate | otlp | `graph2otel-teams-voiceapps` |
+| [`signals/graph2otel-teams-network.md`](./signals/graph2otel-teams-network.md) | Graph2otel Teams network | substrate | otlp | `graph2otel-teams-network` |
+| [`signals/graph2otel-teams-phone.md`](./signals/graph2otel-teams-phone.md) | Graph2otel Teams Phone | substrate | otlp | `graph2otel-teams-phone` |
+| [`signals/graph2otel-m365-teams.md`](./signals/graph2otel-m365-teams.md) | Graph2otel M365 Teams | substrate | otlp | `graph2otel-m365-teams` |
+| [`signals/graph2otel-m365-health.md`](./signals/graph2otel-m365-health.md) | Graph2otel M365 health | substrate | otlp | `graph2otel-m365-health` |
+| [`signals/graph2otel-selfobs-collectors.md`](./signals/graph2otel-selfobs-collectors.md) | Graph2otel collector self-observability | substrate | otlp | `graph2otel-selfobs-collectors` |
+| [`signals/graph2otel-entra-signin.md`](./signals/graph2otel-entra-signin.md) | Graph2otel Entra sign-ins | substrate | otlp | `graph2otel-entra-signin` |
+| [`signals/graph2otel-entra-risk.md`](./signals/graph2otel-entra-risk.md) | Graph2otel Entra risk | substrate | otlp | `graph2otel-entra-risk` |
+| [`signals/graph2otel-entra-directory.md`](./signals/graph2otel-entra-directory.md) | Graph2otel Entra directory | substrate | otlp | `graph2otel-entra-directory` |
+| [`signals/graph2otel-entra-apps.md`](./signals/graph2otel-entra-apps.md) | Graph2otel Entra apps | substrate | otlp | `graph2otel-entra-apps` |
+| [`signals/graph2otel-entra-policy.md`](./signals/graph2otel-entra-policy.md) | Graph2otel Entra policy | substrate | otlp | `graph2otel-entra-policy` |
+| [`signals/graph2otel-entra-governance.md`](./signals/graph2otel-entra-governance.md) | Graph2otel Entra governance | substrate | otlp | `graph2otel-entra-governance` |
+| [`signals/graph2otel-intune-devices.md`](./signals/graph2otel-intune-devices.md) | Graph2otel Intune devices | substrate | otlp | `graph2otel-intune-devices` |
+| [`signals/graph2otel-intune-config.md`](./signals/graph2otel-intune-config.md) | Graph2otel Intune configuration | substrate | otlp | `graph2otel-intune-config` |
+| [`signals/graph2otel-intune-updates.md`](./signals/graph2otel-intune-updates.md) | Graph2otel Intune updates | substrate | otlp | `graph2otel-intune-updates` |
+| [`signals/graph2otel-intune-analytics.md`](./signals/graph2otel-intune-analytics.md) | Graph2otel Intune analytics | substrate | otlp | `graph2otel-intune-analytics` |
+| [`signals/graph2otel-intune-platform.md`](./signals/graph2otel-intune-platform.md) | Graph2otel Intune platform | substrate | otlp | `graph2otel-intune-platform` |
+| [`signals/graph2otel-m365-audit.md`](./signals/graph2otel-m365-audit.md) | Graph2otel M365 audit | substrate | otlp | `graph2otel-m365-audit` |
+| [`signals/graph2otel-exchange-config.md`](./signals/graph2otel-exchange-config.md) | Graph2otel Exchange configuration | substrate | otlp | `graph2otel-exchange-config` |
+| [`signals/graph2otel-exchange-trace.md`](./signals/graph2otel-exchange-trace.md) | Graph2otel Exchange message trace | substrate | otlp | `graph2otel-exchange-trace` |
+| [`signals/graph2otel-m365-sharepoint.md`](./signals/graph2otel-m365-sharepoint.md) | Graph2otel M365 SharePoint | substrate | otlp | `graph2otel-m365-sharepoint` |
+| [`signals/graph2otel-purview.md`](./signals/graph2otel-purview.md) | Graph2otel Purview | substrate | otlp | `graph2otel-purview` |
+| [`signals/graph2otel-defender-device-activity.md`](./signals/graph2otel-defender-device-activity.md) | Graph2otel Defender device activity | substrate | otlp | `graph2otel-defender-device-activity` |
+| [`signals/graph2otel-defender-device-state.md`](./signals/graph2otel-defender-device-state.md) | Graph2otel Defender device state | substrate | otlp | `graph2otel-defender-device-state` |
+| [`signals/graph2otel-defender-alerts.md`](./signals/graph2otel-defender-alerts.md) | Graph2otel Defender alerts | substrate | otlp | `graph2otel-defender-alerts` |
+| [`signals/graph2otel-defender-office.md`](./signals/graph2otel-defender-office.md) | Graph2otel Defender for Office | substrate | otlp | `graph2otel-defender-office` |
+| [`signals/graph2otel-defender-tvm.md`](./signals/graph2otel-defender-tvm.md) | Graph2otel Defender vulnerability management | substrate | otlp | `graph2otel-defender-tvm` |
+| [`signals/graph2otel-mdca.md`](./signals/graph2otel-mdca.md) | Graph2otel Defender for Cloud Apps | substrate | otlp | `graph2otel-mdca` |
+| [`signals/graph2otel-selfobs-exporter.md`](./signals/graph2otel-selfobs-exporter.md) | Graph2otel exporter self-observability and shared wire contract | substrate | otlp | `graph2otel-selfobs-exporter` |
 
 **AI/LLM catalogue (Spec 2b).** The gen_ai / LLM-gateway / agent-workflow / eval-platform families
 are admitted as generic, tech-native catalogue (see [`signals/00-canon.md`](./signals/00-canon.md)).

@@ -1,0 +1,24 @@
+# Offline fixture for the graph2otel catalogue and native metrics writer.
+name: graph2otel-foundation
+environments:
+  - name: prod
+integrations:
+  graph2otel:
+    tenant:
+      id: aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa
+      domain: tenant.example.com
+      user_count: 4
+      sites:
+        - name: West
+          country: GB
+          time_zone: Europe/London
+          latitude: 51.5
+          longitude: -0.1
+          subnets: [192.0.2.0/24]
+          phone_count: 2
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_network: {enabled: true}
+    teams_phone: {enabled: false}
+    selfobs_collectors: {enabled: true}
+    selfobs_exporter: {enabled: true}
