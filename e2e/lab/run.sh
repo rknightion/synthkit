@@ -227,7 +227,7 @@ main() {
   mkdir -p -- "$LAB_OUTPUT_DIR" "$RESULTS_DIR"
   [[ -x "$WORKER" || -f "$WORKER" ]] || die "worker script is missing: $WORKER"
 
-  local available selected candidate status
+  local available selected selected_lines candidate status
   available=()
   while IFS= read -r candidate; do
     available+=("$candidate")
@@ -266,8 +266,10 @@ main() {
   log "concurrency bound: $MAX_PARALLEL (hard cap $MAX_PARALLEL_CAP)"
   log "output: $LAB_OUTPUT_DIR"
 
+  printf -v selected_lines '%s\n' "${selected[@]}"
+  # The here-string supplies the final newline.
   for candidate in "${available[@]}"; do
-    if ! printf '%s\n' "${selected[@]}" | grep -Fxq "$candidate"; then
+    if ! grep -Fxq -- "$candidate" <<<"${selected_lines%$'\n'}"; then
       log "not selected this run: $candidate (run it with: bash e2e/lab/run.sh $candidate)"
       write_skipped_result "$candidate"
     fi
