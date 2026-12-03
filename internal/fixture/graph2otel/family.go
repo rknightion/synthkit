@@ -23,8 +23,7 @@ type Collector struct {
 // metadata it contributes. A disabled family has no callbacks or metadata.
 // AccountPolls folds completed source facts into state, even when a producer
 // returns an error. It must not emit telemetry. AfterPolls renders only when
-// preparation, production and accounting all succeeded. Neither callback is
-// dispatched by the current construct.
+// preparation, production and accounting all succeeded.
 type Family struct {
 	Collectors   []Collector
 	Signals      []core.SignalClass
@@ -42,6 +41,7 @@ type Tick struct {
 	Emitter    Emitter
 	Collectors []Collector
 	Polls      *PollBatch
+	Process    ExporterProcess
 }
 
 // Emitter is the family-facing native OTLP port. The construct owns resource

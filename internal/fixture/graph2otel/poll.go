@@ -34,12 +34,12 @@ type CompletedPoll struct {
 }
 
 // PollBatch is the current tick's observations, in producer order. Families
-// report via Tick.RecordCompletedPoll; consumers validate and account for facts.
+// report via Tick.RecordCompletedPoll, and only the after-poll phase reads it.
 type PollBatch struct {
 	polls []CompletedPoll
 }
 
-// RecordCompletedPoll reports an actual completion if the tick has a batch.
+// RecordCompletedPoll reports an actual completion if health is opted in.
 func (t *Tick) RecordCompletedPoll(poll CompletedPoll) {
 	if t.Polls == nil {
 		return
@@ -57,4 +57,13 @@ func (b *PollBatch) Completed() []CompletedPoll {
 		return nil
 	}
 	return slices.Clone(b.polls)
+}
+
+// ExporterProcess models one exporter per declaration. CanonicalConfig, when
+// provided by the composition root, is the credential-free typed declaration
+// in canonical JSON. Families must not modify these bytes.
+type ExporterProcess struct {
+	Started          time.Time
+	CanonicalConfig  []byte
+	PublishBuildInfo bool
 }

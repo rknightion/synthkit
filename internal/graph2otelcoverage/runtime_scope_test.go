@@ -3,7 +3,11 @@
 package graph2otelcoverage
 
 import (
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 func TestScopedWitnessNeedsOnePointOrRecord(t *testing.T) {
@@ -63,5 +67,44 @@ func TestScopedWitnessNeedsOnePointOrRecord(t *testing.T) {
 	l.selectors[0].stages[0].op = "unsupported"
 	if _, err := i.witness(l); err == nil {
 		t.Fatal("unhandled stage was not refused")
+	}
+}
+
+func TestReportConcealmentNeedsBranchEvidence(t *testing.T) {
+	c := pinnedCatalogue(t)
+	var branches []requirement
+	for _, r := range pinnedRequirements(t) {
+		if strings.HasPrefix(r.id, "dashboard/teams/panel-112/") {
+			branches = append(branches, r)
+		}
+	}
+	if len(branches) != 4 {
+		t.Fatalf("wanted the four pinned concealment inputs, got %d", len(branches))
+	}
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	frames := []otlp.MetricResource{{
+		Attrs: map[string]any{"service.name": "graph2otel"},
+		Scope: otlp.Scope{Name: exporterScope},
+		Metrics: []otlp.Metric{
+			{Name: "m365.teams_usage.names_concealed", Kind: otlp.MetricGauge, Unit: "1",
+				Numbers: []otlp.NumberPoint{{Time: now, Attrs: map[string]any{"tenant_id": fixtureTenant}}}},
+			{Name: "graph2otel.collector.availability", Kind: otlp.MetricGauge, Unit: "{collector}",
+				Numbers: []otlp.NumberPoint{{Time: now, Value: 1, Attrs: map[string]any{
+					"tenant_id": fixtureTenant, "collector": "m365.teams_usage", "collector.transport": "graph", "state": "healthy", "reason": "success",
+				}}}},
+		},
+	}}
+	for value, branch := range []string{"B", "A"} {
+		frames[0].Metrics[0].Numbers[0].Value = float64(value)
+		i, err := observed(c, fixtureTenant, frames, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range branches {
+			want := strings.HasPrefix(r.id, "dashboard/teams/panel-112/"+branch+"/")
+			if got, err := i.witness(r); got != want || err != nil {
+				t.Errorf("native value %d, %s: coverage = %v, %v; want %v", value, r.id, got, err, want)
+			}
+		}
 	}
 }

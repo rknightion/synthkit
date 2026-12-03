@@ -28,11 +28,13 @@ type emitter struct {
 	metrics         map[string]otlp.Metric
 	intervals       map[string]time.Duration
 	wantSeriesTotal bool
+	startupOffered  *bool
+	stagedStartup   bool
 	err             error
 }
 
-func newEmitter(tenantID string, now time.Time) *emitter {
-	return &emitter{tenantID: tenantID, now: now, logs: make(map[string][]otlp.LogRecord), metrics: make(map[string]otlp.Metric)}
+func newEmitter(tenantID string, now time.Time, startupOffered *bool) *emitter {
+	return &emitter{tenantID: tenantID, now: now, startupOffered: startupOffered, logs: make(map[string][]otlp.LogRecord), metrics: make(map[string]otlp.Metric)}
 }
 
 // Log buffers one typed event. Source Time is not rewritten; ObservedTime is the
@@ -52,7 +54,10 @@ func (e *emitter) StartupLog(record otlp.LogRecord) {
 		e.err = errors.Join(e.err, fmt.Errorf("graph2otel: %q is not the startup event", record.EventName))
 		return
 	}
-	e.log("", record)
+	if !*e.startupOffered && !e.stagedStartup {
+		e.log("", record)
+		e.stagedStartup = true
+	}
 }
 
 func (e *emitter) log(transport common.Transport, record otlp.LogRecord) {
@@ -225,12 +230,22 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 				Records: e.logs[domain],
 			})
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if e.stagedStartup {
+			// One offer to the log writer, not one acknowledged delivery.
+			*e.startupOffered = true
+		}
 		logErr = w.OTLPLogs.Write(ctx, resources)
 	}
 	if w.OTLPMetrics != nil && len(e.metrics) != 0 {
 		metrics := make([]otlp.Metric, 0, len(e.metrics))
 		for _, name := range slices.Sorted(maps.Keys(e.metrics)) {
 			metrics = append(metrics, e.metrics[name])
+		}
+		if err := ctx.Err(); err != nil {
+			return errors.Join(logErr, err)
 		}
 		metricErr = w.OTLPMetrics.Write(ctx, []otlp.MetricResource{{
 			Attrs: map[string]any{"service.name": "graph2otel"}, Scope: otlp.Scope{Name: scopeName}, Metrics: metrics,

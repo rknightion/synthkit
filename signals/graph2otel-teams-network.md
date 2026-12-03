@@ -1,6 +1,6 @@
 # graph2otel Teams network and device configuration [slug: graph2otel-teams-network]
 
-The `teams_network` family models configuration snapshots, not change events. All six INFO twins recur on every hourly poll, including unchanged configurations. The pinned collectors do not set an independent source timestamp, so the OTLP observation time is the poll time. The records use the `teams` event domain, the native event name, the graph2otel scope, and the `tenant_id` and `ingest_transport="teams_admin"` record attributes.
+The `teams_network` family models configuration snapshots, not change events. It repeats the applicable INFO twins on every hourly poll, including unchanged configurations. The pinned collectors do not set an independent source timestamp, so the OTLP observation time is the poll time. The records use the `teams` event domain, the native event name, the graph2otel scope, and the `tenant_id` and `ingest_transport="teams_admin"` record attributes.
 
 | Native event | Body prefix | Identity and joins |
 | --- | --- | --- |
@@ -12,6 +12,8 @@ The `teams_network` family models configuration snapshots, not change events. Al
 | `teams.ip_phone_policy` | `IP phone policy ` | The built-in `Global` host policy and, for multi-site tenants, a tenant-managed lobby phone policy. `UserSignIn`, `CommonAreaPhoneSignIn` and `EnabledUserOverride` are case-sensitive values. Home screen, search and better-together settings are strings; hot-desking enablement is a `"true"` or `"false"` string, and idle timeout is an integer in minutes. |
 
 The shared world represents a complete sites CSV, so every modelled subnet is `covered`. The observable coverage gauge still exposes zero counts for `uncovered` and `no_csv`. The gateway gauge exposes only present enablement categories; the baseline models enabled trunks. Both gauges export their last snapshot values between topology polls.
+
+Opt-in [collector health](graph2otel-selfobs-collectors.md) reports one completion per owning collector after its due snapshot is projected, not per gauge export. A tenant with no trunks still completes a valid empty gateway poll; the other collectors report their own results. These snapshots carry no window watermark. For this small admin fixture, elapsed time assumes one second per list request and decode, including empty lists. This is a modelling assumption, not a measured service latency. All three polls finish on the current simulation tick.
 
 Twins use `config_hash_version=1` and `config_sha256`. The hash covers each configuration's sorted attributes, not transport or tenant stamps, and not derived CSV reconciliation. Optional settings that are not configured are omitted. In particular, an empty translation-rule list has a zero `_count` and no list value. The outbound Teams list keeps the source spelling `pstn_gateway_outbund_teams_number_translation_rules`; the hash uses the string list, while the log carries comma-joined text. A multi-office region configures location-based routing, policy names and a fictional address at its central site. Standalone and branch sites leave those options unset. Secondary gateways reuse the first trunk in their country as proxy where present; only the modelled GB and DE profiles use the pinned European relay override `EUR1`.
 

@@ -4,8 +4,9 @@
 package m365teams
 
 import (
-	"time"
+	"context"
 
+	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 )
 
@@ -17,7 +18,29 @@ type Config struct {
 
 // Build returns the per-tenant m365-teams family.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "m365.teams", Transport: common.TransportGraph, Interval: 1 * time.Hour,
-	}), nil
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	collectors := []common.Collector{
+		{Name: censusCollector, Transport: common.TransportGraph, Interval: censusCadence},
+		{Name: usageCollector, Transport: common.TransportGraph, Interval: usageCadence},
+	}
+	var state *snapshots
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if state == nil {
+				state = newSnapshots(tick.World)
+			}
+			for _, collector := range collectors {
+				tick.Emitter.CollectorInterval(collector)
+			}
+			state.emit(tick)
+			return nil
+		},
+	}, nil
 }

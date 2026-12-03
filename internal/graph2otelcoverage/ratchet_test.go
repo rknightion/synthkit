@@ -135,10 +135,20 @@ func (i inventory) catalogueWitness(r requirement) (bool, error) {
 	}
 	// The upstream catalogue's attribute keys are a union by instrument or event, not a
 	// list of mandatory fields on each record. This union must never be used for a query.
+	var missingOptional bool
 	for _, k := range s.keys {
-		if !keys[k] {
-			return false, fmt.Errorf("missing attribute %s", k)
+		if keys[k] {
+			continue
 		}
+		// At 752c2ae, teamsusage omits an empty Deleted Date and servicehealth
+		// adds the original length only when a post exceeds the body cap. These
+		// exact catalogue obligations stay pending, not covered, until emitted.
+		if s.kind == "log" && (s.name == "m365.teams_device_usage" && k == "deleted_date" ||
+			s.name == "m365.service_health_post" && k == "description_original_length") {
+			missingOptional = true
+			continue
+		}
+		return false, fmt.Errorf("missing attribute %s", k)
 	}
-	return true, nil
+	return !missingOptional, nil
 }
