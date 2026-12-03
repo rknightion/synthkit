@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package defenderalerts
+
+import (
+	"context"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/core"
+	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/identity"
+)
+
+const (
+	alertInfo        = "defender.alert_info"
+	alertEvidence    = "defender.alert_evidence"
+	behavior         = "defender.behavior"
+	behaviorEntity   = "defender.behavior_entity"
+	identityInfo     = "defender.identity_info"
+	identityLogon    = "defender.identity_logon"
+	cloudAppEvent    = "defender.cloud_app_event"
+	urlClickEvent    = "defender.url_click_event"
+	pollInterval     = 15 * time.Minute // graph2otel internal/blobpipeline.DefaultInterval at 752c2ae.
+	publicationLag   = 2 * time.Minute  // Illustrative source batching delay, not a guaranteed upstream latency.
+	workdayIntervals = float64(8 * time.Hour / pollInterval)
+)
+
+// BuildProjection constructs the passive fictional observation model for one
+// tenant. The catalogue continues to use Build, which only reports an interval.
+func (c Config) BuildProjection() (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	collectors := make([]common.Collector, 0, 8)
+	for _, name := range []string{alertInfo, alertEvidence, behavior, behaviorEntity, identityInfo, identityLogon, cloudAppEvent, urlClickEvent} {
+		collectors = append(collectors, common.Collector{Name: name, Transport: common.TransportBlob, Interval: pollInterval})
+	}
+	var m model
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			for _, c := range collectors {
+				tick.Emitter.CollectorInterval(c)
+			}
+			return m.poll(ctx, tick)
+		},
+	}, nil
+}
+
+type siteUsers struct {
+	site    common.Site
+	indices []int
+}
+
+type model struct {
+	lastWindowEnd time.Time
+	created       time.Time
+	sites         []siteUsers
+}
+
+func (m *model) poll(ctx context.Context, tick *common.Tick) error {
+	clock := common.Clock{Interval: pollInterval, PublicationLag: publicationLag}
+	from, to := clock.EventWindow(tick.Now)
+	if !to.After(m.lastWindowEnd) {
+		return nil
+	}
+	world := tick.World
+	if m.lastWindowEnd.IsZero() {
+		// The starter estate represents a cohort provisioned one year before observation.
+		m.created = to.AddDate(-1, 0, 0).UTC().Truncate(time.Second)
+		m.sites = make([]siteUsers, len(world.Sites))
+		byID := make(map[string]int, len(world.Sites))
+		for i, site := range world.Sites {
+			m.sites[i].site, byID[site.ID] = site, i
+		}
+		for i, user := range world.Users {
+			if s, ok := byID[user.SiteID]; ok {
+				m.sites[s].indices = append(m.sites[s].indices, i)
+			}
+		}
+	}
+	// Model a small existing investigation queue: about one flagged account per
+	// thousand provisioned users. Keep the same accounts flagged on each poll.
+	const riskStride = 1000
+	riskOffset := int(world.Seed % riskStride)
+	for i, user := range world.Users {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		writeIdentity(tick, user, to, m.created, i%riskStride == riskOffset)
+	}
+	mid := from.Add(pollInterval / 2)
+	address := identity.New(world.Seed)
+	for _, s := range m.sites {
+		if len(s.indices) == 0 {
+			continue
+		}
+		rate := float64(len(s.indices)) * common.ArrivalFactor(tick.Shape, s.site, mid) / workdayIntervals
+		for _, stream := range []struct {
+			name   string
+			perDay float64
+		}{
+			// Operator assumptions for an office estate: a few daily identity/app actions,
+			// around one passive Email observation every other workday, and rare findings
+			// (one alert per 2,000 and one behaviour per 5,000 user workdays).
+			{identityLogon, 2}, {cloudAppEvent, 4}, {urlClickEvent, 0.5}, {alertInfo, 1.0 / 2000}, {behavior, 1.0 / 5000},
+		} {
+			// Independent stream draws do not advance the shared shape RNG.
+			r := pollRandom(world.Seed, to, s.site.ID, stream.name)
+			expected := rate * stream.perDay
+			n := int(expected)
+			if r.Float64() < expected-float64(n) {
+				n++
+			}
+			for range n {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				i := s.indices[r.IntN(len(s.indices))]
+				at := to.Add(-time.Duration(r.Int64N(int64(pollInterval))))
+				user, ip := world.Users[i], address.DocumentationIPv4(uint64(i)).String()
+				switch stream.name {
+				case identityLogon:
+					writeLogon(tick, user, s.site, at, ip)
+				case cloudAppEvent:
+					writeCloudApp(tick, user, s.site, at, ip)
+				case urlClickEvent:
+					WriteURLObservation(tick, user, at, ip, emailWorkload, nil)
+				case alertInfo:
+					writeAlert(tick, user, s.site, at, ip, r.IntN(20))
+				case behavior:
+					writeBehavior(tick, user, at)
+				}
+			}
+		}
+	}
+	m.lastWindowEnd = to
+	return nil
+}
