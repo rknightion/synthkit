@@ -14,9 +14,8 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-func TestOfficeSharedMailEpisode(t *testing.T) {
-	world, episode, recipient := sharedEpisode(t)
-	at := time.Date(2026, 12, 3, 9, 7, 3, 0, time.UTC)
+func sharedMailRows(t *testing.T, world *common.World, episode messagefacts.Episode, recipient messagefacts.Member, at time.Time) []office.MailObservation {
+	t.Helper()
 	source := at.Truncate(time.Minute).Add(-9 * time.Minute)
 	member, ok := episode.Delivery(recipient)
 	if !ok {
@@ -67,7 +66,17 @@ func TestOfficeSharedMailEpisode(t *testing.T) {
 	internetOnlyBlob := mailObservation("defender.email", source, &episode)
 	internetOnlyBlob.NetworkIDPresent = false
 	internetOnlyBlob.Record.Attrs["recipient_email_address"] = member.Recipient.Address
-	rows = append(rows, internetOnly, internetOnlyBlob)
+	return append(rows, internetOnly, internetOnlyBlob)
+}
+
+func TestOfficeSharedMailEpisode(t *testing.T) {
+	world, episode, recipient := sharedEpisode(t)
+	member, ok := episode.Delivery(recipient)
+	if !ok {
+		t.Fatal("fixture episode has no intended recipient")
+	}
+	at := time.Date(2026, 12, 3, 9, 7, 3, 0, time.UTC)
+	rows := sharedMailRows(t, world, episode, recipient, at)
 	out, err := projectOfficeMail(t, world, at, rows)
 	if err != nil {
 		t.Fatal(err)
@@ -85,12 +94,16 @@ func TestOfficeSharedMailEpisode(t *testing.T) {
 		if r.EventName == "defender.email_post_delivery" && r.Severity != otlp.SeverityWarn {
 			t.Errorf("a Failed post-delivery action must warn: %v", r.Severity)
 		}
-		if r.EventName != input.Record.EventName || !r.Time.Equal(input.Record.Time) || !r.ObservedTime.Equal(input.Record.ObservedTime) {
-			t.Errorf("row %d lost its native name or timing: %+v", i, r)
+		wantSource := input.Record.Time
+		if input.Record.EventName == "defender.quarantine" {
+			wantSource = time.Time{}
+		}
+		if r.EventName != input.Record.EventName || !r.Time.Equal(wantSource) || !r.ObservedTime.Equal(input.Record.ObservedTime) {
+			t.Errorf("row %d (%s): source time = %s, observation time = %s; want %s and %s", i, r.EventName, r.Time, r.ObservedTime, wantSource, input.Record.ObservedTime)
 		}
 		if r.EventName == "defender.quarantine" {
 			if out.transports[r.EventName] != common.TransportExchangeOnline || r.Attrs["received_time"] != input.Record.Attrs["received_time"] || r.Attrs["recipient_count"] != input.Record.Attrs["recipient_count"] {
-				t.Errorf("quarantine lost its source time or recipient count: %+v", r)
+				t.Errorf("quarantine lost its transport, received_time or recipient count: %+v", r)
 			}
 		} else if out.transports[r.EventName] != common.TransportBlob {
 			t.Errorf("wrong transport for %s", r.EventName)
@@ -262,7 +275,7 @@ func TestOfficeSharedMailHeldRowWithoutNetworkIdentity(t *testing.T) {
 			if err != nil || len(out.logs) != 2 || len(out.metrics) != 1 {
 				t.Fatalf("missing source key lost stock or rows: err=%v logs=%d metrics=%d", err, len(out.logs), len(out.metrics))
 			}
-			if got := out.logs[0]; got.EventName != "defender.quarantine" || !got.Time.Equal(at) || !reflect.DeepEqual(got.Attrs, held.Record.Attrs) {
+			if got := out.logs[0]; got.EventName != "defender.quarantine" || !got.Time.IsZero() || !reflect.DeepEqual(got.Attrs, held.Record.Attrs) {
 				t.Errorf("held row did not preserve unkeyed metadata: %+v", got)
 			}
 			if got := out.logs[1]; got.EventName != "defender.email_url" || got.Attrs["network_message_id"] != string(episode.NetworkID()) {

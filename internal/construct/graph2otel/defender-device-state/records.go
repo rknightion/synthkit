@@ -35,7 +35,7 @@ func (d device) info(at time.Time) otlp.LogRecord {
 	a["device_subtype"] = "Workstation"
 	a["device_type"] = "Workstation"
 	a["os_architecture"] = "64-bit"
-	a["os_distribution"] = platform
+	// DeviceInfo maps OSDistribution separately; the pinned sample does not establish a Windows value.
 	a["os_platform"] = platform
 	a["os_version"] = version
 	a["vendor"] = "Example Hardware"
@@ -50,17 +50,16 @@ func (d device) info(at time.Time) otlp.LogRecord {
 }
 
 func (d device) networkInfo(at time.Time) otlp.LogRecord {
-	const adapter = "Ethernet"
 	a := d.identity()
 	a["mac_address"] = d.mac
-	a["network_adapter_name"] = adapter
-	a["network_adapter_type"] = "Unknown"
+	// The pinned tunnel sample does not establish a Windows adapter name or type.
 	a["network_adapter_status"] = "Up"
 	a["tunnel_type"] = "None"
 	if d.addresses != "" {
 		a["ip_addresses"] = d.addresses
 	}
-	return record(deviceNetworkInfo, fmt.Sprintf("%s network info: %s (%s)", d.name, d.mac, adapter), at, a)
+	// The mapper retains parentheses when the adapter name is absent.
+	return record(deviceNetworkInfo, fmt.Sprintf("%s network info: %s ()", d.name, d.mac), at, a)
 }
 
 func (d device) network(at time.Time, report float64) otlp.LogRecord {

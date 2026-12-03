@@ -23,9 +23,10 @@ func (e *estate) exposureGraph(t *common.Tick) {
 		logTwin(t, "defender.exposure_graph_node", fmt.Sprintf("exposure graph node %q (%s)", name, label), fields, otlp.SeverityInfo)
 	}
 	for _, d := range e.devices {
+		// The pinned device node sample has no raw osVersion. Keep the hunting build on software records.
 		fields := attrs{
 			"device_name": d.name, "device_type": "Workstation", "device_subtype": "Workstation", "device_category": "Endpoint",
-			"os_platform": d.os, "os_platform_friendly_name": d.os, "os_version": d.version, "os_version_friendly_name": "24H2",
+			"os_platform": d.os, "os_platform_friendly_name": d.os, "os_version_friendly_name": "24H2",
 			"onboarding_status": "Onboarded", "sensor_health_state": "Active",
 			"first_seen": e.daysAgo(365), "last_seen": e.daysAgo(0), "vendor": vendor,
 		}
