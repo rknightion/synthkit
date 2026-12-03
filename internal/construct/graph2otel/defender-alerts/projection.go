@@ -4,6 +4,7 @@ package defenderalerts
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -27,9 +28,13 @@ const (
 
 // BuildProjection constructs the passive fictional observation model for one
 // tenant. The catalogue continues to use Build, which only reports an interval.
-func (c Config) BuildProjection() (common.Family, error) {
+func (c Config) BuildProjection(tenantID string) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
+	}
+	tenantID = common.CanonicalTenantID(tenantID)
+	if tenantID == "" {
+		return common.Family{}, fmt.Errorf("defender alerts projection requires a tenant ID")
 	}
 	collectors := make([]common.Collector, 0, 8)
 	for _, name := range []string{alertInfo, alertEvidence, behavior, behaviorEntity, identityInfo, identityLogon, cloudAppEvent, urlClickEvent} {
@@ -40,6 +45,9 @@ func (c Config) BuildProjection() (common.Family, error) {
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
 		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if tick.World == nil || common.CanonicalTenantID(tick.World.TenantID) != tenantID {
+				return fmt.Errorf("defender alerts: tick does not match the bound tenant world")
+			}
 			for _, c := range collectors {
 				tick.Emitter.CollectorInterval(c)
 			}

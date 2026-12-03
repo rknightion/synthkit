@@ -28,7 +28,7 @@ const (
 
 // MailObservation is an already-selected synthetic source row. Supply Episode
 // only for a known parent relationship. Record contains native metadata without
-// content or pivot keys. Source presence is independent for the two keys. For
+// content or pivot keys; the projection formats the body. Source presence is independent for the two keys. For
 // quarantine, only the optional compound Identity supplies the network key.
 type MailObservation struct {
 	Record             otlp.LogRecord
@@ -91,6 +91,7 @@ func emitSuppliedMail(t *common.Tick, end time.Time, rows []MailObservation) err
 		if err != nil {
 			return fmt.Errorf("defender office: supplied mail row %d: %w", i, err)
 		}
+		record.Body = mailBody(record)
 		projected[i] = record
 		if record.EventName == quarantineEvent {
 			var group [3]string
@@ -150,9 +151,6 @@ func projectMail(t *common.Tick, from, end time.Time, row MailObservation) (otlp
 		}
 	}
 	r.Attrs = maps.Clone(r.Attrs)
-	if values, ok := r.Attrs["recipient_address"].([]string); ok {
-		r.Attrs["recipient_address"] = slices.Clone(values)
-	}
 	var heldNetworkID string
 	if quarantine {
 		// Like the pinned mapper, no separator or an empty prefix means no key.
@@ -206,11 +204,37 @@ func projectMail(t *common.Tick, from, end time.Time, row MailObservation) (otlp
 	return r, nil
 }
 
+// mailBody follows each pinned mapper's format. Columns the passive metadata
+// does not admit (subject, file, hash, action and URL) leave empty slots.
+func mailBody(r otlp.LogRecord) string {
+	str := func(key string) string {
+		s, _ := r.Attrs[key].(string)
+		return s
+	}
+	switch r.EventName {
+	case emailEvent:
+		return fmt.Sprintf("%s from %s: %q", str("delivery_action"), str("sender_from_address"), "")
+	case attachmentEvent:
+		return fmt.Sprintf("attachment  () in message %s", str("network_message_id"))
+	case postDeliveryEvent:
+		return fmt.Sprintf(" () for : %s", str("action_result"))
+	case emailURLEvent:
+		return fmt.Sprintf("URL  in message %s", str("network_message_id"))
+	default: // quarantine, the only other admitted event.
+		kind := str("quarantine_type")
+		if kind == "" {
+			kind = "message"
+		}
+		return fmt.Sprintf("%s held from : %q", kind, "")
+	}
+}
+
 // Admit just the native metadata needed by the offline identity witness.
 // Even an EmailUrlInfo row carries only its join key, not URL information.
 func mailMetadata(event, key string, value any) bool {
 	switch value.(type) {
 	case string:
+		// The pinned exporter joins quarantine recipients into one string.
 		switch event {
 		case emailEvent:
 			return key == "delivery_action" || key == "delivery_location" || key == "sender_from_address" || key == "recipient_email_address"
@@ -219,12 +243,10 @@ func mailMetadata(event, key string, value any) bool {
 		case postDeliveryEvent:
 			return key == "action_result" || key == "delivery_location"
 		case quarantineEvent:
-			return key == "received_time" || key == "quarantine_type" || key == "direction" || key == "entity_type"
+			return key == "received_time" || key == "quarantine_type" || key == "direction" || key == "entity_type" || key == "recipient_address"
 		}
 	case float64:
 		return event == emailEvent && (key == "attachment_count" || key == "url_count") || event == quarantineEvent && key == "recipient_count"
-	case []string:
-		return event == quarantineEvent && key == "recipient_address"
 	}
 	return false
 }

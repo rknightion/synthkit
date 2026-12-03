@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
@@ -80,8 +81,8 @@ func (e *estate) oauth(t *common.Tick) {
 			"oauth_app_id": a.oauthID, "service_principal_id": a.oauthPrincipal, "app_name": a.name,
 			"app_status": a.status, "privilege_level": a.privilege, "app_origin": a.origin, "app_owner_tenant_id": a.owner,
 			"added_on_time": e.daysAgo(180), "last_used_time": e.daysAgo(1), "risk_score": a.risk,
-			"admin_consented": a.admin, "consented_users_count": float64(a.consents), "is_verified_publisher": false,
-			"permission_values": a.permissions, "permissions_count": float64(len(a.permissions)),
+			"admin_consented": strconv.FormatBool(a.admin), "consented_users_count": float64(a.consents), "is_verified_publisher": "false",
+			"permission_values": strings.Join(a.permissions, ","), "permissions_count": float64(len(a.permissions)),
 		}
 		severity := otlp.SeverityInfo
 		if a.privilege == "High" {

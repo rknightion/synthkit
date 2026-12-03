@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
@@ -17,7 +18,8 @@ func (e *estate) exposureGraph(t *common.Tick) {
 		digest := e.digest("node:"+label, id)
 		counts[label]++
 		fields["node_id"], fields["node_label"], fields["node_name"] = fmt.Sprintf("%x", digest[:16]), label, name
-		fields["entity_ids"], fields["entity_id_types"], fields["categories"] = []string{id}, []string{kind}, categories
+		// The exporter joins list attributes with "," on the wire.
+		fields["entity_ids"], fields["entity_id_types"], fields["categories"] = id, kind, strings.Join(categories, ",")
 		logTwin(t, "defender.exposure_graph_node", fmt.Sprintf("exposure graph node %q (%s)", name, label), fields, otlp.SeverityInfo)
 	}
 	for _, d := range e.devices {
@@ -35,7 +37,7 @@ func (e *estate) exposureGraph(t *common.Tick) {
 	for _, a := range e.apps {
 		categories := []string{"application_identity", "identities", "identity"}
 		addNode("serviceprincipal", a.principalName, e.aadObjectID(a.principal), "AadObjectId", categories, attrs{
-			"account_display_name": a.principalName, "account_enabled": true, "app_id": a.id, "service_principal_type": "Application", "app_owner_organization_id": a.owner,
+			"account_display_name": a.principalName, "account_enabled": "true", "app_id": a.id, "service_principal_type": "Application", "app_owner_organization_id": a.owner,
 		})
 		addNode("Microsoft Entra OAuth App", a.name, a.id, "AadApplicationId", categories, attrs{
 			"app_owner_organization_id": a.owner, "publisher_domain": e.world.Domain,

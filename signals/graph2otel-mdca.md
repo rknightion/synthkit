@@ -8,7 +8,9 @@ The reachable selector still selects only that stub.
 
 ## Passive projection
 
-The prepared `NewPassiveProjection` path is not wired to the catalogue. It describes one fictional
+The prepared `NewPassiveProjection` path is not wired to the catalogue. It is bound to one tenant ID
+and rejects a tick with another tenant or no world. Boolean log attributes are strings, except the
+parse task's `is_success`, which the pinned mapper sends as a native boolean. It describes one fictional
 batch upload feed with a small invented application catalogue, and it calls neither source.
 The names follow the pinned [clouddiscovery.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/mdca/clouddiscovery/clouddiscovery.go) and
 [discoveryparse.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/mdca/discoveryparse/discoveryparse.go) collectors.

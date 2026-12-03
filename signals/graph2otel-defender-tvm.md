@@ -38,3 +38,7 @@ The caller must supply the roster's tenant of origin and an application inventor
 world. The shared roster is a slice, not a tenant credential or a self-identifying record set.
 Absent inventories do not result in replacement identities. High-cardinality identifiers stay on
 logs; the common emitter, not the projection, owns resource attribution and observation time.
+
+On the wire, list attributes (`entity_ids`, `entity_id_types`, `categories`, `permission_values`) are
+one comma-joined string, and boolean attributes (`account_enabled`, `admin_consented`,
+`is_verified_publisher`) are the strings `true` or `false`, following the pinned exporter.

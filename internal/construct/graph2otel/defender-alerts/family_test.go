@@ -141,6 +141,39 @@ func assertPassiveURLObservation(t *testing.T, record otlp.LogRecord, account, i
 	}
 }
 
+func TestDefenderAlertsProjectionRejectsOtherTenant(t *testing.T) {
+	users := 4
+	makeWorld := func(id string) *common.World {
+		t.Helper()
+		world, err := common.NewWorld("alerts-same-seed", common.TenantConfig{ID: id, UserCount: &users})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return world
+	}
+	bound := makeWorld("aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa")
+	foreign := makeWorld("bbbbbbbb-bbbb-8bbb-abbb-bbbbbbbbbbbb")
+	if _, err := (Config{Enabled: true}).BuildProjection(""); err == nil {
+		t.Error("accepted an empty tenant ID")
+	}
+	family, err := (Config{Enabled: true}).BuildProjection(bound.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	eng := shape.New("UTC", nil)
+	for i, tc := range []struct {
+		world *common.World
+		ok    bool
+	}{{foreign, false}, {nil, false}, {bound, true}, {foreign, false}, {nil, false}} {
+		out := &capture{collectors: make(map[string]common.Collector)}
+		err := family.Emit(t.Context(), &common.Tick{World: tc.world, Now: at.Add(time.Duration(i) * time.Hour), Emitter: out, Shape: eng})
+		if tc.ok != (err == nil) || tc.ok != (len(out.logs) > 0) || tc.ok != (len(out.collectors) > 0) {
+			t.Fatalf("step %d: err=%v logs=%d collectors=%d", i, err, len(out.logs), len(out.collectors))
+		}
+	}
+}
+
 func TestDefenderAlertsFamily(t *testing.T) {
 	// Pinned collector attribute keys projected by the default observations.
 	// The shared emitter stamps ingest_transport. Optional source facts are
@@ -160,11 +193,11 @@ func TestDefenderAlertsFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disabled, err := (Config{}).BuildProjection()
+	disabled, err := (Config{}).BuildProjection(world.TenantID)
 	if err != nil || disabled.Emit != nil || len(disabled.Collectors) != 0 || len(disabled.Signals) != 0 {
 		t.Fatalf("disabled family returned emitter or metadata: %+v, %v", disabled, err)
 	}
-	family, err := (Config{Enabled: true}).BuildProjection()
+	family, err := (Config{Enabled: true}).BuildProjection(world.TenantID)
 	if err != nil {
 		t.Fatal(err)
 	}

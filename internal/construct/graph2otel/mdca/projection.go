@@ -4,6 +4,7 @@ package mdca
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -20,7 +21,11 @@ const (
 // NewPassiveProjection prepares one unregistered tenant projection. It observes
 // fictional aggregate snapshots and parse verdicts without calling either source.
 // Config.Build continues to expose only the existing interval stub.
-func NewPassiveProjection() common.Family {
+func NewPassiveProjection(tenantID string) (common.Family, error) {
+	tenantID = common.CanonicalTenantID(tenantID)
+	if tenantID == "" {
+		return common.Family{}, fmt.Errorf("mdca projection requires a tenant ID")
+	}
 	collectors := []common.Collector{
 		{Name: "mdca.cloud_discovery", Transport: common.TransportGraph, Interval: discoveryInterval},
 		{Name: "mdca.discovery_parse", Transport: common.TransportMDCA, Interval: parseInterval},
@@ -32,6 +37,9 @@ func NewPassiveProjection() common.Family {
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
 		Emit: func(_ context.Context, tick *common.Tick) error {
+			if tick.World == nil || common.CanonicalTenantID(tick.World.TenantID) != tenantID {
+				return fmt.Errorf("mdca: tick does not match the bound tenant world")
+			}
 			if source == nil {
 				source = newEstate(tick.World, tick.Now)
 			}
@@ -46,7 +54,7 @@ func NewPassiveProjection() common.Family {
 			parse.emit(tick, source)
 			return nil
 		},
-	}
+	}, nil
 }
 
 func gauge(tick *common.Tick, name, unit string, points ...otlp.NumberPoint) {

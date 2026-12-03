@@ -8,7 +8,8 @@ The reachable selector still selects only that stub.
 
 ## Passive observation model
 
-The prepared `BuildProjection` path is not wired to the catalogue. It reads the tenant's fictional
+The prepared `BuildProjection` path is not wired to the catalogue. It is bound to one tenant ID and
+rejects a tick with another tenant or no world. It reads the tenant's fictional
 users and sites and models the eight tables below. Each is a log-only collector on the `blob`
 transport at the 15-minute interval. It adds no product metric, and it connects to nothing.
 

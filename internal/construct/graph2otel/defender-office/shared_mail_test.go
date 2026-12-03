@@ -46,7 +46,7 @@ func TestOfficeSharedMailEpisode(t *testing.T) {
 		case "defender.quarantine":
 			r.Record.Time = at
 			r.Record.Attrs = map[string]any{
-				"received_time": source.Format(time.RFC3339Nano), "recipient_address": []string{member.Recipient.Address},
+				"received_time": source.Format(time.RFC3339Nano), "recipient_address": member.Recipient.Address,
 				"recipient_count": 1., "direction": "Inbound", "quarantine_type": "Spam", "entity_type": "Email",
 			}
 			if len(rows) == 4 {
@@ -115,9 +115,8 @@ func TestOfficeSharedMailEpisode(t *testing.T) {
 			t.Errorf("parent lost %s", key)
 		}
 	}
-	got[4].Attrs["recipient_address"].([]string)[0] = "changed"
-	if rows[4].Record.Attrs["recipient_address"].([]string)[0] != member.Recipient.Address {
-		t.Error("projected quarantine recipients alias the source slice")
+	if got[4].Attrs["recipient_address"] != member.Recipient.Address {
+		t.Errorf("quarantine recipients are not the pinned joined string: %#v", got[4].Attrs["recipient_address"])
 	}
 	for _, m := range out.metrics {
 		if m.Name != "defender.quarantine.held_messages.total" {
@@ -160,6 +159,9 @@ func TestOfficeSharedMailRejectsWrongTenantAndFieldScope(t *testing.T) {
 	link.Record.Attrs["url"] = "unexpected link"
 	body := mailObservation("defender.email", source, &episode)
 	body.Record.Body = "unexpected content"
+	list := mailObservation("defender.quarantine", at, nil)
+	list.InternetIDPresent = false
+	list.Record.Attrs["recipient_address"] = []string{address}
 	for _, row := range []office.MailObservation{parent, child, trace, stale, payload, body} {
 		row.Record.Attrs["recipient_email_address"] = address
 	}
@@ -177,6 +179,7 @@ func TestOfficeSharedMailRejectsWrongTenantAndFieldScope(t *testing.T) {
 		{"message subject", world, []office.MailObservation{parent, payload}},
 		{"URL field", world, []office.MailObservation{parent, link}},
 		{"message body", world, []office.MailObservation{parent, body}},
+		{"unjoined recipient list", world, []office.MailObservation{parent, list}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := projectOfficeMail(t, tc.world, at, tc.rows)
@@ -224,7 +227,7 @@ func TestOfficeSharedMailRecipientScope(t *testing.T) {
 					t.Fatalf("expected both associated rows, got %d logs, %d metrics, err=%v", len(out.logs), len(out.metrics), err)
 				}
 				wantKey := string(episode.NetworkID())
-				if got := out.logs[0]; !reflect.DeepEqual(got.Attrs, map[string]any{"network_message_id": wantKey}) || got.Body != "" || got.BodyMap != nil {
+				if got := out.logs[0]; !reflect.DeepEqual(got.Attrs, map[string]any{"network_message_id": wantKey}) || got.Body != "URL  in message "+wantKey || got.BodyMap != nil {
 					t.Errorf("message-level URL row must carry only the network key: %+v", got)
 				}
 				if got := out.logs[1].Attrs; got["network_message_id"] != wantKey || got["recipient_email_address"] != tc.address {
@@ -266,6 +269,43 @@ func TestOfficeSharedMailHeldRowWithoutNetworkIdentity(t *testing.T) {
 			if m.Name != "defender.quarantine.held_messages.total" || m.Kind != otlp.MetricGauge || len(m.Numbers) != 1 ||
 				m.Numbers[0].Value != 1 || !m.Numbers[0].Time.Equal(at) || !reflect.DeepEqual(m.Numbers[0].Attrs, map[string]any{"entity_type": "Email"}) {
 				t.Errorf("unexpected held stock: %+v", m)
+			}
+		})
+	}
+}
+
+// Each pinned mapper always formats its body, with an empty slot for every
+// column the passive projection does not admit.
+func TestOfficeSharedMailPinnedBodies(t *testing.T) {
+	world, episode, _ := sharedEpisode(t)
+	address := world.Users[0].UPN
+	network := string(episode.NetworkID())
+	at := time.Date(2026, 12, 3, 9, 7, 3, 0, time.UTC)
+	source := at.Truncate(time.Minute).Add(-time.Minute)
+	for _, tc := range []struct {
+		name, event string
+		attrs       map[string]any
+		want        string
+	}{
+		{"email", "defender.email", map[string]any{"delivery_action": "Blocked", "sender_from_address": "sender@office.example.com", "recipient_email_address": address}, `Blocked from sender@office.example.com: ""`},
+		{"attachment", "defender.email_attachment", map[string]any{"recipient_email_address": address}, "attachment  () in message " + network},
+		{"post delivery", "defender.email_post_delivery", map[string]any{"action_result": "Failed"}, " () for : Failed"},
+		{"URL", "defender.email_url", map[string]any{}, "URL  in message " + network},
+		{"quarantine", "defender.quarantine", map[string]any{"quarantine_type": "Spam"}, `Spam held from : ""`},
+		{"quarantine without type", "defender.quarantine", map[string]any{}, `message held from : ""`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := mailObservation(tc.event, source, &episode)
+			if tc.event == "defender.quarantine" {
+				row.Record.Time = at
+			}
+			row.Record.Attrs = tc.attrs
+			out, err := projectOfficeMail(t, world, at, []office.MailObservation{row})
+			if err != nil || len(out.logs) != 1 {
+				t.Fatalf("projection failed: err=%v logs=%d", err, len(out.logs))
+			}
+			if got := out.logs[0].Body; got != tc.want {
+				t.Errorf("body = %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -37,7 +37,15 @@ func TestDiscoveryPolls(t *testing.T) {
 	if off, err := (mdca.Config{}).Build(); err != nil || off.Emit != nil || len(off.Collectors)+len(off.Signals) != 0 {
 		t.Fatalf("disabled family contributed signals or collectors: %+v, %v", off, err)
 	}
-	on := mdca.NewPassiveProjection()
+	users := 120
+	world, err := common.NewWorld("mdca-test", common.TenantConfig{UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := mdca.NewPassiveProjection(world.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantCollectors := []common.Collector{
 		{Name: "mdca.cloud_discovery", Transport: common.TransportGraph, Interval: time.Hour},
 		{Name: "mdca.discovery_parse", Transport: common.TransportMDCA, Interval: 10 * time.Minute},
@@ -46,11 +54,6 @@ func TestDiscoveryPolls(t *testing.T) {
 		t.Errorf("collectors = %+v, want %+v", on.Collectors, wantCollectors)
 	}
 
-	users := 120
-	world, err := common.NewWorld("mdca-test", common.TenantConfig{UserCount: &users})
-	if err != nil {
-		t.Fatal(err)
-	}
 	start := time.Date(2026, 1, 5, 8, 0, 0, 0, time.UTC)
 	var lastSuccess time.Time
 	var lastTransactions, lastApps float64
@@ -265,6 +268,37 @@ func TestDiscoveryPolls(t *testing.T) {
 	for event, keys := range wantLogKeys {
 		if got := slices.Sorted(maps.Keys(seenLogKeys[event])); !slices.Equal(got, strings.Fields(keys)) {
 			t.Errorf("%s attributes = %v, want %s", event, got, keys)
+		}
+	}
+}
+
+func TestPassiveProjectionRejectsOtherTenant(t *testing.T) {
+	makeWorld := func(id string) *common.World {
+		t.Helper()
+		world, err := common.NewWorld("mdca-same-seed", common.TenantConfig{ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return world
+	}
+	bound := makeWorld("aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa")
+	foreign := makeWorld("bbbbbbbb-bbbb-8bbb-abbb-bbbbbbbbbbbb")
+	if _, err := mdca.NewPassiveProjection(""); err == nil {
+		t.Error("accepted an empty tenant ID")
+	}
+	family, err := mdca.NewPassiveProjection(bound.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 5, 8, 0, 0, 0, time.UTC)
+	for i, tc := range []struct {
+		world *common.World
+		ok    bool
+	}{{foreign, false}, {nil, false}, {bound, true}, {foreign, false}, {nil, false}} {
+		var out capture
+		err := family.Emit(t.Context(), &common.Tick{World: tc.world, Now: at.Add(time.Duration(i) * time.Hour), Emitter: &out})
+		if tc.ok != (err == nil) || tc.ok != (len(out.logs) > 0) || (!tc.ok && len(out.metrics) != 0) {
+			t.Fatalf("step %d: err=%v logs=%d metrics=%d", i, err, len(out.logs), len(out.metrics))
 		}
 	}
 }

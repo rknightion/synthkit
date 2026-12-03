@@ -4,6 +4,7 @@ package defendertvm_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,7 +89,14 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 	principal, registration := false, false
 	for _, r := range out.logs["defender.exposure_graph_node"] {
 		a := r.Attrs
-		ids, kinds := a["entity_ids"].([]string), a["entity_id_types"].([]string)
+		// Pinned logKV joins every []string attribute into one comma-separated string.
+		joinedIDs, idsOK := a["entity_ids"].(string)
+		joinedKinds, kindsOK := a["entity_id_types"].(string)
+		categories, categoriesOK := a["categories"].(string)
+		if !idsOK || !kindsOK || !categoriesOK || categories == "" {
+			t.Fatalf("exposure node lists must be joined strings: ids=%T types=%T categories=%T", a["entity_ids"], a["entity_id_types"], a["categories"])
+		}
+		ids, kinds := strings.Split(joinedIDs, ","), strings.Split(joinedKinds, ",")
 		switch a["node_label"] {
 		case "device":
 			deviceNodes++
@@ -112,6 +120,9 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 				t.Fatal("registration does not establish hybrid join")
 			}
 		case "serviceprincipal":
+			if a["account_enabled"] != "true" || categories != "application_identity,identities,identity" {
+				t.Fatalf("pinned SetBool and category wire values: enabled=%#v categories=%q", a["account_enabled"], categories)
+			}
 			if a["app_id"] == string(wantApp.App.AppID) {
 				principal = slices.Equal(kinds, []string{"AadObjectId"}) && slices.Equal(ids, []string{"tenantid=" + world.TenantID + ";objectid=" + string(wantApp.Principal.ObjectID)}) && a["node_name"] == wantApp.Principal.DisplayName
 			}
@@ -129,6 +140,11 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 	for _, r := range out.logs["defender.oauth_app"] {
 		if r.Attrs["app_name"] == wantApp.App.DisplayName {
 			seenApp = true
+			permissions, _ := r.Attrs["permission_values"].(string)
+			if consented := r.Attrs["admin_consented"]; (consented != "true" && consented != "false") || r.Attrs["is_verified_publisher"] != "false" ||
+				permissions == "" || r.Attrs["permissions_count"] != float64(len(strings.Split(permissions, ","))) {
+				t.Errorf("pinned OAuth wire values: consented=%#v verified=%#v permissions=%#v", consented, r.Attrs["is_verified_publisher"], r.Attrs["permission_values"])
+			}
 			if r.Attrs["oauth_app_id"] == r.Attrs["service_principal_id"] {
 				t.Error("OAuth app and principal inventory keys must differ")
 			}
