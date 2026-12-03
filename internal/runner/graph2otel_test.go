@@ -4,6 +4,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"os"
@@ -28,13 +30,30 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const tenant = "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa"
+	type gauge struct {
+		unit, key string
+		values    map[string]float64
+	}
 	for _, tc := range []struct {
-		name string
-		yaml []byte
-		want map[string]float64
+		name    string
+		yaml    []byte
+		network bool
+		want    map[string]gauge
 	}{
-		{"default", []byte(graph2otelDecl + "    {}\n"), nil},
-		{"selected", selected, map[string]float64{"teams.call_records": 300, "teams.network_topology": 3600}},
+		{"default", []byte(graph2otelDecl + "    {}\n"), false, nil},
+		{"selected_stub", []byte(graph2otelDecl + "    tenant: {id: " + tenant + "}\n    entra_signin: {enabled: true}\n    selfobs_collectors: {enabled: true}\n"), false, map[string]gauge{
+			"graph2otel.collector.expected_interval": {"s", "collector", map[string]float64{"entra.signins.interactive": 300}},
+		}},
+		{"selected", selected, true, map[string]gauge{
+			"graph2otel.collector.expected_interval": {"s", "collector", map[string]float64{
+				"teams.call_records": 300, "teams.network_topology": 3600, "teams.pstn_gateways": 3600, "teams.sip_device_policy": 3600,
+			}},
+			"teams.network_subnet.csv_coverage": {"{subnet}", "coverage", map[string]float64{"covered": 1, "uncovered": 0, "no_csv": 0}},
+			"teams.pstn_gateway.count":          {"{gateway}", "enabled", map[string]float64{"true": 1}},
+			// Four interval points plus the four network gauge series. The process total does not count itself.
+			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 8}},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reg := Catalog()
@@ -59,42 +78,103 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			if err := r.RunOnce(context.Background(), now); err != nil {
 				t.Fatal(err)
 			}
-			if resources := logs.Captured(); len(resources) != 0 {
-				t.Fatalf("registration stubs claimed log events: %v", resources)
+			if resources := logs.Captured(); tc.network {
+				assertGraph2otelNetworkLogs(t, resources, now, tenant)
+			} else if len(resources) != 0 {
+				t.Fatalf("%s emitted business logs: %+v", tc.name, resources)
 			}
-			got := map[string]float64{}
-			var sawTotal bool
-			for _, res := range metrics.Captured() {
-				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) || res.Scope.Name != "github.com/rknightion/graph2otel" {
-					t.Fatalf("unexpected resource or scope: %+v", res)
+			resources := metrics.Captured()
+			if len(tc.want) == 0 && len(resources) != 0 {
+				t.Fatalf("default emitted native metrics: %+v", resources)
+			}
+			missing := maps.Clone(tc.want)
+			for _, res := range resources {
+				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) || res.Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) {
+					t.Fatalf("unexpected metric resource or scope: %+v", res)
 				}
 				for _, m := range res.Metrics {
-					if m.Name == "graph2otel.series.total" {
-						if sawTotal || m.Kind != otlp.MetricGauge || m.Unit != "{series}" || len(m.Numbers) != 1 || len(m.Numbers[0].Attrs) != 0 || m.Numbers[0].Value != float64(len(tc.want)) {
-							t.Fatalf("incorrect or tenant-scoped process total: %+v", m)
-						}
-						sawTotal = true
-						continue
+					want, ok := missing[m.Name]
+					if !ok || m.Kind != otlp.MetricGauge || m.Unit != want.unit {
+						t.Fatalf("unexpected or duplicate native gauge: %+v", m)
 					}
-					if m.Name != "graph2otel.collector.expected_interval" || m.Kind != otlp.MetricGauge || m.Unit != "s" {
-						t.Fatalf("unexpected foundation metric: %+v", m)
-					}
+					got := map[string]float64{}
 					for _, p := range m.Numbers {
-						collector, _ := p.Attrs["collector"].(string)
-						if _, duplicate := got[collector]; duplicate || !p.Time.Equal(now) || !maps.Equal(p.Attrs, map[string]any{"collector": collector, "tenant_id": "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa"}) {
-							t.Fatalf("duplicate or incorrectly stamped collector point: %+v", p)
+						var value string
+						attrs := map[string]any{} // The process total is not tenant-scoped.
+						if want.key != "" {
+							value, _ = p.Attrs[want.key].(string)
+							attrs = map[string]any{want.key: value, "tenant_id": tenant}
 						}
-						got[collector] = p.Value
+						if _, duplicate := got[value]; duplicate || !p.Time.Equal(now) || !p.Start.IsZero() || !maps.Equal(p.Attrs, attrs) {
+							t.Fatalf("%s: duplicate or incorrectly stamped gauge point: %+v", m.Name, p)
+						}
+						got[value] = p.Value
 					}
+					if !maps.Equal(got, want.values) {
+						t.Fatalf("%s points = %v, want %v", m.Name, got, want.values)
+					}
+					delete(missing, m.Name)
 				}
 			}
-			if !maps.Equal(got, tc.want) {
-				t.Fatalf("collector intervals = %v, want %v", got, tc.want)
-			}
-			if sawTotal != (tc.want != nil) {
-				t.Fatalf("process total emitted = %v, expected only for the selected fixture", sawTotal)
+			if len(missing) != 0 {
+				t.Fatalf("missing native gauges: %v", missing)
 			}
 		})
+	}
+}
+
+func assertGraph2otelNetworkLogs(t *testing.T, resources []otlp.LogResource, at time.Time, tenant string) {
+	t.Helper()
+	if len(resources) != 1 || !maps.Equal(resources[0].Attrs, map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": "teams"}) || resources[0].Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) {
+		t.Fatalf("want one Teams log resource in the pinned scope, got %+v", resources)
+	}
+	// Pinned graph2otel 752c2ae Teams admin mappers; the values below are the
+	// identities and joins of the one-site foundation fixture, not capture values.
+	want := map[string]struct {
+		body  string
+		attrs map[string]any
+	}{
+		"teams.network_region": {"network region GB", map[string]any{"network_region_identity": "GB", "network_region_central_site": "West"}},
+		"teams.network_site":   {"network site West", map[string]any{"network_site_identity": "West", "network_site_network_region_id": "GB"}},
+		"teams.network_subnet": {"network subnet 192.0.2.0/24", map[string]any{
+			"network_subnet_identity": "192.0.2.0", "network_subnet_cidr": "192.0.2.0/24", "network_subnet_mask_bits": 24,
+			"network_subnet_network_site_id": "West", "network_subnet_csv_site": "West", "network_subnet_csv_coverage": "covered",
+		}},
+		"teams.pstn_gateway":              {"PSTN gateway ", map[string]any{"pstn_gateway_gateway_site_id": "West", "pstn_gateway_enabled": "true"}},
+		"teams.sip_devices_configuration": {"SIP devices configuration Global", map[string]any{"sip_devices_identity": "Global", "sip_devices_bulk_sign_in": "Disabled"}},
+		"teams.ip_phone_policy":           {"IP phone policy Global", map[string]any{"ip_phone_policy_identity": "Global", "ip_phone_policy_sign_in_mode": "UserSignIn"}},
+	}
+	for _, rec := range resources[0].Records {
+		event, ok := want[rec.EventName]
+		if !ok {
+			t.Fatalf("unexpected or duplicate network event %q", rec.EventName)
+		}
+		delete(want, rec.EventName)
+		if rec.EventName == "teams.pstn_gateway" {
+			fqdn, _ := rec.Attrs["pstn_gateway_fqdn"].(string)
+			if !strings.HasSuffix(fqdn, ".tenant.example.com") || rec.Attrs["pstn_gateway_identity"] != fqdn {
+				t.Fatalf("gateway identity does not join its generated tenant trunk: %+v", rec.Attrs)
+			}
+			event.body += fqdn
+		}
+		if rec.Body != event.body || rec.Severity != otlp.SeverityInfo || !rec.Time.IsZero() || !rec.ObservedTime.Equal(at) {
+			t.Fatalf("%s: want INFO configuration snapshot with body %q and collection time %s only, got %+v", rec.EventName, event.body, at, rec)
+		}
+		hash, _ := rec.Attrs["config_sha256"].(string)
+		if decoded, err := hex.DecodeString(hash); err != nil || len(decoded) != sha256.Size {
+			t.Fatalf("%s: invalid config_sha256 %q", rec.EventName, hash)
+		}
+		event.attrs["config_hash_version"] = 1
+		event.attrs["tenant_id"] = tenant
+		event.attrs["ingest_transport"] = "teams_admin"
+		for key, value := range event.attrs {
+			if rec.Attrs[key] != value {
+				t.Errorf("%s attribute %s = %v, want %v", rec.EventName, key, rec.Attrs[key], value)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing network snapshot events: %v", want)
 	}
 }
 

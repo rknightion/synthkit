@@ -3,11 +3,7 @@
 // Package teamsnetwork owns the graph2otel teams-network family.
 package teamsnetwork
 
-import (
-	"time"
-
-	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
-)
+import common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 
 // Config gates the teams-network family.
 type Config struct {
@@ -17,7 +13,8 @@ type Config struct {
 
 // Build returns the per-tenant teams-network family.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "teams.network_topology", Transport: common.TransportTeamsAdmin, Interval: 1 * time.Hour,
-	}), nil
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	return buildNetwork(), nil
 }

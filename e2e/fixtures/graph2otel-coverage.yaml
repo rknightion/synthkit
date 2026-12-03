@@ -1,0 +1,65 @@
+# Offline coverage fixture. One small, fictional tenant; enable every family so the
+# pending ratchet observes actual registered emitters as they land.
+name: graph2otel-coverage
+environments:
+  - name: prod
+integrations:
+  graph2otel:
+    tenant:
+      id: aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa
+      domain: tenant.example.com
+      user_count: 8
+      sites:
+        - name: West
+          country: GB
+          time_zone: Europe/London
+          latitude: 51.5
+          longitude: -0.1
+          subnets: [192.0.2.0/24]
+          phone_count: 4
+        - name: North
+          country: GB
+          time_zone: Europe/London
+          latitude: 53.0
+          longitude: -1.0
+          subnets: [198.51.100.0/24]
+          phone_count: 4
+      trunks:
+        - name: Primary
+          site: West
+          fqdn: primary.tenant.example.com
+        - name: Secondary
+          site: North
+          fqdn: secondary.tenant.example.com
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
+    teams_network: {enabled: true}
+    teams_phone: {enabled: true}
+    m365_teams: {enabled: true}
+    m365_health: {enabled: true}
+    selfobs_collectors: {enabled: true}
+    entra_signin: {enabled: true}
+    entra_risk: {enabled: true}
+    entra_directory: {enabled: true}
+    entra_apps: {enabled: true}
+    entra_policy: {enabled: true}
+    entra_governance: {enabled: true}
+    intune_devices: {enabled: true}
+    intune_config: {enabled: true}
+    intune_updates: {enabled: true}
+    intune_analytics: {enabled: true}
+    intune_platform: {enabled: true}
+    m365_audit: {enabled: true}
+    exchange_config: {enabled: true}
+    exchange_trace: {enabled: true}
+    m365_sharepoint: {enabled: true}
+    purview: {enabled: true}
+    defender_device_activity: {enabled: true}
+    defender_device_state: {enabled: true}
+    defender_alerts: {enabled: true}
+    defender_office: {enabled: true}
+    defender_tvm: {enabled: true}
+    mdca: {enabled: true}
+    selfobs_exporter: {enabled: true}

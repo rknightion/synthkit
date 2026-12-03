@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package graph2otelcoverage
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+const exporterScope = "github.com/rknightion/graph2otel"
+
+// Summaries retain the collected envelope, count and time bounds by distinct shape.
+// They deliberately omit individual identities and sample values from the test log.
+type captureShape struct {
+	Signal, Kind, Unit, Domain, Scope string
+	TimeBasis                         string `json:"time_basis,omitempty"`
+	ResourceKeys, AttributeKeys       []string
+	N                                 int
+	First, Last                       time.Time
+}
+
+type capture struct {
+	observation
+	shapes map[string]captureShape
+}
+
+func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []otlp.LogResource) (capture, error) {
+	out := capture{
+		observation: observation{
+			catalogue: inventory{metrics: map[string][]metricSample{}, logs: map[string][]logSample{}},
+			points:    map[string][]map[string]string{}, records: map[string][]logRow{},
+		},
+		shapes: map[string]captureShape{},
+	}
+	series := map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(c.prom)) {
+		inst := c.prom[name].name
+		series[inst] = append(series[inst], name)
+	}
+	recordShape := func(name, kind, unit, domain, scope, clock string, resource, attrs map[string]any, ts time.Time) []string {
+		rkeys, keys := slices.Sorted(maps.Keys(resource)), slices.Sorted(maps.Keys(attrs))
+		key := strings.Join([]string{name, kind, unit, domain, scope, clock, strings.Join(rkeys, ","), strings.Join(keys, ",")}, "\x00")
+		shape := out.shapes[key]
+		if shape.N == 0 {
+			shape = captureShape{Signal: name, Kind: kind, Unit: unit, Domain: domain, Scope: scope, TimeBasis: clock, ResourceKeys: rkeys, AttributeKeys: keys, First: ts, Last: ts}
+		}
+		shape.N++
+		if ts.Before(shape.First) {
+			shape.First = ts
+		}
+		if ts.After(shape.Last) {
+			shape.Last = ts
+		}
+		out.shapes[key] = shape
+		return keys
+	}
+	for _, res := range metrics {
+		if err := validEnvelope(res.Attrs, res.Scope.Name, false); err != nil {
+			return capture{}, err
+		}
+		for _, metric := range res.Metrics {
+			kind, err := metricKind(metric)
+			if err != nil {
+				return capture{}, err
+			}
+			add := func(attrs map[string]any, ts time.Time, bounds []float64) error {
+				if ts.IsZero() || metric.Name == "" {
+					return fmt.Errorf("unnamed or untimed metric sample")
+				}
+				spec, known := c.metrics[metric.Name]
+				expectedTenant := tenant
+				// The pinned catalogue distinguishes process instruments by absence of tenant_id.
+				if known && spec.domain == "graph2otel" && !slices.Contains(spec.keys, "tenant_id") {
+					expectedTenant = ""
+				}
+				if err := checkTenant(attrs, expectedTenant); err != nil {
+					return fmt.Errorf("metric %s: %w", metric.Name, err)
+				}
+				keys := recordShape(metric.Name, kind, metric.Unit, "", res.Scope.Name, "", res.Attrs, attrs, ts)
+				out.catalogue.metrics[metric.Name] = append(out.catalogue.metrics[metric.Name], metricSample{kind: kind, unit: metric.Unit, keys: keys})
+				if !known || kind != spec.kind || metric.Unit != spec.unit {
+					return nil
+				}
+				labels, err := projectLabels(attrs)
+				if err != nil {
+					return fmt.Errorf("%s: %w", metric.Name, err)
+				}
+				// Only the sourced resource service name is projected; arbitrary attributes
+				// from elsewhere cannot backfill missing point labels.
+				if _, exists := labels["service_name"]; exists {
+					return fmt.Errorf("%s: conflicting metric service label", metric.Name)
+				}
+				labels["service_name"] = "graph2otel"
+				for _, name := range series[metric.Name] {
+					if kind == "histogram" && strings.HasSuffix(name, "_bucket") {
+						if _, exists := labels["le"]; exists {
+							return fmt.Errorf("%s: conflicting bucket label", metric.Name)
+						}
+						for _, b := range bounds {
+							if math.IsNaN(b) || math.IsInf(b, 0) {
+								return fmt.Errorf("%s: invalid histogram bound", metric.Name)
+							}
+							row := maps.Clone(labels)
+							row["le"] = strconv.FormatFloat(b, 'g', -1, 64)
+							out.points[name] = append(out.points[name], row)
+						}
+						row := maps.Clone(labels)
+						row["le"] = "+Inf"
+						out.points[name] = append(out.points[name], row)
+					} else {
+						out.points[name] = append(out.points[name], labels)
+					}
+				}
+				return nil
+			}
+			if kind == "histogram" {
+				for _, p := range metric.Histograms {
+					var count uint64
+					for _, n := range p.BucketCounts {
+						count += n
+					}
+					if len(p.BucketCounts) != len(p.Bounds)+1 || count != p.Count || !slices.IsSorted(p.Bounds) {
+						return capture{}, fmt.Errorf("%s: invalid histogram buckets", metric.Name)
+					}
+					if err := add(p.Attrs, p.Time, p.Bounds); err != nil {
+						return capture{}, err
+					}
+				}
+			} else {
+				for _, p := range metric.Numbers {
+					if err := add(p.Attrs, p.Time, nil); err != nil {
+						return capture{}, err
+					}
+				}
+			}
+		}
+	}
+	for _, res := range logs {
+		if err := validEnvelope(res.Attrs, res.Scope.Name, true); err != nil {
+			return capture{}, err
+		}
+		domain := res.Attrs["graph2otel.event_domain"].(string)
+		indexed := map[string]string{"service_name": "graph2otel", "graph2otel_event_domain": domain}
+		for _, record := range res.Records {
+			name := record.EventName
+			prefix, _, ok := strings.Cut(name, ".")
+			if !ok || prefix != domain {
+				return capture{}, fmt.Errorf("log %q: wrong resource domain", name)
+			}
+			at, clock, err := logObservationTime(record)
+			if err != nil {
+				return capture{}, fmt.Errorf("log %q: %w", name, err)
+			}
+			if err := checkTenant(record.Attrs, tenant); err != nil {
+				return capture{}, fmt.Errorf("log %s: %w", name, err)
+			}
+			if transport, _ := record.Attrs["ingest_transport"].(string); name != "graph2otel.startup" && transport == "" {
+				return capture{}, fmt.Errorf("log %s: missing transport", name)
+			}
+			keys := recordShape(name, "log", "", domain, res.Scope.Name, clock, res.Attrs, record.Attrs, at)
+			out.catalogue.logs[name] = append(out.catalogue.logs[name], logSample{domain: domain, keys: keys})
+			metadata, err := projectLabels(record.Attrs)
+			if err != nil {
+				return capture{}, fmt.Errorf("log %s: %w", name, err)
+			}
+			for _, label := range []string{"service_name", "graph2otel_event_domain", "event_name"} {
+				if _, exists := metadata[label]; exists {
+					return capture{}, fmt.Errorf("log %s: conflicting record attribute %s", name, label)
+				}
+			}
+			metadata["event_name"] = name
+			out.records[name] = append(out.records[name], logRow{indexed: indexed, metadata: metadata})
+		}
+	}
+	return out, nil
+}
+
+func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
+	if record.ObservedTime.IsZero() {
+		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
+	}
+	// The networktopology, pstngateways and sipdevicepolicy collectors at graph2otel
+	// 752c2ae leave Event.Timestamp unset. Preserve that distinction from event streams.
+	switch record.EventName {
+	case "teams.network_region", "teams.network_site", "teams.network_subnet", "teams.pstn_gateway", "teams.ip_phone_policy", "teams.sip_devices_configuration":
+		if !record.Time.IsZero() {
+			return time.Time{}, "", fmt.Errorf("snapshot has an invented source timestamp")
+		}
+		return record.ObservedTime, "collection", nil
+	}
+	if record.Time.IsZero() {
+		return time.Time{}, "", fmt.Errorf("missing source timestamp")
+	}
+	if record.Time.After(record.ObservedTime) {
+		return time.Time{}, "", fmt.Errorf("source timestamp follows collection")
+	}
+	return record.Time, "event", nil
+}
+
+func checkTenant(attrs map[string]any, want string) error {
+	v, ok := attrs["tenant_id"]
+	if want == "" && !ok || want != "" && v == want {
+		return nil
+	}
+	return fmt.Errorf("point or record not in its declared tenant/process scope")
+}
+
+func validEnvelope(attrs map[string]any, scope string, log bool) error {
+	if attrs["service.name"] != "graph2otel" || scope != exporterScope {
+		return fmt.Errorf("unexpected graph2otel resource or instrumentation scope")
+	}
+	for _, key := range []string{"service.instance.id", "blueprint", "tenant_id"} {
+		if _, exists := attrs[key]; exists {
+			return fmt.Errorf("unexpected resource attribute %s", key)
+		}
+	}
+	domain, hasDomain := attrs["graph2otel.event_domain"]
+	if log {
+		if d, ok := domain.(string); !ok || d == "" {
+			return fmt.Errorf("log resource has no event domain")
+		}
+	} else if hasDomain {
+		return fmt.Errorf("metric resource has a log event domain")
+	}
+	return nil
+}
