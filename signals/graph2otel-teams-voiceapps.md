@@ -1,5 +1,77 @@
-# Graph2otel Teams voiceapps [slug: graph2otel-teams-voiceapps]
+# Graph2otel Teams voice apps [slug: graph2otel-teams-voiceapps]
 
-The foundation stub registers `teams.voice_apps` using the pinned [collector registry](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/docs/collectors.md).
-It exposes only this collector's [expected interval](graph2otel-selfobs-collectors.md), not a successful
-poll, an availability claim, or any of the product signal coverage for this family.
+Catalogue builds still use the interval-only stub for `teams.voice_apps`. They do not run the
+projector or emit the product signals described below. The projector accepts a prepared call
+batch and the tenant's voice inventory; it does not install a scheduler or supply either input.
+
+The Teams voice-app projector models the voice analytics and configuration of one tenant. The
+[pinned voice analytics mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/voiceapps.go),
+[its metric mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/metrics.go),
+[auto attendant mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/autoattendants/autoattendants.go)
+and [call queue mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callqueues/callqueues.go)
+are the source of the wire contract. These are offline source and model observations, not a live
+Teams capture or readback from Grafana.
+
+## Voice analytics
+
+`teams.voice_apps` reads both report streams over `vaac` on a five-minute collection grid with
+a 15-minute safety lag. `teams.auto_attendant_call` and `teams.call_queue_call` use their individual
+leg ends, not the Graph call start, the Graph call-record publication time, or the poll time.
+`teams.call_queue_batch` instead uses the processing time. VAAC `conference_id` and `dialog_id`
+are source-specific keys, not aliases for Graph `call_id`. A queue leg without a dedupe key may
+appear as evidence in logs, but must not contribute a histogram observation or a rate denominator.
+
+Each due VAAC poll reports one completion for both streams. A window can be empty even while
+newer legs wait for the safety lag. Rows in the drained window make it populated even if dedupe
+suppresses their export. The in-memory watermark marks the lagged end drained by both streams,
+not the latest report row or export time. An empty drained window can advance it; a gap beyond
+the scanned overlap cannot. This is not a durable checkpoint or delivery receipt.
+
+The synthetic queue consumes one prepared inbound PSTN cohort. A report leg must match the
+shared assignment's site, ingress number, phone route, resource account and selected config
+IDs. One ingress can offer several queues; the source chooses one option and the projector does
+not redial, reselect or read Graph record revisions as new arrivals. Menu entry and agent answer
+fit inside the source call's time budget. Each queue uses its own roster of tenant users. An
+opted-in user cannot answer another leg while occupied, even if listed in more than one queue.
+As arrivals rise, a call can wait for that user's release, disconnect, time out, or hit a
+configured queue limit. The wait is not the talk time. Logs retain participant details, not
+metric dimensions or stream labels.
+
+| Native OTLP instrument | Kind | Unit | Reading |
+| --- | --- | --- | --- |
+| `teams.auto_attendant.calls` | Monotonic sum | `1` | Cumulative legs by `auto_attendant` and bounded `voice_outcome`. |
+| `teams.call_queue.wait_time` | Explicit histogram | `s` | Cumulative measured waits by `queue`; bounds 1, 5, 10, 20, 30, 60, 120, 300 and 600. |
+| `teams.call_queue.answer_rate` | Gauge | `1` | Answered legs divided by newly admitted legs with known results, by `queue`. |
+| `teams.call_queue.abandon_rate` | Gauge | `1` | On the same denominator, only `disconnected` with no target or `Disconnect` counts as abandonment. |
+| `teams.call_queue.count` | Gauge | `{call_queue}` | Configuration inventory by `routing_method`, including `unknown` for an unmapped route method. |
+
+A known timeout or overflow contributes to the denominator but neither numerator. Missing waits
+are not zero waits. A zero-denominator batch does not carry share attributes or emit rate gauges.
+The batch log keeps numerator, denominator and shares together when exports cannot keep separate
+gauges atomic. The native exporter adds `tenant_id`; leg IDs are not metric dimensions.
+
+## Admin snapshots and limits
+
+`teams.auto_attendants` and `teams.call_queues` use `teams_admin` every hour. The
+`teams.auto_attendant` and `teams.call_queue` snapshots repeat without changing object IDs or
+configuration hashes. Each app in the shared inventory has one snapshot, even if its resource
+account has no external number. Each due inventory poll reports its own completion based on its
+object count, without a window watermark. Diagnostics alone do not make an empty queue inventory
+populated. Snapshots have no source times; order them by collection time.
+List attributes are comma-separated strings on the wire; the lists are hashed as ordered arrays
+before that conversion. Each attendant menu follows the declared queue order. Transfer targets
+are queue resource-account IDs (`ApplicationEndpoint`), not the config GUIDs used by VAAC to
+join report legs to snapshots. Action and target-type lists remain positional; the target ID list
+excludes the disconnect option. An omitted queue policy does not assert a routing method or set
+a timeout or overflow threshold. `teams.call_queue_diagnostic` is envelope evidence,
+not queue-specific. It groups duplicate `(level, message)` entries within a poll and carries no
+configuration hash. A clean response does not invent a warning.
+
+The pinned mapper describes more optional fields than a default modelled route substantiates.
+In particular, local PSTN route labels are not copied into VAAC call type or connectivity columns;
+`auto_attendant_call_flow` and `call_queue_final_state_action` remain absent without sourced
+per-leg inputs. Healthy simulated calls do not inject unkeyed rows to populate the diagnostic panel.
+These polls finish at the simulation tick, with no separately modelled source latency. The next
+export can repeat the observer's last state but cannot complete a new poll before its due slot.
+Registration alone does not run a poll. The shared-inventory adapter does not itself register the
+family or schedule the source calls.
