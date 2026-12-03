@@ -1,0 +1,45 @@
+{
+  "blueprint": "graph2otel-global-enterprise",
+  "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
+  "families": {
+    "otlp_metrics": {
+      "graph2otel.collector.availability": [17, "92ccbcae9fc21d58"],
+      "graph2otel.collector.expected_interval": [17, "4f18ba275fe2dca0"],
+      "graph2otel.collector.watermark_timestamp": [3, "a559eaa4a4b10ae4"],
+      "graph2otel.scrape.budget": [17, "d16b3c7fa62a0543"],
+      "graph2otel.scrape.duration": [17, "a61e5869b1a5b7bd"],
+      "graph2otel.scrape.last_timestamp": [17, "ea281b9c4c3b2c82"],
+      "graph2otel.scrape.outcomes": [17, "038b2fe281440de3"],
+      "graph2otel.scrape.staleness": [17, "a8a21171ddd6dd1c"],
+      "graph2otel.scrape.success": [17, "9e94821f68cad4cf"],
+      "m365.collaboration_activity.actions": [14, "ddcbc1b009f29388"],
+      "m365.collaboration_activity.shared_externally": [2, "06bceaa1935da743"],
+      "m365.collaboration_activity.users": [9, "1a53ce401b266381"],
+      "m365.collaboration_activity.users.deleted": [3, "53982f5fa870e1f0"],
+      "m365.service_health.issues.total": [2, "adacba1d490725da"],
+      "m365.service_health.services.total": [1, "a7300e5ea0b87dcb"],
+      "m365.service_health.status": [3, "15e7a3b90d29cddb"],
+      "m365.service_messages.total": [3, "123e2ddfee02686a"],
+      "m365.teams.channels.total": [6, "5215d230e6c746a6"],
+      "m365.teams.installed_apps.total": [6, "ce6934b8ec5d19c1"],
+      "m365.teams.membership.total": [3, "42868ef109f5d61e"],
+      "m365.teams.ownerless.total": [1, "009fbd099a9b979b"],
+      "m365.teams.phone_numbers.total": [3, "9ccbaedcdfc550f6"],
+      "m365.teams.phone_numbers.unassigned": [1, "b15435ea20f4c0e1"],
+      "m365.teams.total": [3, "72ac7425e1183922"],
+      "m365.teams.user_configuration.effective_policy_assignments": [3, "aa173b096c2fedd7"],
+      "m365.teams.user_configuration.users": [2, "2e88151d9ad9c0f8"],
+      "m365.teams.with_guests.total": [1, "60611a54b935dec2"],
+      "m365.teams_usage.activity.users": [150, "01daf1e07a05c432"],
+      "m365.teams_usage.names_concealed": [1, "bda370ced1bfb11c"],
+      "m365.teams_usage.report_refresh_timestamp": [2, "b1ea2473a9951ce6"],
+      "teams.call_queue.count": [1, "f29995134cc3f710"],
+      "teams.device_usage.users": [7, "edcf3f2d76340256"],
+      "teams.network_subnet.csv_coverage": [3, "20604f3b91e54a6f"],
+      "teams.pstn_gateway.count": [1, "3f089b8fba2f63c0"]
+    },
+    "otlp_logs": {
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [124673, "e8b8df0e94d7084e"]
+    }
+  }
+}

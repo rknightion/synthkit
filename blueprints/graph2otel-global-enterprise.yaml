@@ -1,0 +1,194 @@
+# A fictional global consumer-goods manufacturer with a central European headquarters.
+name: graph2otel-global-enterprise
+label: graph2otel-global-enterprise
+# Use an office-hours plateau for office work and cross-site coordination. The tenant's
+# home clock is its HQ; the voice model owns any site-local call variation.
+shape: business_hours_plateau
+timezone: Europe/Berlin
+environments:
+  - name: prod # One shared Teams tenant across all sites.
+integrations:
+  graph2otel:
+    tenant:
+      id: "0264af44-66fc-4138-9436-e5bbbfc1551d" # Generated UUID, not a directory ID.
+      display_name: Example Global Manufacturer
+      domain: global-manufacturer.example.com
+      # Model assumption: 22,000 employees across 20 sizeable hubs, plants and campuses.
+      # The tenant world distributes users evenly (1,100 per site); the roles do not set staffing or traffic.
+      user_count: 22000
+      # Rounded regional coordinates, not office addresses. Each site has a private /20
+      # for roughly 1,100 staff with multiple endpoints and room for shared devices.
+      sites:
+        # EMEA: headquarters, engineering centre, plants and regional sales hubs.
+        - name: EMEA-Central-HQ
+          country: DE
+          time_zone: Europe/Berlin
+          latitude: 50.1
+          longitude: 8.7
+          subnets: [10.93.0.0/20]
+        - name: EMEA-Alpine-RnD
+          country: CH
+          time_zone: Europe/Zurich
+          latitude: 47.4
+          longitude: 8.5
+          subnets: [10.93.16.0/20]
+        - name: EMEA-East-Plant
+          country: PL
+          time_zone: Europe/Warsaw
+          latitude: 51.8
+          longitude: 19.5
+          subnets: [10.93.32.0/20]
+        - name: EMEA-West-Plant
+          country: FR
+          time_zone: Europe/Paris
+          latitude: 45.8
+          longitude: 4.8
+          subnets: [10.93.48.0/20]
+        - name: EMEA-UK-Sales
+          country: GB
+          time_zone: Europe/London
+          latitude: 52.5
+          longitude: -1.9
+          subnets: [10.93.64.0/20]
+          # UK-only reserve sized for roughly one in ten seats in sales and support.
+          # Ofcom drama numbers: https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama/
+          phone_count: 120
+        - name: EMEA-Iberia-Sales
+          country: ES
+          time_zone: Europe/Madrid
+          latitude: 40.4
+          longitude: -3.7
+          subnets: [10.93.80.0/20]
+        - name: EMEA-Africa-Sales
+          country: ZA
+          time_zone: Africa/Johannesburg
+          latitude: -26.2
+          longitude: 28.0
+          subnets: [10.93.96.0/20]
+        # Americas: sales hubs on both coasts, a research campus and regional production.
+        - name: Americas-East-Sales
+          country: US
+          time_zone: America/New_York
+          latitude: 40.7
+          longitude: -74.0
+          subnets: [10.94.0.0/20]
+        - name: Americas-Central-Plant
+          country: US
+          time_zone: America/Chicago
+          latitude: 41.9
+          longitude: -87.6
+          subnets: [10.94.16.0/20]
+        - name: Americas-Pacific-Sales
+          country: US
+          time_zone: America/Los_Angeles
+          latitude: 34.1
+          longitude: -118.2
+          subnets: [10.94.32.0/20]
+        - name: Americas-North-RnD
+          country: CA
+          time_zone: America/Toronto
+          latitude: 43.7
+          longitude: -79.4
+          subnets: [10.94.48.0/20]
+        - name: Americas-Mexico-Plant
+          country: MX
+          time_zone: America/Monterrey
+          latitude: 25.7
+          longitude: -100.3
+          subnets: [10.94.64.0/20]
+        - name: Americas-South-Plant
+          country: BR
+          time_zone: America/Sao_Paulo
+          latitude: -23.6
+          longitude: -46.6
+          subnets: [10.94.80.0/20]
+        # APAC: production closer to regional markets, with sales and formulation hubs.
+        - name: APAC-Southeast-Sales
+          country: SG
+          time_zone: Asia/Singapore
+          latitude: 1.3
+          longitude: 103.8
+          subnets: [10.95.0.0/20]
+        - name: APAC-India-Plant
+          country: IN
+          time_zone: Asia/Kolkata
+          latitude: 19.1
+          longitude: 72.9
+          subnets: [10.95.16.0/20]
+        - name: APAC-Mekong-Plant
+          country: VN
+          time_zone: Asia/Ho_Chi_Minh
+          latitude: 10.8
+          longitude: 106.7
+          subnets: [10.95.32.0/20]
+        - name: APAC-Japan-RnD
+          country: JP
+          time_zone: Asia/Tokyo
+          latitude: 35.7
+          longitude: 139.7
+          subnets: [10.95.48.0/20]
+        - name: APAC-Korea-Sales
+          country: KR
+          time_zone: Asia/Seoul
+          latitude: 37.6
+          longitude: 127.0
+          subnets: [10.95.64.0/20]
+        - name: APAC-China-Plant
+          country: CN
+          time_zone: Asia/Shanghai
+          latitude: 31.2
+          longitude: 121.5
+          subnets: [10.95.80.0/20]
+        - name: APAC-Oceania-Sales
+          country: AU
+          time_zone: Australia/Sydney
+          latitude: -33.9
+          longitude: 151.2
+          subnets: [10.95.96.0/20]
+      trunks:
+        # One logical session border controller trunk per macro-region, for inventory only.
+        # No local Direct Routing, Operator Connect or non-UK Calling Plan numbers are modelled.
+        - name: EMEA-SBC
+          site: EMEA-Central-HQ
+          fqdn: sbc-emea.global-manufacturer.example.com
+        - name: Americas-SBC
+          site: Americas-East-Sales
+          fqdn: sbc-americas.global-manufacturer.example.com
+        - name: APAC-SBC
+          site: APAC-Southeast-Sales
+          fqdn: sbc-apac.global-manufacturer.example.com
+    voice:
+      # Three UK Calling Plan slots model one staff line, a front door and a direct
+      # support line. The other 117 reservations are idle, with no route or owner.
+      numbers:
+        - {site: EMEA-UK-Sales, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: EMEA-UK-Sales, slot: 2, route: calling_plan, app: reception}
+        - {site: EMEA-UK-Sales, slot: 3, route: calling_plan, app: support}
+      attendants:
+        - {key: reception, name: Reception, site: EMEA-UK-Sales, menu: [support]}
+      queues:
+        - key: support
+          name: Shared Support
+          site: EMEA-UK-Sales
+          # One opted-in contact per macro-region represents shared tenant coverage.
+          # This is not a staffing schedule and gives remote agents no local number.
+          agents:
+            - {site: EMEA-UK-Sales, user: 2, opted_in: true}
+            - {site: Americas-East-Sales, user: 1, opted_in: true}
+            - {site: APAC-Southeast-Sales, user: 1, opted_in: true}
+    # Leave arrival and route-mix overrides unset: use the employee-only model for
+    # internal coordination, not an estimated PSTN or contact-centre workload.
+    # A configured number or queue is not evidence of a completed PSTN or report leg.
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
+    teams_phone: {enabled: true}
+    # Keep the collector cadences defined in signals/graph2otel-teams-network.md,
+    # signals/graph2otel-m365-teams.md and signals/graph2otel-m365-health.md.
+    # Admin and census polls read configuration; usage and collaboration poll
+    # reports that refresh daily. Do not scale polling frequency with headcount.
+    teams_network: {enabled: true}
+    m365_teams: {enabled: true}
+    m365_health: {enabled: true}
+    selfobs_collectors: {enabled: true} # Tenant poll health only; no process writer.
