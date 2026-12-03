@@ -30,15 +30,50 @@ type snapshot struct {
 
 type gaugeDescriptor struct{ name, unit, description string }
 
-func (s snapshot) gauge(d gaugeDescriptor, pts ...otlp.NumberPoint) {
-	if len(pts) == 0 {
-		return
+// inventoryGauges projects standing values once from the immutable tenant
+// world. It reads no source history, tick or poll outcome.
+func inventoryGauges(world *common.World) []otlp.Metric {
+	var metrics []otlp.Metric
+	add := func(d gaugeDescriptor, pts ...otlp.NumberPoint) {
+		if len(pts) != 0 {
+			metrics = append(metrics, otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description,
+				Kind: otlp.MetricGauge, Numbers: pts})
+		}
 	}
-	for i := range pts {
-		pts[i].Time = s.Now
+	add(acceptedDomains, pt(1, attrs{"domain_type": domainType, "is_default_domain": truth(isDefault)}))
+	add(dkimSigning, pt(1, attrs{"enabled": dkimEnabled, "status": dkimStatus}))
+	add(auditConfigEnabled, pt(bit(unifiedAuditEnabled), attrs{"setting": "unified_audit_log_ingestion"}),
+		pt(bit(adminAuditEnabled), attrs{"setting": "admin_audit_log"}))
+
+	counts, noTLS := buckets("direction", "enabled"), buckets("direction")
+	for _, connector := range connectors {
+		counts.add(0, connector.direction, "true")
+		counts.add(0, connector.direction, "false")
+		counts.add(1, connector.direction, truth(connector.enabled))
+		noTLS.add(0, connector.direction)
 	}
-	s.Emitter.Metric(otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description,
-		Kind: otlp.MetricGauge, Numbers: pts})
+	add(connectorCounts, counts.points()...)
+	add(connectorsWithoutTLS, noTLS.points()...)
+
+	var settings []otlp.NumberPoint
+	for _, entry := range orgSettings {
+		settings = append(settings, pt(bit(entry.value == "true"), attrs{"setting": entry.key}))
+	}
+	add(orgSetting, settings...)
+	census, flags := mailboxGauges(world)
+	add(mailboxCounts, census...)
+	add(mailboxSetting, flags...)
+	return metrics
+}
+
+func observeInventory(tick *common.Tick, metrics []otlp.Metric) {
+	for _, metric := range metrics {
+		metric.Numbers = slices.Clone(metric.Numbers)
+		for i := range metric.Numbers {
+			metric.Numbers[i].Time = tick.Now
+		}
+		tick.Emitter.Metric(metric)
+	}
 }
 
 func (s snapshot) exo(event string, severity otlp.Severity, a attrs, body string, args ...any) {

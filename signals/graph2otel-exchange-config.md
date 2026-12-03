@@ -15,6 +15,13 @@ It groups gauges by bounded attributes and puts mailbox identities only in recor
 synthetic directory roster. Inventory records have no source event timestamp. The enclosing exporter
 sets observation time; a mailbox creation date is an attribute, not the record clock.
 
+The six log types follow the hourly configuration snapshots. The gauges instead follow the
+[pinned exporter's default 60-second metric reader](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/provider.go),
+which observes the last published gauge set even between polls. Synthkit observes its standing
+fictional values at the first tick and at most once per reader window thereafter, using the
+current tick as the point time. Missed windows are not replayed. An intermediate observation
+neither polls Exchange nor emits log twins or claims a poll result.
+
 One tenant-bound [fictional configuration history](../internal/construct/graph2otel/exchange-config/history.go)
 supplies matching Exchange source rows independently of the sampling clock. Missing properties stay absent:
 current posture does not prove a past opt-in, validation, key check or creation date. Connector

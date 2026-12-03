@@ -27,6 +27,9 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		return common.Family{}, fmt.Errorf("a materialised tenant world is required")
 	}
 	const interval = time.Hour
+	// The pinned Graph2otel default OTLP reader observes snapshots every minute,
+	// independently of the hourly Exchange collectors (internal/telemetry/provider.go).
+	const metricInterval = time.Minute
 	collectors := []common.Collector{
 		{Name: "m365.exchange_accepted_domains", Transport: common.TransportExchangeOnline, Interval: interval},
 		{Name: "m365.exchange_dkim", Transport: common.TransportExchangeOnline, Interval: interval},
@@ -36,7 +39,8 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		{Name: "m365.exchange_mailboxes", Transport: common.TransportExchangeOnline, Interval: interval},
 	}
 	facts := fictionalInventory(world)
-	var next time.Time
+	gauges := inventoryGauges(world)
+	var nextPoll, nextObservation time.Time
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -47,9 +51,17 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
 			}
-			if !tick.Now.Before(next) {
-				ProjectInventoryWithFacts(tick, facts)
-				next = tick.Now.Add(interval)
+			if !tick.Now.Before(nextPoll) {
+				projectInventoryLogs(tick, facts)
+				nextPoll = tick.Now.Add(interval)
+			}
+			if !tick.Now.Before(nextObservation) {
+				observeInventory(tick, gauges)
+				if nextObservation.IsZero() {
+					nextObservation = tick.Now
+				}
+				// Keep the reader's phase on odd ticks and skip missed exports.
+				nextObservation = tick.Now.Add(metricInterval - tick.Now.Sub(nextObservation)%metricInterval)
 			}
 			return nil
 		},

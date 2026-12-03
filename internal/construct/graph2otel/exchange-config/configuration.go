@@ -16,13 +16,20 @@ func partnerDomain(domain string) string {
 	return "partner.example.net"
 }
 
+const (
+	// The pinned mapper fixture's custom verified domain is default, not initial.
+	isDefault, isInitial = true, false
+	domainType           = "Authoritative"
+	dkimEnabled          = "true"
+	dkimStatus           = "Valid"
+	unifiedAuditEnabled  = true
+	adminAuditEnabled    = true
+)
+
 func (s snapshot) domains() {
 	domain := s.World.Domain
-	// The pinned mapper fixture's custom verified domain is default, not initial.
-	const isDefault, isInitial = true, false
-	s.gauge(acceptedDomains, pt(1, attrs{"domain_type": "Authoritative", "is_default_domain": truth(isDefault)}))
 	accepted := attrs{
-		"domain": domain, "name": domain, "domain_type": "Authoritative",
+		"domain": domain, "name": domain, "domain_type": domainType,
 		"is_default_domain": truth(isDefault), "is_initial_domain": truth(isInitial), "match_subdomains": "false",
 		"smtp_dane_status": "Disabled", "authentication_type": "Managed", "externally_managed": "false",
 		"pending_removal": "false", "pending_completion": "false", "outbound_only": "false", "email_only": "false",
@@ -34,10 +41,9 @@ func (s snapshot) domains() {
 	setText(accepted, "federated_organization_link", domainFacts.FederatedOrganizationLink)
 	s.exo("m365.exchange_accepted_domain", otlp.SeverityInfo, accepted, "accepted domain %q: type=Authoritative default=%t initial=%t", domain, isDefault, isInitial)
 
-	s.gauge(dkimSigning, pt(1, attrs{"enabled": "true", "status": "Valid"}))
 	// Selector targets and lengths only; the dates come from the source, not the tick.
 	dkim := attrs{
-		"domain": domain, "status": "Valid", "enabled": "true", "is_default": "true", "is_valid": "true",
+		"domain": domain, "status": dkimStatus, "enabled": dkimEnabled, "is_default": "true", "is_valid": "true",
 		"algorithm": "RsaSHA256", "header_canonicalization": "Relaxed", "body_canonicalization": "Relaxed",
 		"selector1_cname":    "selector1._domainkey.signing." + domain,
 		"selector2_cname":    "selector2._domainkey.signing." + domain,
@@ -51,52 +57,50 @@ func (s snapshot) domains() {
 }
 
 func (s snapshot) auditConfig() {
-	s.gauge(auditConfigEnabled, pt(1, attrs{"setting": "unified_audit_log_ingestion"}), pt(1, attrs{"setting": "admin_audit_log"}))
 	a := attrs{
-		"unified_audit_log_ingestion_enabled": "true", "admin_audit_log_enabled": "true",
+		"unified_audit_log_ingestion_enabled": truth(unifiedAuditEnabled), "admin_audit_log_enabled": truth(adminAuditEnabled),
 		"test_cmdlet_logging_enabled": "false", "log_level": "None", "admin_audit_log_age_limit": "90.00:00:00",
 	}
 	setText(a, "unified_audit_log_first_opt_in_date", s.facts.AuditConfig.UnifiedAuditLogFirstOptInDate)
 	s.exo("m365.exchange_audit_config", otlp.SeverityInfo, a, "exchange audit config: unified_audit_log_ingestion=true admin_audit_log=true")
 }
 
+// These settings are known for this estate. Null or unset settings are not
+// turned into additional zero-valued time series.
+var orgSettings = [...]struct{ key, value string }{
+	{"oauth2_client_profile_enabled", "true"}, {"audit_disabled", "false"},
+	{"customer_lockbox_enabled", "false"}, {"ews_enabled", "true"}, {"is_mixed_mode", "false"},
+	{"is_dehydrated", "false"}, {"message_recall_enabled", "true"},
+}
+
 func (s snapshot) orgConfig() {
-	// These settings are known for this estate. Null or unset settings are not
-	// turned into additional zero-valued time series.
-	settings := []struct{ key, value string }{
-		{"oauth2_client_profile_enabled", "true"}, {"audit_disabled", "false"},
-		{"customer_lockbox_enabled", "false"}, {"ews_enabled", "true"}, {"is_mixed_mode", "false"},
-		{"is_dehydrated", "false"}, {"message_recall_enabled", "true"},
-	}
 	name := s.World.Domain
 	a := attrs{"name": name, "id": s.guid("org-config", name), "display_name": s.World.DisplayName,
 		"public_folders_enabled": "Local", "activity_based_authentication_timeout_interval": "06:00:00"}
-	var points []otlp.NumberPoint
-	for _, entry := range settings {
+	for _, entry := range orgSettings {
 		a[entry.key] = entry.value
-		points = append(points, pt(bit(entry.value == "true"), attrs{"setting": entry.key}))
 	}
-	s.gauge(orgSetting, points...)
 	s.exo("m365.exchange_org_config", otlp.SeverityInfo, a, "exchange org config %s: modern_auth=true audit_disabled=false", name)
 }
 
 func connectorIdentity(direction string) string { return "Fictional " + direction + " relay" }
 
+// Two routing objects: TLS-protected inbound from the managed relay and a
+// staged, disabled outbound connector scoped to the fictional partner.
+var connectors = [...]struct {
+	direction string
+	enabled   bool
+}{{"inbound", true}, {"outbound", false}}
+
 func (s snapshot) connectors() {
 	partnerDomain := partnerDomain(s.World.Domain)
-	counts, noTLS := buckets("direction", "enabled"), buckets("direction")
-	// Two routing objects: TLS-protected inbound from the managed relay and a
-	// staged, disabled outbound connector scoped to the fictional partner.
-	for _, direction := range []string{"inbound", "outbound"} {
-		counts.add(0, direction, "true")
-		counts.add(0, direction, "false")
-		noTLS.add(0, direction)
-		inbound := direction == "inbound"
+	for _, connector := range connectors {
+		direction := connector.direction
 		name := connectorIdentity(direction)
 		a := attrs{"name": name, "identity": name, "id": s.guid("connector", direction), "direction": direction,
-			"enabled": truth(inbound), "connector_type": "OnPremises", "connector_source": "AdminUI",
+			"enabled": truth(connector.enabled), "connector_type": "OnPremises", "connector_source": "AdminUI",
 			"cloud_services_mail_enabled": "false", "is_valid": "true"}
-		if inbound {
+		if direction == "inbound" {
 			a["require_tls"], a["restrict_domains_to_ip_addresses"], a["restrict_domains_to_certificate"] = "true", "true", "false"
 			a["sender_domains"], a["sender_ip_addresses"] = "smtp:"+partnerDomain+";1", "192.0.2.12"
 			a["treat_messages_as_internal"], a["enhanced_filtering_test_mode"], a["enhanced_filtering_skip_last_ip"] = "false", "false", "false"
@@ -112,8 +116,5 @@ func (s snapshot) connectors() {
 			s.facts.OutboundConnectors[name].project(a)
 			s.exo("m365.exchange_connector", otlp.SeverityWarn, a, "outbound connector %q is hand-created and disabled — one toggle from live", name)
 		}
-		counts.add(1, direction, a["enabled"].(string))
 	}
-	s.gauge(connectorCounts, counts.points()...)
-	s.gauge(connectorsWithoutTLS, noTLS.points()...)
 }

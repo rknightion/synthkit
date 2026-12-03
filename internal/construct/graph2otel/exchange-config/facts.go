@@ -75,6 +75,11 @@ type MailboxFacts struct {
 // ProjectInventoryWithFacts projects the existing inventory with a matching
 // tenant's supplied Exchange details. It never registers or schedules collectors.
 func ProjectInventoryWithFacts(tick *common.Tick, facts InventoryFacts) {
+	projectInventoryLogs(tick, facts)
+	observeInventory(tick, inventoryGauges(tick.World))
+}
+
+func projectInventoryLogs(tick *common.Tick, facts InventoryFacts) {
 	if facts.TenantID == "" || facts.TenantID != tick.World.TenantID {
 		facts = InventoryFacts{}
 	}
@@ -83,7 +88,9 @@ func ProjectInventoryWithFacts(tick *common.Tick, facts InventoryFacts) {
 	s.auditConfig()
 	s.connectors()
 	s.orgConfig()
-	s.mailboxes()
+	for i, user := range s.World.Users {
+		s.mailboxTwin(mailbox{user, i + 1})
+	}
 }
 
 func setText(a attrs, key, value string) {
