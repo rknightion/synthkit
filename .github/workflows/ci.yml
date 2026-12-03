@@ -114,8 +114,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Merge the coverage profiles and upload them to Codacy. GitHub-only (third-party action, not
-  # mirrored to .forgejo, per the header note). Skipped on forks where the secret is unavailable.
+  # Merge the coverage profiles from the Go and race jobs.
   coverage:
     needs: [changes, go, go-race]
     if: needs.changes.outputs.app == 'true'
@@ -131,13 +130,6 @@ jobs:
           merge-multiple: true
       - name: Merge coverage profiles
         run: python3 scripts/covermerge.py -o coverage.out coverage-*.out
-      - name: Upload coverage to Codacy
-        if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1
-        with:
-          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-          coverage-reports: coverage.out
-          force-coverage-parser: go
 
   # OSS hygiene: SPDX header coverage + the forbidden-words content guard (real terms injected from
   # the FORBIDDEN_WORDS_PATTERN repo secret; the credential-shape layer always runs). Mirrored in

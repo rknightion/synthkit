@@ -17,7 +17,6 @@
 .forgejo
 scripts/forbidden-words.local
 .gitleaks.toml
-.codacy.yaml
 .golangci.yml
 renovate.json
 release-please-config.json
