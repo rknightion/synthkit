@@ -40,6 +40,23 @@ func LookupSite(sites []callfacts.Site, n callfacts.Network) (callfacts.Site, st
 	return callfacts.Site{Name: "unmapped"}, ""
 }
 
+// F3 validates the tenant prefixes as private or documentation ranges. Use a
+// host only when the reflexive matcher considers it public and resolves that
+// exact host back to its owning site. Private-only sites have no such evidence.
+func ownedReflexiveIP(site callfacts.Site, sites []callfacts.Site) string {
+	for _, prefix := range site.Subnets {
+		addr := subnetHost(unmapPrefix(prefix), 1)
+		if ipClass(addr) != "public" {
+			continue
+		}
+		ip := addr.String()
+		if match, source := LookupSite(sites, callfacts.Network{ReflexiveIP: ip}); source != "" && match.ID == site.ID {
+			return ip
+		}
+	}
+	return ""
+}
+
 func parseSubnet(s string) netip.Prefix {
 	if prefix, err := netip.ParsePrefix(strings.TrimSpace(s)); err == nil {
 		return unmapPrefix(prefix)

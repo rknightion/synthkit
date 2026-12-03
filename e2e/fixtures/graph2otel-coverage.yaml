@@ -1,5 +1,5 @@
-# Offline coverage fixture. One small, fictional tenant; enable every family so the
-# pending ratchet observes actual registered emitters as they land.
+# Offline coverage fixture for health, network and the other non-voice families.
+# The five voice families use graph2otel-voice-coverage.yaml with its own inventory.
 name: graph2otel-coverage
 environments:
   - name: prod
@@ -32,12 +32,7 @@ integrations:
         - name: Secondary
           site: Central
           fqdn: secondary.tenant.example.com
-    teams_calls: {enabled: true}
-    teams_call_metrics: {enabled: true}
-    teams_pstn: {enabled: true}
-    teams_voiceapps: {enabled: true}
     teams_network: {enabled: true}
-    teams_phone: {enabled: true}
     m365_teams: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true}

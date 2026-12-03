@@ -50,7 +50,16 @@ func BuildWithTopology(topology *common.TenantTopology, families []common.Family
 // composition root supplies credential-free canonical declaration bytes and
 // explicitly selects whether this declaration may publish build info.
 func BuildWithProcessContext(topology *common.TenantTopology, families []common.Family, prepare common.Prepare, canonicalConfig []byte, publishBuildInfo bool) (core.Construct, error) {
-	x := &exporter{world: topology.NewWorld(), prepare: prepare}
+	return BuildWithWorld(topology.NewWorld(), families, prepare, canonicalConfig, publishBuildInfo)
+}
+
+// BuildWithWorld uses the same materialised tenant world already supplied to
+// the family builders, with the existing optional exporter startup context.
+func BuildWithWorld(world *common.World, families []common.Family, prepare common.Prepare, canonicalConfig []byte, publishBuildInfo bool) (core.Construct, error) {
+	if world == nil {
+		return nil, fmt.Errorf("graph2otel: a materialised tenant world is required")
+	}
+	x := &exporter{world: world, prepare: prepare}
 	collectors := map[string]common.Collector{}
 	signals := map[core.SignalClass]bool{}
 	for _, family := range families {

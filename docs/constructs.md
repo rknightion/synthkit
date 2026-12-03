@@ -215,6 +215,77 @@ These constructs model external systems Grafana Cloud ingests, or Grafana Cloud 
 | `synthetic_monitoring` | Grafana Synthetic Monitoring check data: probe results, latency, reachability. | [sm](signal-areas.md) | `features: synthetic_monitoring` |
 | `fleet_management` | Grafana Fleet Management collector registration and health. | [fm](signal-areas.md) | `features: fleet_management` |
 
+### graph2otel Teams
+
+Declare one fictional tenant under `integrations.graph2otel`. Its enabled families share the
+same users, sites and voice inventory. Opt in with each family's `enabled` switch; omission or
+`false` leaves that family off. Select only the groups you need:
+
+- **Calls:** `teams_calls` for call records, `teams_call_metrics` for call metrics, `teams_pstn`
+  for phone call reports and `teams_voiceapps` for voice apps. Turning off call records does not
+  turn off metrics or the other call projections.
+- **Inventory and reports:** `teams_phone` for phone inventory, `teams_network` for network
+  topology and gateways, `m365_teams` for Teams census and usage, and `m365_health` for service
+  health. Phone inventory requires `voice` but does not generate call traffic on its own.
+- **Collector and process telemetry:** `selfobs_collectors` is per tenant and independent of
+  business signals. Registered collectors can be present before a simulated poll completes.
+  To emit graph2otel process metrics, which have no tenant label, designate **one** declaration
+  in the selected set with `selfobs_exporter.enabled: true`. This switch does not turn on collector
+  health. Duplicate process owners are rejected. A sole tenant is not elected automatically, and
+  this does not coordinate independent synthkit processes.
+
+Use synthetic tenant identities, reserved example domains and private or documentation subnets.
+Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
+from the reserved UK drama range. Do not enter real phone numbers. `voice.numbers` selects existing
+reservations by exact `site` name and one-based integer `slot`. Choose `calling_plan` or
+`direct_routing` for an assigned number; Direct Routing needs a trunk at that site. Assign at
+most one owner: `subscriber` is a one-based user in that site's roster; `app` is a declared
+attendant or queue key at that site. Attendant menus list queue keys. Queue agents use their own
+exact `site` and one-based `user` selector; roster membership does not assign a number. Recheck
+selectors after changing sites, reservations or census size.
+
+A reservation, trunk or queue alone does not route traffic. Unassigned numbers stay idle. With no
+`teams_call_workload` block, the call model retains employee-only demand. A supplied block uses
+literal values: omitted scalars are zero, not defaults. Set `employee_starts_per_seat_busy_hour`
+and `offered_inbound_per_busy_hour` (per tenant) separately. Set both shares between 0 and 1:
+`service_inbound_share` divides inbound demand between assigned app and subscriber numbers;
+`employee_outbound_share` applies to employee starts by subscribers with assigned numbers.
+Positive inbound demand needs assigned numbers for each class it uses. Base rates on the scenario,
+not on trying to fill every family in a single tick.
+
+This inventory-only example reserves a staff line and a spare. The empty workload block sets
+zero demand even if you later enable a call family for the same blueprint.
+
+```yaml
+name: teams-phone-preview
+label: teams-phone-preview
+environments: [{name: demo}]
+integrations:
+  graph2otel:
+    tenant:
+      domain: phones.example.com
+      user_count: 1 # One fictional staff member to demonstrate one assignment.
+      sites:
+        - name: Office
+          country: GB
+          time_zone: Europe/London
+          phone_count: 2 # One assigned line and one unassigned spare.
+      trunks: [] # No Direct Routing in this example.
+    voice:
+      numbers:
+        - {site: Office, slot: 1, route: calling_plan, subscriber: 1}
+    teams_call_workload: {}
+    teams_phone: {enabled: true}
+```
+
+This is synthetic authoring, not configuration of a real tenant. Use a build that includes Teams
+voice authoring. Run `-validate` for the exact selection, then preview with `DRY_RUN=true` in an
+isolated working directory with separate `BLUEPRINT_DATA_DIR` and `CONFIG_SNAPSHOT_PATH`. A
+one-shot `-once -dump` starts the state-owning path; never share its state with a running emitter.
+For a running synthkit process, read [`GET /control/inventory`](control-plane.md#endpoint-reference)
+instead of starting a second writer. Offline admission and inventory show configuration and local
+output only, not delivery or dashboard coverage.
+
 ## Workloads
 
 Workloads mint request-correlated telemetry. They share the blueprint's ledger for end-to-end correlation IDs. Both workload kinds may coexist in one blueprint.

@@ -60,14 +60,61 @@ func TestValidateCLI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(schemaDir, "bad.yaml"), []byte("name: bad\nunknown_field: true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	workloadDir := filepath.Join(tmp, "workload")
+	if err := os.Mkdir(workloadDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workloadDir, "voice.yaml"), []byte(`name: voice
+environments:
+  - name: office
+integrations:
+  graph2otel:
+    teams_calls: {enabled: true}
+    teams_call_workload: {employee_starts_per_seat_busy_hour: -1}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const voiceFixture = `environments: [{name: office}]
+integrations:
+  graph2otel:
+    tenant:
+      sites: [{name: North, country: GB, time_zone: UTC, phone_count: 3}]
+`
+	const siteCanary, ordinalCanary = "fictional-unresolved-site-canary", "fictional-invalid-ordinal-canary"
+	const numericCanary = "zorbfox"
+	const health = "    selfobs_collectors: {enabled: true}\n"
+	const phone = "    teams_phone: {enabled: true}\n"
+	const nan = "    teams_call_workload: {offered_inbound_per_busy_hour: .nan}\n"
+	const number = "    voice:\n      numbers:\n        - {site: North, slot: !!int 2, route: calling_plan, subscriber: 0x1}\n"
+	for name, config := range map[string]string{
+		"unresolved-site":     strings.Replace(number, "site: North", "site: "+siteCanary, 1),
+		"malformed-ordinal":   strings.Replace(number, "!!int 2", "!!int "+ordinalCanary, 1),
+		"malformed-numeric":   "    teams_call_workload:\n      offered_inbound_per_busy_hour: !!float " + numericCanary + "\n",
+		"unused-profile":      health + nan,
+		"unused-phone":        health + nan + phone + number,
+		"phone-default":       health + phone + number,
+		"phone-without-voice": phone,
+	} {
+		if err := os.WriteFile(filepath.Join(workloadDir, name+".yaml"), []byte("name: "+name+"\n"+voiceFixture+config), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
-		name, dir, selection string
-		ok                   bool
+		name, dir, selection, wantDiagnostic string
+		ok                                   bool
 	}{
-		{"shipped", filepath.Join(root, "blueprints"), "otlp-native", true},
-		{"collision", fixture, "*", false},
-		{"missing", fixture, "missing", false},
-		{"schema", schemaDir, "bad", false},
+		{"shipped", filepath.Join(root, "blueprints"), "otlp-native", "", true},
+		{"collision", fixture, "*", "collision", false},
+		{"missing", fixture, "missing", "", false},
+		{"schema", schemaDir, "bad", "unknown_field", false},
+		{"invalid Teams workload", workloadDir, "voice", "teams_call_workload: Teams workload rates must be non-negative and finite", false},
+		{"unknown voice site", workloadDir, "unresolved-site", "voice.numbers[0].site must name a resolved site", false},
+		{"bad tagged ordinal", workloadDir, "malformed-ordinal", "voice ordinal must be a YAML integer representable as int", false},
+		{"bad tagged workload number", workloadDir, "malformed-numeric", "teams_call_workload value must be a YAML number", false},
+		{"unused profile with health", workloadDir, "unused-profile", "", true},
+		{"unused profile with health and phone", workloadDir, "unused-phone", "", true},
+		{"default profile with health and phone", workloadDir, "phone-default", "", true},
+		{"unmarked build failure", workloadDir, "phone-without-voice", "series projection unavailable", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := filepath.Join(tmp, tc.name+"-state")
@@ -77,8 +124,24 @@ func TestValidateCLI(t *testing.T) {
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
+			for _, canary := range []string{siteCanary, ordinalCanary, numericCanary} {
+				if bytes.Contains(out, []byte(canary)) {
+					t.Error("CLI stdout exposed a rejected voice value")
+				}
+				if strings.Contains(stderr.String(), canary) {
+					t.Error("CLI stderr exposed a rejected voice value")
+				}
+			}
+			if t.Failed() {
+				return
+			}
 			if (err == nil) != tc.ok {
 				t.Fatalf("exit: %v, stdout: %s, stderr: %s", err, out, stderr.String())
+			}
+			if tc.selection == "malformed-numeric" {
+				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+					t.Fatalf("invalid numeric input must exit 1, got %v", err)
+				}
 			}
 			var report struct {
 				OK         bool `json:"ok"`
@@ -86,7 +149,9 @@ func TestValidateCLI(t *testing.T) {
 					Name        string `json:"name"`
 					Cardinality int    `json:"cardinality"`
 				} `json:"blueprints"`
-				Diagnostics []json.RawMessage `json:"diagnostics"`
+				Diagnostics []struct {
+					Detail string `json:"detail"`
+				} `json:"diagnostics"`
 			}
 			if err := json.Unmarshal(out, &report); err != nil {
 				t.Fatalf("JSON: %v: %s", err, out)
@@ -94,17 +159,32 @@ func TestValidateCLI(t *testing.T) {
 			if report.OK != tc.ok {
 				t.Fatalf("ok=%v", report.OK)
 			}
-			if tc.ok && (len(report.Blueprints) != 1 || report.Blueprints[0].Name != "otlp-native" || report.Blueprints[0].Cardinality <= 0) {
+			if tc.ok && (len(report.Blueprints) != 1 || report.Blueprints[0].Name != tc.selection || report.Blueprints[0].Cardinality < 0) {
+				t.Fatalf("unexpected accepted blueprint: %+v", report)
+			}
+			if tc.name == "shipped" && report.Blueprints[0].Cardinality <= 0 {
 				t.Fatalf("missing native metric projection: %+v", report)
 			}
 			if !tc.ok && len(report.Diagnostics) == 0 {
 				t.Fatal("missing diagnostics")
 			}
-			if tc.name == "collision" && !strings.Contains(string(out), "collision") {
-				t.Fatalf("no collision diagnostic: %s", out)
+			matched := tc.wantDiagnostic == ""
+			for _, d := range report.Diagnostics {
+				matches := strings.Contains(d.Detail, tc.wantDiagnostic)
+				switch tc.name {
+				case "invalid Teams workload":
+					matches = matches && strings.HasPrefix(d.Detail, "build: ")
+				case "bad tagged ordinal":
+					matches = matches && strings.Contains(d.Detail, "line ")
+				case "bad tagged workload number":
+					matches = matches && strings.Contains(d.Detail, `integration "graph2otel" config`) && strings.Contains(d.Detail, "line ")
+				case "unmarked build failure":
+					matches = d.Detail == tc.wantDiagnostic
+				}
+				matched = matched || matches
 			}
-			if tc.name == "schema" && !strings.Contains(string(out), "unknown_field") {
-				t.Fatalf("no schema diagnostic: %s", out)
+			if !matched {
+				t.Fatalf("expected diagnostic %q: %s", tc.wantDiagnostic, out)
 			}
 			for _, path := range []string{state, state + ".json"} {
 				if _, err := os.Stat(path); !os.IsNotExist(err) {

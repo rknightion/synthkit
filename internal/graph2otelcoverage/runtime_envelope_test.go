@@ -17,7 +17,7 @@ func TestCaptureSeparatesLogResourceAndRecord(t *testing.T) {
 	envelope := otlp.LogResource{
 		Attrs:   map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": "teams"},
 		Scope:   otlp.Scope{Name: exporterScope},
-		Records: []otlp.LogRecord{{Time: now, ObservedTime: now.Add(time.Minute), EventName: "teams.call", Attrs: map[string]any{"call_id": "example-call", "tenant_id": fixtureTenant, "ingest_transport": "graph"}}},
+		Records: []otlp.LogRecord{{Time: now, ObservedTime: now.Add(time.Minute), EventName: "teams.call", Attrs: map[string]any{"call_id": "example-call", "tenant_id": fixtureTenant, "ingest_transport": "graph", "start_time": now.Format(time.RFC3339Nano)}}},
 	}
 	i, err := observed(c, fixtureTenant, nil, []otlp.LogResource{envelope})
 	if err != nil {

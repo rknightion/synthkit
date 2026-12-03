@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package teamscalls
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/failuremode"
+	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/callfacts"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
+	"github.com/rknightion/synthkit/internal/ledger"
+)
+
+// WorkloadProfile specifies peak demand before local curves and routing loss.
+// Employee starts use the organiser's site; the tenant-wide inbound budget is
+// divided first by service share, then equally per assigned number in each class.
+// EmployeeOutboundShare applies only to starts by assigned subscribers, as part
+// of the employee budget. A non-nil profile uses literal values, including zero.
+type WorkloadProfile struct {
+	EmployeeStartsPerSeatBusyHour float64
+	OfferedInboundPerBusyHour     float64
+	ServiceInboundShare           float64
+	EmployeeOutboundShare         float64
+}
+
+// NewPreparation binds a source on its first tick for callers without a world
+// at assembly time. Runners with an admitted world use NewPreparationForWorld.
+func NewPreparation(inventory *voicefacts.Inventory, profile *WorkloadProfile) func(context.Context, *common.Tick) (*callfacts.Batch, error) {
+	if profile != nil {
+		copy := *profile
+		profile = &copy
+	}
+	var prepare func(context.Context, *common.Tick) (*callfacts.Batch, error)
+	return func(ctx context.Context, tick *common.Tick) (*callfacts.Batch, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if prepare == nil {
+			var err error
+			prepare, err = NewPreparationForWorld(tick.World, inventory, profile)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return prepare(ctx, tick)
+	}
+}
+
+// NewPreparationForWorld validates and binds the population at assembly time.
+// A nil profile retains the employee-only default. The scheduler and its
+// random streams are not created until the first tick. Errors describe model
+// constraints without quoting submitted values.
+func NewPreparationForWorld(world *common.World, inventory *voicefacts.Inventory, profile *WorkloadProfile) (func(context.Context, *common.Tick) (*callfacts.Batch, error), error) {
+	if world == nil {
+		return nil, fmt.Errorf("Teams call scheduler requires a tenant world")
+	}
+	p, err := populationFromWorld(world, inventory, profile)
+	if err != nil {
+		return nil, err
+	}
+	var source *scheduler
+	var sourceSites map[string]common.Site
+	return func(ctx context.Context, tick *common.Tick) (*callfacts.Batch, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if tick.World == nil {
+			return nil, fmt.Errorf("Teams call scheduler requires a tenant world")
+		}
+		if tick.World != world {
+			return nil, fmt.Errorf("Teams call scheduler cannot change its bound tenant world")
+		}
+		if source == nil {
+			source = newScheduler(p, ledger.NewEventGUID)
+			sourceSites = make(map[string]common.Site, len(world.Sites))
+			for _, site := range world.Sites {
+				sourceSites[site.ID] = site
+			}
+		}
+		env := environment{}
+		if tick.Shape != nil {
+			env.arrivalFactor = func(site callfacts.Site, t time.Time) float64 {
+				return common.ArrivalFactor(tick.Shape, sourceSites[site.ID], t)
+			}
+			env.degradation = func(site callfacts.Site, t time.Time) float64 {
+				if active, strength := tick.Shape.Eval(t, failuremode.ModeSiteNetworkDegraded, failuremode.SiteScope(site.Name)); active {
+					return strength
+				}
+				return 0
+			}
+			env.trunkDegradation = func(fqdn string, t time.Time) float64 {
+				if active, strength := tick.Shape.Eval(t, failuremode.ModeTrunkSIPFailure, failuremode.TrunkScope(fqdn)); active {
+					return strength
+				}
+				return 0
+			}
+		}
+		batch, work := source.advance(tick.Now, env)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if work != nil {
+			work.observe(tick, len(batch.Versions))
+		}
+		return batch, nil
+	}, nil
+}
+
+// NewProjection returns metadata and the typed logs projector for an enabled
+// family. Bind the projector through the prepared bridge before composing it.
+func NewProjection() (common.Family, func(context.Context, *common.Tick, *callfacts.Batch) error) {
+	return common.Family{
+		Collectors: []common.Collector{{Name: recordCollector, Transport: common.TransportGraph, Interval: pollInterval}},
+		Signals:    []core.SignalClass{core.OTLPLogs},
+	}, Project
+}
+
+// Project buffers the three Teams call-record event types from the shared
+// accepted versions. The parent emitter stamps the common wire envelope.
+func Project(ctx context.Context, tick *common.Tick, batch *callfacts.Batch) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, version := range batch.Versions {
+		for name, record := range ProjectLogs(tick.World.TenantID, version) {
+			record.EventName = name
+			tick.Emitter.Log(common.TransportGraph, record)
+		}
+	}
+	return nil
+}

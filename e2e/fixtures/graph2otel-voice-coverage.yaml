@@ -1,0 +1,40 @@
+# Offline input witness, not a shipped tenant or a calibrated workload.
+name: graph2otel-voice-coverage
+environments:
+  - name: prod
+integrations:
+  graph2otel:
+    tenant:
+      id: cccccccc-cccc-8ccc-cccc-cccccccccccc
+      domain: voice.example.com
+      user_count: 8
+      sites:
+        - {name: West, country: GB, time_zone: Europe/London, phone_count: 4}
+        - {name: North, country: GB, time_zone: Europe/London, phone_count: 2}
+      trunks:
+        - {name: Primary, site: West, fqdn: primary.voice.example.com}
+    voice:
+      numbers:
+        - {site: West, slot: 1, route: direct_routing, app: reception}
+        - {site: West, slot: 2, route: calling_plan, app: service}
+        - {site: North, slot: 1, route: calling_plan, subscriber: 1}
+      attendants:
+        - {key: reception, name: Reception, site: West, menu: [service]}
+      queues:
+        - key: service
+          name: Service
+          site: West
+          agents: [{site: West, user: 1, opted_in: true}, {site: North, user: 1, opted_in: true}]
+      sip_devices: [{key: lobby, site: West}]
+    # Exercise peer, subscriber and both service ingress paths in three simulated
+    # hours. The peak-hour mean is 8 x 6 + 96 = 144 starts before setup loss.
+    teams_call_workload:
+      employee_starts_per_seat_busy_hour: 6
+      offered_inbound_per_busy_hour: 96
+      service_inbound_share: 0.75
+      employee_outbound_share: 0
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
+    teams_phone: {enabled: true}

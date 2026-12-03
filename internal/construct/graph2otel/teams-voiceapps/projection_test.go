@@ -69,6 +69,71 @@ func TestProjectOnlyRoutesInboundAssignedCallsAndJoinsTwins(t *testing.T) {
 	}
 }
 
+func TestQueueTimeoutTwinMatchesTimedOutLeg(t *testing.T) {
+	at := time.Date(2031, 1, 3, 10, 0, 0, 0, time.UTC)
+	w := voiceWorld(t)
+	inv := buildInventory(t, w, voicefacts.Spec{
+		Numbers: []voicefacts.NumberSpec{{E164: w.PhoneRanges[0].Numbers[0], Route: callfacts.CallingPlan, AppKey: "support"}},
+		Queues:  []voicefacts.QueueSpec{{Key: "support", Name: "Support", SiteID: w.Sites[0].ID}},
+	})
+	ingress := inv.ServiceNumbers()[0]
+	route := ingress.Routes[0]
+	callLength := 4 * time.Second
+	for _, tc := range []struct {
+		name      string
+		timeout   *time.Duration
+		threshold any
+		wait      float64
+		end       time.Duration
+		result    string
+	}{
+		{"absent", nil, nil, 4, callLength, "disconnected"},
+		{"unset", new(time.Duration(0)), nil, 4, callLength, "disconnected"},
+		{"one second", new(time.Second), int64(1), 1, time.Second, "timed_out"},
+		{"one and a half seconds", new(1500 * time.Millisecond), 1.5, 1.5, 1500 * time.Millisecond, "timed_out"},
+		{"two seconds", new(2 * time.Second), int64(2), 2, 2 * time.Second, "timed_out"},
+		{"subsecond", new(500 * time.Millisecond), 0.5, 0.5, 500 * time.Millisecond, "timed_out"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var policies map[string]QueuePolicy
+			if tc.timeout != nil {
+				policies = map[string]QueuePolicy{route.Queue.ID: {Timeout: *tc.timeout}}
+			}
+			_, project := NewProjection(inv, policies, nil)
+			out := &voiceRecording{}
+			tick := &common.Tick{World: w, Now: at, Emitter: out}
+			call := serviceCall(ingress, route, at, at.Add(callLength), "timeout-check")
+			if err := project(t.Context(), tick, &callfacts.Batch{Calls: []*callfacts.Call{call}}); err != nil {
+				t.Fatal(err)
+			}
+			tick.Now = at.Add(20 * time.Minute)
+			if err := project(t.Context(), tick, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			var twin, leg otlp.LogRecord
+			for _, log := range out.logs {
+				switch log.EventName {
+				case cqConfig:
+					twin = log
+				case cqCall:
+					leg = log
+				}
+			}
+			if twin.Attrs["call_queue_id"] != route.Queue.ID || leg.Attrs["queue"] != route.Queue.ID {
+				t.Fatalf("missing joined queue snapshot or leg: twin=%+v leg=%+v", twin, leg)
+			}
+			if leg.Attrs["result"] != tc.result || !leg.Time.Equal(at.Add(tc.end)) || leg.Attrs["call_queue_duration_seconds"] != tc.wait {
+				t.Fatalf("wrong queue result, end or wait: %+v", leg)
+			}
+			got, present := twin.Attrs["call_queue_timeout_threshold_seconds"]
+			if present != (tc.threshold != nil) || got != tc.threshold {
+				t.Fatalf("admin timeout = %v (%T, present=%t), want %v (%T); VAAC wait = %v", got, got, present, tc.threshold, tc.threshold, leg.Attrs["call_queue_duration_seconds"])
+			}
+		})
+	}
+}
+
 func TestDirectQueueArrivalCanPrecedeEarlierAttendantCall(t *testing.T) {
 	at := time.Date(2031, 1, 3, 10, 0, 0, 0, time.UTC)
 	w := voiceWorld(t)

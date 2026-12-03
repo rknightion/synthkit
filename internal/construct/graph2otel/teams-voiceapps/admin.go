@@ -54,7 +54,7 @@ func setList(a map[string]any, key string, list []string) {
 	}
 	a[key+"_count"] = int64(len(list))
 	if len(list) > 100 {
-		a[key+"_truncated"] = true
+		a[key+"_truncated"] = "true"
 		list = list[:100]
 	}
 	if len(list) > 0 {
@@ -79,6 +79,7 @@ func configHash(a map[string]any) string {
 }
 
 func twin(body string, a map[string]any) otlp.LogRecord {
+	// The pinned Teams Admin mapper sets its flags to strings before hashing.
 	a["config_sha256"] = configHash(a)
 	a["config_hash_version"] = int64(1)
 	// The admin hash sees the arrays. The pinned OTLP log mapper serialises
@@ -96,8 +97,8 @@ func (c attendantConfig) twin() otlp.LogRecord {
 	a := map[string]any{
 		prefix + "call_flow_count":            int64(1), // The one modelled flow is the default menu.
 		prefix + "schedule_count":             int64(0),
-		prefix + "voice_response_enabled":     false,
-		prefix + "mainline_attendant_enabled": false,
+		prefix + "voice_response_enabled":     "false",
+		prefix + "mainline_attendant_enabled": "false",
 	}
 	putText(a, prefix+"id", c.id)
 	putText(a, prefix+"name", c.name)
@@ -135,15 +136,15 @@ func (c queueConfig) twin() (otlp.LogRecord, string) {
 		prefix + "timeout_action": "Disconnect", prefix + "timeout_action_raw": int64(0),
 		prefix + "no_agent_action": "Queue", prefix + "no_agent_action_raw": int64(0),
 		prefix + "no_agent_apply_to": "NewCalls", prefix + "no_agent_apply_to_raw": int64(0),
-		prefix + "conference_mode":                        true,
-		prefix + "enable_wrap_time":                       false,
+		prefix + "conference_mode":                        "true",
+		prefix + "enable_wrap_time":                       "false",
 		prefix + "wrap_time_duration_seconds":             int64(0),
-		prefix + "allow_opt_out":                          true,
-		prefix + "agents_capped":                          false,
-		prefix + "agents_in_sync_with_distribution_lists": false,
-		prefix + "presence_aware_routing":                 false,
-		prefix + "is_callback_enabled":                    false,
-		prefix + "use_default_music_on_hold":              true,
+		prefix + "allow_opt_out":                          "true",
+		prefix + "agents_capped":                          "false",
+		prefix + "agents_in_sync_with_distribution_lists": "false",
+		prefix + "presence_aware_routing":                 "false",
+		prefix + "is_callback_enabled":                    "false",
+		prefix + "use_default_music_on_hold":              "true",
 	}
 	putText(a, prefix+"id", c.id)
 	putText(a, prefix+"name", c.name)
@@ -151,7 +152,13 @@ func (c queueConfig) twin() (otlp.LogRecord, string) {
 		a[prefix+"routing_method_raw"] = int64(*c.routing)
 	}
 	if c.timeout > 0 {
-		a[prefix+"timeout_threshold_seconds"] = int64(c.timeout / time.Second)
+		// The pinned callqueues mapper keeps whole seconds as integers and
+		// fractional seconds as doubles. Do not truncate the routing timeout.
+		if c.timeout%time.Second == 0 {
+			a[prefix+"timeout_threshold_seconds"] = int64(c.timeout / time.Second)
+		} else {
+			a[prefix+"timeout_threshold_seconds"] = c.timeout.Seconds()
+		}
 	}
 	if c.alert > 0 {
 		a[prefix+"agent_alert_time_seconds"] = int64(c.alert / time.Second)

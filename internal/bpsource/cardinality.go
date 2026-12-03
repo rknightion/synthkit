@@ -4,6 +4,7 @@ package bpsource
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,7 +17,7 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/promrw"
 )
 
-// projectCardinality builds a throwaway dry runner, executes one tick against the
+// ProjectCardinalityWithError builds a throwaway dry runner, executes one tick against the
 // resolved blueprint, and returns the projected distinct-series count.
 //
 // The runner is created with all three mandatory sinks set to dry-run mode (no
@@ -26,9 +27,9 @@ import (
 // preventing goroutine accumulation when called repeatedly (e.g. on every Validate
 // request in a long-lived server).
 //
-// Returns (-1, true) if AddBlueprint or RunOnce fails — callers treat that as
-// "estimate unavailable".
-func projectCardinality(reg *core.Registry, res *blueprint.Resolved) (count int, estimated bool) {
+// A failure returns (-1, true) and a diagnostic. Only explicitly safe
+// admission summaries are exposed; other failures give a generic diagnostic.
+func ProjectCardinalityWithError(reg *core.Registry, res *blueprint.Resolved) (count int, estimated bool, err error) {
 	// Quiet dry sinks: record inventory but suppress the per-push "[dry-run …]" log lines, so a
 	// Validate/save click doesn't spew this throwaway runner's inventory into the live process log.
 	metrics := promrw.New("", "", "", true, func() int { return 0 })
@@ -47,14 +48,22 @@ func projectCardinality(reg *core.Registry, res *blueprint.Resolved) (count int,
 	}()
 
 	if err := r.AddBlueprint(res); err != nil {
-		return -1, true
+		if summary := runner.Graph2otelAuthoringSummary(err); summary != "" {
+			return -1, true, fmt.Errorf("build: %s", summary)
+		}
+		return -1, true, fmt.Errorf("series projection unavailable")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := r.RunOnce(ctx, time.Now()); err != nil {
-		return -1, true
+		return -1, true, fmt.Errorf("series projection unavailable")
 	}
-	return int(r.Inventory().Totals.DistinctSeries), false
+	return int(r.Inventory().Totals.DistinctSeries), false, nil
+}
+
+func projectCardinality(reg *core.Registry, res *blueprint.Resolved) (int, bool) {
+	count, estimated, _ := ProjectCardinalityWithError(reg, res)
+	return count, estimated
 }
 
 // ProjectCardinality projects one full dry cycle without credentials or persisted state.
