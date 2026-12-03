@@ -237,14 +237,16 @@ same users, sites and voice inventory. Opt in with each family's `enabled` switc
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
 from the reserved UK drama range. Do not enter real phone numbers. `voice.numbers` selects existing
-reservations by exact `site` name and one-based integer `slot`. Choose `calling_plan` or
-`direct_routing` for an assigned number; Direct Routing needs a trunk at that site. Assign at
+reservations by exact `site` name and one-based integer `slot`. Set `route` to `calling_plan`
+(Calling Plan), `operator_connect` (Operator Connect) or `direct_routing` (Direct Routing).
+Only an assigned Direct Routing number needs a declared trunk at its site. Assign at
 most one owner: `subscriber` is a one-based user in that site's roster; `app` is a declared
 attendant or queue key at that site. Attendant menus list queue keys. Queue agents use their own
 exact `site` and one-based `user` selector; roster membership does not assign a number. Recheck
 selectors after changing sites, reservations or census size.
 
-A reservation, trunk or queue alone does not route traffic. Unassigned numbers stay idle. With no
+A reservation, trunk or queue alone does not route traffic. Unassigned numbers stay idle.
+Assigning a number makes it eligible for calls but does not create call demand. With no
 `teams_call_workload` block, the call model retains employee-only demand. A supplied block uses
 literal values: omitted scalars are zero, not defaults. Set `employee_starts_per_seat_busy_hour`
 and `offered_inbound_per_busy_hour` (per tenant) separately. Set both shares between 0 and 1:
