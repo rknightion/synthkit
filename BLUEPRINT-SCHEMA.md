@@ -2244,9 +2244,11 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `retry_storm` | axis: service |  | elevated gateway retry rate on the targeted service node |
 | `rule_regression` | axis: resource |  | rule: share intensity x reject_share of arrivals fail validation |
 | `run_failure` | axis: pipeline_stage |  | runs completing the stage fail (fraction = intensity) and end with a FAILED outcome |
+| `site_network_degraded` | axis: site |  | Degrade synthetic call network quality at the selected tenant site |
 | `slow_query_storm` | axis: database |  | query latency right-tail spikes |
 | `stage_stall` | axis: pipeline_stage |  | stage starts nothing: arriving runs wait and age, later stages complete nothing until cleared |
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |
+| `trunk_sip_failure` | axis: trunk |  | Increase synthetic SIP failures on the selected Direct Routing trunk |
 | `web_vitals_degraded` | axis: service |  | browser web-vitals degrade on the targeted frontend node — LCP/INP/TTFB/FCP and CLS spike |
 

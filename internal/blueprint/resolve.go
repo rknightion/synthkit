@@ -1179,6 +1179,9 @@ func resolve(d *Decl, reg *core.Registry) (*Resolved, error) {
 		if err := validateResourceKind(e, axes, resRefs); err != nil {
 			return err
 		}
+		if err := r.ValidateTenantIncidentTargets(e.Mode); err != nil {
+			return err
+		}
 		return validateAgentCoreThrottle(r, e)
 	}
 

@@ -45,6 +45,9 @@ The `target` field on an effect resolves to a specific declared instance:
 | `service:*` | All app service nodes across all app workloads |
 | `cloud:*` | All cloud-scoped constructs (Bedrock, AgentCore, Portkey, etc.) |
 | `network:*` | All network-topology instances |
+| `site:north` | One declared graph2otel tenant site (see [site and trunk axes](#site-and-trunk-axes)) |
+| `trunk:sbc-a.example.com` | One declared graph2otel Direct Routing trunk, named by its FQDN |
+| `site:*` or `trunk:*` | Every declared target on the selected graph2otel axis |
 | `orders_daily.transform` | One declared pipeline stage, named `<pipeline>.<stage>` (see [pipeline_stage axis](#pipeline_stage-axis)) |
 | `pipeline_stage:*` | Every declared pipeline stage |
 | `orders-publisher` | One function declared under an environment's `cloud.lambda.functions` (see [function axis](#function-axis-lambda)) |
@@ -246,6 +249,29 @@ This declaration fence does not change the raw runtime shape-schedule escape hat
 | `nettopo_walker_degraded` | Walker outcome errors climb; edge count under-reports (partial topology visibility). |
 | `nettopo_auth_failures` | SNMP credential trials fail (credential_trials_total error rate rises). |
 | `nettopo_spoke_down` | A federation spoke goes offline (`network_topology_federation_spoke_up` drops to 0, hub/spoke session metrics degrade). |
+
+### site and trunk axes
+
+Use `site:<name>` for a site and `trunk:<fqdn>` for a Direct Routing trunk in the blueprint's
+`integrations.graph2otel.tenant` declaration. Use the resolved site name or trunk FQDN, not the
+site ID or the trunk's display name. A site name is matched as declared, including case. Trunk
+FQDNs resolve to lowercase. If the tenant uses generated names, get the exact scopes from
+`GET /control/schema`; they are derived from the blueprint declaration, not its display label.
+Graph2otel does not support per-environment instances. The same scope in another blueprint
+addresses a different tenant.
+
+| Mode | Intended effect |
+|---|---|
+| `site_network_degraded` | Worsen call network quality for the targeted site: jitter, packet loss, round-trip time and TCP fallback. |
+| `trunk_sip_failure` | Increase SIP call failures on the targeted trunk. |
+
+A named incident leaves sibling sites and trunks alone. Use `site:*` or `trunk:*` when the
+incident should affect every target on that axis. Named targets and wildcards must resolve on the
+mode's axis. Declared and runtime schedules reject these modes when there are no targets on that
+axis, for example `trunk:*` with `tenant.trunks: []`. A scheduled incident includes its start and
+excludes its end. Calls outside that window are unaffected by this incident. The emitting family
+must read the mode for it to change telemetry, and determines how the intensity changes the
+simulated facts.
 
 ### pipeline_stage axis
 
