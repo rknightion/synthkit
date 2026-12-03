@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package teamspstn
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/callfacts"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+type usageDimensions struct{ kind, connectivity string }
+type routingDimensions struct{ trunk, outcome, sipClass string }
+type effectiveness struct{ attempts, effective, sourceSuccess4xx int64 }
+
+// Projection holds one tenant's cumulative counters and latest Direct Routing
+// snapshot. It has no scheduler; callers supply each window's newly accepted rows.
+type Projection struct {
+	started time.Time
+	usage   map[usageDimensions]float64
+	routing map[routingDimensions]float64
+	seconds float64
+	latest  map[string]effectiveness
+}
+
+// NewProjection sets the cumulative start before any report is accepted.
+func NewProjection(start time.Time) *Projection {
+	return &Projection{started: start, usage: make(map[usageDimensions]float64), routing: make(map[routingDimensions]float64)}
+}
+
+// AcceptPSTN projects newly accepted PSTN usage rows, exactly once per row as
+// selected by the caller. Direct Routing rows cannot enter these counters.
+func (p *Projection) AcceptPSTN(rows []PSTNRecord, emitter common.Emitter) {
+	for _, row := range rows {
+		emitter.Log(common.TransportGraph, row.log)
+		p.usage[row.dims]++
+		p.seconds += row.secs
+	}
+}
+
+// AcceptDirectRouting projects the newly accepted attempts from one completed
+// window. An empty window clears the snapshot without publishing a zero ratio.
+func (p *Projection) AcceptDirectRouting(finished time.Time, rows []DirectRoutingRecord, emitter common.Emitter) {
+	p.latest = make(map[string]effectiveness)
+	for _, row := range rows {
+		emitter.Log(common.TransportGraph, row.log)
+		key := row.dims
+		p.routing[key]++
+		ratio := p.latest[key.trunk]
+		ratio.attempts++
+		if key.outcome == "answered" || key.outcome == "busy" {
+			ratio.effective++
+		}
+		if key.outcome == "answered" && key.sipClass == "4xx" {
+			ratio.sourceSuccess4xx++
+		}
+		p.latest[key.trunk] = ratio
+	}
+	for _, trunk := range slices.Sorted(maps.Keys(p.latest)) {
+		ratio := p.latest[trunk]
+		// Equal times and bodies may coalesce in Loki. Disambiguate the poll
+		// body without moving the trunk identity out of metadata.
+		body := fmt.Sprintf("Teams Direct Routing poll effectiveness (%x)", sha256.Sum256([]byte(trunk)))
+		emitter.Log(common.TransportGraph, reportLog("teams.direct_routing_poll", body, finished, map[string]any{
+			"trunk_fqdn": trunk, "poll_attempts": ratio.attempts, "effective_attempts": ratio.effective, "source_success_sip_4xx": ratio.sourceSuccess4xx,
+		}))
+	}
+}
+
+// Export projects current values at the given collection time without accepting
+// more rows or repeating any report logs.
+func (p *Projection) Export(now time.Time, emitter common.Emitter) {
+	usage := otlp.Metric{Name: "teams.pstn.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams PSTN calls"}
+	for _, key := range slices.SortedFunc(maps.Keys(p.usage), func(a, b usageDimensions) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.connectivity, b.connectivity))
+	}) {
+		usage.Numbers = append(usage.Numbers, otlp.NumberPoint{Start: p.started, Time: now, Value: p.usage[key], Attrs: map[string]any{
+			"call_type": key.kind, "connectivity_type": key.connectivity,
+		}})
+	}
+	if len(usage.Numbers) != 0 {
+		emitter.Metric(usage)
+		emitter.Metric(otlp.Metric{Name: "teams.pstn.minutes", Unit: "min", Kind: otlp.MetricSum, Monotonic: true,
+			Description: "Connected minutes of new Teams PSTN calls", Numbers: []otlp.NumberPoint{{Start: p.started, Time: now, Value: p.seconds / 60}},
+		})
+	}
+	routing := otlp.Metric{Name: "teams.direct_routing.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams Direct Routing attempts"}
+	for _, key := range slices.SortedFunc(maps.Keys(p.routing), func(a, b routingDimensions) int {
+		return cmp.Or(cmp.Compare(a.trunk, b.trunk), cmp.Compare(a.outcome, b.outcome), cmp.Compare(a.sipClass, b.sipClass))
+	}) {
+		routing.Numbers = append(routing.Numbers, otlp.NumberPoint{Start: p.started, Time: now, Value: p.routing[key], Attrs: map[string]any{
+			"trunk_fqdn": key.trunk, "outcome": key.outcome, "sip_class": key.sipClass,
+		}})
+	}
+	if len(routing.Numbers) != 0 {
+		emitter.Metric(routing)
+	}
+	gauge := otlp.Metric{Name: "teams.direct_routing.network_effectiveness_ratio", Unit: "1", Kind: otlp.MetricGauge,
+		Description: "Fraction of new Teams Direct Routing attempts that answered or reached a busy user, in the latest successful poll"}
+	for _, trunk := range slices.Sorted(maps.Keys(p.latest)) {
+		ratio := p.latest[trunk]
+		gauge.Numbers = append(gauge.Numbers, otlp.NumberPoint{Time: now, Value: float64(ratio.effective) / float64(ratio.attempts), Attrs: map[string]any{"trunk_fqdn": trunk}})
+	}
+	if len(gauge.Numbers) != 0 {
+		emitter.Metric(gauge)
+	}
+}
+
+// Typed routing rows always supply a source success flag, independently of SIP.
+func routingClassification(result callfacts.RoutingResult) (outcome, sipClass string) {
+	code := result.SIPCode
+	sipClass = "unknown"
+	if code >= 100 && code <= 699 {
+		sipClass = strconv.Itoa(code/100) + "xx"
+	}
+	switch {
+	case result.Successful:
+		outcome = "answered"
+	case code == 486 || code == 600:
+		outcome = "busy"
+	default:
+		outcome = "failed"
+	}
+	return outcome, sipClass
+}
+
+var sourceFQDN = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)$`)
+
+func trunkDimension(raw string) string {
+	trunk := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+	if len(trunk) > 253 || !sourceFQDN.MatchString(trunk) {
+		return "unknown"
+	}
+	return trunk
+}
