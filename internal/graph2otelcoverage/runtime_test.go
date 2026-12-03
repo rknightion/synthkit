@@ -43,11 +43,14 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	// Monday through Thursday, both overnight and business windows. Time advances
-	// through the ordinary one-shot runner and dry-run native writers, not sleeps.
-	start := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	// Monday through Thursday includes business and overnight windows and crosses
+	// the fixture's naturally phased Teams issue, updates and resolution. Retain
+	// the 72-hour span and sample every five minutes to include intervening exports
+	// between the fastest completed snapshot polls (15 minutes) without retaining
+	// four redundant cached copies of the report gauges per sample.
+	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	end := start.Add(72 * time.Hour)
-	for now := start; !now.After(end); now = now.Add(time.Minute) {
+	for now := start; !now.After(end); now = now.Add(5 * time.Minute) {
 		if err := run.RunOnce(ctx, now); err != nil {
 			t.Fatalf("collection tick %s: %v", now, err)
 		}
@@ -60,9 +63,10 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	}
 	reqs := pinnedRequirements(t)
 	pending := os.DirFS("testdata/pending")
+	witness := inventory.fixtureWitness(catalogue, fixtureTenant)
 	var covered []string
 	problems := checkPending(pending, reqs, func(r requirement) (bool, error) {
-		yes, err := inventory.witness(r)
+		yes, err := witness(r)
 		if yes {
 			covered = append(covered, r.id)
 		}
@@ -95,6 +99,8 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	checkCompletedSourceCapture(t, start, metricFrames, logFrames)
+	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
 		const metric = "graph2otel.collector.expected_interval"
@@ -103,7 +109,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 			if req.signal.name != metric {
 				continue
 			}
-			yes, err := inventory.witness(req)
+			yes, err := witness(req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +126,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, without.witness)
+		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
 		if len(problems) != len(affected) {
 			t.Fatalf("removed one instrument: got %v across %d affected requirements", problems, len(affected))
 		}
@@ -139,7 +145,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, without.witness)
+		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
 		want := []string{"catalogue/log/teams.network_region", "dashboard/teams/panel-4101/A/log/teams.network_region (Network regions)"}
 		if len(problems) != len(want) {
 			t.Fatalf("removed one named event: got %v", problems)
@@ -152,6 +158,84 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 			t.Logf("log removal correctly failed: %s", msg)
 		}
 	})
+
+	t.Run("actual_completed_source_and_startup_removal", func(t *testing.T) {
+		without, err := observed(catalogue, fixtureTenant, withoutMetric(metricFrames, "graph2otel.scrape.outcomes"),
+			withoutEvent(withoutEvent(logFrames, "graph2otel.startup"), "m365.service_health_post"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
+		want := []string{
+			"catalogue/metric/graph2otel.scrape.outcomes",
+			"catalogue/log/graph2otel.startup",
+			"dashboard/teams/panel-1041/A/log/graph2otel.startup (graph2otel process starts)",
+			"dashboard/teams/panel-4114/A/log/m365.service_health_post (Service health issue posts)",
+		}
+		if len(problems) != len(want) {
+			t.Fatalf("removed completed-source and startup items: got %v", problems)
+		}
+		for i, prefix := range want {
+			msg := problems[i].Error()
+			if !strings.HasPrefix(msg, prefix+": uncovered and not pending") {
+				t.Fatalf("removed item not diagnosed in context: %s", msg)
+			}
+			t.Logf("completed-source or startup removal correctly failed: %s", msg)
+		}
+	})
+}
+
+func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.MetricResource, logs []otlp.LogResource) {
+	t.Helper()
+	for _, source := range []struct {
+		collector, transport string
+		interval             time.Duration
+	}{
+		{"teams.network_topology", "teams_admin", time.Hour},
+		{"m365.teams_usage", "graph", 6 * time.Hour},
+		{"m365.servicehealth", "graph", 15 * time.Minute},
+	} {
+		// One initial completion, one cached export and the next due completion.
+		want := map[time.Time]float64{start: 1, start.Add(5 * time.Minute): 1, start.Add(source.interval): 2}
+		seen := map[time.Time]bool{}
+		for _, frame := range metrics {
+			for _, metric := range frame.Metrics {
+				if metric.Name != "graph2otel.scrape.outcomes" {
+					continue
+				}
+				for _, p := range metric.Numbers {
+					count, due := want[p.Time]
+					if !due || p.Attrs["collector"] != source.collector {
+						continue
+					}
+					if seen[p.Time] || p.Value != count || !p.Start.Equal(start) || p.Attrs["result"] != "success" || p.Attrs["ingest_transport"] != source.transport {
+						t.Fatalf("%s at %s: wrong source, duplicate or incorrect completed run count (got %g, want %g)", source.collector, p.Time, p.Value, count)
+					}
+					seen[p.Time] = true
+				}
+			}
+		}
+		if len(seen) != len(want) {
+			t.Fatalf("%s: missing native completed run points, observed %v", source.collector, seen)
+		}
+		t.Logf("completed source %s: native counts 1/1/2 at start, +5m and +%s", source.collector, source.interval)
+	}
+	var startups int
+	for _, frame := range logs {
+		for _, record := range frame.Records {
+			if record.EventName != "graph2otel.startup" {
+				continue
+			}
+			startups++
+			if _, hasTransport := record.Attrs["ingest_transport"]; hasTransport ||
+				!record.Time.Equal(start) || !record.ObservedTime.Equal(start) || record.Severity != otlp.SeverityInfo {
+				t.Fatal("startup record did not retain the source process-start clock and undecorated INFO envelope")
+			}
+		}
+	}
+	if startups != 1 {
+		t.Fatalf("expected one startup across all exports, got %d", startups)
+	}
 }
 
 func withoutMetric(frames []otlp.MetricResource, name string) []otlp.MetricResource {

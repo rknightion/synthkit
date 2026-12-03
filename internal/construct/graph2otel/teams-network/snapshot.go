@@ -11,15 +11,24 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-// The three pinned Teams admin collectors take hourly configuration snapshots.
-const pollInterval = time.Hour
+const (
+	// The three pinned Teams admin collectors take hourly snapshots on a shared cadence.
+	pollInterval      = time.Hour
+	topologyCollector = "teams.network_topology"
+	gatewayCollector  = "teams.pstn_gateways"
+	policyCollector   = "teams.sip_device_policy"
+
+	// Fixture assumption for one small admin list request and decode. This is
+	// modelled elapsed time, not measured latency or an event timestamp.
+	adminListDuration = time.Second
+)
 
 func buildNetwork() common.Family {
 	var nextPoll time.Time
 	collectors := []common.Collector{
-		{Name: "teams.network_topology", Transport: common.TransportTeamsAdmin, Interval: pollInterval},
-		{Name: "teams.pstn_gateways", Transport: common.TransportTeamsAdmin, Interval: pollInterval},
-		{Name: "teams.sip_device_policy", Transport: common.TransportTeamsAdmin, Interval: pollInterval},
+		{Name: topologyCollector, Transport: common.TransportTeamsAdmin, Interval: pollInterval},
+		{Name: gatewayCollector, Transport: common.TransportTeamsAdmin, Interval: pollInterval},
+		{Name: policyCollector, Transport: common.TransportTeamsAdmin, Interval: pollInterval},
 	}
 	return common.Family{
 		Collectors: collectors,
@@ -29,7 +38,7 @@ func buildNetwork() common.Family {
 				tick.Emitter.CollectorInterval(collector)
 			}
 			if nextPoll.IsZero() || !tick.Now.Before(nextPoll) {
-				emitTwins(tick.World, tick.Emitter)
+				pollSnapshots(tick)
 				nextPoll = tick.Now.Add(pollInterval)
 			}
 			// The source exports the last snapshot through observable gauges on
@@ -48,11 +57,23 @@ func buildNetwork() common.Family {
 	}
 }
 
-func emitTwins(world *common.World, out common.Emitter) {
+func pollSnapshots(tick *common.Tick) {
+	world := tick.World
+	complete := func(collector string, lists int, populated bool) {
+		result := common.PollEmpty
+		if populated {
+			result = common.PollSuccess
+		}
+		// Each synchronous snapshot finishes on the current simulation tick.
+		// There is no source window or cursor, even for a valid empty list.
+		tick.RecordCompletedPoll(common.CompletedPoll{
+			Collector: collector, Finished: tick.Now, Duration: time.Duration(lists) * adminListDuration, Result: result,
+		})
+	}
 	log := func(eventName, body string, attrs map[string]any) {
 		// Snapshot mappers do not set a source timestamp. The emitter supplies
 		// the observation time, so all twins in this poll share one timestamp.
-		out.Log(common.TransportTeamsAdmin, otlp.LogRecord{EventName: eventName, Body: body, Severity: otlp.SeverityInfo, Attrs: attrs})
+		tick.Emitter.Log(common.TransportTeamsAdmin, otlp.LogRecord{EventName: eventName, Body: body, Severity: otlp.SeverityInfo, Attrs: attrs})
 	}
 	type siteBinding struct {
 		site    common.Site
@@ -81,6 +102,8 @@ func emitTwins(world *common.World, out common.Emitter) {
 			log("teams.network_subnet", "network subnet "+subnet.String(), subnetAttrs(subnet, site.Name, site.Name))
 		}
 	}
+	complete(topologyCollector, 3, len(world.Sites) != 0) // region, site and subnet lists
+
 	proxyByCountry := make(map[string]string)
 	for _, trunk := range world.Trunks {
 		binding := sites[trunk.SiteID]
@@ -96,9 +119,12 @@ func emitTwins(world *common.World, out common.Emitter) {
 		}
 		log("teams.pstn_gateway", "PSTN gateway "+trunk.FQDN, gatewayAttrs(trunk.FQDN, binding.site.Name, opts))
 	}
+	complete(gatewayCollector, 1, len(world.Trunks) != 0)
+
 	log("teams.sip_devices_configuration", "SIP devices configuration Global", sipDevicesAttrs())
 	log("teams.ip_phone_policy", "IP phone policy Global", ipPhoneAttrs(false))
 	if len(world.Sites) > 1 {
 		log("teams.ip_phone_policy", "IP phone policy Tag:LobbyPhones", ipPhoneAttrs(true))
 	}
+	complete(policyCollector, 2, true) // SIP configuration and IP phone policies always have Global rows
 }

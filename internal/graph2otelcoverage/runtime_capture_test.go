@@ -70,7 +70,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 			if err != nil {
 				return capture{}, err
 			}
-			add := func(attrs map[string]any, ts time.Time, bounds []float64) error {
+			add := func(attrs map[string]any, ts time.Time, value float64, bounds []float64) error {
 				if ts.IsZero() || metric.Name == "" {
 					return fmt.Errorf("unnamed or untimed metric sample")
 				}
@@ -98,6 +98,9 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 					return fmt.Errorf("%s: conflicting metric service label", metric.Name)
 				}
 				labels["service_name"] = "graph2otel"
+				if metric.Name == "m365.teams_usage.names_concealed" && (value == 0 || value == 1) {
+					out.concealment[int(value)] = append(out.concealment[int(value)], labels)
+				}
 				for _, name := range series[metric.Name] {
 					if kind == "histogram" && strings.HasSuffix(name, "_bucket") {
 						if _, exists := labels["le"]; exists {
@@ -129,13 +132,13 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 					if len(p.BucketCounts) != len(p.Bounds)+1 || count != p.Count || !slices.IsSorted(p.Bounds) {
 						return capture{}, fmt.Errorf("%s: invalid histogram buckets", metric.Name)
 					}
-					if err := add(p.Attrs, p.Time, p.Bounds); err != nil {
+					if err := add(p.Attrs, p.Time, 0, p.Bounds); err != nil {
 						return capture{}, err
 					}
 				}
 			} else {
 				for _, p := range metric.Numbers {
-					if err := add(p.Attrs, p.Time, nil); err != nil {
+					if err := add(p.Attrs, p.Time, p.Value, nil); err != nil {
 						return capture{}, err
 					}
 				}
@@ -186,10 +189,27 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	if record.ObservedTime.IsZero() {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
-	// The networktopology, pstngateways and sipdevicepolicy collectors at graph2otel
-	// 752c2ae leave Event.Timestamp unset. Preserve that distinction from event streams.
+	var collectionClock bool
 	switch record.EventName {
 	case "teams.network_region", "teams.network_site", "teams.network_subnet", "teams.pstn_gateway", "teams.ip_phone_policy", "teams.sip_devices_configuration":
+		// networktopology, pstngateways and sipdevicepolicy at graph2otel 752c2ae.
+		collectionClock = true
+	case "m365.team", "m365.team_channel", "m365.teams_app", "m365.service_message", "m365.collaboration_activity_user":
+		// The teams, servicemessage and collaborationactivity mappers at the same pin
+		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
+		collectionClock = true
+	case "m365.service_health_issue":
+		// servicehealth.issueTwin has no source timestamp. resolutionTwin sets the
+		// source end time on the same event name; is_resolved is a string on both.
+		switch record.Attrs["is_resolved"] {
+		case "false":
+			collectionClock = true
+		case "true":
+		default:
+			return time.Time{}, "", fmt.Errorf("issue must carry its source is_resolved state")
+		}
+	}
+	if collectionClock {
 		if !record.Time.IsZero() {
 			return time.Time{}, "", fmt.Errorf("snapshot has an invented source timestamp")
 		}

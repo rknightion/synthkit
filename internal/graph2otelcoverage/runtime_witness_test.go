@@ -15,9 +15,10 @@ import (
 )
 
 type observation struct {
-	catalogue inventory
-	points    map[string][]map[string]string
-	records   map[string][]logRow
+	catalogue   inventory
+	points      map[string][]map[string]string
+	records     map[string][]logRow
+	concealment [2][]map[string]string // actual 0 and 1 gauge points, not just the series name
 }
 
 type logRow struct {
@@ -47,7 +48,10 @@ func (i observation) witness(r requirement) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, nil
+	// The pinned unknown-concealment query uses `unless`: proving both inputs
+	// exist does not prove absence of the report gauge in scope. This capture
+	// has no witness for per-export negative presence; retain both obligations.
+	return !strings.HasPrefix(r.id, "dashboard/teams/panel-112/C/"), nil
 }
 
 type selectorNeed struct {
@@ -204,7 +208,17 @@ func (i observation) selector(r requirement, sel *queryExpr, keys []string) bool
 		}
 		return false
 	}
-	for _, labels := range i.points[sel.op] {
+	rows := i.points[sel.op]
+	// The pinned report concealment query has distinct visible and concealed
+	// branches. Require a matching native reading for each; do not infer one
+	// from the other or evaluate the aggregate.
+	switch r.id {
+	case "dashboard/teams/panel-112/A/metric/m365.teams_usage.names_concealed":
+		rows = i.concealment[1]
+	case "dashboard/teams/panel-112/B/metric/m365.teams_usage.names_concealed":
+		rows = i.concealment[0]
+	}
+	for _, labels := range rows {
 		if hasFields(labels, keys) && matchAll(sel.matchers, labels, r.context) {
 			return true
 		}

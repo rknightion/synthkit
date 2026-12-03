@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/rknightion/synthkit/internal/construct/graph2otel"
@@ -179,8 +180,28 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		}
 		families = append(families, family)
 	}
-	if c.topology != nil {
-		return graph2otel.BuildWithTopology(c.topology, families, nil)
+	topology := c.topology
+	if topology == nil {
+		var err error
+		topology, err = graph2otel.ResolveDeclaration(c.Tenant, fx)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return graph2otel.Build(c.Tenant, fx, families, nil)
+	if !c.SelfobsCollectors.Enabled {
+		return graph2otel.BuildWithTopology(topology, families, nil)
+	}
+	// Only the strict synthetic declaration and its admitted tenant go into
+	// the fingerprint. Runtime fixtures, destination settings and credentials
+	// are not graph2otel declaration fields.
+	canonical, err := json.Marshal(struct {
+		TenantID    string            `json:"tenant_id"`
+		Declaration *graph2otelConfig `json:"declaration"`
+	}{TenantID: topology.TenantID(), Declaration: c})
+	if err != nil {
+		return nil, fmt.Errorf("graph2otel: canonical startup declaration: %w", err)
+	}
+	// Use the declaration already admitted as the sole process metric writer.
+	// A tenant-only build cannot infer uniqueness from its local configuration.
+	return graph2otel.BuildWithProcessContext(topology, families, nil, canonical, c.SelfobsExporter.Enabled)
 }

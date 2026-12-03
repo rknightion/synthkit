@@ -1,0 +1,1 @@
+label_values(graph2otel_collector_availability{collector=~`teams[.](call_records|pstn_calls|direct_routing_calls|voice_apps|phone_numbers|user_configuration|auto_attendants|call_queues|network_topology|pstn_gateways|sip_device_policy|sip_devices)|m365[.](teams|teams_usage|servicehealth)`}, tenant_id)
