@@ -1,0 +1,134 @@
+# A fictional enterprise with four offices in each of three European time zones.
+name: graph2otel-midsize
+label: graph2otel-midsize
+# Model office-hours concentration, as in the small-tenant aggregate, not a volume calibration.
+# The blueprint clock follows the UK hub; site-local activity uses each site's IANA time zone.
+shape: business_hours_plateau
+timezone: Europe/London
+environments:
+  - name: prod # One Teams tenant, not separate production and test stacks.
+integrations:
+  graph2otel:
+    tenant:
+      id: "cbef2efd-c915-45c7-b7e4-a095375f1846" # Generated UUID, not a directory ID.
+      display_name: Example Midsize Tenant
+      domain: midsize-tenant.example.com # Reserved example domain; trunk hostnames are under it too.
+      user_count: 2000 # Scenario assumption: about 167 staff per office across 12 offices, not a measured census.
+      # Country/time zone pairs follow IANA zone.tab. Coordinates are rounded regional map points, not addresses.
+      # One non-overlapping RFC 1918 /23 per office allows about three endpoint addresses per seat.
+      # The model reserves only Ofcom UK drama numbers (+44 1632 960000 to +44 1632 960999).
+      # Allow 80 direct-dial slots per UK office (roughly half its staff), plus 8 hub service slots.
+      # Of 328 UK reservations, only the shared queue number below is assigned.
+      sites:
+        - name: West-Hub
+          country: GB
+          time_zone: Europe/London
+          latitude: 52
+          longitude: 0
+          subnets: [10.92.0.0/23]
+          phone_count: 88
+        - name: West-Branch-1
+          country: GB
+          time_zone: Europe/London
+          latitude: 53
+          longitude: -2
+          subnets: [10.92.2.0/23]
+          phone_count: 80
+        - name: West-Branch-2
+          country: GB
+          time_zone: Europe/London
+          latitude: 51
+          longitude: -3
+          subnets: [10.92.4.0/23]
+          phone_count: 80
+        - name: West-Branch-3
+          country: GB
+          time_zone: Europe/London
+          latitude: 56
+          longitude: -3
+          subnets: [10.92.6.0/23]
+          phone_count: 80
+        - name: Central-Hub
+          country: DE
+          time_zone: Europe/Berlin
+          latitude: 52
+          longitude: 13
+          subnets: [10.92.8.0/23]
+        - name: Central-Branch-1
+          country: DE
+          time_zone: Europe/Berlin
+          latitude: 54
+          longitude: 10
+          subnets: [10.92.10.0/23]
+        - name: Central-Branch-2
+          country: DE
+          time_zone: Europe/Berlin
+          latitude: 50
+          longitude: 8
+          subnets: [10.92.12.0/23]
+        - name: Central-Branch-3
+          country: DE
+          time_zone: Europe/Berlin
+          latitude: 48
+          longitude: 11
+          subnets: [10.92.14.0/23]
+        - name: East-Hub
+          country: GR
+          time_zone: Europe/Athens
+          latitude: 38
+          longitude: 24
+          subnets: [10.92.16.0/23]
+        - name: East-Branch-1
+          country: GR
+          time_zone: Europe/Athens
+          latitude: 41
+          longitude: 23
+          subnets: [10.92.18.0/23]
+        - name: East-Branch-2
+          country: GR
+          time_zone: Europe/Athens
+          latitude: 38
+          longitude: 22
+          subnets: [10.92.20.0/23]
+        - name: East-Branch-3
+          country: GR
+          time_zone: Europe/Athens
+          latitude: 39
+          longitude: 21
+          subnets: [10.92.22.0/23]
+      trunks:
+        # Model two regional gateway identities. Only the UK hub has a numbered ingress;
+        # the Central trunk is neither a second queue entry point nor a failover route.
+        - name: West-Trunk
+          site: West-Hub
+          fqdn: sbc-west.midsize-tenant.example.com
+        - name: Central-Trunk
+          site: Central-Hub
+          fqdn: sbc-central.midsize-tenant.example.com
+    # One shared support queue represents a single UK front door with a local agent and
+    # two remote backups. This is a configuration example, not a staffing estimate.
+    # Roster membership assigns no number at the remote sites.
+    voice:
+      numbers:
+        - {site: West-Hub, slot: 1, route: direct_routing, app: shared-support}
+      queues:
+        - key: shared-support
+          name: Shared Support
+          site: West-Hub
+          agents:
+            - {site: West-Hub, user: 1, opted_in: true}
+            - {site: Central-Hub, user: 1, opted_in: true}
+            - {site: East-Hub, user: 1, opted_in: true}
+    # Omit teams_call_workload. The retained contract uses the uncalibrated employee-only
+    # default, with no offered PSTN demand.
+    # This is queue configuration, not a measured per-seat rate or regional call mix.
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
+    teams_network: {enabled: true}
+    teams_phone: {enabled: true}
+    m365_teams: {enabled: true}
+    m365_health: {enabled: true}
+    selfobs_collectors: {enabled: true}
+    # Omit selfobs_exporter: B1 is the only process writer in the planned pair.
