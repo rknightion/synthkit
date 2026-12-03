@@ -43,6 +43,10 @@ their slots empty:
 
 Quarantine `recipient_address` is one comma-joined string, as the exporter sends list attributes.
 
+Post-delivery severity follows the mapper: WARN unless `action_result` is `Success` or absent,
+whatever severity the caller supplies. The prepared path publishes its five expected intervals on
+every tick, including ticks between polls and empty batches.
+
 [EmailEvents]: https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/email/email.go
 [EmailPostDeliveryEvents]: https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/emailpostdelivery/emailpostdelivery.go
 [EmailAttachmentInfo]: https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/emailattachment/emailattachment.go

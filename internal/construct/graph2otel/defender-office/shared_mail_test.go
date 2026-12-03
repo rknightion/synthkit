@@ -82,6 +82,9 @@ func TestOfficeSharedMailEpisode(t *testing.T) {
 		if _, ok := r.Attrs["message_trace_id"]; ok {
 			t.Errorf("%s leaked an Exchange trace key", r.EventName)
 		}
+		if r.EventName == "defender.email_post_delivery" && r.Severity != otlp.SeverityWarn {
+			t.Errorf("a Failed post-delivery action must warn: %v", r.Severity)
+		}
 		if r.EventName != input.Record.EventName || !r.Time.Equal(input.Record.Time) || !r.ObservedTime.Equal(input.Record.ObservedTime) {
 			t.Errorf("row %d lost its native name or timing: %+v", i, r)
 		}
@@ -276,6 +279,59 @@ func TestOfficeSharedMailHeldRowWithoutNetworkIdentity(t *testing.T) {
 
 // Each pinned mapper always formats its body, with an empty slot for every
 // column the passive projection does not admit.
+func TestOfficeSharedMailEmptyBatchPublishesIntervals(t *testing.T) {
+	world, _, _ := sharedEpisode(t)
+	batch := common.NewPrepared(func(context.Context, *common.Tick) ([]office.MailObservation, error) { return nil, nil })
+	family, err := (office.Config{Enabled: true}).BuildWithMail(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 3, 9, 7, 3, 0, time.UTC)
+	// A due poll, then a minute between polls.
+	for _, offset := range []time.Duration{0, time.Minute} {
+		out := &capture{t: t}
+		tick := &common.Tick{Now: start.Add(offset), World: world, Emitter: out}
+		if err := batch.Prepare(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(out.intervals, family.Collectors) || len(out.logs) != 0 || len(out.metrics) != 0 {
+			t.Fatalf("at %s: intervals=%v logs=%d metrics=%d", offset, out.intervals, len(out.logs), len(out.metrics))
+		}
+	}
+}
+
+// Pinned emailpostdelivery.go warns unless ActionResult is Success or absent.
+func TestOfficeSharedMailPostDeliverySeverity(t *testing.T) {
+	world, _, _ := sharedEpisode(t)
+	at := time.Date(2026, 12, 3, 9, 7, 3, 0, time.UTC)
+	for _, tc := range []struct {
+		result   string
+		supplied otlp.Severity
+		want     otlp.Severity
+	}{
+		{"Failed", otlp.SeverityInfo, otlp.SeverityWarn},
+		{"Success", otlp.SeverityWarn, otlp.SeverityInfo},
+		{"", otlp.SeverityError, otlp.SeverityInfo},
+	} {
+		row := mailObservation("defender.email_post_delivery", at.Truncate(time.Minute).Add(-time.Minute), nil)
+		row.InternetIDPresent, row.NetworkIDPresent = false, false
+		row.Record.Severity = tc.supplied
+		if tc.result != "" {
+			row.Record.Attrs["action_result"] = tc.result
+		}
+		out, err := projectOfficeMail(t, world, at, []office.MailObservation{row})
+		if err != nil || len(out.logs) != 1 {
+			t.Fatalf("%q: projection failed: err=%v logs=%d", tc.result, err, len(out.logs))
+		}
+		if got := out.logs[0].Severity; got != tc.want {
+			t.Errorf("%q: severity = %v, want %v", tc.result, got, tc.want)
+		}
+	}
+}
+
 func TestOfficeSharedMailPinnedBodies(t *testing.T) {
 	world, episode, _ := sharedEpisode(t)
 	address := world.Users[0].UPN

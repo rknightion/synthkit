@@ -60,6 +60,10 @@ func (c Config) BuildWithMail(source *common.Prepared[[]MailObservation]) (commo
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			// Configured intervals are published every tick, due or not.
+			for _, collector := range collectors {
+				t.Emitter.CollectorInterval(collector)
+			}
 			minute := t.Now.UTC().Truncate(time.Minute)
 			if next.IsZero() {
 				next = minute
@@ -92,6 +96,9 @@ func emitSuppliedMail(t *common.Tick, end time.Time, rows []MailObservation) err
 			return fmt.Errorf("defender office: supplied mail row %d: %w", i, err)
 		}
 		record.Body = mailBody(record)
+		if record.EventName == postDeliveryEvent {
+			record.Severity = postDeliverySeverity(record)
+		}
 		projected[i] = record
 		if record.EventName == quarantineEvent {
 			var group [3]string
@@ -202,6 +209,15 @@ func projectMail(t *common.Tick, from, end time.Time, row MailObservation) (otlp
 		r.Attrs["internet_message_id"] = string(row.Episode.InternetID())
 	}
 	return r, nil
+}
+
+// postDeliverySeverity follows the pinned mapper: a remediation warns unless
+// its result is Success or absent.
+func postDeliverySeverity(r otlp.LogRecord) otlp.Severity {
+	if result, _ := r.Attrs["action_result"].(string); result != "" && result != "Success" {
+		return otlp.SeverityWarn
+	}
+	return otlp.SeverityInfo
 }
 
 // mailBody follows each pinned mapper's format. Columns the passive metadata
