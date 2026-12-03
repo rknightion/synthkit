@@ -42,9 +42,21 @@ metric dimensions or stream labels.
 | `teams.call_queue.count` | Gauge | `{call_queue}` | Configuration inventory by `routing_method`, including `unknown` for an unmapped route method. |
 
 A known timeout or overflow contributes to the denominator but neither numerator. Missing waits
-are not zero waits. A zero-denominator batch does not carry share attributes or emit rate gauges.
-The batch log keeps numerator, denominator and shares together when exports cannot keep separate
-gauges atomic. The native exporter adds `tenant_id`; leg IDs are not metric dimensions.
+are not zero waits. A queue with no known results has no shares in the batch log and no rate
+points in that publication. The batch log keeps numerator, denominator and shares together;
+use it to count actual batches, not repeated gauge points. The native exporter adds `tenant_id`;
+leg IDs are not metric dimensions.
+
+The pinned VAAC collector publishes those ratios after saving progress. The
+[pinned observable gauge callback](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/emitter.go)
+reads the latest published set for each tenant. In synthkit the registered exporter re-observes
+it at the effective metrics cadence: 60 seconds by default, or the explicit, cost-bearing
+[`high_dpm.metric_interval`](../docs/blueprints.md#identity-and-shape) override. A read without a
+publication repeats the last ratios at the current point time. A new publication replaces the
+whole set, so an empty or unknown-only publication clears it; before the first publication
+there are no ratio points. Re-observation does not replay batch or leg logs or complete another
+poll. These ratios describe the last VAAC batch, not a rolling rate or the hourly Admin inventory
+count below.
 
 ## Admin snapshots and limits
 
