@@ -763,12 +763,15 @@ since the preceding barrier rather than losing them when the pending batch is em
 
 ### Native OTLP log request limits
 
-A queue item is a resource envelope, not a byte budget. The
-[native log encoder](internal/sink/otlp/log_payload.go) applies the same per-request ceiling to
-both decoded protobuf and gzip. Large batches split before transmission without truncating
-records, changing resource or scope identity, or changing record order within the batch. Each
-part uses the existing delivery authority and acknowledgement rules. These request bounds are
-neither a process memory limit nor a destination guarantee.
+A queue item is a resource envelope, not a request budget. The
+[native log encoder](internal/sink/otlp/log_payload.go) caps each `/v1/logs` POST at 3,000 records
+across all resource and scope groups, independently of the 32,000,000-byte ceilings for
+serialized protobuf and gzip. The record ceiling matches the [Alloy batch processor's default
+maximum](https://grafana.com/docs/alloy/latest/reference/components/otelcol/otelcol.processor.batch/);
+it does not pace delivery. Large batches split without truncating records or changing resource or scope
+identity or record order. All parts must fit before any POST is sent. Each part uses the existing
+delivery authority and acknowledgement rules. These bounds are neither a process memory limit
+nor a destination guarantee.
 
 Push history and self-observability count each body submitted to the HTTP client once, even
 when the same body is retried. Items are log records, bytes are the gzip request-body length,

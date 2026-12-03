@@ -16,7 +16,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const maxLogPayloadBytes = 32_000_000
+const (
+	maxLogPayloadBytes   = 32_000_000
+	maxLogPayloadRecords = 3_000
+)
 
 var errLogGzipLimit = errors.New("gzip payload exceeds limit")
 
@@ -72,12 +75,12 @@ func (s *LogsSink) writePayloads(ctx context.Context, resources []LogResource) (
 	limit := s.maxPayloadBytes
 	p := logPayloadPlan{limit: limit, wire: logGzipBuffer{limit: limit}}
 	var blocks []logBlock
-	var size int
+	var size, records int
 	stage := func() error {
 		if err := p.stage(ctx, blocks); err != nil {
 			return err
 		}
-		blocks, size = nil, 0
+		blocks, size, records = nil, 0, 0
 		return nil
 	}
 	// Size each record once while packing. Each iteration changes only the record
@@ -111,7 +114,7 @@ func (s *LogsSink) writePayloads(ctx context.Context, resources []LogResource) (
 			if blockSize(n) > limit {
 				return fmt.Errorf("otlp logs: single record with resource and scope exceeds %d-byte decoded limit", limit)
 			}
-			if blockSize(recordFields+n) > limit-size {
+			if records == maxLogPayloadRecords || blockSize(recordFields+n) > limit-size {
 				if recordFields != 0 {
 					blocks = append(blocks, b)
 					b = b.withRecords(nil)
@@ -123,6 +126,7 @@ func (s *LogsSink) writePayloads(ctx context.Context, resources []LogResource) (
 			}
 			b.ScopeLogs[0].LogRecords = append(b.ScopeLogs[0].LogRecords, wire)
 			recordFields += n
+			records++
 		}
 		blocks = append(blocks, b)
 		size += blockSize(recordFields)

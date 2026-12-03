@@ -23,6 +23,7 @@ import (
 	"github.com/rknightion/synthkit/internal/pushstatus"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
 	"github.com/rknightion/synthkit/internal/sink/queue"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -188,6 +189,83 @@ func TestLogsPayloadBoundGroupsRecords(t *testing.T) {
 	}
 	if resource != len(want) || offset != 0 || !grouped {
 		t.Fatalf("records not fully delivered in grouped parts: resource=%d offset=%d grouped=%v", resource, offset, grouped)
+	}
+}
+
+func TestLogsPayloadRecordCeilingAcrossGroups(t *testing.T) {
+	const byteLimit = 32_000_000
+	for _, total := range []int{2999, 3000, 3001} {
+		t.Run(fmt.Sprint(total), func(t *testing.T) {
+			resources := []LogResource{
+				{Attrs: map[string]any{"blueprint": "example-a"}, Scope: Scope{Name: "test.first", Version: "0.1"}},
+				{Attrs: map[string]any{"blueprint": "example-a"}, Scope: Scope{Name: "test.empty", Version: "0.2"}},
+				{Attrs: map[string]any{"blueprint": "example-a"}, Scope: Scope{Name: "test.second", Version: "0.3"}},
+				{Attrs: map[string]any{"blueprint": "example-b"}, Scope: Scope{Name: "test.third", Version: "0.4"}},
+			}
+			event := func(i int) string { return fmt.Sprintf("example.event.%04d", i) }
+			body := func(i int) string { return fmt.Sprintf("record %04d", i) }
+			for i := range total {
+				group := 3
+				if i < 1499 {
+					group = 0
+				} else if i < 1999 {
+					group = 2
+				}
+				resources[group].Records = append(resources[group].Records, LogRecord{EventName: event(i), Body: body(i)})
+			}
+			s, received, observed := payloadReceiver(t, byteLimit, nil)
+			if err := s.Write(t.Context(), resources); err != nil {
+				t.Fatal(err)
+			}
+			posts := received()
+			wantCounts := [][]int{{1499, 0, 500, min(total, 3000) - 1999}}
+			if total > 3000 {
+				wantCounts = append(wantCounts, []int{1})
+			}
+			if len(posts) != len(wantCounts) || len(*observed) != len(wantCounts) {
+				t.Fatalf("%d records: got %d POSTs and %d outcomes, want %d POSTs and outcomes", total, len(posts), len(*observed), len(wantCounts))
+			}
+			ordinal := 0
+			for i, post := range posts {
+				groups := decodeResourceLogs(t, post)
+				if len(groups) != len(wantCounts[i]) {
+					t.Fatalf("POST %d: got %d groups, want %d", i, len(groups), len(wantCounts[i]))
+				}
+				start := ordinal
+				firstGroup := 0
+				if i == 1 {
+					firstGroup = 3 // the suffix repeats the split group's framing
+				}
+				for j, group := range groups {
+					want := resources[firstGroup+j]
+					attrs := group.GetResource().GetAttributes()
+					scopes := group.GetScopeLogs()
+					if len(attrs) != 1 || attrs[0].GetKey() != "blueprint" || attrs[0].GetValue().GetStringValue() != want.Attrs["blueprint"] || len(scopes) != 1 ||
+						!proto.Equal(scopes[0].GetScope(), &commonpb.InstrumentationScope{Name: want.Scope.Name, Version: want.Scope.Version}) {
+						t.Fatalf("POST %d group %d: resource or scope changed", i, j)
+					}
+					records := scopes[0].GetLogRecords()
+					if len(records) != wantCounts[i][j] {
+						t.Fatalf("POST %d group %d: got %d records, want %d", i, j, len(records), wantCounts[i][j])
+					}
+					for _, record := range records {
+						if record.GetEventName() != event(ordinal) || record.GetBody().GetStringValue() != body(ordinal) {
+							t.Fatalf("POST %d group %d: record %d changed or moved: %v", i, j, ordinal, record)
+						}
+						ordinal++
+					}
+				}
+				count := ordinal - start
+				ev := (*observed)[i]
+				if ev.Status != http.StatusOK || ev.Items != count || ev.Bytes != len(post) || ev.Blueprint != resources[firstGroup].Attrs["blueprint"] ||
+					ev.Acknowledgement != (pushhook.Acknowledgement{Status: pushhook.AckAccepted, Unit: "log_records", Expected: int64(count), Accepted: int64(count)}) {
+					t.Fatalf("POST %d: want receipt for %d records and %d gzip bytes, got %+v", i, count, len(post), ev)
+				}
+			}
+			if ordinal != total {
+				t.Fatalf("decoded %d records, want %d", ordinal, total)
+			}
+		})
 	}
 }
 
