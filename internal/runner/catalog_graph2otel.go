@@ -238,7 +238,7 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		{"intune-analytics", c.IntuneAnalytics.Build},
 		{"intune-platform", c.IntunePlatform.Build},
 		{"m365-audit", c.M365Audit.Build},
-		{"exchange-config", c.ExchangeConfig.Build},
+		{"exchange-config", func() (common.Family, error) { return c.ExchangeConfig.Build(world) }},
 		{"exchange-trace", c.ExchangeTrace.Build},
 		{"m365-sharepoint", c.M365Sharepoint.Build},
 		{"purview", c.Purview.Build},

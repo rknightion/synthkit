@@ -12,7 +12,7 @@ type mailbox struct {
 	ordinal int
 }
 
-func (s snapshot) mailbox(i int) mailbox { return mailbox{s.World.Users[i], i + 1} }
+const mailboxType = "UserMailbox"
 
 // This staffed cloud estate has one enterprise user mailbox per directory
 // member. A minority use online archive (one in five) or hold (one in 50).
@@ -25,7 +25,7 @@ func (s snapshot) colleague(m mailbox) common.User {
 	return s.World.Users[m.ordinal%len(s.World.Users)]
 }
 
-func (s snapshot) mailboxes() {
+func mailboxGauges(world *common.World) ([]otlp.NumberPoint, []otlp.NumberPoint) {
 	census, settings := buckets("recipient_type_details", "forwarding_configured", "audit_enabled"), buckets("setting")
 	flags := []string{"audit_enabled", "single_item_recovery", "litigation_hold", "retention_hold", "compliance_tag_hold",
 		"hidden_from_address_lists", "forwarding_configured", "deliver_and_forward", "archive_enabled",
@@ -33,25 +33,23 @@ func (s snapshot) mailboxes() {
 	for _, flag := range flags {
 		settings.add(0, flag)
 	}
-	for i := range s.World.Users {
-		m := s.mailbox(i)
-		census.add(1, "UserMailbox", truth(m.forwards()), "true")
+	for i, user := range world.Users {
+		m := mailbox{user, i + 1}
+		census.add(1, mailboxType, truth(m.forwards()), "true")
 		settings.add(1, "audit_enabled")
 		settings.add(1, "single_item_recovery")
 		settings.add(bit(m.hold()), "litigation_hold")
 		settings.add(bit(m.archive()), "archive_enabled")
 		settings.add(bit(m.forwards()), "forwarding_configured")
 		settings.add(bit(m.forwards()), "deliver_and_forward")
-		s.mailboxTwin(m)
 	}
-	s.gauge(mailboxCounts, census.points()...)
-	s.gauge(mailboxSetting, settings.points()...)
+	return census.points(), settings.points()
 }
 
 func (s snapshot) mailboxTwin(m mailbox) {
 	a := attrs{
 		"user_principal_name": m.UPN, "primary_smtp_address": m.UPN, "display_name": m.DisplayName,
-		"recipient_type_details": "UserMailbox", "id": m.UPN, "exchange_guid": s.guid("mailbox", m.ID),
+		"recipient_type_details": mailboxType, "id": m.UPN, "exchange_guid": s.guid("mailbox", m.ID),
 		"external_directory_object_id": m.ID, "email_addresses": "SMTP:" + m.UPN,
 		"deliver_to_mailbox_and_forward": truth(m.forwards()), "audit_enabled": "true", "audit_log_age_limit": "90.00:00:00",
 		"single_item_recovery_enabled": "true", "retain_deleted_items_for": "14.00:00:00", "litigation_hold_enabled": truth(m.hold()),
@@ -61,6 +59,12 @@ func (s snapshot) mailboxTwin(m mailbox) {
 		"is_shared": "false", "is_resource": "false", "is_inactive_mailbox": "false", "message_copy_for_sent_as_enabled": "false",
 		"message_copy_for_send_on_behalf_enabled": "false",
 	}
+	facts := s.facts.Mailboxes[m.ID]
+	setText(a, "issue_warning_quota", facts.IssueWarningQuota)
+	setText(a, "mailbox_plan", facts.MailboxPlan)
+	setText(a, "prohibit_send_quota", facts.ProhibitSendQuota)
+	setText(a, "prohibit_send_receive_quota", facts.ProhibitSendReceiveQuota)
+	setText(a, "when_mailbox_created", facts.WhenMailboxCreated)
 	if m.archive() {
 		a["archive_status"], a["archive_state"], a["archive_guid"] = "Active", "Local", s.guid("archive", m.ID)
 	}
