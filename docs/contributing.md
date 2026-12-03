@@ -91,6 +91,13 @@ meaningful public boundaries and failure cases. Documentation, comments, and pur
 appropriate validation rather than tests that only repeat the implementation. Do not weaken a test
 or rewrite a captured baseline merely to make the change pass.
 
+For graph2otel fictional identity changes, also run `just graph2otel-identity-privacy-check </dev/null`.
+This explicit offline check needs Python 3.12 or newer on `PATH`; the ordinary Go tests do not
+invoke Python. It generates a fresh temporary sample and runs both privacy guards without printing
+sample rows or matches. By default it uses the public checks, not the ignored local terms file.
+An exported `FORBIDDEN_WORDS_PATTERN` adds a pattern for that invocation only. A public pass does
+not establish clearance against private terms.
+
 ## Update derived artifacts and evidence
 
 - Blueprint schema or config-type changes: run `just gen`, review the generated diff, and verify
