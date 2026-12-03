@@ -17,7 +17,7 @@ import (
 )
 
 type auditCapture struct {
-	common.Emitter // Any non-log output is outside the audit family contract.
+	common.Emitter // Only audit logs and declared intervals are expected.
 	t              *testing.T
 	transport      common.Transport
 	records        []otlp.LogRecord
@@ -110,9 +110,12 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 	emit := func(now time.Time) []otlp.LogRecord {
 		t.Helper()
 		tick.Now = now
-		capture.records = nil
+		capture.records, capture.intervals = nil, nil
 		if err := family.Emit(t.Context(), tick); err != nil {
 			t.Fatal(err)
+		}
+		if !slices.Equal(capture.intervals, []common.Collector{collector}) {
+			t.Fatalf("audit intervals at %s = %v, want only %+v", now, capture.intervals, collector)
 		}
 		return capture.records
 	}
@@ -192,7 +195,7 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 	if got := emit(poll); len(got) != 0 {
 		t.Fatalf("volume pause still emitted %d events", len(got))
 	}
-	if !slices.Equal(family.Signals, []core.SignalClass{core.OTLPLogs}) {
-		t.Fatalf("audit family signals = %v, want OTLP logs only", family.Signals)
+	if !slices.Equal(family.Signals, []core.SignalClass{core.OTLPMetrics, core.OTLPLogs}) {
+		t.Fatalf("audit family signals = %v, want native OTLP metrics and logs", family.Signals)
 	}
 }
