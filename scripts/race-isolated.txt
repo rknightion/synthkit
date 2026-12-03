@@ -65,3 +65,7 @@ internal/agento11yprovision TestEngineSourceNormalizationAdmissionTLS           
 internal/agento11yprovision TestTeardownForecastAdmittedConstructionsTearDown
 internal/agento11yprovision TestTeardownForecastDeactivateChecksItself
 internal/agento11yprovision TestTeardownForecastBoundDominatesBudget
+
+# Cold amd64 run 47056833783: nested CLI helper build killed at its 120 s bound in the sweep;
+# isolated, the first case started at 86.773 s (build-time proxy) and both cases passed.
+charts/synthkit/tests TestSMRenderedCLIUsesNamedState
