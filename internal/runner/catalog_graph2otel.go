@@ -192,6 +192,11 @@ func Graph2otelAuthoringSummary(err error) string {
 	return ""
 }
 
+type graph2otelAreaBinding struct {
+	families []common.Family
+	prepare  common.Prepare
+}
+
 func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	c, ok := raw.(*graph2otelConfig)
 	if !ok || c == nil {
@@ -214,56 +219,65 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 			return nil, graph2otelAuthoringError("graph2otel voice declaration: " + err.Error())
 		}
 	}
-	families, prepare, err := buildGraph2otelCalls(c, world, voice, c.TeamsCallWorkload.profile())
+	families, teamsPrepare, err := buildGraph2otelCalls(c, world, voice, c.TeamsCallWorkload.profile())
 	if err != nil {
 		return nil, err
 	}
-	builders := []struct {
+	type familyBuilder struct {
 		name  string
 		build func() (common.Family, error)
-	}{
-		{"teams-network", c.TeamsNetwork.Build},
-		{"m365-teams", c.M365Teams.Build},
-		{"m365-health", c.M365Health.Build},
-		{"selfobs-collectors", c.SelfobsCollectors.Build},
-		{"entra-signin", c.EntraSignin.Build},
-		{"entra-risk", c.EntraRisk.Build},
-		{"entra-directory", c.EntraDirectory.Build},
-		{"entra-apps", c.EntraApps.Build},
-		{"entra-policy", c.EntraPolicy.Build},
-		{"entra-governance", c.EntraGovernance.Build},
-		{"intune-devices", c.IntuneDevices.Build},
-		{"intune-config", c.IntuneConfig.Build},
-		{"intune-updates", c.IntuneUpdates.Build},
-		{"intune-analytics", c.IntuneAnalytics.Build},
-		{"intune-platform", c.IntunePlatform.Build},
-		{"m365-audit", c.M365Audit.Build},
-		{"exchange-config", func() (common.Family, error) { return c.ExchangeConfig.Build(world) }},
-		{"exchange-trace", c.ExchangeTrace.Build},
-		{"m365-sharepoint", c.M365Sharepoint.Build},
-		{"purview", c.Purview.Build},
-		{"defender-device-activity", c.DefenderDeviceActivity.Build},
-		{"defender-device-state", c.DefenderDeviceState.Build},
-		{"defender-alerts", c.DefenderAlerts.Build},
-		{"defender-office", c.DefenderOffice.Build},
-		{"defender-tvm", c.DefenderTvm.Build},
-		{"mdca", c.Mdca.Build},
-		{"selfobs-exporter", c.SelfobsExporter.Build},
 	}
-	for _, b := range builders {
-		family, err := b.build()
-		if err != nil {
-			return nil, fmt.Errorf("graph2otel %s: %w", b.name, err)
+	appendFamilies := func(builders ...familyBuilder) error {
+		for _, b := range builders {
+			family, err := b.build()
+			if err != nil {
+				return fmt.Errorf("graph2otel %s: %w", b.name, err)
+			}
+			families = append(families, family)
 		}
-		families = append(families, family)
+		return nil
+	}
+	if err := appendFamilies(
+		familyBuilder{"teams-network", c.TeamsNetwork.Build},
+		familyBuilder{"m365-teams", c.M365Teams.Build},
+		familyBuilder{"m365-health", c.M365Health.Build},
+		familyBuilder{"selfobs-collectors", c.SelfobsCollectors.Build},
+	); err != nil {
+		return nil, err
+	}
+	entra, err := bindGraph2otelEntra(c, world)
+	if err != nil {
+		return nil, err
+	}
+	families = append(families, entra.families...)
+	if err := appendFamilies(
+		familyBuilder{"intune-devices", c.IntuneDevices.Build},
+		familyBuilder{"intune-config", c.IntuneConfig.Build},
+		familyBuilder{"intune-updates", c.IntuneUpdates.Build},
+		familyBuilder{"intune-analytics", c.IntuneAnalytics.Build},
+		familyBuilder{"intune-platform", c.IntunePlatform.Build},
+		familyBuilder{"m365-audit", c.M365Audit.Build},
+		familyBuilder{"exchange-config", func() (common.Family, error) { return c.ExchangeConfig.Build(world) }},
+		familyBuilder{"exchange-trace", c.ExchangeTrace.Build},
+		familyBuilder{"m365-sharepoint", c.M365Sharepoint.Build},
+		familyBuilder{"purview", c.Purview.Build},
+		familyBuilder{"defender-device-activity", c.DefenderDeviceActivity.Build},
+		familyBuilder{"defender-device-state", c.DefenderDeviceState.Build},
+		familyBuilder{"defender-alerts", c.DefenderAlerts.Build},
+		familyBuilder{"defender-office", c.DefenderOffice.Build},
+		familyBuilder{"defender-tvm", c.DefenderTvm.Build},
+		familyBuilder{"mdca", c.Mdca.Build},
+		familyBuilder{"selfobs-exporter", c.SelfobsExporter.Build},
+	); err != nil {
+		return nil, err
 	}
 	if !c.SelfobsCollectors.Enabled {
-		return graph2otel.BuildWithWorld(world, families, prepare, nil, false)
+		return graph2otel.BuildWithWorld(world, families, teamsPrepare, nil, false)
 	}
 	// Hash the effective declaration, not a workload with no call consumer.
 	// Do not mutate the admitted config or hash runtime fixture data.
 	effective := *c
-	if prepare == nil {
+	if teamsPrepare == nil {
 		effective.TeamsCallWorkload = nil
 	}
 	canonical, err := json.Marshal(struct {
@@ -275,5 +289,5 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	}
 	// Use the declaration already admitted as the sole process metric writer.
 	// A tenant-only build cannot infer uniqueness from its local configuration.
-	return graph2otel.BuildWithWorld(world, families, prepare, canonical, c.SelfobsExporter.Enabled)
+	return graph2otel.BuildWithWorld(world, families, teamsPrepare, canonical, c.SelfobsExporter.Enabled)
 }

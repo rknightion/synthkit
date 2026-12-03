@@ -406,6 +406,14 @@ func projectLabels(attrs map[string]any) (map[string]string, error) {
 	return out, nil
 }
 
+const exponentialHistogramKind = "exponential_histogram"
+
+// The pinned graph2otel provider overrides only these instruments. The
+// catalogue calls both histogram encodings "histogram".
+func graphActivityExponential(name string) bool {
+	return name == "entra.graph_activity.request.duration" || name == "entra.graph_activity.response.size"
+}
+
 func metricKind(m otlp.Metric) (string, error) {
 	switch m.Kind {
 	case otlp.MetricGauge:
@@ -417,6 +425,10 @@ func metricKind(m otlp.Metric) (string, error) {
 	case otlp.MetricHistogram:
 		if m.Temporality == otlp.TemporalityCumulative {
 			return "histogram", nil
+		}
+	case otlp.MetricExponentialHistogram:
+		if graphActivityExponential(m.Name) && m.Temporality == otlp.TemporalityCumulative {
+			return exponentialHistogramKind, nil
 		}
 	}
 	return "", fmt.Errorf("%s: unsupported metric kind or temporality", m.Name)

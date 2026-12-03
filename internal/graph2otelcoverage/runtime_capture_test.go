@@ -81,6 +81,9 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 			if err != nil {
 				return capture{}, err
 			}
+			if graphActivityExponential(metric.Name) && kind != exponentialHistogramKind {
+				return capture{}, fmt.Errorf("%s: wrong histogram kind: got %s, want %s", metric.Name, kind, exponentialHistogramKind)
+			}
 			add := func(attrs map[string]any, ts time.Time, value float64, bounds []float64) error {
 				if ts.IsZero() || metric.Name == "" {
 					return fmt.Errorf("unnamed or untimed metric sample")
@@ -96,7 +99,8 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 				}
 				keys := recordShape(metric.Name, kind, metric.Unit, "", res.Scope.Name, "", res.Attrs, attrs, ts)
 				out.catalogue.metrics[metric.Name] = append(out.catalogue.metrics[metric.Name], metricSample{kind: kind, unit: metric.Unit, keys: keys})
-				if !known || kind != spec.kind || metric.Unit != spec.unit {
+				// No dashboard series, classic or native, is implied by this OTLP shape.
+				if kind == exponentialHistogramKind || !known || kind != spec.kind || metric.Unit != spec.unit {
 					return nil
 				}
 				labels, err := projectLabels(attrs)
@@ -134,7 +138,20 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 				}
 				return nil
 			}
-			if kind == "histogram" {
+			switch kind {
+			case exponentialHistogramKind:
+				if len(metric.Histograms) != 0 || len(metric.Numbers) != 0 || len(metric.Summaries) != 0 {
+					return capture{}, fmt.Errorf("%s: malformed exponential histogram with mixed point kinds", metric.Name)
+				}
+				for _, p := range metric.ExpHistograms {
+					if err := validateExponentialPoint(p); err != nil {
+						return capture{}, fmt.Errorf("%s: %w", metric.Name, err)
+					}
+					if err := add(p.Attrs, p.Time, 0, nil); err != nil {
+						return capture{}, err
+					}
+				}
+			case "histogram":
 				for _, p := range metric.Histograms {
 					var count uint64
 					for _, n := range p.BucketCounts {
@@ -147,7 +164,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 						return capture{}, err
 					}
 				}
-			} else {
+			default:
 				for _, p := range metric.Numbers {
 					if err := add(p.Attrs, p.Time, p.Value, nil); err != nil {
 						return capture{}, err
@@ -197,6 +214,41 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 		}
 	}
 	return out, nil
+}
+
+func validateExponentialPoint(p otlp.ExponentialHistogramPoint) error {
+	// graph2otel 752c2ae provider.go pins MaxScale 20 and MaxSize 160;
+	// its SDK's base-2 aggregator can downscale to -10.
+	if p.Scale < -10 || p.Scale > 20 {
+		return fmt.Errorf("unsupported exponential histogram scale %d", p.Scale)
+	}
+	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+	if !finite(p.Sum) || p.HasMinMax && (!finite(p.Min) || !finite(p.Max) || p.Min > p.Max) {
+		return fmt.Errorf("invalid exponential histogram statistics")
+	}
+	if !finite(p.ZeroThreshold) || p.ZeroThreshold < 0 {
+		return fmt.Errorf("invalid exponential histogram zero threshold")
+	}
+	if p.ZeroCount > p.Count {
+		return fmt.Errorf("invalid exponential histogram bucket mass")
+	}
+	remaining := p.Count - p.ZeroCount
+	for _, b := range [...]otlp.ExponentialBuckets{p.Positive, p.Negative} {
+		if len(b.BucketCounts) > 160 || int64(b.Offset)+int64(len(b.BucketCounts))-1 > math.MaxInt32 {
+			return fmt.Errorf("unsupported exponential histogram bucket range")
+		}
+		for _, n := range b.BucketCounts {
+			// Subtract instead of summing so corrupt bucket counts cannot wrap.
+			if n > remaining {
+				return fmt.Errorf("invalid exponential histogram bucket mass")
+			}
+			remaining -= n
+		}
+	}
+	if remaining != 0 {
+		return fmt.Errorf("invalid exponential histogram bucket mass")
+	}
+	return nil
 }
 
 func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {

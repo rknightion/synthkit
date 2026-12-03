@@ -124,9 +124,13 @@ func (i inventory) catalogueWitness(r requirement) (bool, error) {
 		if len(rows) == 0 {
 			return false, nil
 		}
+		wantKind := s.kind
+		if wantKind == "histogram" && graphActivityExponential(s.name) {
+			wantKind = exponentialHistogramKind
+		}
 		for _, row := range rows {
-			if row.unit != s.unit || row.kind != s.kind {
-				return false, fmt.Errorf("wrong unit or kind: got %q/%s, want %q/%s", row.unit, row.kind, s.unit, s.kind)
+			if row.unit != s.unit || row.kind != wantKind {
+				return false, fmt.Errorf("wrong unit or kind: got %q/%s, want %q/%s", row.unit, row.kind, s.unit, wantKind)
 			}
 			for _, k := range row.keys {
 				keys[k] = true

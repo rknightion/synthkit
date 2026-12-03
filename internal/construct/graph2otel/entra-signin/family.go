@@ -21,3 +21,11 @@ func (c Config) Build() (common.Family, error) {
 		Name: "entra.signins.interactive", Transport: common.TransportGraph, Interval: 5 * time.Minute,
 	}), nil
 }
+
+// BuildProjection opts into the sign-in and Graph activity projection.
+func (c Config) BuildProjection() (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	return NewProjection(), nil
+}
