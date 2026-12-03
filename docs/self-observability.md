@@ -97,17 +97,17 @@ carries no user, credential or hardware identifier.
 #### Delivery manifest
 
 Push metrics only describe lanes that have pushed. The delivery manifest says which lanes the
-running set intends to deliver, so an observer can tell a quiet lane from a missing one, and
-disabled or undeliverable emission from missing telemetry.
+running set intends to deliver. It distinguishes disabled or undeliverable emission from
+missing telemetry, but does not show which binding completed a scheduled write.
 
 The runner derives it from the running set on every metric collection, never from push results.
 For each instance of each running blueprint (boot, restored and live-applied) it reads the
-declared signal classes and the workload `rum` declaration. It then applies one control-plane
+declared signal classes, optional native log schedule and workload `rum` declaration. It applies one control-plane
 snapshot and the configured sinks. A live apply or removal changes the next collection.
 
 | Metric | Points | Value |
 |---|---|---|
-| `synthkit.delivery.manifest.lane` (s) | At most one per sink: `promrw`, `loki`, `otlp`, `pyroscope`, `faro`, `otlpmetrics`, `otlplogs`, `sigil` | The slowest declared cadence (`Interval`) among the instances that decide the lane's state, plus the delivery-queue batch deadline (`SEND_BATCH_DEADLINE`). Attributes `sink`, `state`, `freshness` and `synthkit.delivery.manifest.revision` |
+| `synthkit.delivery.manifest.lane` (s) | At most one per sink: `promrw`, `loki`, `otlp`, `pyroscope`, `faro`, `otlpmetrics`, `otlplogs`, `sigil` | The applicable declared cadence plus the manifest allowance (positive `SEND_BATCH_DEADLINE`, otherwise five seconds). Attributes `sink`, `state`, `freshness` and `synthkit.delivery.manifest.revision` |
 | `synthkit.delivery.manifest.adopted_timestamp` (s) | Exactly one | Unix time at which this process first exported the current revision. A Prometheus-compatible backend shows it as `synthkit_delivery_manifest_adopted_timestamp_seconds`. Attribute `synthkit.delivery.manifest.revision` |
 
 `state` is a closed set. Only `expected` lanes are due to deliver. Every other state keeps the
@@ -121,31 +121,33 @@ lane in the denominator with its reason.
 | `standby` | The lane would be expected, but this process is an HA standby with no producers |
 | `dry_run` | The lane would be expected, but synthetic delivery is in `DRY_RUN` |
 
-`freshness` says whether the lane value is a missing-evidence bound. It follows the core
-two-cadence contract.
+`freshness` distinguishes scheduled delivery from request-driven delivery.
 
 | `freshness` | Contributors | What the value means |
 |---|---|---|
-| `scheduled` | At least one deciding contributor pushes from `Tick` on its declared interval: every construct lane, plus workload metric (`promrw`, `otlpmetrics`) and profile (`pyroscope`) lanes | A missing-evidence bound for a contributor that pushes every tick. A construct may legitimately skip an empty batch on some ticks (sparse construct log streams), so when such a construct is the lane's only enabled scheduled contributor, allow for occasional quiet ticks before calling the lane missing |
+| `scheduled` | At least one deciding contributor pushes from `Tick`: constructs, workload metrics and profiles | Legacy scheduled cadence plus the manifest allowance when legacy scheduled contributors are selected. For a lane with only tracked schedules, the slowest nominal nonempty period plus the allowance. Neither value is proof of each binding's actual due slot |
 | `request_driven` | Every deciding contributor is a workload trace, log, Sigil or RUM lane, which pushes only from `ProjectBatch` when requests were minted (an `ai_agent` returns early on an empty batch) | Only the projection cadence. A gap inside or beyond it is not evidence of a fault: at a real coding-agent rate of 0.5 sessions a minute, more than half of all one-minute windows carry no session start |
 
 A lane that is not in the manifest is not intended by the running set. An empty running set
 exports no lane points and still exports the `adopted_timestamp` point, so "nothing intended"
 stays distinct from "no manifest".
 
-To classify an `expected` `scheduled` lane, compare the age of its last successful
-`synthkit.push` for that `sink` with the value. Inside it, a lane with no recent push is quiet and
-healthy. Past it, the lane is missing. A lane declared at a five-minute cadence has a value of five
-minutes plus the batch deadline, so a three-minute gap is a valid quiet period. For a
-`request_driven` lane, judge health from push outcomes, not from push age.
+For a legacy `expected` `scheduled` lane, compare the last successful `synthkit.push` age with the
+value as an aggregate freshness check. The manifest fallback is not the local legacy readiness
+bound when ordinary mode explicitly sets `SEND_BATCH_DEADLINE=0s`. For a `request_driven` lane,
+judge push outcomes, not age.
+For a tracked native log schedule, a recent push can be unrelated to the required operation.
+Even the legacy contributor's age cannot be determined from the aggregate in a mixed lane. Use
+[local readiness](control-plane.md#delivery-lanes-in-readiness) for these checks. The manifest
+and push gauges do not prove protocol acceptance or backend readback.
 
 `synthkit.delivery.manifest.revision` is the first 64 bits of a SHA-256, in hex. Its inputs are:
 
 - 128 random bits drawn once per process and never exported;
 - the exported `synthkit.ha.session.id`;
 - a fingerprint of the effective configuration. It covers each running blueprint's name, source
-  digest and enablement; each instance's identity, enablement, cadence and declared lanes; the
-  configured sink set; and the batch deadline;
+  digest and enablement; each instance's identity, enablement, cadence, declared lanes and any
+  native log schedule; the configured sink set; and the readiness allowance;
 - the exported lanes.
 
 A new process, a new lease session or a different configuration therefore yields a new revision,

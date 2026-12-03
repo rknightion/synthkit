@@ -487,7 +487,7 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 		return nil, err
 	}
 	v.fleet = fleet.Config{Store: fleetStore, FMURL: cfg.FMURL, StackID: cfg.FMStackID, Token: cfg.FMToken, DryRun: cfg.DryRun, Delivery: delivery, Bounded: bound}
-	v.runner = runner.New(sinks, reg, runner.Options{Gate: gate, Delivery: bound, MasterTick: cfg.MasterTick, MaxDPMPerSeries: cfg.MaxDPMPerSeries, TickTimeout: cfg.TickTimeout, Fleet: v.fleet, SendShards: cfg.SendShards, SendBatchMax: cfg.SendBatchMax, SendDeadline: cfg.SendDeadline, SendCapacity: cfg.SendCapacity, SendDrainDeadline: cfg.SendDrainDeadline, LiveAdmit: smAdmit.Admit})
+	v.runner = runner.New(sinks, reg, runner.Options{Gate: gate, Delivery: bound, DryRun: cfg.DryRun, MasterTick: cfg.MasterTick, MaxDPMPerSeries: cfg.MaxDPMPerSeries, TickTimeout: cfg.TickTimeout, Fleet: v.fleet, SendShards: cfg.SendShards, SendBatchMax: cfg.SendBatchMax, SendDeadline: cfg.SendDeadline, SendCapacity: cfg.SendCapacity, SendDrainDeadline: cfg.SendDrainDeadline, LiveAdmit: smAdmit.Admit})
 	for _, bp := range accepted {
 		if err := v.runner.AddBlueprint(bp); err != nil {
 			return nil, err
@@ -514,10 +514,6 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 	ps := pushstatus.NewStore()
 	fs := fleetstatus.NewStore()
 	hs := healthstatus.NewStore()
-	configure := func() {
-		ps.ConfigureLanes(readinessLaneConfigs(v.runner.DeliveryReadinessLanes(), cfg.SendDeadline, cfg.DryRun))
-	}
-	configure()
 	obs := func(ctx context.Context, ev pushhook.Event) {
 		ps.Observer()(ctx, ev)
 		if so := v.so.Load(); so != nil {
@@ -573,18 +569,15 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 			facts = v.readinessFacts()
 		}
 		persist := store.PersistHealth()
-		var required []string
-		for _, lane := range v.runner.DeliveryReadinessLanes() {
-			required = append(required, lane.Name)
-		}
+		active, required, lanes := v.runner.ReadinessDelivery(ps, cfg.DryRun, cfg.SendDeadline)
 		return control.EvaluateReadiness(control.ReadinessInput{
 			HA: &facts, ProcessRunning: true, HTTPServing: true,
 			SetupRequired: !mgr.SelectionRequested(),
-			Blueprints:    control.BlueprintReadiness{Loaded: len(loaded), Active: v.runner.ActiveBlueprintCount()},
+			Blueprints:    control.BlueprintReadiness{Loaded: len(loaded), Active: active},
 			PersistedState: control.PersistedStateReadiness{
 				Writable: persist.LastOKMs > 0 && persist.LastError == "", Error: persist.LastError,
 			},
-			Lanes: ps.SnapshotLanes(), RequiredLanes: required, LiveDeliveryExpected: !cfg.DryRun,
+			Lanes: lanes, RequiredLanes: required, LiveDeliveryExpected: !cfg.DryRun,
 		})
 	}
 	mutationBound := ha.Bounded{Gate: gate, Timeout: 2 * time.Second, Margin: cfg.HAFenceMargin, Crash: bound.Crash}
@@ -608,11 +601,11 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 			if gate.Role() != ha.RoleLeader {
 				facts.smRegistered = false
 			}
-			return optionalRuntimeDispositions(cfg, facts, ps.SnapshotLanes(), fs.Snapshot(), v.runner.FleetRosterCount(), cfg.SelfObsEnabled, cfg.SelfObsEnabled && cfg.PyroscopeURL != "")
+			_, _, lanes := v.runner.ReadinessDelivery(ps, cfg.DryRun, cfg.SendDeadline)
+			return optionalRuntimeDispositions(cfg, facts, lanes, fs.Snapshot(), v.runner.FleetRosterCount(), cfg.SelfObsEnabled, cfg.SelfObsEnabled && cfg.PyroscopeURL != "")
 		}}).
 		SetBlueprintAdmin(&haBlueprintAdmin{blueprintAdminAdapter: &blueprintAdminAdapter{mgr: mgr, sc: sc}}).SetInventory(v.runner).SetDiagnostics(diag).SetConfig(toControlConfigView(cfg.RedactedHA())).SetHealth(func() any { return healthReport(hs.Snapshot()) }).
 		SetChangeObserver(func(s control.State) {
-			configure()
 			<-v.observabilityReady // still accounted by the admitted mutation
 			if so := v.so.Load(); so != nil {
 				so.EmitEvent("config_change", configChangeAttrs(s), configChangeBody(s))

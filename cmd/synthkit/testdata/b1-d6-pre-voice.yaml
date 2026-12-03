@@ -1,0 +1,64 @@
+# A fictional UK organisation observed through Graph2otel's configuration and Microsoft 365 collectors.
+name: graph2otel-small-tenant
+label: graph2otel-small-tenant
+# The reference aggregate was concentrated in local business hours; this is a scenario shape, not a rate calibration.
+shape: business_hours_plateau
+timezone: Europe/London
+environments:
+  - name: prod # One observed tenant, not separate production and test stacks.
+integrations:
+  graph2otel:
+    tenant:
+      id: "484b74b3-5e63-42f4-a554-c0669f87fe51" # Generated UUID, not a directory ID.
+      display_name: Example Small Tenant
+      domain: small-tenant.example.com
+      user_count: 72 # Model assumption: a dozen staff per small office across six sites, not a measured census.
+      # The reference aggregate showed six sites. Use generic names and rounded UK regional locations, not office addresses.
+      # Each site has one private office LAN, a model assumption rather than an observed subnet layout.
+      sites:
+        - name: Main
+          country: GB
+          time_zone: Europe/London
+          latitude: 51.5
+          longitude: -0.1
+          subnets: [10.89.10.0/24]
+        - name: North
+          country: GB
+          time_zone: Europe/London
+          latitude: 53.8
+          longitude: -1.5
+          subnets: [10.89.20.0/24]
+        - name: South
+          country: GB
+          time_zone: Europe/London
+          latitude: 50.9
+          longitude: -1.4
+          subnets: [10.89.30.0/24]
+        - name: East
+          country: GB
+          time_zone: Europe/London
+          latitude: 52.6
+          longitude: 1.3
+          subnets: [10.89.40.0/24]
+        - name: West
+          country: GB
+          time_zone: Europe/London
+          latitude: 51.5
+          longitude: -2.6
+          subnets: [10.89.50.0/24]
+        - name: Central
+          country: GB
+          time_zone: Europe/London
+          latitude: 52.5
+          longitude: -1.9
+          subnets: [10.89.60.0/24]
+      trunks:
+        # The reference aggregate showed one trunk. Model it at Main for the gateway configuration snapshot only.
+        - name: Main-Trunk
+          site: Main
+          fqdn: sbc.small-tenant.example.com
+    teams_network: {enabled: true}
+    m365_teams: {enabled: true}
+    m365_health: {enabled: true}
+    selfobs_collectors: {enabled: true}
+    selfobs_exporter: {enabled: true} # Select at most one process writer across Graph2otel tenants.

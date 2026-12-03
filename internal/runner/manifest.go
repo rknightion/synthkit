@@ -20,7 +20,7 @@ type LaneState string
 
 const (
 	// LaneExpected: an enabled instance of a running blueprint declares the lane and its sink is
-	// configured. A push is due within FreshAfter.
+	// configured. The readiness evidence depends on its contributors.
 	LaneExpected LaneState = "expected"
 	// LaneDisabled: every instance declaring the lane is disabled by the control plane.
 	LaneDisabled LaneState = "disabled"
@@ -34,7 +34,7 @@ const (
 
 // LaneFreshness says whether a lane's bound is a missing-evidence bound. It follows the core
 // two-cadence contract (core.Workload): constructs and workload metric and profile lanes push from
-// Tick on their declared Interval; workload trace, log, Sigil and RUM lanes push from ProjectBatch
+// Tick; workload trace, log, Sigil and RUM lanes push from ProjectBatch
 // only when requests were minted, so a quiet window there carries no evidence either way.
 type LaneFreshness string
 
@@ -47,11 +47,10 @@ const (
 
 // ManifestLane is one sink lane of the delivery manifest. Sink is one of the fixed queue names
 // (promrw, loki, otlp, pyroscope, faro, otlpmetrics, otlplogs, sigil), so a manifest holds at most
-// one lane per sink. EmissionInterval is the slowest declared cadence among the instances that
-// decide the lane's state; FreshAfter adds the delivery-queue partial-batch deadline. For a
-// FreshnessScheduled lane FreshAfter is a missing-evidence bound: no push within it means the lane
-// is missing. For a FreshnessRequestDriven lane it is only the cadence at which a minted batch
-// would be projected; silence inside or past it is not evidence of a fault.
+// one lane per sink. FreshAfter adds the configured readiness allowance to EmissionInterval.
+// Legacy scheduled contributors keep their aggregate freshness bound. For a slot-only lane the
+// value is based on its nominal period and does not prove the due slot, even if a push is recent.
+// For request-driven traffic the value describes cadence, not a health bound.
 type ManifestLane struct {
 	Sink             string
 	State            LaneState
@@ -130,7 +129,8 @@ func (r *Runner) sinkConfigured(lane string) bool {
 	return false
 }
 
-// manifestDeadline is the effective partial-batch deadline the queues use (queue default 5s).
+// manifestDeadline is the configured readiness allowance (default 5s). Native
+// OTLP queues still use their own two-second partial-batch timer.
 func (r *Runner) manifestDeadline() time.Duration {
 	if d := r.opts.SendDeadline; d > 0 {
 		return d
@@ -154,18 +154,43 @@ func workloadLaneScheduled(lane string) bool {
 // Live apply and removal change the running set, so each call follows it. The control snapshot is
 // loaded once, so one manifest never mixes two control revisions.
 func (r *Runner) DeliveryManifest() DeliveryManifest {
+	return r.deliverySelection().manifest
+}
+
+type deliverySelection struct {
+	manifest       DeliveryManifest
+	active         int
+	logGenerations []*scheduledLogs
+	legacyLogs     ManifestLane
+}
+
+func (r *Runner) deliverySelection() deliverySelection {
+	r.bpMu.RLock()
+	defer r.bpMu.RUnlock()
+	var selection deliverySelection
 	type class struct {
 		any, scheduled bool
 		interval       time.Duration
 	}
-	type acc struct{ enabled, disabled class }
+	type acc struct {
+		enabled, disabled               class
+		trackedEnabled, trackedDisabled time.Duration
+	}
 	lanes := map[string]*acc{}
 	var inputs []string
-	add := func(lane string, on, scheduled bool, interval time.Duration) {
+	add := func(lane string, on, scheduled bool, interval time.Duration, tracked bool) {
 		a := lanes[lane]
 		if a == nil {
 			a = &acc{}
 			lanes[lane] = a
+		}
+		if tracked {
+			if on {
+				a.trackedEnabled = max(a.trackedEnabled, interval)
+			} else {
+				a.trackedDisabled = max(a.trackedDisabled, interval)
+			}
+			return
 		}
 		c := &a.disabled
 		if on {
@@ -193,22 +218,33 @@ func (r *Runner) DeliveryManifest() DeliveryManifest {
 		return out
 	}
 	st := r.ctl.Load()
-	for _, bp := range r.blueprintSet() {
+	for _, bp := range r.bps {
 		bpOn := blueprintEnabledIn(st, bp.name)
+		if bpOn {
+			selection.active++
+		}
 		src := sha256.Sum256([]byte(bp.source))
 		inputs = append(inputs, fmt.Sprintf("blueprint\x00%s\x00%x\x00%t", bp.name, src, bpOn))
 		for _, bc := range bp.constructs {
 			on := bpOn && constructEnabledIn(st, bp.name, bc.kind, bc.name)
 			declared := declare(bc.signals, false)
 			for _, lane := range declared {
-				add(lane, on, true, bc.interval)
+				if lane == "otlplogs" && !bc.logSchedule.IsZero() {
+					add(lane, on, true, bc.logSchedule.Period, true)
+					inputs = append(inputs, fmt.Sprintf("native_log_schedule\x00%s\x00%s\x00%s\x00%s\x00%d", bp.name, bc.kind, bc.name, bc.logSchedule.Key, bc.logSchedule.Period))
+					if on {
+						selection.logGenerations = append(selection.logGenerations, bc.logGeneration)
+					}
+				} else {
+					add(lane, on, true, bc.interval, false)
+				}
 			}
 			inputs = append(inputs, fmt.Sprintf("construct\x00%s\x00%s\x00%s\x00%t\x00%d\x00%s", bp.name, bc.kind, bc.name, on, bc.interval, strings.Join(declared, ",")))
 		}
 		for _, bw := range bp.workloads {
 			declared := declare(bw.signals, bw.rumDeclared)
 			for _, lane := range declared {
-				add(lane, bpOn, workloadLaneScheduled(lane), bw.interval)
+				add(lane, bpOn, workloadLaneScheduled(lane), bw.interval, false)
 			}
 			inputs = append(inputs, fmt.Sprintf("workload\x00%s\x00%s\x00%s\x00%t\x00%d\x00%s", bp.name, bw.kind, bw.workload.Name(), bpOn, bw.interval, strings.Join(declared, ",")))
 		}
@@ -219,18 +255,28 @@ func (r *Runner) DeliveryManifest() DeliveryManifest {
 	}
 	sort.Strings(names)
 	deadline := r.manifestDeadline()
-	out := DeliveryManifest{Lanes: make([]ManifestLane, 0, len(names))}
+	out := &selection.manifest
+	out.Lanes = make([]ManifestLane, 0, len(names))
 	for _, name := range names {
 		a := lanes[name]
-		c, state := a.disabled, LaneDisabled
-		if a.enabled.any {
-			c, state = a.enabled, LaneUnsupported
+		c, tracked, state := a.disabled, a.trackedDisabled, LaneDisabled
+		if a.enabled.any || a.trackedEnabled > 0 {
+			c, tracked, state = a.enabled, a.trackedEnabled, LaneUnsupported
 			if r.sinkConfigured(name) {
 				state = LaneExpected
 			}
 		}
 		lane := ManifestLane{Sink: name, State: state, Freshness: FreshnessRequestDriven, EmissionInterval: c.interval, FreshAfter: c.interval + deadline}
 		if c.scheduled {
+			lane.Freshness = FreshnessScheduled
+		}
+		if name == "otlplogs" && r.splitNativeLogs && c.any && state == LaneExpected {
+			selection.legacyLogs = lane
+		}
+		if tracked > 0 {
+			if !c.any {
+				lane.EmissionInterval, lane.FreshAfter = tracked, tracked+deadline
+			}
 			lane.Freshness = FreshnessScheduled
 		}
 		out.Lanes = append(out.Lanes, lane)
@@ -246,5 +292,5 @@ func (r *Runner) DeliveryManifest() DeliveryManifest {
 		_, _ = h.Write([]byte{'\n'})
 	}
 	out.Fingerprint = hex.EncodeToString(h.Sum(nil))
-	return out
+	return selection
 }

@@ -60,6 +60,7 @@ type Sinks struct {
 type Options struct {
 	Gate              ha.LeaderGate
 	Delivery          ha.Bounded
+	DryRun            bool
 	MasterTick        time.Duration // ledger mint + ProjectBatch cadence (default 5s)
 	MinMetricInterval time.Duration // DPM floor for metric lanes (default 60s)
 	MaxDPMPerSeries   int           // maximum explicit high_dpm cadence (default 6 DPM; MAX_DPM_PER_SERIES)
@@ -137,14 +138,16 @@ func (o *Options) defaults() {
 }
 
 type boundConstruct struct {
-	name      string
-	kind      string
-	construct core.Construct
-	world     *core.World
-	interval  time.Duration
-	nextDue   time.Time
-	inv       *constructInv
-	signals   []core.SignalClass // declared classes, kept even when a sink is absent (delivery manifest)
+	name          string
+	kind          string
+	construct     core.Construct
+	world         *core.World
+	interval      time.Duration
+	nextDue       time.Time
+	inv           *constructInv
+	signals       []core.SignalClass // declared classes, kept even when a sink is absent (delivery manifest)
+	logSchedule   core.NativeLogSchedule
+	logGeneration *scheduledLogs // under Runner.bpMu
 }
 
 type boundWorkload struct {
@@ -187,6 +190,7 @@ type bpRuntime struct {
 	// of high_dpm.metric_interval, and RunOnce observes the same window as the live loop.
 	budgetWindowStart time.Time
 	constructs        []*boundConstruct
+	logSchedules      []*boundConstruct
 	workloads         []*boundWorkload
 
 	// scenarios + targets are the blueprint's resolved incident-model inventory: the Live closure
@@ -347,6 +351,8 @@ type Runner struct {
 	// Built once in New (before AddBlueprint), wired into each instance World by buildWorld, and
 	// started/drained by Run / RunOnce.
 	queues           queueSet
+	legacyNativeLogs legacyLogHistory
+	splitNativeLogs  bool                // under bpMu; aggregate history may contain tracked writes
 	fleetControllers []*fleet.Controller // written before launch; read only after producer join
 
 	// shapeWarnings accumulates per-blueprint shape-engine warnings (incident-schedule entries the
@@ -466,7 +472,10 @@ func (r *Runner) commitBlueprint(bp *bpRuntime, warnings []ShapeWarning) error {
 	next := make([]*bpRuntime, len(r.bps), len(r.bps)+1)
 	copy(next, r.bps)
 	r.bps = append(next, bp)
-	if st := r.ctl.Load(); st != nil {
+	r.splitNativeLogs = r.splitNativeLogs || len(bp.logSchedules) > 0
+	st := r.ctl.Load()
+	syncLogGenerations(bp, st)
+	if st != nil {
 		r.applyControlTo(bp, *st)
 	}
 	if r.host != nil && !r.host.closed {
@@ -598,7 +607,7 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 			return nil, nil, fmt.Errorf("runner: blueprint %q construct %q: %w", res.Name, ci.Name, err)
 		}
 		world, inv := r.buildWorld(bp, ci.Kind, ci.Name, c.Signals(), label, identity, metricIdentities, nil, producers)
-		bp.constructs = append(bp.constructs, &boundConstruct{
+		bc := &boundConstruct{
 			name:      ci.Name,
 			kind:      ci.Kind,
 			construct: c,
@@ -606,7 +615,20 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 			inv:       inv,
 			interval:  r.instanceMetricInterval(res.Name, ci.Name, c.Signals(), c.Interval(), metricInterval, highDPM),
 			signals:   slices.Clone(c.Signals()),
-		})
+		}
+		if source, ok := c.(core.NativeLogScheduler); ok {
+			if schedule := source.NativeLogSchedule(); !schedule.IsZero() {
+				if schedule.Key == "" || schedule.Period <= 0 || schedule.NotBefore == nil || !slices.Contains(bc.signals, core.OTLPLogs) {
+					return nil, nil, fmt.Errorf("runner: blueprint %q construct %q: invalid native log schedule", res.Name, ci.Name)
+				}
+				bc.logSchedule = schedule
+				bp.logSchedules = append(bp.logSchedules, bc)
+				if w, ok := world.OTLPLogs.(*stampedOTLPLogs); ok {
+					w.scheduled = true
+				}
+			}
+		}
+		bp.constructs = append(bp.constructs, bc)
 	}
 
 	for _, wi := range res.Workloads {
@@ -850,7 +872,7 @@ func (r *Runner) buildWorld(bp *bpRuntime, kind, name string, signals []core.Sig
 		w.OTLPMetrics = &stampedOTLPMetrics{sink: r.queues.OTLPMetrics, label: label, producer: producers.otlp, inv: inv}
 	}
 	if slices.Contains(signals, core.OTLPLogs) && r.sinks.OTLPLogs != nil {
-		w.OTLPLogs = &stampedOTLPLogs{sink: r.queues.OTLPLogs, label: label}
+		w.OTLPLogs = &stampedOTLPLogs{sink: r.queues.OTLPLogs, label: label, dryRun: r.opts.DryRun, legacy: r.legacyNativeLogs.record}
 	}
 	if slices.Contains(signals, core.Sigil) && r.sinks.Sigil != nil {
 		// Substrate-scoped: no blueprint stamping (the ingest proto has no label field). The queue
@@ -1062,9 +1084,7 @@ func (r *Runner) RunOnce(ctx context.Context, now time.Time) error {
 			if !r.constructEnabled(bp.name, bc.kind, bc.name) {
 				continue
 			}
-			err := r.observeTick(ctx, bp.name, bc.kind, bc.name, func(ctx context.Context) error {
-				return bc.construct.Tick(ctx, now, bc.world)
-			})
+			err := r.tickConstruct(ctx, bp, bc, now, time.Time{}, time.Time{})
 			if err != nil {
 				errs = append(errs, fmt.Errorf("blueprint %q construct %q Tick: %w", bp.name, bc.name, err))
 			}
@@ -1263,6 +1283,8 @@ func (r *Runner) blueprintLoop(ctx context.Context, bp *bpRuntime) {
 			lastTick = t
 
 			start := time.Now()
+			// Arm before any tick callback or projection can delay or skip work.
+			r.armLogSchedules(bp, t)
 			// Each sink push is already bounded by its own http.Client timeout (15s). TickTimeout, when
 			// set (>0), adds an OPTIONAL coarse whole-blueprint-tick backstop. It is off by default
 			// because a blueprint with many constructs can legitimately exceed any fixed budget under
@@ -1297,12 +1319,11 @@ func (r *Runner) tickBlueprintInstances(ctx context.Context, bp *bpRuntime, t ti
 			continue
 		}
 		if !t.Before(bc.nextDue) {
+			phase := bc.nextDue
 			bc.nextDue = nextPhaseDue(t.Add(time.Nanosecond), bc.name, bc.interval)
 			// Error surfaced via the tick observer (structured tick_error → self-obs + health store);
 			// not re-logged here to keep on-box output minimal.
-			_ = r.observeTick(ctx, bp.name, bc.kind, bc.name, func(ctx context.Context) error {
-				return bc.construct.Tick(ctx, t, bc.world)
-			})
+			_ = r.tickConstruct(ctx, bp, bc, t, t, phase)
 		}
 	}
 	for _, bw := range bp.workloads {
@@ -1586,8 +1607,13 @@ func (r *Runner) ApplyControl(s control.State) {
 	defer r.liveMu.Unlock()
 	r.applyMu.Lock()
 	defer r.applyMu.Unlock()
+	r.bpMu.Lock()
+	set := r.bps
+	for _, bp := range set {
+		syncLogGenerations(bp, &s)
+	}
 	r.ctl.Store(&s)
-	set := r.blueprintSet()
+	r.bpMu.Unlock()
 	for _, bp := range set {
 		bp.eng.SetVolumeMultiplier(s.VolumeMultiplier)
 	}

@@ -936,6 +936,28 @@ Do not inflate rates or force first events to satisfy a startup budget. Older im
 this command; chart defaults must retain `-healthcheck` until an operator explicitly opts
 into startup-only probing with a verified compatible image.
 
+A construct may declare one guaranteed nonempty native OTLP log operation through
+`core.NativeLogScheduler`. The Teams network family uses the real Global IP phone policy row
+of its hourly admin poll. Startup and the other log families in that same Graph2otel binding
+have no separate nonempty guarantee. Their actual failed writes still count, but their successes
+cannot discharge the policy obligation. Other bindings retain their existing readiness class.
+
+The runner projects the producer's own not-before gate onto the binding's phase and the real
+master-ticker grid. It arms before tick work and does not move a missed slot when a tick is
+skipped or coalesces. The existing `SEND_BATCH_DEADLINE` is an allowance after that opportunity,
+not the native queue timer. Only after the first whole required write can a quiet window be
+healthy. A terminal failure is current; an unresolved slot is stale strictly after its allowance.
+A later genuine complete write from the same active binding can recover it. Disable, replacement
+and a new HA leader require fresh evidence but do not force a poll or replay a missed one.
+
+The mark travels off wire through the scoped writer. Its completion covers all queued resources
+in the write, across shards and sink requests. A failed coalesced sink call fails all receipts
+in that call because an accepted prefix cannot be attributed. The queue and push diagnostics
+are otherwise unchanged. HTTP 204 is still unverified and HTTP 202 deferred; a locally complete
+write does not prove acceptance, persistence, or backend readback. In a mixed lane the legacy
+aggregate is fed only by unconverted bindings and must be healthy in addition to each scheduled
+binding. The exported manifest is intent, not a per-binding completion or deadline record.
+
 ## 7. Invariants (each enforced by types/asserts/tests — never comments alone)
 
 Metric mechanics
