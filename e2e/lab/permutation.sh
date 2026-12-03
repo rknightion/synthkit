@@ -429,8 +429,8 @@ containerd_image_matches_reference() {
     canonical_reference+=":latest"
   fi
 
-  printf '%s\n' "$image_listing" | grep -Fqx -- "$image_reference" \
-    || printf '%s\n' "$image_listing" | grep -Fqx -- "$canonical_reference"
+  grep -Fqx -- "$image_reference" <<<"$image_listing" \
+    || grep -Fqx -- "$canonical_reference" <<<"$image_listing"
 }
 
 format_missing_nodes() {
