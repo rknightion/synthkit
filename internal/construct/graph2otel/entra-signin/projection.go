@@ -25,9 +25,10 @@ func NewProjection() common.Family {
 		collectors = append(collectors, src.Collector)
 	}
 	return common.Family{
-		Collectors: collectors,
-		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
-		Emit:       s.emit,
+		RuntimeObservable: true,
+		Collectors:        collectors,
+		Signals:           []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		Emit:              s.emit,
 	}
 }
 

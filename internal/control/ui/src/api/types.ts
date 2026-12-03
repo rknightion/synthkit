@@ -12,6 +12,16 @@ export interface State {
   blueprint_sources: SourceView[];
 }
 
+// One built capability from GET /control/graph2otel/areas, also returned by a POST.
+export interface Graph2otelAreaStatus {
+  blueprint: string;
+  area: string;
+  requested_enabled: boolean;
+  effective_enabled: boolean;
+  pending: boolean;
+  blocked_by: "" | "not_leader" | "blueprint_disabled" | "kind_disabled" | "construct_disabled";
+}
+
 // ── GET /control/incidents (control.RuntimeIncident) ──────────────────────────
 // One operator-created scheduled incident (control-plane analogue of a blueprint
 // `incidents:` entry), persisted into State.runtime_incidents. The POST /control/incidents

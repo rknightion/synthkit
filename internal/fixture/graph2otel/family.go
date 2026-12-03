@@ -19,12 +19,20 @@ type Collector struct {
 	Interval  time.Duration
 }
 
+// Area identifies a runtime-selectable, built projection family.
+type Area string
+
 // Family is one declaration's renderer, including the signals and collector
 // metadata it contributes. A disabled family has no callbacks or metadata.
 // AccountPolls folds completed source facts into state, even when a producer
 // returns an error. It must not emit telemetry. AfterPolls renders only when
-// preparation, production and accounting all succeeded.
+// preparation, production and accounting all succeeded. Recurring logs are
+// produced by Emit; the post-poll startup offer is not a recurring log source.
 type Family struct {
+	// RuntimeObservable is set only by enabled business projection builders.
+	RuntimeObservable bool
+	// Area is assigned by the composition root to an opted-in family.
+	Area              Area
 	Collectors        []Collector
 	Signals           []core.SignalClass
 	Emit              func(context.Context, *Tick) error
@@ -43,6 +51,14 @@ type Tick struct {
 	Collectors []Collector
 	Polls      *PollBatch
 	Process    ExporterProcess
+	// CollectorPaused queries the exporter's immutable selection for this tick.
+	CollectorPaused func(name string) bool
+}
+
+// CollectorActive reports whether a declared collector has an active contributor.
+// Standalone ticks with no selection treat the entire declared roster as active.
+func (t *Tick) CollectorActive(name string) bool {
+	return t.CollectorPaused == nil || !t.CollectorPaused(name)
 }
 
 // Emitter is the family-facing native OTLP port. The construct owns resource

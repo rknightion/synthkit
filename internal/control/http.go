@@ -299,6 +299,17 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 	}
 	mux := http.NewServeMux()
 
+	var areaRuntime Graph2otelAreaRuntime
+	if len(src) > 0 {
+		areaRuntime, _ = src[0].(Graph2otelAreaRuntime)
+	}
+	mux.HandleFunc("GET "+graph2otelAreasPath, func(w http.ResponseWriter, r *http.Request) {
+		getGraph2otelAreas(w, r, areaRuntime)
+	})
+	mux.HandleFunc("POST "+graph2otelAreasPath, guard(func(w http.ResponseWriter, r *http.Request) {
+		setGraph2otelArea(w, r, areaRuntime)
+	}))
+
 	mux.HandleFunc("GET /control/schema", func(w http.ResponseWriter, r *http.Request) {
 		if schemaSrc == nil {
 			writeJSON(w, Descriptors())
@@ -1039,12 +1050,19 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 			mux.ServeHTTP(w, r)
 			return
 		}
+		rejectMutation := func(w http.ResponseWriter, err error) {
+			if r.Method == http.MethodPost && r.URL.Path == graph2otelAreasPath {
+				graph2otelAreaError(w, err)
+				return
+			}
+			mutationError(w, err)
+		}
 		if !h.haMode {
 			RequireToken(token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				select {
 				case <-h.serial:
 				case <-r.Context().Done():
-					mutationError(w, r.Context().Err())
+					rejectMutation(w, r.Context().Err())
 					return
 				}
 				defer func() { h.serial <- struct{}{} }()
@@ -1082,7 +1100,7 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 				return nil
 			})
 			if err != nil && !progress.written {
-				mutationError(progress, err)
+				rejectMutation(progress, err)
 			}
 		})).ServeHTTP(w, r)
 	})

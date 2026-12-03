@@ -234,6 +234,10 @@ same users, sites and voice inventory. Opt in with each family's `enabled` switc
   health. Duplicate process owners are rejected. A sole tenant is not elected automatically, and
   this does not coordinate independent synthkit processes.
 
+To pause an enabled projection without changing the declaration, use the
+[Graph2otel area switch](control-plane.md#pause-a-graph2otel-area). It does not alter the shared
+inventory or transfer the process writer.
+
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
 from the reserved UK drama range. Do not enter real phone numbers. `voice.numbers` selects existing

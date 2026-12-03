@@ -27,8 +27,9 @@ func (c Config) Build() (common.Family, error) {
 	}
 	var state *snapshots
 	return common.Family{
-		Collectors: collectors,
-		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		RuntimeObservable: true,
+		Collectors:        collectors,
+		Signals:           []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
 		Emit: func(ctx context.Context, tick *common.Tick) error {
 			if err := ctx.Err(); err != nil {
 				return err

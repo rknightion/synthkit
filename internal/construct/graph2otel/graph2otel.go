@@ -63,8 +63,18 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 	collectors := map[string]common.Collector{}
 	signals := map[core.SignalClass]bool{}
 	for _, family := range families {
+		if area := family.Area; area != "" {
+			if !family.RuntimeObservable || family.Emit == nil || len(family.Signals) == 0 ||
+				!family.NativeLogSchedule.IsZero() || family.AccountPolls != nil || family.AfterPolls != nil {
+				return nil, fmt.Errorf("graph2otel: family is not runtime selectable for area %q", area)
+			}
+			if slices.Contains(x.areas, area) {
+				return nil, fmt.Errorf("graph2otel: duplicate runtime area %q", area)
+			}
+			x.areas = append(x.areas, area)
+		}
 		if family.Emit == nil && family.AccountPolls == nil && family.AfterPolls == nil {
-			if len(family.Collectors) != 0 || len(family.Signals) != 0 || !family.NativeLogSchedule.IsZero() {
+			if len(family.Collectors) != 0 || len(family.Signals) != 0 || !family.NativeLogSchedule.IsZero() || family.RuntimeObservable {
 				return nil, fmt.Errorf("graph2otel: disabled family returned collector or signal metadata")
 			}
 			continue
@@ -90,9 +100,9 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 			}
 			collectors[c.Name] = c
 		}
-		if family.Emit != nil {
-			x.emit = append(x.emit, family.Emit)
-		}
+		x.families = append(x.families, familyProjection{
+			area: family.Area, emit: family.Emit, collectors: slices.Clone(family.Collectors), signals: slices.Clone(family.Signals),
+		})
 		if family.AccountPolls != nil {
 			x.accountPolls = append(x.accountPolls, family.AccountPolls)
 		}
@@ -111,11 +121,19 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 	return x, nil
 }
 
+type familyProjection struct {
+	area       common.Area
+	emit       func(context.Context, *common.Tick) error
+	collectors []common.Collector
+	signals    []core.SignalClass
+}
+
 type exporter struct {
 	world          *common.World
 	collectors     []common.Collector
 	signals        []core.SignalClass
-	emit           []func(context.Context, *common.Tick) error
+	families       []familyProjection
+	areas          []common.Area
 	prepare        common.Prepare
 	accountPolls   []func(*common.Tick) error
 	afterPolls     []func(context.Context, *common.Tick) error
@@ -129,17 +147,89 @@ func (*exporter) Interval() time.Duration { return time.Minute }
 
 func (x *exporter) Signals() []core.SignalClass { return slices.Clone(x.signals) }
 
+// RuntimeAreas returns the selectable areas of this built exporter.
+func (x *exporter) RuntimeAreas() []common.Area { return slices.Clone(x.areas) }
+
+// pausedAreas snapshots only this exporter's built capabilities. Unassigned
+// families are never paused, and an unknown area has no effect at this seam.
+func (x *exporter) pausedAreas(requested []common.Area) []common.Area {
+	if len(requested) == 0 {
+		return nil
+	}
+	var paused []common.Area
+	for _, area := range x.areas {
+		if slices.Contains(requested, area) {
+			paused = append(paused, area)
+		}
+	}
+	return paused
+}
+
+// EffectiveSignals reports output eligibility from build metadata, not from
+// samples or source state. With no actual pause, keep the declared union.
+func (x *exporter) EffectiveSignals(paused []common.Area) []core.SignalClass {
+	paused = x.pausedAreas(paused)
+	if len(paused) == 0 {
+		return x.Signals()
+	}
+	collectorPaused := x.pausedCollectorLookup(paused)
+	observerMetrics := x.process.PublishBuildInfo || slices.ContainsFunc(x.collectors, func(c common.Collector) bool {
+		return !collectorPaused(c.Name)
+	})
+	var signals []core.SignalClass
+	for _, class := range x.signals {
+		for _, f := range x.families {
+			// The post-poll observer offers a one-shot startup log. Its
+			// recurring metrics need an active collector or build-info ownership.
+			if f.emit == nil && (class != core.OTLPMetrics || !observerMetrics) {
+				continue
+			}
+			if !slices.Contains(paused, f.area) && slices.Contains(f.signals, class) {
+				signals = append(signals, class)
+				break
+			}
+		}
+	}
+	return signals
+}
+
+func (x *exporter) pausedCollectorLookup(paused []common.Area) func(string) bool {
+	if len(paused) == 0 {
+		return nil
+	}
+	active := make(map[string]bool, len(x.collectors))
+	for _, f := range x.families {
+		familyActive := !slices.Contains(paused, f.area)
+		for _, c := range f.collectors {
+			active[c.Name] = active[c.Name] || familyActive
+		}
+	}
+	return func(name string) bool {
+		isActive, declared := active[name]
+		return declared && !isActive
+	}
+}
+
 func (x *exporter) NativeLogSchedule() core.NativeLogSchedule { return x.logSchedule }
 
 func (x *exporter) observesPolls() bool { return len(x.accountPolls) != 0 || len(x.afterPolls) != 0 }
 
 func (x *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error {
-	if len(x.emit) == 0 && !x.observesPolls() {
+	return x.TickWithAreas(ctx, now, w, nil)
+}
+
+// TickWithAreas skips selected projections before they can advance their state.
+func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.World, paused []common.Area) error {
+	if len(x.families) == 0 {
 		return nil
 	}
 	e := newEmitter(x.world.TenantID, now, &x.startupOffered)
 	e.scheduleKey = x.logSchedule.Key
-	tick := &common.Tick{World: x.world, Now: now, Shape: w.Shape, Emitter: e, Collectors: slices.Clone(x.collectors)}
+	paused = x.pausedAreas(paused)
+	tick := &common.Tick{
+		World: x.world, Now: now, Shape: w.Shape, Emitter: e,
+		Collectors: slices.Clone(x.collectors), CollectorPaused: x.pausedCollectorLookup(paused),
+	}
 	if x.observesPolls() {
 		if x.process.Started.IsZero() {
 			// First simulation lifecycle entry, before preparing or running polls.
@@ -156,11 +246,14 @@ func (x *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 		}
 	}
 	var tickErr error
-	for _, emit := range x.emit {
+	for _, f := range x.families {
+		if f.emit == nil || slices.Contains(paused, f.area) {
+			continue
+		}
 		if tickErr = ctx.Err(); tickErr != nil {
 			break
 		}
-		if tickErr = emit(ctx, tick); tickErr != nil {
+		if tickErr = f.emit(ctx, tick); tickErr != nil {
 			break
 		}
 	}

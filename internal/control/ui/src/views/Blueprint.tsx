@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, type JSX } from "solid-js";
 import { useParams } from "@solidjs/router";
-import { useStore } from "../store/store";
+import { useStore, type ControlStore } from "../store/store";
 import { postJSON, getText, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 import { ActionError } from "../shell/ActionError";
@@ -10,6 +10,7 @@ import type {
   BlueprintInventory,
   BlueprintMetaInfo,
   ConstructInfo,
+  Graph2otelAreaStatus,
   MetaFields,
   Schema,
   State,
@@ -21,8 +22,8 @@ import type {
 // (description/tags/owner/category/links + per-env), an inventory+health summary, live
 // service scaling sliders (clamped to schema bounds), per-construct disable toggles, and a
 // lazily-fetched raw-YAML <details>. The blueprint name comes from the /bp/:name route
-// param. Every mutation follows the canonical postJSON(...).then(refresh).catch(setActionErr)
-// pattern with an action-error banner; the destructive disable is wrapped in <ConfirmButton>.
+// param. Persisted controls use postJSON(...).then(refresh).catch(setActionErr),
+// and the destructive disable is wrapped in <ConfirmButton>. Volatile areas use their own readback.
 //
 // Schema is null-guarded throughout (the bare Descriptor[] path serves an array with no
 // .blueprints/.constructs — treated as absent). Metadata may be missing for any blueprint.
@@ -46,9 +47,14 @@ export function Blueprint(): JSX.Element {
   const store = useStore();
   const s = () => store.state;
   const params = useParams();
-  // @solidjs/router ≥0.16 types params as string | undefined; the /bp/:name route always
-  // provides it, and the unknown-blueprint guard handles the impossible empty case.
-  const name = () => params.name ?? "";
+  const name = () => {
+    // Links encode namespaced identities as one route segment (e.g. team%2Fexample).
+    try { return decodeURIComponent(params.name ?? ""); } catch { return ""; }
+  };
+  createEffect(on(name, () => {
+    // Initial load is owned by App. Recheck the current binding on navigation.
+    if (!s().loading) void store.graph2otelAreas?.refresh("navigation");
+  }));
 
   // The rich Schema only when the operator schema is wired; otherwise undefined.
   const schema = (): Schema | undefined => {
@@ -241,6 +247,12 @@ export function Blueprint(): JSX.Element {
               </div>
             </Show>
 
+            <Show when={name()} keyed>
+              {(blueprint) => store.graph2otelAreas && (
+                <Graph2otelAreas blueprint={blueprint} resource={store.graph2otelAreas} />
+              )}
+            </Show>
+
             <div class={isDisabled() ? "bp-dimmed" : ""}>
               {/* ── live service scaling ───────────────────────────────────── */}
               <section class="sec">
@@ -372,6 +384,96 @@ export function Blueprint(): JSX.Element {
         </Show>
       </Show>
     </section>
+  );
+}
+
+const areaNames = [
+  ["entra-signin", "Entra sign-ins"],
+  ["exchange-config", "Exchange configuration"],
+  ["m365-teams", "Microsoft 365 Teams"],
+  ["teams-phone", "Teams phone"],
+] as const;
+
+const areaBlocker: Record<Graph2otelAreaStatus["blocked_by"], string> = {
+  "": "",
+  not_leader: "Standby - read-only until this process has write authority.",
+  blueprint_disabled: "Blocked: blueprint disabled.",
+  kind_disabled: "Blocked: construct kind disabled.",
+  construct_disabled: "Blocked: construct instance disabled.",
+};
+
+function Graph2otelAreas(props: {
+  blueprint: string;
+  resource: NonNullable<ControlStore["graph2otelAreas"]>;
+}): JSX.Element {
+  const [error, setError] = createSignal<string>();
+  const rowFor = (area: string) => props.resource.rows().find((r) => r.blueprint === props.blueprint && r.area === area);
+  const available = createMemo(() => areaNames.filter(([area]) => rowFor(area)));
+
+  async function toggle(area: string, label: string) {
+    try {
+      await props.resource.toggle(props.blueprint, area);
+      setError(undefined);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      setError(`Could not confirm the ${label} change: ${reason}. Check the current requested state before trying again.`);
+    }
+  }
+
+  return (
+    <>
+      <ActionError message={error} testid="bp-area-error" onDismiss={() => setError(undefined)} />
+      <Show when={available().length > 0}>
+        <section class="sec">
+          <div class="panel">
+            <h3>Graph2otel area overrides</h3>
+            <p class="gh">
+              Temporary, process-local overrides. They do not change the blueprint declaration.
+              Restarting the process, changing leader or removing and re-adding the blueprint
+              restores its declared defaults. Requests apply at the next eligible exporter tick.
+              Already queued or in-flight writes can still be delivered. No data is deleted,
+              and enabled does not confirm delivery.
+            </p>
+            <For each={available()}>
+              {([area, label]) => (
+                <Show when={rowFor(area)}>
+                  {(row) => {
+                    const details = createUniqueId();
+                    const busy = () => props.resource.busy(row());
+                    const readOnly = () => row().blocked_by === "not_leader";
+                    return (
+                      <div class="scl">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label={label}
+                          aria-checked={row().effective_enabled}
+                          aria-describedby={details}
+                          disabled={busy() || readOnly()}
+                          class={"bpchip" + (row().effective_enabled ? "" : " off")}
+                          onClick={() => void toggle(area, label)}
+                        >
+                          {label}
+                        </button>
+                        <span id={details} aria-live="polite">
+                          Effective: {row().effective_enabled ? "on" : "off"}.{" "}
+                          Requested: {row().requested_enabled ? "on" : "off"}.{" "}
+                          {row().pending ? "Pending next eligible tick. " : ""}
+                          {areaBlocker[row().blocked_by]}{" "}
+                          <Show when={busy()} fallback={readOnly() ? "" : `Activate to request ${row().requested_enabled ? "off" : "on"}.`}>
+                            Checking request.
+                          </Show>
+                        </span>
+                      </div>
+                    );
+                  }}
+                </Show>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+    </>
   );
 }
 
