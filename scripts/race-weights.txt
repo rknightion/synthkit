@@ -19,6 +19,7 @@ internal/agento11yprovision 278 race-only
 cmd/synthkit-control-dash 250
 cmd/synthkit-dash 173
 internal/causal 170 race-only
+internal/graph2otelcoverage 162 # run 47037443972, job 144017145741: 161.309 s rounded up
 internal/archtest 126
 cmd/sm-provision 89
 internal/blueprint 86
