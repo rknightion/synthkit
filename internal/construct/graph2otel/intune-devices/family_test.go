@@ -54,31 +54,36 @@ func TestIntuneRosterProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := sharedRoster(t, world, users)[:200]
-	// Rotate the keys, not the users. A local ID recipe must fail this comparison
-	// even if it agrees byte for byte with the ordinary shared roster today.
-	changed := append([]devicefacts.Device(nil), rows...)
+	// Change the tenant, not the census. Each managed key must follow the bound
+	// tenant's roster while placement, profile metadata and gauges stay put.
+	// Rotating keys between users of one tenant is rejected at admission.
+	other := matchingPlacementTenant(t, "intune-shared-roster", users)
+	changed := sharedRoster(t, other, users)[:200]
 	byName := make(map[any]int, len(rows))
 	byID := make(map[any]int, len(rows))
 	for i, row := range rows {
-		changed[i].IntuneID = rows[(i+1)%len(rows)].IntuneID
+		if c := changed[i]; c.UserID != row.UserID || c.SiteID != row.SiteID || c.Name != row.Name || c.IntuneID == row.IntuneID {
+			t.Fatal("test requires matching placement and distinct tenant device keys")
+		}
 		byName[row.Name] = i
 		byID[string(row.IntuneID)] = i
 	}
 	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	emit := func(roster []devicefacts.Device) capture {
+	emitFor := func(w *common.World, roster []devicefacts.Device) capture {
 		t.Helper()
-		family, err := (Config{Enabled: true}).BuildWithRoster(world, roster)
+		family, err := (Config{Enabled: true}).BuildWithRoster(w, roster)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out capture
 		out.reset()
-		if err := family.Emit(context.Background(), &common.Tick{World: world, Now: at, Emitter: &out}); err != nil {
+		if err := family.Emit(context.Background(), &common.Tick{World: w, Now: at, Emitter: &out}); err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	original, got := emit(rows), emit(changed)
+	emit := func(roster []devicefacts.Device) capture { t.Helper(); return emitFor(world, roster) }
+	original, got := emit(rows), emitFor(other, changed)
 	if len(got.rows["intune.managed_device"]) == 0 {
 		t.Fatal("missing managed-device inventory")
 	}
@@ -149,6 +154,7 @@ func TestIntuneRosterAdmission(t *testing.T) {
 		{"Defender machine ID", func(r []devicefacts.Device) { r[0].IntuneID = devicefacts.IntuneManagedDeviceID(r[0].DefenderID) }},
 		{"Entra registration ID", func(r []devicefacts.Device) { r[0].IntuneID = devicefacts.IntuneManagedDeviceID(r[0].EntraID) }},
 		{"duplicate device", func(r []devicefacts.Device) { r[1].IntuneID = r[0].IntuneID }},
+		{"swapped user keys", func(r []devicefacts.Device) { r[0].IntuneID, r[1].IntuneID = r[1].IntuneID, r[0].IntuneID }},
 		{"duplicate user", func(r []devicefacts.Device) { r[1].UserID, r[1].SiteID = r[0].UserID, r[0].SiteID }},
 		{"wrong site", func(r []devicefacts.Device) { r[0].SiteID = "not-a-site" }},
 		{"other tenant row", func(r []devicefacts.Device) { r[0] = sharedRoster(t, other, 1)[0] }},
@@ -178,6 +184,50 @@ func TestIntuneRosterAdmission(t *testing.T) {
 	}
 	if err := family.Emit(context.Background(), &common.Tick{World: world, Now: at, Emitter: &got}); err != nil || len(got.rows["intune.managed_device"]) != len(rows) {
 		t.Fatal("rejected tick poisoned the admitted tenant's first poll")
+	}
+}
+
+// matchingPlacementTenant returns the same census as the declaration seed's
+// default world under another synthetic tenant ID.
+func matchingPlacementTenant(t *testing.T, seed string, users int) *common.World {
+	t.Helper()
+	w, err := common.NewWorld(seed, common.TenantConfig{ID: "00000000-0000-4000-8000-000000000902", UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestIntuneRosterRejectsForeignKeyWithMatchingPlacement(t *testing.T) {
+	users := 25
+	world, err := common.NewWorld("intune-matching-placement", common.TenantConfig{UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := matchingPlacementTenant(t, "intune-matching-placement", users)
+	local, other := sharedRoster(t, world, 2), sharedRoster(t, foreign, 2)
+	for i := range local {
+		if local[i].UserID != other[i].UserID || local[i].SiteID != other[i].SiteID || local[i].IntuneID == other[i].IntuneID {
+			t.Fatal("test requires matching placement and distinct tenant device keys")
+		}
+	}
+	cfg := Config{Enabled: true}
+	if _, err := cfg.BuildWithRoster(world, local); err != nil {
+		t.Fatalf("local control rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		rows []devicefacts.Device
+	}{{"foreign roster", other}, {"mixed roster", []devicefacts.Device{other[0], local[1]}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := cfg.BuildWithRoster(world, tc.rows)
+			if err == nil {
+				t.Fatal("admitted a foreign managed-device key under the local tenant with identical census placement")
+			}
+			if f.Emit != nil || len(f.Collectors)+len(f.Signals) != 0 {
+				t.Fatal("rejection returned a registered family")
+			}
+		})
 	}
 }
 
