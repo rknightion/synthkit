@@ -288,6 +288,14 @@ For a running synthkit process, read [`GET /control/inventory`](control-plane.md
 instead of starting a second writer. Offline admission and inventory show configuration and local
 output only, not delivery or dashboard coverage.
 
+### graph2otel Entra sign-ins and Graph activity
+
+Set `integrations.graph2otel.entra_signin.enabled: true` for a fictional tenant to emit a passive
+synthetic model of sign-ins and Graph activity. Omit the switch or set it to `false` to leave the
+family off. This does not connect to Graph or Blob storage. The other Entra families remain
+interval-only stubs when selected. See the [sign-in and Graph activity signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-signin.md)
+for supported routes, clock and wire types, and coverage limits.
+
 ## Workloads
 
 Workloads mint request-correlated telemetry. They share the blueprint's ledger for end-to-end correlation IDs. Both workload kinds may coexist in one blueprint.

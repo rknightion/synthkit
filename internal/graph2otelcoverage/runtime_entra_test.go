@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package graph2otelcoverage
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.LogResource) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, res := range logs {
+		for _, r := range res.Records {
+			if !strings.HasPrefix(r.EventName, "entra.") {
+				continue
+			}
+			route, _ := r.Attrs["ingest_transport"].(string)
+			key := r.EventName + "/" + route
+			age := r.ObservedTime.Sub(r.Time)
+			var lo, hi time.Duration
+			switch key {
+			case "entra.signin/graph":
+				lo, hi = 15, 20
+			case "entra.signin/blob":
+				// The model also receives a later cohort, eight minutes behind.
+				lo, hi = 10, 15
+				if age >= 15*time.Minute {
+					lo, hi = 18, 23
+				}
+			case "entra.graph_activity/blob":
+				lo, hi = 5, 10
+			default:
+				t.Fatalf("unexpected Entra event or route: %s", key)
+			}
+			if r.Time.IsZero() || r.ObservedTime.Before(start) || r.ObservedTime.After(end) ||
+				r.ObservedTime.Sub(start)%(5*time.Minute) != 0 || age < lo*time.Minute || age >= hi*time.Minute {
+				t.Fatalf("%s source %s, observed %s: outside its activity window", key, r.Time, r.ObservedTime)
+			}
+			seen[key] = true
+		}
+	}
+	for _, want := range []string{"entra.signin/graph", "entra.signin/blob", "entra.graph_activity/blob"} {
+		if !seen[want] {
+			t.Errorf("no registered event-time witness for %s", want)
+		}
+	}
+}
+
+func checkEntraActivityRemovals(t *testing.T, catalogue catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource,
+	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness) {
+	t.Helper()
+	for _, tc := range []struct{ kind, name string }{
+		{"log", "entra.graph_activity"},
+		{"log", "entra.signin"},
+		{"metric", "entra.graph_activity.endpoint_requests"},
+		{"metric", "entra.graph_activity.request.duration"},
+		{"metric", "entra.graph_activity.requests"},
+		{"metric", "entra.graph_activity.response.size"},
+		{"metric", "entra.signin.count"},
+	} {
+		t.Run("actual_entra_removal/"+tc.kind+"/"+tc.name, func(t *testing.T) {
+			var without capture
+			var err error
+			if tc.kind == "log" {
+				without, err = observed(catalogue, fixtureTenant, nil, withoutEvent(logs, tc.name))
+				without.reuseMetricWitness(inventory)
+			} else {
+				without, err = observed(catalogue, fixtureTenant, withoutMetric(metrics, tc.name), nil)
+				without.reuseLogWitness(inventory)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			problems := checkPending(pending, reqs, jointWitness(without.fixtureWitness(catalogue, fixtureTenant), voiceWitness))
+			want := "catalogue/" + tc.kind + "/" + tc.name + ": uncovered and not pending in entra-signin.json"
+			if len(problems) != 1 || problems[0].Error() != want {
+				t.Fatalf("want exactly %q after removing the native item, got %v", want, problems)
+			}
+			t.Logf("removal correctly failed: %s", problems[0])
+		})
+	}
+}

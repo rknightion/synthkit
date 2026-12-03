@@ -143,7 +143,10 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 	if err != nil || disabled.Emit != nil || len(disabled.Signals)+len(disabled.Collectors) != 0 {
 		t.Fatalf("disabled family registered something: %+v, %v", disabled, err)
 	}
-	family := entrasignin.NewProjection()
+	family, err := (entrasignin.Config{Enabled: true}).BuildProjection()
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantCadences := map[string]string{
 		"entra.signins.interactive": "graph/5m0s", "entra.signins.non_interactive.blob": "blob/5m0s",
 		"entra.signins.service_principal.blob": "blob/5m0s", "entra.signins.managed_identity.blob": "blob/5m0s",
@@ -200,11 +203,10 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 			}
 			switch log.EventName {
 			case "entra.signin":
-				types, ok := a["sign_in_event_types"].([]string)
-				if !ok || len(types) != 1 {
-					t.Fatalf("not a one-element string array: %v", a)
+				slice, ok := a["sign_in_event_types"].(string)
+				if !ok || slice == "" || strings.Contains(slice, ",") {
+					t.Fatalf("not a single sign-in type encoded as a string: %v", a)
 				}
-				slice := types[0]
 				seenSlices[slice] = true
 				_, user := a["user_id"]
 				if user != (slice == "interactiveUser" || slice == "nonInteractiveUser") || (log.source == common.TransportGraph) != (slice == "interactiveUser") {

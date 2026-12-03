@@ -39,13 +39,14 @@ func (s *streams) record(tick *common.Tick, rng *rand.Rand, transport common.Tra
 func recent(now, at time.Time) bool { return now.Sub(at) <= 20*time.Minute }
 
 type signInRecord struct {
-	id, correlation, eventType, ip, country string
-	actor, resource                         principal
-	user                                    common.User
-	at                                      time.Time
-	labels                                  signInLabels
-	status                                  int64
-	failureReason                           string
+	id, correlation, ip, country string
+	eventTypes                   []string
+	actor, resource              principal
+	user                         common.User
+	at                           time.Time
+	labels                       signInLabels
+	status                       int64
+	failureReason                string
 }
 
 func (s *streams) signIn(rng *rand.Rand, kind stream, office office, user common.User, at time.Time) signInRecord {
@@ -54,12 +55,13 @@ func (s *streams) signIn(rng *rand.Rand, kind stream, office office, user common
 		ip: office.ip, country: office.site.Country, resource: s.directory,
 		labels: signInLabels{result: "success", ca: "notApplied", risk: "none", client: "Unknown"},
 	}
+	var eventType string
 	switch kind {
 	case interactive, nonInteractive:
 		rec.actor, rec.user, rec.labels.client = s.browser, user, "Browser"
-		rec.eventType = "interactiveUser"
+		eventType = "interactiveUser"
 		if kind == nonInteractive {
-			rec.eventType = "nonInteractiveUser"
+			eventType = "nonInteractiveUser"
 		}
 		rec.labels.ca = "success"
 		// An occasional ordinary user authentication error. This models the
@@ -69,11 +71,14 @@ func (s *streams) signIn(rng *rand.Rand, kind stream, office office, user common
 			rec.labels.ca, rec.labels.result = "notApplied", "failure"
 		}
 	case servicePrincipal:
-		rec.actor, rec.eventType = s.worker, "servicePrincipal"
+		rec.actor, eventType = s.worker, "servicePrincipal"
 	case managedIdentity:
-		rec.actor, rec.eventType = s.managed, "managedIdentity"
+		rec.actor, eventType = s.managed, "managedIdentity"
 	case platformPrincipal:
-		rec.actor, rec.eventType = s.platform, "servicePrincipal"
+		rec.actor, eventType = s.platform, "servicePrincipal"
+	}
+	if eventType != "" {
+		rec.eventTypes = []string{eventType}
 	}
 	return rec
 }
@@ -85,8 +90,9 @@ func (r signInRecord) log() otlp.LogRecord {
 		"resource_display_name": r.resource.name, "ip_address": r.ip,
 		"location_country_or_region": r.country, "client_app_used": r.labels.client,
 		"conditional_access_status": r.labels.ca, "risk_level_during_sign_in": r.labels.risk,
-		"risk_state": "none", "sign_in_event_types": []string{r.eventType}, "status_error_code": r.status,
+		"risk_state": "none", "status_error_code": r.status,
 	}
+	setLogList(attrs, "sign_in_event_types", r.eventTypes)
 	who := r.actor.name
 	if r.user.ID != "" {
 		attrs["user_id"], attrs["user_principal_name"] = r.user.ID, r.user.UPN
@@ -110,7 +116,7 @@ type activityRecord struct {
 	at, issuedAt                                                   time.Time
 	status, duration, bytes                                        int64
 	replay                                                         bool
-	wids                                                           []string
+	roles, scopes, wids                                            []string
 }
 
 func (s *streams) activity(rng *rand.Rand, domain string, office office, user common.User, at time.Time) activityRecord {
@@ -123,7 +129,10 @@ func (s *streams) activity(rng *rand.Rand, domain string, office office, user co
 		status:   200, duration: 15 + rng.Int64N(110), bytes: 1250 + rng.Int64N(16_000),
 		wids: []string{s.directoryRole},
 	}
-	if user.ID != "" {
+	if user.ID == "" {
+		rec.roles = []string{"User.Read.All"}
+	} else {
+		rec.scopes = []string{"User.Read"}
 		rec.user, rec.actor = user, s.browser
 		rec.path, rec.template = "/v1.0/users/"+user.ID, "/v1.0/users/{id}"
 		rec.bytes = 256 + rng.Int64N(1944)
@@ -167,15 +176,24 @@ func (r activityRecord) log() otlp.LogRecord {
 		"duration_ms": r.duration, "response_size_bytes": r.bytes, "app_id": r.actor.appID,
 		"identity_type": r.identityType(), "identity_provider": "https://identity." + r.domain + "/",
 		"token_issued_at": r.issuedAt.UTC().Format(time.RFC3339Nano), "caller_ip_address": r.ip,
-		"location": r.country, "is_replay": r.replay, "wids": r.wids,
+		"location": r.country, "is_replay": r.replay,
 	}
 	if r.user.ID == "" {
-		attrs["service_principal_id"], attrs["roles"] = r.actor.objectID, []string{"User.Read.All"}
+		attrs["service_principal_id"] = r.actor.objectID
 	} else {
 		attrs["user_id"], attrs["user_principal_object_id"] = r.user.ID, r.user.ID
-		attrs["scopes"] = []string{"User.Read"}
 	}
+	setLogList(attrs, "roles", r.roles)
+	setLogList(attrs, "scopes", r.scopes)
+	setLogList(attrs, "wids", r.wids)
 	return eventLog("entra.graph_activity", fmt.Sprintf("%s %s -> %d (%dms)", r.method, r.path, r.status, r.duration), httpSeverity(r.status), r.at, attrs)
+}
+
+// The pinned Graph2otel logKV joins mapped lists into one OTLP string.
+func setLogList(attrs map[string]any, name string, values []string) {
+	if len(values) > 0 {
+		attrs[name] = strings.Join(values, ",")
+	}
 }
 
 func eventLog(name, body string, severity otlp.Severity, at time.Time, attrs map[string]any) otlp.LogRecord {
