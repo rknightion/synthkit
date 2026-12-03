@@ -69,7 +69,9 @@ control overrides are not applied. Validation takes precedence over other mode f
 `-dump` — each sink's `<name> {[sorted label/attribute keys]}` inventory block — is the
 structural contract: series names, label/attribute key sets, and (for sigil) the ingest-kind →
 operation-name mapping. That block is byte-identical across consecutive runs and is what a
-diff against `signals/` should compare.
+diff against `signals/` should compare. Named OTLP logs have a separate `event_name` section, so
+record attribute keys for different event types from the same service stay separate. Unnamed
+logs, including pod logs, remain grouped by service.
 
 The `[dry-run <sink>] N series e.g. <series>` lines underneath it are NOT part of that
 contract — each one logs a single randomly-sampled exemplar per batch, so which exemplar gets

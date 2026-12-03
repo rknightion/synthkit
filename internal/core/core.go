@@ -132,12 +132,11 @@ type OTLPMetricWriter interface {
 }
 
 // OTLPLogWriter writes native OTLP log resource blocks to the OTLP gateway (/v1/logs).
-// DISTINCT from LogWriter (Loki-native push, stream labels + structured metadata ON THE WIRE):
-// this lane models the collector's podLogsViaOpenTelemetry transport, emitting resource and
-// record attributes and letting the DESTINATION promote an allowlisted subset to Loki stream
-// labels. Both transports carry identical content; only the observable shape differs. Pre-scoped
-// like the other writers: a ScopeBlueprint instance receives a writer that stamps the "blueprint"
-// resource attribute; ScopeSubstrate never stamps.
+// The emitter groups records into blocks by resource attributes and instrumentation scope.
+// Unlike LogWriter, the OTLP writer carries resource and record attributes, not Loki
+// stream labels. The destination decides which resource attributes to promote to labels.
+// ScopeBlueprint instances receive a writer that stamps the "blueprint" resource
+// attribute; ScopeSubstrate never stamps.
 type OTLPLogWriter interface {
 	Write(ctx context.Context, resources []otlp.LogResource) error
 }

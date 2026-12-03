@@ -4,11 +4,8 @@
 // types.go for traces and metric_types.go for metrics. The logs sink implementation lives
 // in logs.go.
 //
-// This lane models the `podLogsViaOpenTelemetry` transport: the collector ships pod log
-// content as OTLP log records carrying resource + record attributes, and the DESTINATION
-// promotes only an explicit allowlist to Loki stream labels. That is a genuinely different
-// observable shape from the Loki-native push in internal/sink/loki, which carries stream
-// labels and structured metadata on the wire. Both transports carry identical content.
+// Native OTLP logs carry resource and record attributes, not Loki stream labels.
+// The destination decides which resource attributes to promote to stream labels.
 package otlp
 
 import "time"
@@ -50,9 +47,9 @@ func (s Severity) Text() string {
 	}
 }
 
-// LogRecord is one OTLP log record. Body is the log line as the container wrote it.
-// Attrs are RECORD attributes (per-line: log.iostream, logtag, …), distinct from the
-// resource attributes on LogResource. ObservedTime zero ⇒ the encoder uses Time.
+// LogRecord is one OTLP log record. EventName is the native OTLP event name (field
+// 12); empty leaves it absent. Attrs are record attributes, distinct from the
+// resource attributes on LogResource. ObservedTime zero means the encoder uses Time.
 // TraceID/SpanID are optional hex strings from the request ledger (32 / 16 chars);
 // empty means the record carries no trace correlation, which is the normal case for
 // pod logs scraped off a container's stdout.
@@ -63,16 +60,16 @@ type LogRecord struct {
 	SeverityText string // "" ⇒ derived from Severity via Text()
 	Body         string
 	// BodyMap preserves structured receiver bodies. Non-nil takes precedence over Body.
-	BodyMap map[string]any
-	Attrs   map[string]any
-	TraceID string
-	SpanID  string
+	BodyMap   map[string]any
+	Attrs     map[string]any
+	TraceID   string
+	SpanID    string
+	EventName string `json:",omitempty"`
 }
 
-// LogResource is one resource's block carrying its log records, mirroring trace Resource
-// and MetricResource. Attrs are resource attributes (service.name, k8s.pod.name, …) — the
-// set the destination's promotion allowlist selects Loki stream labels from. Multiple
-// LogResources in one Write form one ExportLogsServiceRequest.
+// LogResource carries records that share the same resource attributes and scope.
+// Emitters supply these groups, and each group becomes one ResourceLogs in the
+// ExportLogsServiceRequest. An unnamed scope stays absent on the wire.
 type LogResource struct {
 	// CollectorProfile is internal inventory provenance; encoders never put it on the wire.
 	CollectorProfile string `json:"-"`

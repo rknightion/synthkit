@@ -5,15 +5,9 @@
 // the traces Sink and MetricsSink, for the same reason: the collector/logs/v1 package drags
 // grpc-gateway deps that are absent from go.sum).
 //
-// This lane models the k8s-monitoring `podLogsViaOpenTelemetry` transport. The collector ships
-// pod-log CONTENT as OTLP log records carrying RESOURCE attributes (k8s.pod.name, service.name,
-// …) and RECORD attributes (log.iostream, logtag), and the DESTINATION decides the observable
-// shape: Loki promotes an allowlisted subset of the resource attributes to stream labels
-// (sanitising dots to underscores) and drops everything else — record attributes included —
-// into structured metadata.
-//
-// Contrast internal/sink/loki, which puts stream labels and structured metadata ON THE WIRE.
-// Both transports carry identical content; only the observable shape differs.
+// Logs carry resource attributes, record attributes and an optional native event name.
+// The destination decides which resource attributes to promote to stream labels. Unlike
+// internal/sink/loki, no Loki labels are carried on the wire.
 //
 // Scope: unlike the traces/metrics lanes this sink does NOT fall back to a "synthkit"
 // instrumentation-scope name. A real filelog-collected pod log carries an empty scope, and
@@ -51,10 +45,12 @@ type LogsSink struct {
 
 	Observe pushhook.Observer
 
-	invMu       sync.Mutex
-	invResAttrs map[string]map[string]struct{} // service.name → resource attr keys
-	invRecAttrs map[string]map[string]struct{} // service.name → record attr keys
-	captured    []LogResource
+	invMu            sync.Mutex
+	invResAttrs      map[string]map[string]struct{}
+	invRecAttrs      map[string]map[string]struct{}
+	invEventResAttrs map[string]map[string]struct{}
+	invEventRecAttrs map[string]map[string]struct{}
+	captured         []LogResource
 }
 
 // NewLogs builds the OTLP logs sink. endpoint is the base gateway URL; "/v1/logs" is appended.
@@ -66,8 +62,8 @@ func NewLogs(endpoint, user, token string, dryRun bool) *LogsSink {
 	}
 }
 
-// Write serialises resources as a single ExportLogsServiceRequest and POSTs it. Multiple
-// LogResource blocks in one call = one export carrying several pods' log records.
+// Write serialises producer-grouped LogResource blocks into one ExportLogsServiceRequest
+// and POSTs it. Each input block becomes one ResourceLogs with one ScopeLogs.
 func (s *LogsSink) Write(ctx context.Context, resources []LogResource) error {
 	if len(resources) == 0 {
 		return nil
@@ -141,6 +137,7 @@ func convertLogRecords(in []LogRecord) []*logspb.LogRecord {
 			sevText = rec.Severity.Text()
 		}
 		pr := &logspb.LogRecord{
+			EventName:      rec.EventName,
 			SeverityNumber: logspb.SeverityNumber(rec.Severity),
 			SeverityText:   sevText,
 			Body:           &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: rec.Body}},
@@ -182,9 +179,9 @@ func decodeID(s string, n int) ([]byte, bool) {
 	return b, true
 }
 
-// record accumulates the dry-run inventory keyed by service.name: resource attr keys and record
-// attr keys. The split is the point of this lane — the destination promotes only resource
-// attributes to stream labels — so the two sets are kept apart, never merged.
+// record accumulates separate resource and record key sets by event name, or by
+// service.name for records without an event name. Only resource attributes are
+// candidates for promotion to stream labels.
 func (s *LogsSink) record(resources []LogResource) {
 	s.invMu.Lock()
 	defer s.invMu.Unlock()
@@ -195,27 +192,41 @@ func (s *LogsSink) record(resources []LogResource) {
 		s.invResAttrs = map[string]map[string]struct{}{}
 		s.invRecAttrs = map[string]map[string]struct{}{}
 	}
-	add := func(m map[string]map[string]struct{}, svc, key string) {
-		set := m[svc]
-		if set == nil {
-			set = map[string]struct{}{}
-			m[svc] = set
-		}
-		set[key] = struct{}{}
-	}
 	for _, r := range resources {
 		svc := ""
 		if v, ok := r.Attrs["service.name"]; ok {
 			svc = fmt.Sprint(v)
 		}
-		for k := range r.Attrs {
-			add(s.invResAttrs, svc, k)
-		}
+		unnamed := len(r.Records) == 0
 		for _, rec := range r.Records {
-			for k := range rec.Attrs {
-				add(s.invRecAttrs, svc, k)
+			if rec.EventName == "" {
+				unnamed = true
+				if len(rec.Attrs) > 0 {
+					addLogAttrKeys(s.invRecAttrs, svc, rec.Attrs)
+				}
+				continue
 			}
+			if s.invEventResAttrs == nil {
+				s.invEventResAttrs = map[string]map[string]struct{}{}
+				s.invEventRecAttrs = map[string]map[string]struct{}{}
+			}
+			addLogAttrKeys(s.invEventResAttrs, rec.EventName, r.Attrs)
+			addLogAttrKeys(s.invEventRecAttrs, rec.EventName, rec.Attrs)
 		}
+		if unnamed && len(r.Attrs) > 0 {
+			addLogAttrKeys(s.invResAttrs, svc, r.Attrs)
+		}
+	}
+}
+
+func addLogAttrKeys(groups map[string]map[string]struct{}, group string, attrs map[string]any) {
+	keys := groups[group]
+	if keys == nil {
+		keys = map[string]struct{}{}
+		groups[group] = keys
+	}
+	for k := range attrs {
+		keys[k] = struct{}{}
 	}
 }
 
@@ -226,10 +237,17 @@ func (s *LogsSink) Captured() []LogResource {
 	return append([]LogResource(nil), s.captured...)
 }
 
-// Inventory returns the captured dry-run inventory per service.name: resource attribute keys
-// (the promotion candidates) and record attribute keys (always structured metadata).
+// Inventory returns the dry-run resource and record attribute keys per service.name
+// for unnamed logs, such as pod logs.
 func (s *LogsSink) Inventory() (resAttrs, recordAttrs map[string][]string) {
 	s.invMu.Lock()
 	defer s.invMu.Unlock()
 	return sortOTLPInv(s.invResAttrs), sortOTLPInv(s.invRecAttrs)
+}
+
+// EventInventory returns the dry-run resource and record attribute keys per nonempty event name.
+func (s *LogsSink) EventInventory() (resAttrs, recordAttrs map[string][]string) {
+	s.invMu.Lock()
+	defer s.invMu.Unlock()
+	return sortOTLPInv(s.invEventResAttrs), sortOTLPInv(s.invEventRecAttrs)
 }

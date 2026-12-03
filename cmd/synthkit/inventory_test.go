@@ -5,12 +5,14 @@ package main
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/inventory"
 	"github.com/rknightion/synthkit/internal/runner"
 	"github.com/rknightion/synthkit/internal/sink/loki"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 func TestSynthInventoryDeclaresTheRunnerSelectorLabel(t *testing.T) {
@@ -66,5 +68,61 @@ func TestLokiDumpKeepsSourceLessFamiliesSeparate(t *testing.T) {
 	}
 	if !reflect.DeepEqual(streams[inventory.LogFamilyKubernetesManifests], []string{"action", "k8s_kind"}) {
 		t.Fatalf("manifest keys = %v", streams)
+	}
+}
+
+func TestOTLPLogDumpGroupsNamedEventsAndPreservesPodOutput(t *testing.T) {
+	sink := otlp.NewLogs("", "", "", true)
+	sink.Quiet = true
+	const podSection = `== otlp logs (transport otlp_logs): service → resource attrs / record attrs ==
+api
+  resource=[k8s.pod.name service.name]
+  record=[log.iostream logtag]
+`
+	const legacy = podSection + "\n"
+	if err := sink.Write(t.Context(), []otlp.LogResource{{
+		Attrs:   map[string]any{"service.name": "api", "k8s.pod.name": "api-1"},
+		Records: []otlp.LogRecord{{Attrs: map[string]any{"log.iostream": "stdout", "logtag": "F"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	writeOTLPLogInventory(&out, sink)
+	if got := out.String(); got != legacy {
+		t.Fatalf("pod-only dump = %q, want %q", got, legacy)
+	}
+	if err := sink.Write(t.Context(), []otlp.LogResource{
+		{Attrs: map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": "teams"}, Records: []otlp.LogRecord{
+			{EventName: "teams.pstn_call", Attrs: map[string]any{"tenant_id": "example", "named_key": "named"}},
+			{Attrs: map[string]any{"unnamed_key": "unnamed"}},
+			{EventName: "teams.call_participant", Attrs: map[string]any{"ingest_transport": "graph"}},
+		}},
+		{Attrs: map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": "teams", "service.version": "test"}, Records: []otlp.LogRecord{
+			{EventName: "teams.pstn_call", Attrs: map[string]any{"ingest_transport": "graph"}},
+		}},
+		{Records: []otlp.LogRecord{{EventName: "m365.teams_device_usage"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	writeOTLPLogInventory(&out, sink)
+	const mixed = podSection + `graph2otel
+  resource=[graph2otel.event_domain service.name]
+  record=[unnamed_key]
+
+== otlp logs (transport otlp_logs): event_name → resource attrs / record attrs ==
+m365.teams_device_usage
+  resource=[]
+  record=[]
+teams.call_participant
+  resource=[graph2otel.event_domain service.name]
+  record=[ingest_transport]
+teams.pstn_call
+  resource=[graph2otel.event_domain service.name service.version]
+  record=[ingest_transport named_key tenant_id]
+
+`
+	if got := out.String(); got != mixed {
+		t.Errorf("mixed dump:\n%s\nwant:\n%s", got, mixed)
 	}
 }

@@ -731,6 +731,11 @@ EBS↔node is the natural next assertion as that fixture link is exercised.
 | `sink/faro` | RUM beacons | POST to Faro collector with app key (separate optional credential surface) |
 | `sink/pyroscope` | Pyroscope profiles (hand-built pprof) | Pyroscope **push.v1 connect-unary** (`POST /push.v1.PusherService/Push`, `Content-Type: application/proto`, `Connect-Protocol-Version: 1`, basic auth — NO `X-Scope-OrgID`); proto types vendored under `internal/sink/pyroscope/pushv1` + `internal/pyroscope/pprofpb` (provenance-tracked, regen via `just pyroscope-proto`); inner pprof gzipped into `RawSample.raw_profile` (NOT the HTTP body); deterministic-per-tick `RawSample.ID` (retry-dedup); raw `http.Client` + `httpretry.EmitOncePolicy`; dry-run inventory; optional endpoint settings `GC_PROFILES_*` (optional). The `internal/pyroscope` mechanic lib (peer of `state`/`cw`) builds the pprof `Profile` protos + per-runtime flamegraph vocab from `signals/profiles.md` |
 
+Native OTLP log emitters group records that share resource attributes and a scope into one
+`otlp.LogResource` per batch. The sink preserves those groups rather than inferring them from
+record attributes. An optional `otlp.LogRecord.EventName` uses protobuf `event_name` (field 12),
+not a record attribute. Empty event names and unnamed scopes stay absent on the wire.
+
 **Delivery is decoupled from the tick (I41).** Every sink above is fronted by an in-memory delivery
 queue (`internal/sink/queue`) wired in `runner.buildWorld`: the scoped writer's `Write` enqueues and
 background senders batch (size-or-deadline) before calling the sink's real `Write`. This keeps the
