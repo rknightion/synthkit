@@ -2,9 +2,9 @@
 
 // Package ledger is the request-correlation spine: a per-blueprint master clock mints
 // correlated synthetic Requests; workloads PROJECT them into metrics/traces/logs/RUM.
-// Nothing outside this package mints request-scoped IDs (HARD RULE — ARCHITECTURE I9):
-// that is the only way one correlation_id threads across every signal class despite
-// independent tickers.
+// Nothing outside this package mints request-scoped IDs (ARCHITECTURE I9).
+// Workloads share correlation keys across signal classes; constructs can obtain
+// standalone event IDs without joining the workload ledger.
 //
 // request.go is part of the Phase-0 frozen seam (single owner: the wiring pass).
 // The Ledger implementation (ring buffer, Mint, Active) lives in ledger.go (Phase-1).
@@ -75,6 +75,11 @@ func NewCorrelationFromSeed(seed string) Correlation {
 // CorrelationSpanIDFromSeed derives only the root SpanID of NewCorrelationFromSeed
 // using its exact seed frame. It does not mint the other correlation join keys.
 func CorrelationSpanIDFromSeed(seed string) string { return hexNFromSeed(seed+"\x00span", 8) }
+
+// NewEventGUID returns a fresh lowercase UUIDv4 for a synthetic construct event.
+// Call it once per new logical ID and keep the result for every projection of
+// that event. It needs no workload ledger and is not for stable inventory IDs.
+func NewEventGUID() string { return uuid() }
 
 // Outcome is a request's terminal status (drives error metrics, log status codes, span
 // status).

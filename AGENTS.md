@@ -122,10 +122,11 @@ Three tiers, mandatory:
   Duration representatives use a private identity-seeded random stream. Preserve the released
   shared-shape draw budget so a duration-model change does not shift unrelated signals; the
   default-unchanged integration guard owns that compatibility boundary.
-  Request-scoped IDs come only from the per-blueprint ledger; constructs never mint them.
+  Request-scoped IDs come only from `internal/ledger`. Constructs use `ledger.NewEventGUID()`
+  for fresh event GUIDs without a workload ledger. See the [ledger contract](ARCHITECTURE.md#ledger-request-correlation-spine-internalledger).
   App root span IDs use the ledger's narrow `CorrelationSpanIDFromSeed` helper with the existing
-  binding/tick/request frame. Trace, session, request and cross-system join keys stay fresh even
-  when a minter is reconstructed; do not replace fresh correlation with a deterministic key-set.
+  binding/tick/request frame. App trace, session, request and cross-system join keys stay fresh
+  even when the minter is reconstructed; do not replace fresh correlation with a deterministic key-set.
 - CloudWatch names and five-stat expansion (`_sum/_average/_maximum/_minimum/_sample_count`) come
   from `signals/cw.md` and are emitted through `cw.EmitStats`/`cw.StatSet`. `_sum` is a per-period
   GAUGE, never a rate; suffix labels stay isolated; `cw` invents no names.
