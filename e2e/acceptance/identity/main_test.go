@@ -43,7 +43,7 @@ func TestBundledRuntimeNamesAreResolvedCanonicalIdentities(t *testing.T) {
 	want := []string{
 		"acme-ai-eval", "acme-ai-platform", "acme-ai-platform-eval", "ai-factory", "aws-cloud-services",
 		"aws-cloudwatch-infra", "aws-otlp-native", "csp-azure", "csp-azure-otlp-native", "csp-gcp-otlp-native", "datadog-receiver-host", "datadog-receiver-kubernetes", "dbo11y-mysql", "fleet-management",
-		"grafana-ai-o11y", "graph2otel-midsize", "graph2otel-small-tenant", "high-dpm-churn", "hostfleet", "hosts-bare", "hosts-linux-docker",
+		"grafana-ai-o11y", "graph2otel-global-enterprise", "graph2otel-midsize", "graph2otel-small-tenant", "high-dpm-churn", "hostfleet", "hosts-bare", "hosts-linux-docker",
 		"hosts-macos", "hosts-windows", "k8s-collector-prom", "k8s-control-plane", "k8s-cost-power", "k8s-full-stack",
 		"k8s-logs-events", "k8s-minimal", "k8s-otel-native", "k8s-prometheus-operator", "k8s-windows-mixed", "netobs-enterprise",
 		"netobs-global", "netobs-spoke", "otlp-native", "profiling-demo", "synthetic-checks",
