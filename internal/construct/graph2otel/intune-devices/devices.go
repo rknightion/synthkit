@@ -45,6 +45,12 @@ func tenantDevices(world *common.World, roster []devicefacts.Device) ([]device, 
 	if len(roster) == 0 {
 		return nil, nil
 	}
+	// Placement can coincide across tenants. Compare each managed key with the
+	// shared roster's key for the same census user.
+	canonical, err := devicefacts.NewRoster(world, min(devicefacts.MaxDevices, len(world.Users)))
+	if err != nil {
+		return nil, err
+	}
 	ordinals := make(map[string]int, len(world.Users))
 	for i, user := range world.Users {
 		ordinals[user.ID] = i
@@ -54,12 +60,15 @@ func tenantDevices(world *common.World, roster []devicefacts.Device) ([]device, 
 	rows := make([]device, 0, len(roster))
 	for pos, binding := range roster {
 		i, ok := ordinals[binding.UserID]
-		if !ok || binding.SiteID != world.Users[i].SiteID {
+		if !ok || i >= len(canonical) || binding.SiteID != world.Users[i].SiteID {
 			return nil, fmt.Errorf("intune device roster row %d does not match a tenant user and site", pos)
 		}
 		id := string(binding.IntuneID)
 		if id == "" || common.CanonicalTenantID(id) != id || id == string(binding.EntraID) || id == string(binding.DefenderID) || binding.Name == "" {
 			return nil, fmt.Errorf("intune device roster row %d lacks a distinct managed-device identity", pos)
+		}
+		if binding.IntuneID != canonical[i].IntuneID {
+			return nil, fmt.Errorf("intune device roster row %d has a managed-device key outside the admitted tenant", pos)
 		}
 		if ids[id] || users[binding.UserID] {
 			return nil, fmt.Errorf("intune device roster row %d repeats a managed device or user", pos)
