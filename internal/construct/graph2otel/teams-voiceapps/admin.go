@@ -186,14 +186,35 @@ func (c queueConfig) twin() (otlp.LogRecord, string) {
 	return twin("call queue "+c.name, a), method
 }
 
-type adminPoll struct{ last time.Time }
+type adminPoll struct {
+	last, lastObservation time.Time
+	queueCount            otlp.Metric
+}
 
 func (p *adminPoll) poll(now time.Time, snapshot adminSnapshot, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
 	grid := now.UTC().Truncate(adminInterval)
-	if !grid.After(p.last) {
+	if grid.After(p.last) {
+		p.last = grid
+		p.collect(now, snapshot, log, complete)
+	}
+	// Pinned GaugeSnapshot retains the last admitted queue census until the
+	// next admin poll. Runner owns the effective exporter cadence;
+	// reject only duplicate or older wall-clock point times.
+	if !now.After(p.lastObservation) {
 		return
 	}
-	p.last = grid
+	p.lastObservation = now.Round(0)
+	if len(p.queueCount.Numbers) != 0 {
+		m := p.queueCount
+		m.Numbers = slices.Clone(m.Numbers)
+		for i := range m.Numbers {
+			m.Numbers[i].Time = now
+		}
+		metric(m)
+	}
+}
+
+func (p *adminPoll) collect(now time.Time, snapshot adminSnapshot, log func(string, otlp.LogRecord), complete func(common.CompletedPoll)) {
 	inventoryComplete := func(collector string, rows int) {
 		result := common.PollEmpty
 		if rows > 0 {
@@ -211,13 +232,10 @@ func (p *adminPoll) poll(now time.Time, snapshot adminSnapshot, log func(string,
 		log(cqConfig, r)
 		counts[method]++
 	}
-	if len(counts) != 0 {
-		m := otlp.Metric{Name: "teams.call_queue.count", Unit: "{call_queue}", Kind: otlp.MetricGauge,
-			Description: "Teams call queues by routing method. A queue whose routing method is missing or not a known integer counts under unknown, so the total equals the number of queues."}
-		for _, method := range slices.Sorted(maps.Keys(counts)) {
-			m.Numbers = append(m.Numbers, otlp.NumberPoint{Time: now, Value: float64(counts[method]), Attrs: map[string]any{"routing_method": method}})
-		}
-		metric(m)
+	p.queueCount = otlp.Metric{Name: "teams.call_queue.count", Unit: "{call_queue}", Kind: otlp.MetricGauge,
+		Description: "Teams call queues by routing method. A queue whose routing method is missing or not a known integer counts under unknown, so the total equals the number of queues."}
+	for _, method := range slices.Sorted(maps.Keys(counts)) {
+		p.queueCount.Numbers = append(p.queueCount.Numbers, otlp.NumberPoint{Value: float64(counts[method]), Attrs: map[string]any{"routing_method": method}})
 	}
 	order := make([]queueDiagnostic, 0, len(snapshot.diagnostics))
 	repeats := make(map[queueDiagnostic]int64)

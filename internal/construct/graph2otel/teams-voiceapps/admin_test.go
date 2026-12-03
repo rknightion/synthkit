@@ -29,8 +29,8 @@ func TestVoiceAdminPollRepeatsStableConfigTwinsAndDedupesDiagnostics(t *testing.
 	}
 	step(at)
 	step(at.Add(59 * time.Minute))
-	if len(got) != 4 || len(metrics) != 1 {
-		t.Fatalf("snapshot must occur once per poll: %v, %v", got, metrics)
+	if len(got) != 4 || len(metrics) != 2 || !metrics[1].Numbers[0].Time.Equal(at.Add(59*time.Minute)) {
+		t.Fatalf("logs are poll-driven and the gauge must stand between polls: %v, %v", got, metrics)
 	}
 	aa, cq := got[0], got[1]
 	if aa.name != "teams.auto_attendant" || aa.record.Body != "auto attendant Front Desk" || cq.name != "teams.call_queue" || cq.record.Body != "call queue Support" || !aa.record.Time.IsZero() || !cq.record.Time.IsZero() {
@@ -55,7 +55,7 @@ func TestVoiceAdminPollRepeatsStableConfigTwinsAndDedupesDiagnostics(t *testing.
 	}
 	step(at.Add(time.Hour))
 	step(at.Add(3 * time.Hour))
-	if len(got) != 12 || len(metrics) != 3 || !metrics[2].Numbers[0].Time.Equal(at.Add(3*time.Hour)) {
+	if len(got) != 12 || len(metrics) != 4 || !metrics[3].Numbers[0].Time.Equal(at.Add(3*time.Hour)) {
 		t.Fatalf("missing/burst-replayed polls: %v", metrics)
 	}
 	for i, event := range []observation{aa, cq} {
@@ -68,5 +68,15 @@ func TestVoiceAdminPollRepeatsStableConfigTwinsAndDedupesDiagnostics(t *testing.
 	step(at.Add(4 * time.Hour))
 	if got[13].record.Attrs["config_sha256"] == q["config_sha256"] {
 		t.Fatal("changing an exported queue setting did not change its hash")
+	}
+	snapshot.queues = nil
+	step(at.Add(4*time.Hour + time.Minute))
+	if len(metrics) != 6 || metrics[5].Numbers[0].Value != 1 {
+		t.Fatal("unpolled inventory replaced the admitted queue census")
+	}
+	step(at.Add(5 * time.Hour))
+	step(at.Add(5*time.Hour + time.Minute))
+	if len(metrics) != 6 {
+		t.Fatal("admitted empty queue census must clear old points without inventing zeros")
 	}
 }
