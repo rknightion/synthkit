@@ -66,8 +66,24 @@ func TestAppMinterAgentFlowInventoryRepeatable(t *testing.T) {
 		if firstIDs[i].SpanID != repeatIDs[i].SpanID || firstIDs[i].SpanID != laterIDs[i].SpanID {
 			t.Error("fixed-tick trace-local selection key drift")
 		}
-		if firstIDs[i].TraceID == repeatIDs[i].TraceID || firstIDs[i].TraceID == laterIDs[i].TraceID {
-			t.Error("live trace identity repeated across reconstructed minters")
+	}
+	// A reconstructed minter must not reuse a live key from any earlier tick.
+	type liveKey struct{ field, value string }
+	seen := make(map[liveKey]struct{})
+	for run, correlations := range [][]ledger.Correlation{firstIDs, repeatIDs, laterIDs} {
+		for tick, correlation := range correlations {
+			v := reflect.ValueOf(correlation)
+			for j := range v.NumField() {
+				field := v.Type().Field(j).Name
+				if field == "SpanID" {
+					continue
+				}
+				key := liveKey{field, v.Field(j).String()}
+				if _, exists := seen[key]; exists {
+					t.Errorf("run %d tick %d: live %s repeated across minter samples", run, tick, field)
+				}
+				seen[key] = struct{}{}
+			}
 		}
 	}
 }

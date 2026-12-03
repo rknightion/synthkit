@@ -184,6 +184,16 @@ plus identity dims (Workload/Env/Cluster/Route), timing (`Start` = windowing key
 completion so they END at ~Start ≈ now, matching real spans that export on completion), and facts
 (Outcome/StatusCode/Calls/BrowserOrigin). **Only the ledger mints request-scoped IDs.**
 
+`ledger.NewEventGUID()` is the sanctioned route for a construct that needs a fresh,
+GUID-shaped ID for a synthetic event. It returns a lowercase UUIDv4 without a workload,
+cluster, seed or `World.Ledger`. Mint once per logical ID when creating the event, then
+reuse it wherever that event is projected. Use these IDs in fields or attributes only,
+not Mimir labels or Loki stream labels (I14). Stable inventory IDs remain separate.
+
+This helper does not replace workload correlation. The `app` minter keeps trace,
+session, request and cross-system join keys fresh even when rebuilt with the same
+binding and tick. Only its trace-local root span ID keeps the existing seeded frame.
+
 ### Fixtures (`internal/fixture`) — the shared-identity vocabulary
 
 `Env`, `Cloud{AccountID, Region, VpcID, NATGatewayIDs}`, `Cluster{Name, Nodes, Workloads,
@@ -923,7 +933,8 @@ Metric mechanics
 - **I8** RNG is goroutine-safe (`math/rand/v2`) — no shared `*rand.Rand`.
 
 Correlation & identity
-- **I9** Request-scoped IDs minted ONLY by the ledger; constructs/workloads read, never mint.
+- **I9** Request-scoped IDs are minted ONLY by the ledger. Constructs use the standalone
+  event helper in §2, not the per-blueprint workload ledger.
 - **I10** Two cadences: fast master mint returning the batch; metric ticks read Active() at the
   default ≥60s cadence unless that blueprint explicitly declares a ceiling-bounded `high_dpm`
   interval. Its `SeriesBudget` remains a fixed per-minute allowance regardless of cadence;
