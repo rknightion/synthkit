@@ -4,9 +4,17 @@
 package intuneupdates
 
 import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // Config gates the intune-updates family.
@@ -15,9 +23,126 @@ type Config struct {
 	Enabled bool `yaml:"enabled,omitempty"`
 }
 
-// Build returns the per-tenant intune-updates family.
+var autopilotRegistration = common.Collector{Name: "intune.autopilot", Transport: common.TransportGraph, Interval: 30 * time.Minute}
+
+// Build returns only the existing Autopilot interval registration. It does not
+// activate the prepared product response model.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "intune.autopilot", Transport: common.TransportGraph, Interval: 30 * time.Minute,
-	}), nil
+	return common.IntervalStub(c.Enabled, autopilotRegistration), nil
 }
+
+// BuildWithRoster prepares an opt-in offline projection bound to this world.
+// The roster must be its exact devicefacts.NewRoster prefix. An empty roster
+// leaves managed-device references absent without dropping observations.
+// The runner does not call this builder.
+func (c Config) BuildWithRoster(w *common.World, roster []devicefacts.Device) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	expected, err := devicefacts.NewRoster(w, len(roster))
+	if err != nil {
+		return common.Family{}, fmt.Errorf("intune-updates: %w", err)
+	}
+	if !slices.Equal(roster, expected) {
+		return common.Family{}, fmt.Errorf("intune-updates roster does not match the tenant census prefix")
+	}
+	targets := make(reportTargets, len(expected))
+	for i, row := range expected {
+		targets[i] = reportTarget{id: row.IntuneID, name: row.Name, upn: w.Users[i].UPN}
+	}
+	return build(w, windowsFleet(w), targets), nil
+}
+
+func build(world *common.World, fleet []device, targets reportTargets) common.Family {
+	collectors := []common.Collector{
+		autopilotRegistration,
+		{Name: "intune.updates", Transport: common.TransportGraph, Interval: 30 * time.Minute},
+		{Name: "intune.windows_updates", Transport: common.TransportGraph, Interval: time.Hour},
+		{Name: "intune.autopilot_events", Transport: common.TransportGraph, Interval: 20 * time.Minute},
+		{Name: "intune.autopilot_deployment", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.autopilot_deployment_apps", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.autopilot_deployment_scripts", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.driver_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.feature_update_devices", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.feature_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+		{Name: "intune.quality_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
+	}
+	lastPoll := map[time.Duration]time.Time{}
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
+		Emit: func(ctx context.Context, t *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if t.World != world {
+				return fmt.Errorf("intune-updates family is bound to another world")
+			}
+			for _, collector := range collectors {
+				t.Emitter.CollectorInterval(collector)
+			}
+			// Snapshots are observations, not history. When a tick jumps across
+			// polls, collect one current snapshot, not backdated copies.
+			due := func(interval time.Duration) bool {
+				slot := t.Now.Truncate(interval)
+				if last, ok := lastPoll[interval]; ok && !slot.After(last) {
+					return false
+				}
+				lastPoll[interval] = slot
+				return true
+			}
+			if due(30 * time.Minute) {
+				autopilot(t, fleet)
+				updates(t, fleet)
+			}
+			if due(time.Hour) {
+				windowsUpdates(t)
+			}
+			if due(6 * time.Hour) {
+				deploymentReports(t, fleet, targets)
+				updateReports(t, fleet, targets)
+			}
+			if due(20 * time.Minute) {
+				autopilotEvents(t, fleet, targets)
+			}
+			return nil
+		},
+	}
+}
+
+type counts map[[4]string]int
+
+func (c counts) add(value int, labels ...string) {
+	var key [4]string
+	copy(key[:], labels)
+	c[key] += value
+}
+
+func gauge(t *common.Tick, name, unit string, value float64, attrs map[string]any) {
+	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Kind: otlp.MetricGauge,
+		Numbers: []otlp.NumberPoint{{Time: t.Now, Value: value, Attrs: attrs}}})
+}
+
+func (c counts) emit(t *common.Tick, name, unit string, dimensions ...string) {
+	if len(c) == 0 {
+		return
+	}
+	keys := slices.SortedFunc(maps.Keys(c), func(a, b [4]string) int {
+		return slices.CompareFunc(a[:], b[:], cmp.Compare[string])
+	})
+	points := make([]otlp.NumberPoint, 0, len(keys))
+	for _, key := range keys {
+		attrs := make(map[string]any, len(dimensions))
+		for i, k := range dimensions {
+			attrs[k] = key[i]
+		}
+		points = append(points, otlp.NumberPoint{Time: t.Now, Value: float64(c[key]), Attrs: attrs})
+	}
+	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Kind: otlp.MetricGauge, Numbers: points})
+}
+
+func snapshot(t *common.Tick, transport common.Transport, name, body string, severity otlp.Severity, attrs map[string]any) {
+	t.Emitter.Log(transport, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: attrs})
+}
+
+func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
