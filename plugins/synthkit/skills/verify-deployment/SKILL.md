@@ -131,8 +131,10 @@ protocol-level receiver acceptance; `partial`/`rejected` indicates explicit loss
 `unverified`/`deferred` is not complete acceptance evidence. Counts use the declared unit,
 which differs between logical series and RW2 wire elements. Continue with backend readback;
 no receipt or readiness field proves checkpoint takeover/backfill. See
-`$SYNTHKIT_CHECKOUT/docs/checkpoint-foundations.md`. If the selected older image lacks an
-acknowledgement field, report it as unavailable rather than accepted and continue to actual
+`$SYNTHKIT_CHECKOUT/docs/checkpoint-foundations.md` and the sink readiness guidance in
+`$SYNTHKIT_CHECKOUT/docs/control-plane.md` for split log writes. Check readiness and queue loss
+alongside the last request receipt before claiming delivery. If the selected older image lacks
+an acknowledgement field, report it as unavailable rather than accepted and continue to actual
 backend readback for the supported signals.
 
 ## 4. Wait for declared cadence, then query

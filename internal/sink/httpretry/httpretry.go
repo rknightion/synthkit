@@ -148,13 +148,20 @@ func (d Delivery) Policy(p Policy) Policy {
 // Send admits immediately at client.Do and accounts response processing as part of
 // that attempt. Body closure and cancellation happen only after consume returns.
 func (d Delivery) Send(ctx context.Context, hc *http.Client, req *http.Request, consume func(*http.Response) (int, error)) (int, error) {
-	status := 0
-	err := d.Gate.Do(ctx, ha.Delivery, func(c context.Context) error {
+	status, _, err := d.SendTracked(ctx, hc, req, consume)
+	return status, err
+}
+
+// SendTracked also reports whether it handed the request to client.Do. This
+// distinguishes a gate refusal from a transport failure without claiming wire delivery.
+func (d Delivery) SendTracked(ctx context.Context, hc *http.Client, req *http.Request, consume func(*http.Response) (int, error)) (status int, submitted bool, err error) {
+	err = d.Gate.Do(ctx, ha.Delivery, func(c context.Context) error {
 		if d.HTTPTimeout > 0 {
 			var cancel context.CancelFunc
 			c, cancel = context.WithTimeout(c, d.HTTPTimeout)
 			defer cancel()
 		}
+		submitted = true
 		resp, e := hc.Do(req.WithContext(c))
 		if e != nil {
 			return e
@@ -166,7 +173,7 @@ func (d Delivery) Send(ctx context.Context, hc *http.Client, req *http.Request, 
 		}
 		return e
 	})
-	return status, err
+	return status, submitted, err
 }
 
 // Preserve terminal admission/cancellation identity while sanitizing other errors.

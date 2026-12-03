@@ -412,6 +412,9 @@ func (s *SelfObs) PushObserver() pushhook.Observer {
 		return nil
 	}
 	return func(ctx context.Context, ev pushhook.Event) {
+		if ev.IncompleteWrite {
+			return // status only; the queue reports the failed flush separately
+		}
 		ev.ErrorCode = operationalerr.Normalize(ev.ErrorCode)
 		oc := classify(ev)
 		st := signalType(ev.Sink)

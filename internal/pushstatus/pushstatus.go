@@ -77,7 +77,7 @@ type queueAgg struct {
 }
 
 // LaneState is the current delivery classification for a configured sink lane. The state is
-// deliberately derived from configuration plus observed push outcomes: receiving an event never
+// derived from configuration and observed pushes or write failures. Receiving an event never
 // turns an undeclared sink into a configured or ready lane.
 type LaneState string
 
@@ -95,8 +95,8 @@ const (
 // callers that are displaying delivery history rather than evaluating readiness. RequestDriven
 // marks a lane whose producers push only when requests were minted (the delivery manifest's
 // request_driven class): its health is judged from push outcomes, never from push age, so a
-// quiet window after a success is not stale. It still waits for its first attempt and still
-// reports a current error.
+// quiet window after a success is not stale. It still needs a successful push to become ready
+// and reports a current error even if no request was submitted.
 type LaneConfig struct {
 	Name           string
 	Disabled       bool
@@ -186,6 +186,15 @@ func (s *Store) Observer() pushhook.Observer {
 			s.bySink[ev.Sink] = a
 		}
 		st := &a.stat
+		code := operationalerr.Normalize(ev.ErrorCode)
+		if ev.IncompleteWrite {
+			// An unsent part fails the lane without changing the latest
+			// request's receipt, timestamps, counters or samples.
+			if code != operationalerr.CodeNone {
+				a.recordError(s.now().UnixMilli(), code)
+			}
+			return
+		}
 		st.LastItems = ev.Items
 		st.LastStatus = ev.Status
 		st.DryRun = ev.DryRun
@@ -201,13 +210,9 @@ func (s *Store) Observer() pushhook.Observer {
 		if len(a.samples) > maxSamples {
 			a.samples = a.samples[len(a.samples)-maxSamples:]
 		}
-		code := operationalerr.Normalize(ev.ErrorCode)
 		if code != operationalerr.CodeNone {
 			st.Failures++
-			st.LastErrorMs = ms
-			st.LastErrorCode = code
-			st.LastError = operationalerr.Message(code)
-			a.currentError = true
+			a.recordError(ms, code)
 			return
 		}
 		st.LastSuccessMs = ms
@@ -227,6 +232,13 @@ func (s *Store) Observer() pushhook.Observer {
 			}
 		}
 	}
+}
+
+func (a *sinkAgg) recordError(ms int64, code operationalerr.Code) {
+	a.stat.LastErrorMs = ms
+	a.stat.LastErrorCode = code
+	a.stat.LastError = operationalerr.Message(code)
+	a.currentError = true
 }
 
 // EnqueueBlocked implements queue.Observer and records pressure without retaining durations or
@@ -297,8 +309,8 @@ func (s *Store) SnapshotQueues(depths map[string]int) []QueueStat {
 }
 
 // SnapshotLanes returns every configured lane plus any observed-but-undeclared lane, sorted by
-// name. An observed event is evidence of an attempt only; it cannot invent configuration or make
-// a missing entry green. Callers that use this for readiness should supply FreshAfter on every
+// name. A status-only failure is not evidence of an attempt. Events cannot invent configuration or
+// make a missing entry green. Callers that use this for readiness should supply FreshAfter on every
 // live lane as one full emission interval plus the delivery deadline.
 func (s *Store) SnapshotLanes() []LaneStatus {
 	s.mu.Lock()
@@ -350,10 +362,10 @@ func foldLane(name string, configured bool, cfg LaneConfig, stat SinkStat, curre
 		st.State = LaneUnconfigured
 	case st.Disabled:
 		st.State = LaneDisabled
-	case !st.Attempted:
-		st.State = LaneNotAttempted
 	case st.CurrentError:
 		st.State = LaneError
+	case !st.Attempted:
+		st.State = LaneNotAttempted
 	case st.Stale:
 		st.State = LaneStaleSuccess
 	default:
