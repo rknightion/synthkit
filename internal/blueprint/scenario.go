@@ -184,6 +184,26 @@ func (r *Resolved) ValidateResourceKind(mode, target string) error {
 	return validateResourceKind(EffectDecl{Mode: mode, Target: target}, targetAxes(r.Targets), r.resRefs)
 }
 
+// ValidateTenantIncidentTargets rejects graph2otel incidents that would reach
+// no site or trunk, including an untargeted mode or an empty wildcard.
+func (r *Resolved) ValidateTenantIncidentTargets(mode string) error {
+	var axis failuremode.Axis
+	switch mode {
+	case failuremode.ModeSiteNetworkDegraded:
+		axis = failuremode.AxisSite
+	case failuremode.ModeTrunkSIPFailure:
+		axis = failuremode.AxisTrunk
+	default:
+		return nil
+	}
+	for _, target := range r.Targets {
+		if target.Axis == axis {
+			return nil
+		}
+	}
+	return fmt.Errorf("effect %q: no incident targets on axis %q", mode, axis)
+}
+
 // ExpandEffectScopes expands a mode's target against this resolved blueprint as the loader does
 // for a scheduled effect: "resource:*" of a resource-axis mode becomes the declared resources of
 // the mode's kind, and any other target expands as an ordinary name or "<axis>:*".
@@ -278,6 +298,7 @@ var knownAxes = map[failuremode.Axis]bool{
 	failuremode.AxisWorkload: true, failuremode.AxisCluster: true,
 	failuremode.AxisDatabase: true, failuremode.AxisCache: true, failuremode.AxisCloud: true,
 	failuremode.AxisService: true, failuremode.AxisNetwork: true, pipelinerun.AxisStage: true,
+	failuremode.AxisSite: true, failuremode.AxisTrunk: true,
 	failuremode.AxisFunction: true, failuremode.AxisQueue: true, failuremode.AxisTable: true, causal.AxisResource: true,
 	fixture.AxisGPU: true, fixture.AxisGPUNode: true, fixture.AxisGPURack: true, fixture.AxisGPUTray: true,
 	fixture.AxisNVLinkDomain: true, fixture.AxisNVLinkPartition: true, fixture.AxisNVLinkSwitch: true, fixture.AxisNVLinkPort: true,

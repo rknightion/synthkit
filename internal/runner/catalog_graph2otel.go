@@ -39,6 +39,7 @@ import (
 	"github.com/rknightion/synthkit/internal/construct/graph2otel/teams-pstn"
 	"github.com/rknightion/synthkit/internal/construct/graph2otel/teams-voiceapps"
 	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 )
@@ -95,6 +96,14 @@ func (c *graph2otelConfig) ResolveIntegration(fx *fixture.Set) error {
 	return nil
 }
 
+// FailureTargets uses the admitted topology also passed to BuildWithTopology.
+func (c *graph2otelConfig) FailureTargets() []failuremode.Target {
+	if c.topology == nil {
+		return nil
+	}
+	return c.topology.FailureTargets()
+}
+
 // IdentityClaims guards both tenant series and the unlabelled process metrics.
 func (c *graph2otelConfig) IdentityClaims() [][2]string {
 	var claims [][2]string
@@ -113,6 +122,10 @@ func registerGraph2otel(reg *core.Registry) {
 		Scope: core.ScopeSubstrate, Group: core.GroupIntegration,
 		NewConfig: func() any { return &graph2otelConfig{} },
 		Build:     buildGraph2otel, OTLPMetricProducer: fixedMetricProducer(producerOTLPNative),
+		FailureModes: []failuremode.Mode{
+			{Name: failuremode.ModeSiteNetworkDegraded, Axis: failuremode.AxisSite, Help: "Degrade synthetic call network quality at the selected tenant site"},
+			{Name: failuremode.ModeTrunkSIPFailure, Axis: failuremode.AxisTrunk, Help: "Increase synthetic SIP failures on the selected Direct Routing trunk"},
+		},
 	})
 }
 

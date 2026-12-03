@@ -1520,6 +1520,9 @@ func (r *Runner) ValidateRuntimeIncident(ri control.RuntimeIncident) error {
 		if err := bp.res.ValidateResourceKind(ri.Mode, ri.Target); err != nil {
 			return err
 		}
+		if err := bp.res.ValidateTenantIncidentTargets(ri.Mode); err != nil {
+			return err
+		}
 	}
 	// at/for required, then delegate grammar validation to shape: build a throwaway engine from the
 	// formatted spec and reject if shape emitted any skip-warning (shape stays the sole grammar authority).

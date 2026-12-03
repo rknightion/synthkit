@@ -22,7 +22,22 @@ const (
 	AxisFunction Axis = "function" // one declared serverless function (today: a cloud.lambda function name)
 	AxisQueue    Axis = "queue"    // one declared message queue (today: a Solace queue name)
 	AxisTable    Axis = "table"    // one declared provisioned table (today: a cloud.dynamodb table name)
+	AxisSite     Axis = "site"     // one declared graph2otel tenant site
+	AxisTrunk    Axis = "trunk"    // one declared graph2otel Direct Routing trunk
 )
+
+const (
+	// ModeSiteNetworkDegraded models poor network quality at a declared site.
+	ModeSiteNetworkDegraded = "site_network_degraded"
+	// ModeTrunkSIPFailure models SIP call failures on a declared trunk.
+	ModeTrunkSIPFailure = "trunk_sip_failure"
+)
+
+// SiteScope returns the incident scope for a resolved graph2otel site name.
+func SiteScope(name string) string { return string(AxisSite) + ":" + name }
+
+// TrunkScope returns the incident scope for a resolved graph2otel trunk FQDN.
+func TrunkScope(fqdn string) string { return string(AxisTrunk) + ":" + fqdn }
 
 // Target is one addressable failure target a construct declaration owns. A construct Config
 // reports its targets through a FailureTargets() []Target method (duck-typed by the blueprint

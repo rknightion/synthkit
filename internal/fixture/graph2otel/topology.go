@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/identity"
 )
@@ -102,6 +103,19 @@ type TenantTopology struct {
 
 // TenantID returns the effective substrate identity for set validation.
 func (t *TenantTopology) TenantID() string { return t.world.TenantID }
+
+// FailureTargets projects the admitted site and trunk identities without
+// materialising users or exposing the mutable backing slices.
+func (t *TenantTopology) FailureTargets() []failuremode.Target {
+	targets := make([]failuremode.Target, 0, len(t.world.Sites)+len(t.world.Trunks))
+	for _, site := range t.world.Sites {
+		targets = append(targets, failuremode.Target{Name: failuremode.SiteScope(site.Name), Axis: failuremode.AxisSite})
+	}
+	for _, trunk := range t.world.Trunks {
+		targets = append(targets, failuremode.Target{Name: failuremode.TrunkScope(trunk.FQDN), Axis: failuremode.AxisTrunk})
+	}
+	return targets
+}
 
 // ResolveTopology validates the declaration and resolves identities without
 // allocating users. The seed belongs to the declaration, not a runtime tick.
