@@ -1,0 +1,93 @@
+# One-shot diagnostic branch only. Never merge this workflow or use it as a required check.
+name: Scratch only - O6 cold amd64 pair
+on:
+  push:
+    branches: [scratch/d9-amd64-diagnostic]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scratch-d9-amd64-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  cold:
+    name: Cold amd64 (${{ matrix.arm }})
+    if: github.event.created && !github.event.deleted && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: shard-3
+            minutes: 18
+          - arm: isolated
+            minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.59.0'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Verify exact input and prepare independent cold caches
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          GOAUTH: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          umask 0022
+          tree=32ceb45bd07367e76f881ebcb2700c718eca9257
+          test "$(git rev-parse 'HEAD^1^{tree}')" = "$tree"
+          test "$(git diff --name-status HEAD^1 HEAD)" = "$(printf 'A\t.github/diagnostics/d9_cold_pair.py\nA\t.github/workflows/d9-scratch.yml')"
+          git worktree add --detach "$RUNNER_TEMP/d9-source" HEAD^1
+          cd "$RUNNER_TEMP/d9-source"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+          test "$(git hash-object charts/synthkit/tests/sm_chart_test.go)" = f0cb51339c645c38da632794503f2c76cbbdd3ca
+          printf 'source tree=%s; runner image=%s %s; vCPUs=%s\n' "$tree" "$ImageOS" "$ImageVersion" "$(nproc)"
+          grep -x 'VERSION_ID="26.04"' /etc/os-release
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test "$(nproc)" = 4
+          test "$(go version)" = 'go version go1.27.4 linux/amd64'
+          test "$(go env GOOS GOARCH GOHOSTARCH CGO_ENABLED GOFLAGS | paste -sd /)" = 'linux/amd64/amd64/1/'
+          go version
+          go env -json GOOS GOARCH GOHOSTARCH GOAMD64 CGO_ENABLED CC GOFLAGS
+          helm version --short
+          gcc --version
+          just --version
+          just --show race-cover </dev/null
+          python3 --version
+          mkdir -m 700 "$RUNNER_TEMP"/d9-{modules,build,plan,tmp}
+          chmod g-s "$RUNNER_TEMP/d9-tmp"
+          test "$(stat -c %a "$RUNNER_TEMP/d9-tmp")" = 700
+          export TMPDIR="$RUNNER_TEMP/d9-tmp" GOTMPDIR="$RUNNER_TEMP/d9-tmp"
+          export GOCACHE="$RUNNER_TEMP/d9-plan" GOMODCACHE="$RUNNER_TEMP/d9-modules"
+          test -z "$(find "$GOMODCACHE" -mindepth 1 -print -quit)"
+          # Normal Go dependency fetch/verification only. No cache service, test endpoint or cluster.
+          time go mod download
+          git diff --exit-code
+      - name: Measure without changing test deadlines
+        shell: bash
+        env:
+          ARM: ${{ matrix.arm }}
+          GOTOOLCHAIN: local
+          GOAUTH: 'off'
+          GOPROXY: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          umask 0022
+          cd "$RUNNER_TEMP/d9-source"
+          export TMPDIR="$RUNNER_TEMP/d9-tmp" GOTMPDIR="$RUNNER_TEMP/d9-tmp"
+          export GOCACHE="$RUNNER_TEMP/d9-build" GOMODCACHE="$RUNNER_TEMP/d9-modules"
+          time python3 -u "$GITHUB_WORKSPACE/.github/diagnostics/d9_cold_pair.py" "$ARM" "$RUNNER_TEMP/d9-plan" </dev/null
