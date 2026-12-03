@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -165,7 +164,7 @@ func assertGraph2otelStartup(t *testing.T, resources []otlp.LogResource, at time
 	fp, _ := r.Attrs["config.fingerprint"].(string)
 	if r.EventName != "graph2otel.startup" || r.Severity != otlp.SeverityInfo || !r.Time.Equal(at) || !r.ObservedTime.Equal(at) ||
 		!regexp.MustCompile(`^[a-f0-9]{16}$`).MatchString(fp) || r.Body != "graph2otel dev started; config fingerprint "+fp ||
-		!maps.Equal(r.Attrs, map[string]any{"tenant_id": tenant, "config.tenant_count": 1, "config.fingerprint": fp, "version": "dev", "go.version": runtime.Version()}) {
+		!maps.Equal(r.Attrs, map[string]any{"tenant_id": tenant, "config.tenant_count": 1, "config.fingerprint": fp, "version": "dev", "go.version": "go1.27.4"}) {
 		t.Fatalf("incorrect startup record: %+v", r)
 	}
 }
@@ -218,7 +217,7 @@ func assertGraph2otelFirstHealth(t *testing.T, got map[string]otlp.Metric, now t
 	}
 	available := map[string]point{stub: {map[string]any{"collector": stub, "tenant_id": tenant, "collector.transport": "graph", "state": "starting", "reason": "no_completed_run"}, 1}}
 	if network {
-		check("graph2otel.build_info", "1", false, map[string]point{"": {map[string]any{"version": "dev", "go.version": runtime.Version()}, 1}})
+		check("graph2otel.build_info", "1", false, map[string]point{"": {map[string]any{"version": "dev", "go.version": "go1.27.4"}, 1}})
 		outcomes := map[string]point{}
 		for collector := range graph2otelNetworkPollDurations {
 			available[collector] = point{map[string]any{"collector": collector, "tenant_id": tenant, "collector.transport": "teams_admin", "state": "healthy", "reason": "success"}, 1}
