@@ -1,0 +1,20 @@
+{
+  "Metrics": [
+    {"Name": "m365.exchange.accepted_domains","Unit": "{domain}","Kind": "gauge","AttrKeys": ["domain_type","is_default_domain"]},
+    {"Name": "m365.exchange.audit_config.enabled","Unit": "{setting}","Kind": "gauge","AttrKeys": ["setting"]},
+    {"Name": "m365.exchange.connectors","Unit": "{connector}","Kind": "gauge","AttrKeys": ["direction","enabled"]},
+    {"Name": "m365.exchange.connectors.without_tls","Unit": "{connector}","Kind": "gauge","AttrKeys": ["direction"]},
+    {"Name": "m365.exchange.dkim.signing","Unit": "{domain}","Kind": "gauge","AttrKeys": ["enabled","status"]},
+    {"Name": "m365.exchange.mailboxes","Unit": "{mailbox}","Kind": "gauge","AttrKeys": ["audit_enabled","forwarding_configured","recipient_type_details"]},
+    {"Name": "m365.exchange.mailboxes.setting_enabled","Unit": "{mailbox}","Kind": "gauge","AttrKeys": ["setting"]},
+    {"Name": "m365.exchange.org_config.setting_enabled","Unit": "{setting}","Kind": "gauge","AttrKeys": ["setting"]}
+  ],
+  "Logs": [
+    {"EventName": "m365.exchange_accepted_domain","AttrKeys": ["address_book_enabled","authentication_type","distinguished_name","domain","domain_type","email_only","exchange_version","externally_managed","federated_organization_link","ingest_transport","is_coexistence_domain","is_default_domain","is_initial_domain","match_subdomains","name","outbound_only","pending_completion","pending_removal","sending_from_domain_disabled","sending_to_domain_disabled","smtp_dane_status"]},
+    {"EventName": "m365.exchange_audit_config","AttrKeys": ["admin_audit_log_age_limit","admin_audit_log_enabled","ingest_transport","log_level","test_cmdlet_logging_enabled","unified_audit_log_first_opt_in_date","unified_audit_log_ingestion_enabled"]},
+    {"EventName": "m365.exchange_connector","AttrKeys": ["all_accepted_domains","cloud_services_mail_enabled","comment","connector_source","connector_type","direction","enabled","enhanced_filtering_skip_last_ip","enhanced_filtering_test_mode","id","identity","ingest_transport","is_transport_rule_scoped","is_valid","is_validated","last_validation_timestamp","mta_sts_mode","name","require_tls","restrict_domains_to_certificate","restrict_domains_to_ip_addresses","route_all_messages_via_on_premises","sender_domains","sender_ip_addresses","sender_rewriting_enabled","smart_hosts","smtp_dane_mode","test_mode","tls_sender_certificate_name","tls_settings","treat_messages_as_internal","use_mx_record","validation_recipients","when_changed","when_created"]},
+    {"EventName": "m365.exchange_dkim_config","AttrKeys": ["algorithm","body_canonicalization","domain","enabled","header_canonicalization","ingest_transport","is_default","is_valid","key_creation_time","last_checked","rotate_on_date","selector1_cname","selector1_key_size","selector2_cname","selector2_key_size","status"]},
+    {"EventName": "m365.exchange_mailbox","AttrKeys": ["account_disabled","archive_guid","archive_state","archive_status","audit_enabled","audit_log_age_limit","compliance_tag_hold_applied","deliver_to_mailbox_and_forward","display_name","email_addresses","exchange_guid","external_directory_object_id","hidden_from_address_lists","id","ingest_transport","is_dir_synced","is_inactive_mailbox","is_mailbox_enabled","is_resource","is_shared","issue_warning_quota","litigation_hold_duration","litigation_hold_enabled","mailbox_plan","message_copy_for_send_on_behalf_enabled","message_copy_for_sent_as_enabled","primary_smtp_address","prohibit_send_quota","prohibit_send_receive_quota","recipient_type_details","retain_deleted_items_for","retention_hold_enabled","single_item_recovery_enabled","user_principal_name","when_mailbox_created"]},
+    {"EventName": "m365.exchange_org_config","AttrKeys": ["activity_based_authentication_timeout_interval","audit_disabled","customer_lockbox_enabled","display_name","ews_enabled","id","ingest_transport","is_dehydrated","is_mixed_mode","name","oauth2_client_profile_enabled","public_folders_enabled"]}
+  ]
+}
