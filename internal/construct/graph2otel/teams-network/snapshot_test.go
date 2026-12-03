@@ -78,6 +78,46 @@ func TestNetworkTwinsJoinWorldAndRepeatOnEveryPoll(t *testing.T) {
 	}
 }
 
+func TestCompletedPollsDescribeEachDueSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		trunks []common.Trunk
+		result common.PollResult
+	}{
+		{"populated gateways", []common.Trunk{{SiteID: "site-a", FQDN: "gateway.example.net"}}, common.PollSuccess},
+		{"empty gateways", nil, common.PollEmpty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &common.World{Sites: []common.Site{{ID: "site-a", Name: "Office A", Country: "GB"}}, Trunks: tc.trunks}
+			family, err := (Config{Enabled: true}).Build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2027, 1, 10, 12, 38, 0, 0, time.UTC)
+			for _, step := range []struct {
+				after time.Duration
+				poll  bool
+			}{{0, true}, {time.Minute, false}, {time.Hour, true}, {time.Hour, false}, {4 * time.Hour, true}} {
+				tick := &common.Tick{World: w, Now: start.Add(step.after), Emitter: &recordingEmitter{t: t}, Polls: &common.PollBatch{}}
+				if err := family.Emit(context.Background(), tick); err != nil {
+					t.Fatal(err)
+				}
+				var want []common.CompletedPoll
+				if step.poll {
+					want = []common.CompletedPoll{
+						{Collector: "teams.network_topology", Finished: tick.Now, Duration: 3 * time.Second, Result: common.PollSuccess},
+						{Collector: "teams.pstn_gateways", Finished: tick.Now, Duration: time.Second, Result: tc.result},
+						{Collector: "teams.sip_device_policy", Finished: tick.Now, Duration: 2 * time.Second, Result: common.PollSuccess},
+					}
+				}
+				if got := tick.Polls.Completed(); !reflect.DeepEqual(got, want) {
+					t.Fatalf("at %v: completed polls = %+v, want %+v", step.after, got, want)
+				}
+			}
+		})
+	}
+}
+
 func assertWorldJoins(t *testing.T, w *common.World, logs []otlp.LogRecord) {
 	t.Helper()
 	regions, sites, subnets := map[string]any{}, map[string]any{}, map[string]any{}

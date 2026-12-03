@@ -1,15 +1,6 @@
 [
-  "catalogue/log/graph2otel.startup",
-  "catalogue/metric/graph2otel.build_info",
-  "catalogue/metric/graph2otel.collector.availability",
   "catalogue/metric/graph2otel.collector.watermark_timestamp",
-  "catalogue/metric/graph2otel.scrape.budget",
-  "catalogue/metric/graph2otel.scrape.duration",
   "catalogue/metric/graph2otel.scrape.errors",
-  "catalogue/metric/graph2otel.scrape.last_timestamp",
-  "catalogue/metric/graph2otel.scrape.outcomes",
-  "catalogue/metric/graph2otel.scrape.staleness",
-  "catalogue/metric/graph2otel.scrape.success",
   "dashboard/main/annotation/0/log/graph2otel.startup",
   "dashboard/main/panel-131/A/metric/graph2otel.collector.availability",
   "dashboard/main/panel-271/A/metric/graph2otel.collector.availability",
@@ -33,7 +24,6 @@
   "dashboard/main/panel-482/A/metric/graph2otel.collector.watermark_timestamp",
   "dashboard/main/panel-483/A/metric/graph2otel.scrape.errors",
   "dashboard/main/panel-486/A/metric/graph2otel.scrape.outcomes",
-  "dashboard/main/panel-496/A/metric/graph2otel.build_info",
   "dashboard/main/panel-545/A/log/graph2otel.startup",
   "dashboard/main/panel-547/A/metric/graph2otel.collector.availability",
   "dashboard/main/variable/census_present/metric/graph2otel.collector.availability",
@@ -43,12 +33,8 @@
   "dashboard/main/variable/has_intune/metric/graph2otel.collector.availability",
   "dashboard/main/variable/has_m365/metric/graph2otel.collector.availability",
   "dashboard/main/variable/has_purview/metric/graph2otel.collector.availability",
-  "dashboard/main/variable/tenant/metric/graph2otel.collector.availability",
   "dashboard/teams/panel-1011/A/metric/graph2otel.scrape.last_timestamp",
-  "dashboard/teams/panel-1041/A/log/graph2otel.startup",
   "dashboard/teams/panel-112/C/metric/graph2otel.collector.availability",
   "dashboard/teams/panel-128/A/metric/graph2otel.collector.availability",
-  "dashboard/teams/panel-130/A/metric/graph2otel.collector.watermark_timestamp",
-  "dashboard/teams/panel-131/A/metric/graph2otel.scrape.staleness",
-  "dashboard/teams/variable/tenant/metric/graph2otel.collector.availability"
+  "dashboard/teams/panel-130/A/metric/graph2otel.collector.watermark_timestamp"
 ]

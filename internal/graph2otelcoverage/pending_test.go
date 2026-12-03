@@ -60,6 +60,41 @@ func TestRatchetRejectsMissingResolvedAndMalformedRequirements(t *testing.T) {
 	check("belongs to teams-call-metrics")
 }
 
+func TestCatalogueKeepsSourcedOptionalLogFactsPending(t *testing.T) {
+	c := pinnedCatalogue(t)
+	for _, tc := range []struct{ event, optional, required string }{
+		{"m365.teams_device_usage", "deleted_date", "report_refresh_date"},
+		{"m365.service_health_post", "description_original_length", "body_truncated"},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			spec := c.logs[tc.event]
+			r := requirement{id: "catalogue/log/" + tc.event, signal: spec}
+			keys := func(drop string) []string {
+				var kept []string
+				for _, k := range spec.keys {
+					if k != drop {
+						kept = append(kept, k)
+					}
+				}
+				return kept
+			}
+			row := []logSample{{domain: spec.domain, keys: keys(tc.optional)}}
+			i := inventory{logs: map[string][]logSample{tc.event: row}}
+			if yes, err := i.catalogueWitness(r); yes || err != nil {
+				t.Fatalf("missing optional fact should remain uncovered, got %v, %v", yes, err)
+			}
+			row[0].keys = keys(tc.required)
+			if yes, err := i.catalogueWitness(r); yes || err == nil || !strings.Contains(err.Error(), "missing attribute "+tc.required) {
+				t.Fatalf("missing required fact should fail, got %v, %v", yes, err)
+			}
+			row[0].keys = spec.keys
+			if yes, err := i.catalogueWitness(r); !yes || err != nil {
+				t.Fatalf("all facts should cover catalogue, got %v, %v", yes, err)
+			}
+		})
+	}
+}
+
 func TestRatchetCannotTreatUnevaluatedDashboardAsCovered(t *testing.T) {
 	input := fstest.MapFS{}
 	for f := range familyPackages {

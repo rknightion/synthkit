@@ -77,3 +77,55 @@ func TestCaptureUsesCollectionClockOnlyForSourcedSnapshots(t *testing.T) {
 		t.Fatalf("an untimed snapshot was accepted: %v", err)
 	}
 }
+
+func TestCaptureM365LogClocks(t *testing.T) {
+	observedAt := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	sourceAt := observedAt.Add(-2 * time.Hour)
+	cases := []struct {
+		event, clock string
+		resolved     any
+	}{
+		{event: "m365.team", clock: "collection"},
+		{event: "m365.team_channel", clock: "collection"},
+		{event: "m365.teams_app", clock: "collection"},
+		{event: "m365.service_message", clock: "collection"},
+		{event: "m365.collaboration_activity_user", clock: "collection"},
+		{event: "m365.service_health_issue", clock: "collection", resolved: "false"},
+		{event: "m365.service_health_issue", clock: "event", resolved: "true"},
+		{event: "m365.service_health_post", clock: "event"},
+		{event: "m365.team_activity", clock: "event"},
+		{event: "m365.teams_device_usage", clock: "event"},
+		{event: "graph2otel.startup", clock: "event"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.event+"/"+tc.clock, func(t *testing.T) {
+			record := otlp.LogRecord{EventName: tc.event, ObservedTime: observedAt}
+			if tc.resolved != nil {
+				record.Attrs = map[string]any{"is_resolved": tc.resolved}
+			}
+			want := observedAt
+			wrongTime, wrong := sourceAt, "invented source timestamp"
+			if tc.clock == "event" {
+				record.Time, want = sourceAt, sourceAt
+				wrongTime, wrong = time.Time{}, "missing source timestamp"
+			}
+			if at, clock, err := logObservationTime(record); err != nil || at != want || clock != tc.clock {
+				t.Fatalf("clock = %v/%q, err = %v; want %v/%q", at, clock, err, want, tc.clock)
+			}
+			record.Time = wrongTime
+			if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), wrong) {
+				t.Fatalf("wrong clock accepted: %v", err)
+			}
+			record.ObservedTime = time.Time{}
+			if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), "missing collection timestamp") {
+				t.Fatalf("missing collection clock accepted: %v", err)
+			}
+		})
+	}
+	for _, state := range []any{nil, false, "unknown"} {
+		record := otlp.LogRecord{EventName: "m365.service_health_issue", Time: sourceAt, ObservedTime: observedAt, Attrs: map[string]any{"is_resolved": state}}
+		if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), "is_resolved") {
+			t.Errorf("ambiguous issue state %v accepted: %v", state, err)
+		}
+	}
+}

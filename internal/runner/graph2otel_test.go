@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +53,9 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			}},
 			"teams.network_subnet.csv_coverage": {"{subnet}", "coverage", map[string]float64{"covered": 1, "uncovered": 0, "no_csv": 0}},
 			"teams.pstn_gateway.count":          {"{gateway}", "enabled", map[string]float64{"true": 1}},
-			// Four interval points plus the four network gauge series. The process total does not count itself.
-			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 8}},
+			// Four intervals, four network gauges, four availability points, six scrape
+			// instruments for each of three completed polls, and one build point.
+			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 31}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,21 +81,48 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			if err := r.RunOnce(context.Background(), now); err != nil {
 				t.Fatal(err)
 			}
-			if resources := logs.Captured(); tc.network {
-				assertGraph2otelNetworkLogs(t, resources, now, tenant)
-			} else if len(resources) != 0 {
-				t.Fatalf("%s emitted business logs: %+v", tc.name, resources)
+			logResources := logs.Captured()
+			if tc.want == nil {
+				if len(logResources) != 0 {
+					t.Fatalf("default emitted logs: %+v", logResources)
+				}
+			} else {
+				var startup, network []otlp.LogResource
+				for _, res := range logResources {
+					switch res.Attrs["graph2otel.event_domain"] {
+					case "graph2otel":
+						startup = append(startup, res)
+					case "teams":
+						network = append(network, res)
+					default:
+						t.Fatalf("unexpected log resource: %+v", res)
+					}
+				}
+				assertGraph2otelStartup(t, startup, now, tenant)
+				if tc.network {
+					assertGraph2otelNetworkLogs(t, network, now, tenant)
+				} else if len(network) != 0 {
+					t.Fatalf("registration-only declaration emitted business logs: %+v", network)
+				}
 			}
 			resources := metrics.Captured()
 			if len(tc.want) == 0 && len(resources) != 0 {
 				t.Fatalf("default emitted native metrics: %+v", resources)
 			}
 			missing := maps.Clone(tc.want)
+			health := map[string]otlp.Metric{}
 			for _, res := range resources {
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) || res.Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) {
 					t.Fatalf("unexpected metric resource or scope: %+v", res)
 				}
 				for _, m := range res.Metrics {
+					if m.Name == "graph2otel.build_info" || m.Name == "graph2otel.collector.availability" || strings.HasPrefix(m.Name, "graph2otel.scrape.") {
+						if _, duplicate := health[m.Name]; duplicate {
+							t.Fatalf("duplicate native metric: %s", m.Name)
+						}
+						health[m.Name] = m
+						continue
+					}
 					want, ok := missing[m.Name]
 					if !ok || m.Kind != otlp.MetricGauge || m.Unit != want.unit {
 						t.Fatalf("unexpected or duplicate native gauge: %+v", m)
@@ -119,7 +149,93 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			if len(missing) != 0 {
 				t.Fatalf("missing native gauges: %v", missing)
 			}
+			if tc.want != nil {
+				assertGraph2otelFirstHealth(t, health, now, tenant, tc.network)
+			}
 		})
+	}
+}
+
+func assertGraph2otelStartup(t *testing.T, resources []otlp.LogResource, at time.Time, tenant string) {
+	t.Helper()
+	if len(resources) != 1 || !maps.Equal(resources[0].Attrs, map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": "graph2otel"}) || resources[0].Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) || len(resources[0].Records) != 1 {
+		t.Fatalf("want a single startup record in the pinned scope, got %+v", resources)
+	}
+	r := resources[0].Records[0]
+	fp, _ := r.Attrs["config.fingerprint"].(string)
+	if r.EventName != "graph2otel.startup" || r.Severity != otlp.SeverityInfo || !r.Time.Equal(at) || !r.ObservedTime.Equal(at) ||
+		!regexp.MustCompile(`^[a-f0-9]{16}$`).MatchString(fp) || r.Body != "graph2otel dev started; config fingerprint "+fp ||
+		!maps.Equal(r.Attrs, map[string]any{"tenant_id": tenant, "config.tenant_count": 1, "config.fingerprint": fp, "version": "dev", "go.version": runtime.Version()}) {
+		t.Fatalf("incorrect startup record: %+v", r)
+	}
+}
+
+// The fixture models one second per Teams admin list: three for topology,
+// one for gateways and two for policy. Each collector polls hourly.
+var graph2otelNetworkPollDurations = map[string]float64{"teams.network_topology": 3, "teams.pstn_gateways": 1, "teams.sip_device_policy": 2}
+
+var graph2otelNetworkScrapeGauges = map[string]struct {
+	unit  string
+	value func(float64, time.Time) float64
+}{
+	"graph2otel.scrape.duration":       {"s", func(d float64, _ time.Time) float64 { return d }},
+	"graph2otel.scrape.budget":         {"1", func(d float64, _ time.Time) float64 { return d / 3600 }},
+	"graph2otel.scrape.success":        {"1", func(float64, time.Time) float64 { return 1 }},
+	"graph2otel.scrape.staleness":      {"s", func(float64, time.Time) float64 { return 0 }},
+	"graph2otel.scrape.last_timestamp": {"s", func(_ float64, at time.Time) float64 { return float64(at.Unix()) }},
+}
+
+func assertGraph2otelFirstHealth(t *testing.T, got map[string]otlp.Metric, now time.Time, tenant string, network bool) {
+	t.Helper()
+	type point struct {
+		attrs map[string]any
+		value float64
+	}
+	check := func(name, unit string, sum bool, want map[string]point) {
+		t.Helper()
+		m, ok := got[name]
+		delete(got, name)
+		kind, start := otlp.MetricGauge, time.Time{}
+		if sum {
+			kind, start = otlp.MetricSum, now
+		}
+		if !ok || m.Kind != kind || m.Unit != unit || m.Monotonic != sum || len(m.Numbers) != len(want) {
+			t.Errorf("incorrect %s instrument or census: %+v", name, m)
+			return
+		}
+		for _, p := range m.Numbers {
+			collector, _ := p.Attrs["collector"].(string)
+			w, ok := want[collector]
+			delete(want, collector)
+			if !ok || !maps.Equal(p.Attrs, w.attrs) || p.Value != w.value || !p.Time.Equal(now) || !p.Start.Equal(start) {
+				t.Errorf("%s: unexpected, duplicate or incorrectly timed point: %+v", name, p)
+			}
+		}
+	}
+	stub := "entra.signins.interactive"
+	if network {
+		stub = "teams.call_records"
+	}
+	available := map[string]point{stub: {map[string]any{"collector": stub, "tenant_id": tenant, "collector.transport": "graph", "state": "starting", "reason": "no_completed_run"}, 1}}
+	if network {
+		check("graph2otel.build_info", "1", false, map[string]point{"": {map[string]any{"version": "dev", "go.version": runtime.Version()}, 1}})
+		outcomes := map[string]point{}
+		for collector := range graph2otelNetworkPollDurations {
+			available[collector] = point{map[string]any{"collector": collector, "tenant_id": tenant, "collector.transport": "teams_admin", "state": "healthy", "reason": "success"}, 1}
+			outcomes[collector] = point{map[string]any{"collector": collector, "tenant_id": tenant, "result": "success", "ingest_transport": "teams_admin"}, 1}
+		}
+		check("graph2otel.scrape.outcomes", "{run}", true, outcomes)
+		for name, gauge := range graph2otelNetworkScrapeGauges {
+			want := map[string]point{}
+			for collector, duration := range graph2otelNetworkPollDurations {
+				want[collector] = point{map[string]any{"collector": collector, "tenant_id": tenant}, gauge.value(duration, now)}
+			}
+			check(name, gauge.unit, false, want)
+		}
+	}
+	check("graph2otel.collector.availability", "{collector}", false, available)
+	if len(got) != 0 {
+		t.Errorf("unexpected health or process metrics: %v", got)
 	}
 }
 

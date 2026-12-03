@@ -17,7 +17,8 @@ integrations:
           longitude: -0.1
           subnets: [192.0.2.0/24]
           phone_count: 4
-        - name: North
+        # This deterministic cohort has an installed app with a resource grant.
+        - name: Central
           country: GB
           time_zone: Europe/London
           latitude: 53.0
@@ -29,7 +30,7 @@ integrations:
           site: West
           fqdn: primary.tenant.example.com
         - name: Secondary
-          site: North
+          site: Central
           fqdn: secondary.tenant.example.com
     teams_calls: {enabled: true}
     teams_call_metrics: {enabled: true}

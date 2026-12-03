@@ -5,6 +5,7 @@ package graph2otel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -42,11 +43,18 @@ func Build(cfg common.TenantConfig, fx *fixture.Set, families []common.Family, p
 // BuildWithTopology builds from the admitted tenant without resolving it again.
 // The composition root supplies preparation only when projections need it.
 func BuildWithTopology(topology *common.TenantTopology, families []common.Family, prepare common.Prepare) (core.Construct, error) {
+	return BuildWithProcessContext(topology, families, prepare, nil, false)
+}
+
+// BuildWithProcessContext adds startup context to the admitted topology. The
+// composition root supplies credential-free canonical declaration bytes and
+// explicitly selects whether this declaration may publish build info.
+func BuildWithProcessContext(topology *common.TenantTopology, families []common.Family, prepare common.Prepare, canonicalConfig []byte, publishBuildInfo bool) (core.Construct, error) {
 	x := &exporter{world: topology.NewWorld(), prepare: prepare}
 	collectors := map[string]common.Collector{}
 	signals := map[core.SignalClass]bool{}
 	for _, family := range families {
-		if family.Emit == nil {
+		if family.Emit == nil && family.AccountPolls == nil && family.AfterPolls == nil {
 			if len(family.Collectors) != 0 || len(family.Signals) != 0 {
 				return nil, fmt.Errorf("graph2otel: disabled family returned collector or signal metadata")
 			}
@@ -67,7 +75,19 @@ func BuildWithTopology(topology *common.TenantTopology, families []common.Family
 			}
 			collectors[c.Name] = c
 		}
-		x.emit = append(x.emit, family.Emit)
+		if family.Emit != nil {
+			x.emit = append(x.emit, family.Emit)
+		}
+		if family.AccountPolls != nil {
+			x.accountPolls = append(x.accountPolls, family.AccountPolls)
+		}
+		if family.AfterPolls != nil {
+			x.afterPolls = append(x.afterPolls, family.AfterPolls)
+		}
+	}
+	if x.observesPolls() {
+		x.process.CanonicalConfig = slices.Clone(canonicalConfig)
+		x.process.PublishBuildInfo = publishBuildInfo
 	}
 	for _, name := range slices.Sorted(maps.Keys(collectors)) {
 		x.collectors = append(x.collectors, collectors[name])
@@ -77,11 +97,15 @@ func BuildWithTopology(topology *common.TenantTopology, families []common.Family
 }
 
 type exporter struct {
-	world      *common.World
-	collectors []common.Collector
-	signals    []core.SignalClass
-	emit       []func(context.Context, *common.Tick) error
-	prepare    common.Prepare
+	world          *common.World
+	collectors     []common.Collector
+	signals        []core.SignalClass
+	emit           []func(context.Context, *common.Tick) error
+	prepare        common.Prepare
+	accountPolls   []func(*common.Tick) error
+	afterPolls     []func(context.Context, *common.Tick) error
+	process        common.ExporterProcess
+	startupOffered bool
 }
 
 func (*exporter) Kind() string            { return Kind }
@@ -89,21 +113,58 @@ func (*exporter) Interval() time.Duration { return time.Minute }
 
 func (x *exporter) Signals() []core.SignalClass { return slices.Clone(x.signals) }
 
+func (x *exporter) observesPolls() bool { return len(x.accountPolls) != 0 || len(x.afterPolls) != 0 }
+
 func (x *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error {
-	if len(x.emit) == 0 {
+	if len(x.emit) == 0 && !x.observesPolls() {
 		return nil
 	}
-	e := newEmitter(x.world.TenantID, now)
+	e := newEmitter(x.world.TenantID, now, &x.startupOffered)
 	tick := &common.Tick{World: x.world, Now: now, Shape: w.Shape, Emitter: e, Collectors: slices.Clone(x.collectors)}
+	if x.observesPolls() {
+		if x.process.Started.IsZero() {
+			// First simulation lifecycle entry, before preparing or running polls.
+			x.process.Started = now
+		}
+		tick.Process, tick.Polls = x.process, &common.PollBatch{}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if x.prepare != nil {
 		if err := x.prepare(ctx, tick); err != nil {
 			return err
 		}
 	}
+	var tickErr error
 	for _, emit := range x.emit {
+		if tickErr = ctx.Err(); tickErr != nil {
+			break
+		}
+		if tickErr = emit(ctx, tick); tickErr != nil {
+			break
+		}
+	}
+	// Earlier completions still count if a later producer aborts. Account
+	// before returning the error, without rendering or flushing a failed tick.
+	for _, account := range x.accountPolls {
+		if err := account(tick); err != nil {
+			tickErr = errors.Join(tickErr, err)
+		}
+	}
+	if tickErr != nil {
+		return tickErr
+	}
+	for _, emit := range x.afterPolls {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := emit(ctx, tick); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return e.flush(ctx, w)
 }
