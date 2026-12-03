@@ -34,7 +34,7 @@ func (d device) info(at time.Time) otlp.LogRecord {
 	a["device_category"] = "Endpoint"
 	a["device_subtype"] = "Workstation"
 	a["device_type"] = "Workstation"
-	a["os_architecture"] = "x64"
+	a["os_architecture"] = "64-bit"
 	a["os_distribution"] = platform
 	a["os_platform"] = platform
 	a["os_version"] = version

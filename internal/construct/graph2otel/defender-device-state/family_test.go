@@ -103,7 +103,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 				if err := json.Unmarshal([]byte(a["logged_on_users"].(string)), &users); err != nil || len(users) != 1 || users[0].UserName != account {
 					t.Fatalf("device %q user projection: %v %v", name, users, err)
 				}
-				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
+				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["os_architecture"] != "64-bit" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
 					t.Fatalf("wrong inventory state or body: %v", row)
 				}
 				assertDocumentationIP(t, a["public_ip"].(string))
