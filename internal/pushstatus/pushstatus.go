@@ -315,9 +315,26 @@ func (s *Store) SnapshotQueues(depths map[string]int) []QueueStat {
 func (s *Store) SnapshotLanes() []LaneStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.snapshotLanes(s.lanes)
+}
 
-	names := make(map[string]struct{}, len(s.lanes)+len(s.bySink))
-	for name := range s.lanes {
+// SnapshotLanesFor joins observed history with one caller-owned selection.
+// It does not depend on a separate configuration-change callback.
+func (s *Store) SnapshotLanesFor(configs []LaneConfig) []LaneStatus {
+	lanes := make(map[string]LaneConfig, len(configs))
+	for _, cfg := range configs {
+		if cfg.Name != "" {
+			lanes[cfg.Name] = cfg
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshotLanes(lanes)
+}
+
+func (s *Store) snapshotLanes(lanes map[string]LaneConfig) []LaneStatus {
+	names := make(map[string]struct{}, len(lanes)+len(s.bySink))
+	for name := range lanes {
 		names[name] = struct{}{}
 	}
 	for name := range s.bySink {
@@ -326,7 +343,7 @@ func (s *Store) SnapshotLanes() []LaneStatus {
 	now := s.now()
 	out := make([]LaneStatus, 0, len(names))
 	for name := range names {
-		cfg, configured := s.lanes[name]
+		cfg, configured := lanes[name]
 		var stat SinkStat
 		var currentError bool
 		if a := s.bySink[name]; a != nil {

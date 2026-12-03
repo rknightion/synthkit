@@ -304,7 +304,7 @@ func TestFlushEventCountsOnlyFailedSubBatchesAndSanitizesFailure(t *testing.T) {
 	previous := log.Writer()
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(previous) })
-	err := q.flushPending(0, &pending)
+	err := q.flushPending(0, &pending, nil)
 	if err == nil || err.Error() == raw || strings.Contains(err.Error(), raw) {
 		t.Fatalf("Flush error leaked raw text or was nil: %v", err)
 	}

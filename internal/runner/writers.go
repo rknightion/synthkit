@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -270,11 +271,22 @@ func (w *stampedOTLPMetrics) RecordCloudWatchMetricStreamReport(report core.Clou
 // (cloned before stamping). Substrate instances (label "") — which is every k8s_cluster —
 // pass through untouched. Mirrors stampedOTLPMetrics.
 type stampedOTLPLogs struct {
-	sink  core.OTLPLogWriter
-	label string
+	sink      core.OTLPLogWriter
+	label     string
+	scheduled bool
+	dryRun    bool
+	legacy    func(error)
 }
 
 func (w *stampedOTLPLogs) Write(ctx context.Context, resources []otlp.LogResource) error {
+	return w.write(ctx, resources, "")
+}
+
+func (w *stampedOTLPLogs) WriteScheduled(ctx context.Context, resources []otlp.LogResource, key string) error {
+	return w.write(ctx, resources, key)
+}
+
+func (w *stampedOTLPLogs) write(ctx context.Context, resources []otlp.LogResource, key string) error {
 	if w.label != "" {
 		stamped := make([]otlp.LogResource, len(resources))
 		for i, r := range resources {
@@ -284,6 +296,16 @@ func (w *stampedOTLPLogs) Write(ctx context.Context, resources []otlp.LogResourc
 			stamped[i] = otlp.LogResource{Attrs: attrs, Scope: r.Scope, Records: r.Records, CollectorProfile: r.CollectorProfile}
 		}
 		resources = stamped
+	}
+	if q, ok := w.sink.(interface {
+		WriteObserved(context.Context, []otlp.LogResource, func(error)) error
+	}); ok && !w.dryRun && slices.ContainsFunc(resources, func(r otlp.LogResource) bool { return len(r.Records) != 0 }) {
+		if !w.scheduled {
+			return q.WriteObserved(ctx, resources, w.legacy)
+		}
+		if tick, ok := ctx.Value(logTickKey{}).(*logTick); ok {
+			return q.WriteObserved(ctx, resources, tick.receipt(key))
+		}
 	}
 	return w.sink.Write(ctx, resources)
 }

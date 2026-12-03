@@ -17,6 +17,7 @@ const (
 	topologyCollector = "teams.network_topology"
 	gatewayCollector  = "teams.pstn_gateways"
 	policyCollector   = "teams.sip_device_policy"
+	globalPolicySlot  = "teams_network_global_policy"
 
 	// Fixture assumption for one small admin list request and decode. This is
 	// modelled elapsed time, not measured latency or an event timestamp.
@@ -33,6 +34,9 @@ func buildNetwork() common.Family {
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		NativeLogSchedule: core.NativeLogSchedule{
+			Key: globalPolicySlot, Period: pollInterval, NotBefore: func() time.Time { return nextPoll },
+		},
 		Emit: func(_ context.Context, tick *common.Tick) error {
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
@@ -122,7 +126,9 @@ func pollSnapshots(tick *common.Tick) {
 	complete(gatewayCollector, 1, len(world.Trunks) != 0)
 
 	log("teams.sip_devices_configuration", "SIP devices configuration Global", sipDevicesAttrs())
-	log("teams.ip_phone_policy", "IP phone policy Global", ipPhoneAttrs(false))
+	common.ScheduledLog(tick.Emitter, globalPolicySlot, common.TransportTeamsAdmin, otlp.LogRecord{
+		EventName: "teams.ip_phone_policy", Body: "IP phone policy Global", Severity: otlp.SeverityInfo, Attrs: ipPhoneAttrs(false),
+	})
 	if len(world.Sites) > 1 {
 		log("teams.ip_phone_policy", "IP phone policy Tag:LobbyPhones", ipPhoneAttrs(true))
 	}

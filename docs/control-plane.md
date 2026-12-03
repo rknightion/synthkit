@@ -282,13 +282,23 @@ Readiness requires every `expected` lane of the
 
 | Lane class | Live-ready when | Fails readiness with |
 |---|---|---|
-| Scheduled (`request_driven: false`): constructs, workload metric and profile lanes | The last push succeeded and is younger than the slowest declared interval plus `SEND_BATCH_DEADLINE` | `delivery_not_attempted` before the first push, `delivery_error` on a current error, `delivery_stale` past the bound |
+| Scheduled (`request_driven: false`): constructs, workload metric and profile lanes | The last push succeeded and is no older than the slowest declared interval plus `SEND_BATCH_DEADLINE`, except where a binding declares a specific due operation | `delivery_not_attempted` without first delivery evidence, `delivery_error` on a current error, `delivery_stale` past the bound |
 | Request-driven (`request_driven: true`): workload trace, log, Sigil and RUM lanes | The last push succeeded, however long ago | `delivery_not_attempted` before the first push, `delivery_error` on a current error; never `delivery_stale` |
 
 A request-driven lane pushes only when requests were minted, so at a real low-traffic rate a
 quiet period after a success is not evidence of a fault and keeps readiness green. Its first push
 is still required: a request-driven lane that has never pushed holds readiness red, as above.
 A lane fed by both a scheduled and a request-driven contributor is scheduled.
+For legacy scheduled lanes, an explicit `SEND_BATCH_DEADLINE=0s` in ordinary mode
+adds no readiness allowance. It does not disable the queue's partial-batch timer.
+
+For the Teams network native log schedule, readiness requires the whole write containing the
+Global IP phone policy from each enabled binding. Between polls it stays ready unless an actual
+write fails. After the scheduled opportunity plus `SEND_BATCH_DEADLINE`, an absent or pending
+write is stale. Startup or other logs cannot satisfy the policy, and a later complete policy
+write from the same binding can recover it. A mixed lane must also meet the legacy freshness
+bound using only the other bindings' delivery. Per-push fields remain diagnostic: a recent
+push or HTTP 204 does not prove a required write completed or that a receiver accepted it.
 
 ### Per-blueprint flags on the public probe
 

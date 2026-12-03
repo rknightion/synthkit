@@ -30,6 +30,8 @@ type emitter struct {
 	wantSeriesTotal bool
 	startupOffered  *bool
 	stagedStartup   bool
+	scheduleKey     string
+	marked          bool
 	err             error
 }
 
@@ -46,6 +48,17 @@ func (e *emitter) Log(transport common.Transport, record otlp.LogRecord) {
 		return
 	}
 	e.log(transport, record)
+}
+
+// ScheduledLog stages the witness with the ordinary log shape and marks only
+// the enclosing write. An invalid record prevents the entire write as usual.
+func (e *emitter) ScheduledLog(key string, transport common.Transport, record otlp.LogRecord) {
+	if key == "" || key != e.scheduleKey || e.marked {
+		e.err = errors.Join(e.err, errors.New("graph2otel: invalid native log schedule mark"))
+		return
+	}
+	e.Log(transport, record)
+	e.marked = true
 }
 
 // StartupLog carries the only tenant-stamped log which does not come from a collector.
@@ -237,7 +250,11 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 			// One offer to the log writer, not one acknowledged delivery.
 			*e.startupOffered = true
 		}
-		logErr = w.OTLPLogs.Write(ctx, resources)
+		if writer, ok := w.OTLPLogs.(core.ScheduledOTLPLogWriter); ok && e.marked {
+			logErr = writer.WriteScheduled(ctx, resources, e.scheduleKey)
+		} else {
+			logErr = w.OTLPLogs.Write(ctx, resources)
+		}
 	}
 	if w.OTLPMetrics != nil && len(e.metrics) != 0 {
 		metrics := make([]otlp.Metric, 0, len(e.metrics))

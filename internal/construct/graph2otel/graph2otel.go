@@ -64,7 +64,7 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 	signals := map[core.SignalClass]bool{}
 	for _, family := range families {
 		if family.Emit == nil && family.AccountPolls == nil && family.AfterPolls == nil {
-			if len(family.Collectors) != 0 || len(family.Signals) != 0 {
+			if len(family.Collectors) != 0 || len(family.Signals) != 0 || !family.NativeLogSchedule.IsZero() {
 				return nil, fmt.Errorf("graph2otel: disabled family returned collector or signal metadata")
 			}
 			continue
@@ -74,6 +74,12 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 				return nil, fmt.Errorf("graph2otel: unsupported family signal %s", signal)
 			}
 			signals[signal] = true
+		}
+		if schedule := family.NativeLogSchedule; !schedule.IsZero() {
+			if x.logSchedule.Key != "" || schedule.Key == "" || schedule.Period <= 0 || schedule.NotBefore == nil || !slices.Contains(family.Signals, core.OTLPLogs) {
+				return nil, fmt.Errorf("graph2otel: invalid or duplicate native log schedule")
+			}
+			x.logSchedule = schedule
 		}
 		for _, c := range family.Collectors {
 			if c.Name == "" || c.Interval <= 0 || !c.Transport.Valid() {
@@ -115,12 +121,15 @@ type exporter struct {
 	afterPolls     []func(context.Context, *common.Tick) error
 	process        common.ExporterProcess
 	startupOffered bool
+	logSchedule    core.NativeLogSchedule
 }
 
 func (*exporter) Kind() string            { return Kind }
 func (*exporter) Interval() time.Duration { return time.Minute }
 
 func (x *exporter) Signals() []core.SignalClass { return slices.Clone(x.signals) }
+
+func (x *exporter) NativeLogSchedule() core.NativeLogSchedule { return x.logSchedule }
 
 func (x *exporter) observesPolls() bool { return len(x.accountPolls) != 0 || len(x.afterPolls) != 0 }
 
@@ -129,6 +138,7 @@ func (x *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 		return nil
 	}
 	e := newEmitter(x.world.TenantID, now, &x.startupOffered)
+	e.scheduleKey = x.logSchedule.Key
 	tick := &common.Tick{World: x.world, Now: now, Shape: w.Shape, Emitter: e, Collectors: slices.Clone(x.collectors)}
 	if x.observesPolls() {
 		if x.process.Started.IsZero() {

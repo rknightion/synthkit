@@ -25,11 +25,12 @@ type Collector struct {
 // returns an error. It must not emit telemetry. AfterPolls renders only when
 // preparation, production and accounting all succeeded.
 type Family struct {
-	Collectors   []Collector
-	Signals      []core.SignalClass
-	Emit         func(context.Context, *Tick) error
-	AccountPolls func(*Tick) error
-	AfterPolls   func(context.Context, *Tick) error
+	Collectors        []Collector
+	Signals           []core.SignalClass
+	Emit              func(context.Context, *Tick) error
+	AccountPolls      func(*Tick) error
+	AfterPolls        func(context.Context, *Tick) error
+	NativeLogSchedule core.NativeLogSchedule
 }
 
 // Tick supplies the current collection time and the shared tenant inventory.
@@ -53,6 +54,18 @@ type Emitter interface {
 	ProcessMetric(otlp.Metric)
 	CollectorInterval(Collector)
 	SeriesTotal()
+}
+
+// ScheduledLog stages a genuine witness. Standalone inventory emitters can
+// record it as an ordinary log without implementing readiness metadata.
+func ScheduledLog(e Emitter, key string, transport Transport, record otlp.LogRecord) {
+	if w, ok := e.(interface {
+		ScheduledLog(string, Transport, otlp.LogRecord)
+	}); ok {
+		w.ScheduledLog(key, transport, record)
+		return
+	}
+	e.Log(transport, record)
 }
 
 // IntervalStub exports the registered collector's observed configuration only.

@@ -50,8 +50,8 @@ var processNonce = sync.OnceValue(func() string {
 })
 
 // ManifestLane is one intended delivery lane as the composition root reports it. Sink is a fixed
-// queue name, State and Freshness closed words, FreshAfter the lane's bound (a missing-evidence
-// bound only when Freshness is scheduled).
+// queue name, State and Freshness closed words, FreshAfter the configured cadence plus allowance.
+// It does not carry binding-level evidence or certify delivery of a scheduled operation.
 type ManifestLane struct {
 	Sink       string
 	State      string
@@ -111,7 +111,7 @@ func boundManifest(m DeliveryManifest) (DeliveryManifest, int) {
 // the adoption point: "no lanes intended" is distinct from "no manifest".
 func (s *SelfObs) registerManifest(m metric.Meter, source func() DeliveryManifest) error {
 	lane, err := m.Float64ObservableGauge(MetricManifestLane, metric.WithUnit("s"),
-		metric.WithDescription("intended delivery lanes of the running set by sink, state and freshness; value is the slowest declared cadence plus the batch deadline, a missing-evidence bound only for scheduled lanes"))
+		metric.WithDescription("intended delivery lanes by sink, state and freshness; value is the applicable declared cadence plus the readiness allowance, not evidence of individual scheduled writes"))
 	if err != nil {
 		return err
 	}

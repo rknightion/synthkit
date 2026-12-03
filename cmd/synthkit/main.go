@@ -670,6 +670,7 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 		return err
 	}
 	r := runner.New(sinks, reg, runner.Options{
+		DryRun:          cfg.DryRun,
 		MasterTick:      cfg.MasterTick,
 		MaxDPMPerSeries: cfg.MaxDPMPerSeries,
 		TickTimeout:     cfg.TickTimeout,
@@ -753,10 +754,6 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 	// pushstatus store (always non-nil → sinks are always instrumented for the control-plane
 	// status view). pushstatus and selfobs both consume each event without coupling.
 	ps := pushstatus.NewStore()
-	configureReadinessLanes := func() {
-		ps.ConfigureLanes(readinessLaneConfigs(r.DeliveryReadinessLanes(), cfg.SendDeadline, cfg.DryRun))
-	}
-	configureReadinessLanes()
 	fan := func(a, b pushhook.Observer) pushhook.Observer {
 		return func(ctx context.Context, ev pushhook.Event) {
 			if a != nil {
@@ -855,22 +852,18 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 	adapter := &blueprintAdminAdapter{mgr: mgr, sc: sc}
 	readiness := func() control.ReadinessReport {
 		persist := store.PersistHealth()
-		deliveryLanes := r.DeliveryReadinessLanes()
-		requiredLanes := make([]string, 0, len(deliveryLanes))
-		for _, lane := range deliveryLanes {
-			requiredLanes = append(requiredLanes, lane.Name)
-		}
+		active, requiredLanes, lanes := r.ReadinessDelivery(ps, cfg.DryRun, cfg.SendDeadline)
 		return control.EvaluateReadiness(control.ReadinessInput{
 			ProcessRunning: true,
 			HTTPServing:    true,
 			SetupRequired:  !mgr.SelectionRequested(),
 			Blueprints: control.BlueprintReadiness{
-				Loaded: loadedBlueprints, Skipped: skippedBlueprints, Active: r.ActiveBlueprintCount(),
+				Loaded: loadedBlueprints, Skipped: skippedBlueprints, Active: active,
 			},
 			PersistedState: control.PersistedStateReadiness{
 				Writable: persist.LastOKMs > 0 && persist.LastError == "", Error: persist.LastError,
 			},
-			Lanes:                ps.SnapshotLanes(),
+			Lanes:                lanes,
 			RequiredLanes:        requiredLanes,
 			LiveDeliveryExpected: !cfg.DryRun,
 		})
@@ -888,7 +881,8 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 			Optional: func() []optionallane.Disposition {
 				// The running set, not the boot list: restored and live-applied blueprints count too.
 				facts := collectOptionalRuntimeFacts(r.RunningResolved(), mgr.Sources(), cfg, smState)
-				return optionalRuntimeDispositions(cfg, facts, ps.SnapshotLanes(), fs.Snapshot(), r.FleetRosterCount(), so.Enabled(), prof != nil && perr == nil)
+				_, _, lanes := r.ReadinessDelivery(ps, cfg.DryRun, cfg.SendDeadline)
+				return optionalRuntimeDispositions(cfg, facts, lanes, fs.Snapshot(), r.FleetRosterCount(), so.Enabled(), prof != nil && perr == nil)
 			},
 			DryRun: cfg.DryRun,
 		}).
@@ -899,7 +893,6 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 		SetDiagnostics(diag).
 		SetBlueprintAdmin(adapter).
 		SetChangeObserver(func(s control.State) {
-			configureReadinessLanes()
 			so.EmitEvent("config_change", configChangeAttrs(s), configChangeBody(s))
 		})
 	applyReadinessBlueprintFlags(handler, cfg, r)
@@ -1252,23 +1245,4 @@ func countEnabledFailures(f map[string]control.FailureSetting) int {
 		}
 	}
 	return n
-}
-
-// readinessLaneConfigs maps the runner's expected delivery lanes to pushstatus lane configs. The
-// ordinary and HA composition roots both configure readiness through it, so they cannot drift.
-// A request-driven lane keeps its first-attempt and current-error checks but is never stale.
-func readinessLaneConfigs(lanes []runner.DeliveryReadinessLane, sendDeadline time.Duration, dryRun bool) []pushstatus.LaneConfig {
-	configs := make([]pushstatus.LaneConfig, 0, len(lanes))
-	for _, lane := range lanes {
-		lc := pushstatus.LaneConfig{
-			Name: lane.Name, FreshAfter: lane.EmissionInterval + sendDeadline,
-			RequestDriven: lane.Freshness == runner.FreshnessRequestDriven,
-		}
-		if dryRun {
-			lc.Disabled = true
-			lc.DisabledReason = "dry_run"
-		}
-		configs = append(configs, lc)
-	}
-	return configs
 }

@@ -74,7 +74,7 @@ type Queue[T any] struct {
 	shard func(T) uint64
 	obs   Observer // may be nil
 
-	chans       []chan *T
+	chans       []chan *entry[T]
 	flushReq    []chan chan error // per-shard synchronous-flush barrier (used by Flush)
 	flushSerial chan struct{}     // context-bounded serialization of reporting barriers
 	pending     int64             // atomic: enqueued-but-not-yet-flushed, for Depth()
@@ -93,6 +93,31 @@ type Queue[T any] struct {
 	lastLog time.Time
 }
 
+type entry[T any] struct {
+	value   T
+	receipt *writeReceipt
+}
+
+type writeReceipt struct {
+	remaining atomic.Int64
+	once      sync.Once
+	done      func(error)
+}
+
+func (r *writeReceipt) finish(n int, err error) {
+	if err != nil {
+		r.once.Do(func() { r.done(err) })
+	}
+	if r.remaining.Add(-int64(n)) == 0 {
+		r.once.Do(func() { r.done(nil) })
+	}
+}
+
+type receiptPart struct {
+	index   int
+	receipt *writeReceipt
+}
+
 // New builds a queue. flush ships a batch via the real sink; shard returns a stable
 // routing key (same identity → same ordered sender). obs may be nil.
 func New[T any](opts Options, flush func(context.Context, []T) error, shard func(T) uint64, obs Observer) *Queue[T] {
@@ -102,10 +127,10 @@ func New[T any](opts Options, flush func(context.Context, []T) error, shard func
 	if perShard < 1 {
 		perShard = 1
 	}
-	q.chans = make([]chan *T, opts.Shards)
+	q.chans = make([]chan *entry[T], opts.Shards)
 	q.flushReq = make([]chan chan error, opts.Shards)
 	for i := range q.chans {
-		q.chans[i] = make(chan *T, perShard)
+		q.chans[i] = make(chan *entry[T], perShard)
 		q.flushReq[i] = make(chan chan error) // unbuffered: a Flush barrier rendezvous
 	}
 	return q
@@ -114,42 +139,67 @@ func New[T any](opts Options, flush func(context.Context, []T) error, shard func
 // Write routes each item to shard(item) % Shards, blocking only when a shard is at
 // capacity (backpressure). Satisfies core.{Metric,Log,Trace,Pyroscope}Writer.
 func (q *Queue[T]) Write(ctx context.Context, batch []T) error {
+	return q.write(ctx, batch, nil)
+}
+
+// WriteObserved reports the terminal local outcome of one nonempty write. A
+// failed sink call or unsent tail fails the whole write; success requires all
+// items, even across shards and flushes. done may run before enqueue returns.
+// The callback must not block on the sender or producer. Empty batches do not
+// invoke it. This is not a protocol acknowledgement or drain receipt.
+func (q *Queue[T]) WriteObserved(ctx context.Context, batch []T, done func(error)) error {
+	if len(batch) == 0 || done == nil {
+		return q.Write(ctx, batch)
+	}
+	r := &writeReceipt{done: done}
+	r.remaining.Store(int64(len(batch)))
+	return q.write(ctx, batch, r)
+}
+
+func (q *Queue[T]) write(ctx context.Context, batch []T, receipt *writeReceipt) error {
 	// Each slot owns an independent value copy. Sharing backing arrays across
 	// shards would let one stalled item retain already-consumed neighbours.
-	for _, value := range batch {
-		if err := ctx.Err(); err != nil {
+	for i, value := range batch {
+		if err := q.enqueue(ctx, value, receipt); err != nil {
+			if receipt != nil {
+				receipt.finish(len(batch)-i, err)
+			}
 			return err
 		}
-		select {
-		case <-q.stop:
-			return context.Canceled
-		default:
-		}
-		item := new(T)
-		*item = value
-		ch := q.chans[int(q.shard(*item)%uint64(q.opts.Shards))]
-		// Increment BEFORE the send so a sender can never decrement (on flush) an item the
-		// producer hasn't counted yet — Depth() would otherwise transiently read negative.
-		// Rolled back below only if the enqueue never happens (ctx cancelled while blocked).
-		atomic.AddInt64(&q.pending, 1)
-		select {
-		case ch <- item: // fast path
-			continue
-		default:
-		}
-		start := time.Now()
-		select {
-		case ch <- item:
-		case <-ctx.Done():
-			atomic.AddInt64(&q.pending, -1) // never enqueued
-			return ctx.Err()
-		}
-		blocked := time.Since(start)
-		if q.obs != nil {
-			q.obs.EnqueueBlocked(q.opts.Sink, blocked)
-		}
-		q.warnFull(blocked)
 	}
+	return nil
+}
+
+func (q *Queue[T]) enqueue(ctx context.Context, value T, receipt *writeReceipt) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-q.stop:
+		return context.Canceled
+	default:
+	}
+	item := &entry[T]{value: value, receipt: receipt}
+	ch := q.chans[int(q.shard(value)%uint64(q.opts.Shards))]
+	// Increment before sending: the sender can flush before enqueue returns.
+	atomic.AddInt64(&q.pending, 1)
+	select {
+	case ch <- item:
+		return nil
+	default:
+	}
+	start := time.Now()
+	select {
+	case ch <- item:
+	case <-ctx.Done():
+		atomic.AddInt64(&q.pending, -1)
+		return ctx.Err()
+	}
+	blocked := time.Since(start)
+	if q.obs != nil {
+		q.obs.EnqueueBlocked(q.opts.Sink, blocked)
+	}
+	q.warnFull(blocked)
 	return nil
 }
 
@@ -198,14 +248,23 @@ func (q *Queue[T]) StartContext(ctx context.Context) {
 func (q *Queue[T]) sender(shard int) {
 	ch := q.chans[shard]
 	pending := make([]T, 0, q.opts.BatchMax)
+	var parts []receiptPart
+	appendItem := func(item *entry[T]) {
+		if item.receipt != nil {
+			parts = append(parts, receiptPart{index: len(pending), receipt: item.receipt})
+		}
+		pending = append(pending, item.value)
+	}
 	// A successful later flush cannot erase a failed background batch. Report
 	// the first closed failure code at the next explicit barrier, then start a
 	// new reporting interval. This is not a durable receipt or a retry buffer.
 	var unreported error
 	flush := func() error {
-		if err := q.flushPending(shard, &pending); err != nil && unreported == nil {
+		if err := q.flushPending(shard, &pending, parts); err != nil && unreported == nil {
 			unreported = err
 		}
+		clear(parts)
+		parts = parts[:0]
 		return unreported
 	}
 	timer := time.NewTimer(q.opts.Deadline)
@@ -228,7 +287,7 @@ func (q *Queue[T]) sender(shard int) {
 		for {
 			select {
 			case item := <-ch:
-				pending = append(pending, *item)
+				appendItem(item)
 			default:
 				return flush()
 			}
@@ -238,7 +297,7 @@ func (q *Queue[T]) sender(shard int) {
 	for {
 		select {
 		case item := <-ch:
-			pending = append(pending, *item)
+			appendItem(item)
 			if len(pending) >= q.opts.BatchMax {
 				_ = flush()
 				resetTimer()
@@ -262,7 +321,7 @@ func (q *Queue[T]) sender(shard int) {
 // live path) and also returned as a sanitized error (so the Flush barrier can surface them to RunOnce). The
 // real sink owns its own HTTP timeout + retry, so flush uses a background context that
 // outlives a cancelled run context (matters during shutdown drain).
-func (q *Queue[T]) flushPending(shard int, pending *[]T) error {
+func (q *Queue[T]) flushPending(shard int, pending *[]T, parts []receiptPart) error {
 	items := *pending
 	if len(items) == 0 {
 		return nil
@@ -278,7 +337,12 @@ func (q *Queue[T]) flushPending(shard int, pending *[]T) error {
 		if end > len(items) {
 			end = len(items)
 		}
-		if err := q.flush(q.sendCtx, items[start:end]); err != nil {
+		err := q.flush(q.sendCtx, items[start:end])
+		for len(parts) > 0 && parts[0].index < end {
+			parts[0].receipt.finish(1, err)
+			parts = parts[1:]
+		}
+		if err != nil {
 			code := operationalerr.CodeOf(err)
 			if firstCode == operationalerr.CodeNone {
 				firstCode = code
