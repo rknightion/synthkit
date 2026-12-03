@@ -71,6 +71,7 @@ func (c Config) BuildWithApplications(apps *directoryfacts.ApplicationInventory)
 			}
 			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter}
 			for i, p := range polls {
+				tick.Emitter.CollectorInterval(collectors[i])
 				if tick.Now.Before(d.first) {
 					continue
 				}

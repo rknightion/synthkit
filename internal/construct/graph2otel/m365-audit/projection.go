@@ -33,8 +33,9 @@ func NewProjection(transport common.Transport) (common.Family, error) {
 	var lastEnd time.Time
 	return common.Family{
 		Collectors: []common.Collector{collector},
-		Signals:    []core.SignalClass{core.OTLPLogs},
+		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
 		Emit: func(ctx context.Context, tick *common.Tick) error {
+			tick.Emitter.CollectorInterval(collector)
 			from, to := clock.EventWindow(tick.Now)
 			if !to.After(lastEnd) {
 				return nil
