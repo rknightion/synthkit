@@ -54,6 +54,12 @@ configuration hashes. Each app in the shared inventory has one snapshot, even if
 account has no external number. Each due inventory poll reports its own completion based on its
 object count, without a window watermark. Diagnostics alone do not make an empty queue inventory
 populated. Snapshots have no source times; order them by collection time.
+On each advancing tick, the registered exporter re-observes the last Admin queue count with the
+current point time. This follows the exporter's effective cadence: 60 seconds by default, or the
+explicit, cost-bearing [`high_dpm.metric_interval`](../docs/blueprints.md#identity-and-shape) override.
+Only the hourly Admin source poll replaces the count; a completed empty inventory replaces the
+method buckets with no points. Exporter observations do not replay Admin logs or completions and
+are independent of the VAAC call report windows.
 The mapped Teams Admin configuration flags are `"true"` or `"false"` strings on the wire and in
 `config_sha256` input. This does not change VAAC's native boolean `first_is_caller` when present.
 List attributes are comma-separated strings on the wire; the lists are hashed as ordered arrays

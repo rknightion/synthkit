@@ -133,8 +133,25 @@ func checkPhonePolls(t *testing.T, world *common.World, voice *voicefacts.Invent
 		}
 		completed := batch.Completed()
 		if !step.due {
-			if len(completed)+len(got.logs)+len(got.metrics) != 0 {
-				t.Fatalf("at %s: emitted an early or backfilled snapshot", step.after)
+			if len(completed)+len(got.logs) != 0 {
+				t.Fatalf("at %s: emitted an early or backfilled poll", step.after)
+			}
+			want := 2 // Unassigned scalar and fixed policy buckets include admitted zeros.
+			if numberCount != 0 {
+				want++
+			}
+			if userCount != 0 {
+				want++
+			}
+			if len(got.metrics) != want {
+				t.Fatalf("at %s: wanted %d populated standing gauges, got %d", step.after, want, len(got.metrics))
+			}
+			for _, m := range got.metrics {
+				for _, p := range m.Numbers {
+					if !p.Time.Equal(now) || !p.Start.IsZero() {
+						t.Fatalf("at %s: invalid standing point clock: %+v", step.after, p)
+					}
+				}
 			}
 			continue
 		}
