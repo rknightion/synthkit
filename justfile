@@ -373,6 +373,57 @@ proto-drift-check:
       exit 1
     fi
 
+# scan 44,000 offline graph2otel identity rows with both privacy guards (needs Python 3.12+)
+[group('check')]
+[script('bash')]
+graph2otel-identity-privacy-check:
+    set +x
+    set -euo pipefail
+    umask 077
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    sample="$tmp/identities.tsv"
+    rows=44000
+    go run ./scripts/graph2otel-identity-sample >"$sample"
+    if [[ $(wc -l <"$sample") -ne "$rows" ]]; then
+        echo 'graph2otel identity privacy: incomplete sample' >&2
+        exit 1
+    fi
+    # The forbidden-words guard skips binary input; never report that as clearance.
+    if ! LC_ALL=C tr -d '\000' <"$sample" | cmp -s "$sample" -; then
+        echo 'graph2otel identity privacy: sample is not text' >&2
+        exit 1
+    fi
+
+    # Use a blank-line pattern by default so the guard does not load an ignored local terms file.
+    pattern=${FORBIDDEN_WORDS_PATTERN:-^$}
+    # The guard treats a grep error like no match. Reject invalid input before calling it.
+    status=0
+    grep -E -e "$pattern" /dev/null >/dev/null 2>&1 || status=$?
+    if [[ "$status" -ne 1 ]]; then
+        echo 'graph2otel identity privacy: forbidden-words pattern could not be validated' >&2
+        exit 1
+    fi
+    # Neither guard's output may reach the terminal, even on failure.
+    # The sweep counts the empty segment after the final newline as a line.
+    failed=0
+    if sweep=$(python3 .github/privacy/sweep --files "$sample" 2>&1) &&
+        [[ "$sweep" == "privacy sweep: clean, $((rows + 1)) line(s) from 1 file(s) against "* ]]; then
+        echo "privacy sweep cleared $rows identity rows"
+    else
+        echo 'graph2otel identity privacy: privacy sweep did not clear the sample' >&2
+        failed=1
+    fi
+    if words=$(FORBIDDEN_WORDS_PATTERN="$pattern" bash scripts/forbidden-words.sh "$sample" 2>/dev/null) &&
+        [[ "$words" == 'forbidden-words: clean (1 public-surface files scanned)' ]]; then
+        echo "forbidden words cleared $rows identity rows"
+    else
+        echo 'graph2otel identity privacy: forbidden words did not clear the sample' >&2
+        failed=1
+    fi
+    exit "$failed"
+
 # pre-commit gate: every CI validation that runs without a Docker daemon or service container
 [group('check')]
 check: _ui-embed fmt-check lint gen-check env-check docs-check test race race-split-check hygiene ui-check compose-check helm-test lab-check signal-fidelity troubleshooting-check
