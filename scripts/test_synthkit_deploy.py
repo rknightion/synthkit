@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-import json
 import hashlib
 import importlib.util
+import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
-
 
 SCRIPT = Path(__file__).with_name("synthkit-deploy.py")
 IMAGE = "ghcr.io/rknightion/synthkit"
@@ -233,9 +232,9 @@ class DeployCLITest(unittest.TestCase):
         with (
             mock.patch.object(deploy.sys, "platform", "linux"),
             mock.patch.object(deploy.ctypes, "CDLL", return_value=object()),
+            self.assertRaisesRegex(deploy.DeployError, "atomic_exchange_unsupported"),
         ):
-            with self.assertRaisesRegex(deploy.DeployError, "atomic_exchange_unsupported"):
-                deploy.atomic_exchange(Path("candidate"), Path("selected"))
+            deploy.atomic_exchange(Path("candidate"), Path("selected"))
 
     def test_set_image_detects_a_noncooperating_writer_before_replace(self) -> None:
         deploy = load_deploy_module()
@@ -593,11 +592,13 @@ class DeployCLITest(unittest.TestCase):
 
     def test_restore_metadata_reports_when_elevated_privileges_are_required(self) -> None:
         deploy = load_deploy_module()
-        with mock.patch.object(
-            deploy.os, "fchown", side_effect=PermissionError(deploy.errno.EPERM, "denied")
+        with (
+            mock.patch.object(
+                deploy.os, "fchown", side_effect=PermissionError(deploy.errno.EPERM, "denied")
+            ),
+            self.assertRaisesRegex(deploy.DeployError, "restore_requires_elevated_privileges"),
         ):
-            with self.assertRaisesRegex(deploy.DeployError, "restore_requires_elevated_privileges"):
-                deploy.restore_metadata(1, 65532, 65532, 0o600)
+            deploy.restore_metadata(1, 65532, 65532, 0o600)
 
     def test_write_record_persists_closed_image_identity_fields_privately(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -863,6 +864,7 @@ class DeployCLITest(unittest.TestCase):
                 )
                 result = subprocess.run(
                     ["bash", "-e", "-c", shell],
+                    check=False,
                     cwd=root,
                     env=environment,
                     capture_output=True,
@@ -897,6 +899,7 @@ class DeployCLITest(unittest.TestCase):
                         )
                         result = subprocess.run(
                             ["bash", "-e", "-c", shell],
+                            check=False,
                             cwd=root,
                             env=environment,
                             capture_output=True,
@@ -968,18 +971,20 @@ class DeployCLITest(unittest.TestCase):
                     "",
                     json.dumps(binary),
                 ]
-                with mock.patch.object(deploy, "run_closed", side_effect=outputs):
-                    with self.assertRaisesRegex(deploy.DeployError, error_code):
-                        deploy.verify_image(
-                            reference,
-                            version,
-                            oci_version,
-                            revision,
-                            "refs/heads/main",
-                            "linux/amd64",
-                            "docker",
-                            "gh",
-                        )
+                with (
+                    mock.patch.object(deploy, "run_closed", side_effect=outputs),
+                    self.assertRaisesRegex(deploy.DeployError, error_code),
+                ):
+                    deploy.verify_image(
+                        reference,
+                        version,
+                        oci_version,
+                        revision,
+                        "refs/heads/main",
+                        "linux/amd64",
+                        "docker",
+                        "gh",
+                    )
 
     def test_check_compose_renders_default_and_profile_with_one_exact_image(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

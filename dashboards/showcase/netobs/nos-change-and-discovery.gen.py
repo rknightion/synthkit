@@ -1,5 +1,5 @@
-import os
 import json
+import os
 
 UID = "nos-change-and-discovery"
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
@@ -1454,5 +1454,6 @@ res = {
     "spec": dash,
 }
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-change-and-discovery.json")
-json.dump(res, open(out, "w"), indent=2)
+with open(out, "w") as f:
+    json.dump(res, f, indent=2)
 print("ok", len(panels))

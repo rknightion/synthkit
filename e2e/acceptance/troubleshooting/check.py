@@ -19,8 +19,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import urlsplit
-
 
 ROOT = Path(__file__).resolve().parents[3]
 DOC_PATH = ROOT / "docs" / "troubleshooting.md"
@@ -318,19 +318,24 @@ def check_independent_sinks(runner: CleanRunner, _temp_root: Path) -> None:
             "-count=1",
         ]
     )
-    status = {
-        "sinks": [
-            {
-                "sink": "promrw",
-                "failures": 1,
-                "last_error_code": "authentication",
-                "last_success_ms": 200,
-            },
-            {"sink": "otlp", "failures": 0, "last_error_code": "", "last_success_ms": 300},
-            {"sink": "loki", "failures": 0, "last_error_code": "", "last_success_ms": 300},
-        ]
-    }
-    by_sink = {item["sink"]: item for item in status["sinks"]}
+
+    class SinkStatus(TypedDict):
+        sink: str
+        failures: int
+        last_error_code: str
+        last_success_ms: int
+
+    sinks: list[SinkStatus] = [
+        {
+            "sink": "promrw",
+            "failures": 1,
+            "last_error_code": "authentication",
+            "last_success_ms": 200,
+        },
+        {"sink": "otlp", "failures": 0, "last_error_code": "", "last_success_ms": 300},
+        {"sink": "loki", "failures": 0, "last_error_code": "", "last_success_ms": 300},
+    ]
+    by_sink = {item["sink"]: item for item in sinks}
     if (
         by_sink["promrw"]["last_error_code"] != "authentication"
         or by_sink["otlp"]["last_success_ms"] <= 0
@@ -486,7 +491,8 @@ CHECKS = {
 
 
 def main() -> int:
-    if sys.version_info < (3, 11):
+    # The standalone acceptance command still supports hosts outside the contributor environment.
+    if sys.version_info < (3, 11):  # noqa: UP036 - retain the standalone CLI's version diagnostic
         print("troubleshooting-check: ERROR: Python 3.11 or newer is required", file=sys.stderr)
         return 2
     if shutil.which("go") is None:

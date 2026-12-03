@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build nos-site-investigation.json: WAN site investigation (one site of the global WAN vs the rest)."""
 
-import os
 import json
+import os
 
 UID = "nos-site-investigation"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), UID + ".json")

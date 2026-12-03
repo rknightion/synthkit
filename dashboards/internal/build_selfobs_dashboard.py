@@ -57,6 +57,7 @@ instances tab and the per-instance Overview stat read empty — every other pane
 """
 
 import json
+from typing import Any, TypedDict
 
 FOLDER_UID = "synthkit-selfmon"
 DASH_NAME = "synthkit-selfobs"
@@ -620,7 +621,7 @@ panel(
     [
         q(
             "A",
-            f'sum by (sink, outcome) (rate(synthkit_push_total{{job="synthkit", instance=~"$instance", outcome!="ok", outcome!="dry_run"}}[$__rate_interval]))',
+            'sum by (sink, outcome) (rate(synthkit_push_total{job="synthkit", instance=~"$instance", outcome!="ok", outcome!="dry_run"}[$__rate_interval]))',
             legend="{{sink}} · {{outcome}}",
         )
     ],
@@ -822,7 +823,7 @@ panel(
     [
         q(
             "A",
-            f'sum by (sink) (rate(synthkit_queue_flush_total{{job="synthkit", instance=~"$instance", outcome="error"}}[$__rate_interval]))',
+            'sum by (sink) (rate(synthkit_queue_flush_total{job="synthkit", instance=~"$instance", outcome="error"}[$__rate_interval]))',
             legend="{{sink}}",
         )
     ],
@@ -1174,7 +1175,7 @@ panel(
         ),
         q(
             "B",
-            f'sum by (construct_instance, construct_kind, blueprint) (increase(synthkit_tick_total{{job="synthkit", instance=~"$instance", outcome="error"}}[$__range]))',
+            'sum by (construct_instance, construct_kind, blueprint) (increase(synthkit_tick_total{job="synthkit", instance=~"$instance", outcome="error"}[$__range]))',
             instant=True,
             fmt="table",
         ),
@@ -1284,7 +1285,7 @@ panel(
     [
         q(
             "A",
-            f'sort_desc(sum by (construct_instance) (increase(synthkit_tick_total{{job="synthkit", instance=~"$instance", outcome="error"}}[$__range])) > 0)',
+            'sort_desc(sum by (construct_instance) (increase(synthkit_tick_total{job="synthkit", instance=~"$instance", outcome="error"}[$__range])) > 0)',
             legend="{{construct_instance}}",
             instant=True,
         )
@@ -1328,7 +1329,7 @@ panel(
     [
         q(
             "A",
-            f'sum by (construct_instance) (rate(synthkit_tick_total{{job="synthkit", instance=~"$instance", outcome="error"}}[$__rate_interval])) > 0',
+            'sum by (construct_instance) (rate(synthkit_tick_total{job="synthkit", instance=~"$instance", outcome="error"}[$__rate_interval])) > 0',
             legend="{{construct_instance}}",
         )
     ],
@@ -1855,7 +1856,7 @@ panel(
     [
         q(
             "A",
-            f'sum by (span_name) (rate(traces_spanmetrics_calls_total{{service="synthkit", status_code="STATUS_CODE_ERROR"}}[$__rate_interval]))',
+            'sum by (span_name) (rate(traces_spanmetrics_calls_total{service="synthkit", status_code="STATUS_CODE_ERROR"}[$__rate_interval]))',
             legend="{{span_name}}",
         )
     ],
@@ -2171,7 +2172,7 @@ panel(
     [
         q(
             "A",
-            f'target_info{{service_name="synthkit", instance=~"$instance"}}',
+            'target_info{service_name="synthkit", instance=~"$instance"}',
             instant=True,
             fmt="table",
         )
@@ -2376,10 +2377,39 @@ VARIABLES = [
     ),
 ]
 
+
 # =====================================================================================
 # ASSEMBLE
 # =====================================================================================
-dashboard = {
+class DashboardMetadata(TypedDict):
+    name: str
+    annotations: dict[str, str]
+
+
+class DashboardSpec(TypedDict):
+    title: str
+    description: str
+    tags: list[str]
+    editable: bool
+    liveNow: bool
+    preload: bool
+    cursorSync: str
+    timeSettings: dict[str, str | bool | int]
+    # Grafana's nested layout, panel and variable specs vary by kind/plugin.
+    variables: list[dict[str, Any]]
+    elements: dict[str, dict[str, Any]]
+    links: list[dict[str, Any]]
+    layout: dict[str, Any]
+
+
+class Dashboard(TypedDict):
+    apiVersion: str
+    kind: str
+    metadata: DashboardMetadata
+    spec: DashboardSpec
+
+
+dashboard: Dashboard = {
     "apiVersion": "dashboard.grafana.app/v2alpha1",
     "kind": "Dashboard",
     "metadata": {"name": DASH_NAME, "annotations": {"grafana.app/folder": FOLDER_UID}},

@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """Generate nos-wan-maps.json (Global WAN and Federation Maps)."""
 
-import os
 import copy
 import json
+import os
+from typing import Any, TypedDict
+
+
+class FieldConfig(TypedDict):
+    # Grafana defaults and overrides vary by panel type.
+    defaults: dict[str, Any]
+    overrides: list[dict[str, Any]]
+
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-wan-maps.json")
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
@@ -1115,7 +1123,7 @@ def build():
         # present the probe agent name without its deployment prefix
         return f'label_replace({expr}, "probe", "$1", "probe", "[^-]+-(private.*)")'
 
-    succ_fc = {
+    succ_fc: FieldConfig = {
         "defaults": {
             "unit": "percentunit",
             "min": 0,
@@ -1319,16 +1327,6 @@ def build():
             ],
         )
     )
-    lat_fc = {
-        "defaults": {
-            "unit": "s",
-            "min": 0,
-            "decimals": 3,
-            "color": {"mode": "thresholds"},
-            "thresholds": thr((None, "green"), (0.5, "yellow"), (1, "red")),
-        },
-        "overrides": [],
-    }
     panels.append(
         panel(
             "timeseries",

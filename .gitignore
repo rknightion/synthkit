@@ -60,6 +60,11 @@ scripts/forbidden-words.local
 *.test
 *.out
 
+# Checkout-local Python contributor tools and caches.
+/.venv/
+/.ruff_cache/
+__pycache__/
+
 # UI (if a node-based control UI is ported)
 node_modules/
 

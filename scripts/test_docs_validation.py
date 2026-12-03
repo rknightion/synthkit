@@ -10,8 +10,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("validate-docs.py")
 SPEC = importlib.util.spec_from_file_location("validate_docs", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
@@ -159,6 +159,7 @@ class DocsValidationTest(unittest.TestCase):
         source.write_text("[page](docs/page.md#missing)\n", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(root)],
+            check=False,
             capture_output=True,
             text=True,
             timeout=10,
@@ -168,6 +169,7 @@ class DocsValidationTest(unittest.TestCase):
         source.write_text("[page](docs/page.md#page)\n", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(root)],
+            check=False,
             capture_output=True,
             text=True,
             timeout=10,

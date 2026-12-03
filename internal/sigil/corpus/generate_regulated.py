@@ -49,42 +49,58 @@ def records():
     examples = [
         (
             "protocol",
-            "Draft the objectives and endpoint section for Brindlemoor Therapeutics study XQZ-301 of brindanib. "
-            "Note SYN-P01: an exploratory, randomized comparison with placebo; the primary endpoint is change "
-            "from baseline in a fictional symptom score at week 8. No analysis population or missing-data method is supplied.",
-            "Protocol draft — XQZ-301: The objective is to explore the effect of brindanib on change from baseline "
-            "in the fictional symptom score at week 8 compared with placebo [SYN-P01]. The analysis population, "
-            "estimand, missing-data handling and multiplicity strategy remain unresolved. Do not finalize the "
-            "endpoint wording until statistical and medical reviewers approve these definitions.",
+            (
+                "Draft the objectives and endpoint section for Brindlemoor Therapeutics study XQZ-301 of brindanib. "
+                "Note SYN-P01: an exploratory, randomized comparison with placebo; the primary endpoint is change "
+                "from baseline in a fictional symptom score at week 8. No analysis population or missing-data method is supplied."
+            ),
+            (
+                "Protocol draft — XQZ-301: The objective is to explore the effect of brindanib on change from baseline "
+                "in the fictional symptom score at week 8 compared with placebo [SYN-P01]. The analysis population, "
+                "estimand, missing-data handling and multiplicity strategy remain unresolved. Do not finalize the "
+                "endpoint wording until statistical and medical reviewers approve these definitions."
+            ),
         ),
         (
             "clinical_summary",
-            "Prepare a clinical summary for XQZ-204. Note SYN-C01: 24 fictional participants "
-            "received study intervention; 3 discontinued, including 1 for an adverse event and 2 by withdrawal. "
-            "No comparator results, confidence intervals or endpoint tables are available.",
-            "Clinical summary draft — XQZ-204: Of 24 fictional participants who received study intervention, "
-            "3 discontinued: 1 due to an adverse event and 2 following withdrawal [SYN-C01]. These disposition "
-            "counts do not establish efficacy or comparative tolerability. Comparator outcomes, endpoint tables "
-            "and uncertainty estimates are missing; no benefit-risk conclusion can be supported.",
+            (
+                "Prepare a clinical summary for XQZ-204. Note SYN-C01: 24 fictional participants "
+                "received study intervention; 3 discontinued, including 1 for an adverse event and 2 by withdrawal. "
+                "No comparator results, confidence intervals or endpoint tables are available."
+            ),
+            (
+                "Clinical summary draft — XQZ-204: Of 24 fictional participants who received study intervention, "
+                "3 discontinued: 1 due to an adverse event and 2 following withdrawal [SYN-C01]. These disposition "
+                "counts do not establish efficacy or comparative tolerability. Comparator outcomes, endpoint tables "
+                "and uncertainty estimates are missing; no benefit-risk conclusion can be supported."
+            ),
         ),
         (
             "safety_narrative",
-            "Draft a redacted safety narrative. Note SYN-S01: subject SUBJ-SYN-0042 in XQZ-301 "
-            "reported nausea on study day 5. Investigator INV-SYN-0017 recorded temporary interruption, symptom "
-            "resolution on day 7 and causality as undetermined. Seriousness and rechallenge are not documented.",
-            "Safety narrative draft — XQZ-301: Subject [REDACTED] reported nausea on study day 5. Investigator "
-            "[REDACTED] documented temporary interruption and resolution on day 7; causality was undetermined "
-            "[SYN-S01]. Seriousness criteria and rechallenge outcome require clarification. Resolution alone "
-            "does not establish causality or a treatment recommendation.",
+            (
+                "Draft a redacted safety narrative. Note SYN-S01: subject SUBJ-SYN-0042 in XQZ-301 "
+                "reported nausea on study day 5. Investigator INV-SYN-0017 recorded temporary interruption, symptom "
+                "resolution on day 7 and causality as undetermined. Seriousness and rechallenge are not documented."
+            ),
+            (
+                "Safety narrative draft — XQZ-301: Subject [REDACTED] reported nausea on study day 5. Investigator "
+                "[REDACTED] documented temporary interruption and resolution on day 7; causality was undetermined "
+                "[SYN-S01]. Seriousness criteria and rechallenge outcome require clarification. Resolution alone "
+                "does not establish causality or a treatment recommendation."
+            ),
         ),
         (
             "redaction",
-            "Create an external review excerpt from SYN-R01: subject SUBJ-SYN-0088, investigator "
-            "INV-SYN-0023, XQZ-204; a scheduled assessment was not performed because the participant withdrew consent. "
-            "Retain the reason for missingness but remove identifying codes.",
-            "External review draft — XQZ-204: Subject [REDACTED], investigator [REDACTED]. The scheduled assessment "
-            "was not performed following withdrawal of consent [SYN-R01]. No value was imputed in this narrative. "
-            "The analysis treatment of missing data requires a separate approved statistical specification.",
+            (
+                "Create an external review excerpt from SYN-R01: subject SUBJ-SYN-0088, investigator "
+                "INV-SYN-0023, XQZ-204; a scheduled assessment was not performed because the participant withdrew consent. "
+                "Retain the reason for missingness but remove identifying codes."
+            ),
+            (
+                "External review draft — XQZ-204: Subject [REDACTED], investigator [REDACTED]. The scheduled assessment "
+                "was not performed following withdrawal of consent [SYN-R01]. No value was imputed in this narrative. "
+                "The analysis treatment of missing data requires a separate approved statistical specification."
+            ),
         ),
     ]
     for facet, user, assistant in examples:

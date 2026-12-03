@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate nos-topology-explorer.json (lane topo)."""
 
-import os
 import json
+import os
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-topology-explorer.json")
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}

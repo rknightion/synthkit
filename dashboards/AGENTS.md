@@ -22,7 +22,8 @@ the full set.
 
 ## What is source and what is output
 
-Every dashboard JSON here is generated. Edit the generator, never the JSON.
+Every dashboard JSON here is generated. Edit the generator, never the JSON. `just dashboard-gen-check`
+checks tracked Python dashboard output byte for byte without pushing or touching the checkout.
 
 - Under `examples/*/`, the tracked Go packages are the source; the per-blueprint JSON they render is
   untracked output of `cmd/synthkit-dash` (`just dashgen -blueprint ... -out ...`), which derives the

@@ -19,9 +19,10 @@ dump_blueprints := env('DUMP_BLUEPRINTS', '*')
 default:
     @just --list
 
-# install Go modules and the control-UI dependencies
+# install Go modules, control-UI dependencies and Python contributor tools
 setup: _ui-install
     go mod download
+    uv sync --locked
 
 [private]
 [working-directory('internal/control/ui')]
@@ -46,37 +47,46 @@ _ui-embed: _ui-install _ui-build
 _selfobs-build:
     python3 build_selfobs_dashboard.py
 
-# format Go sources and this justfile in place
+# format Go and Python sources and this justfile in place
 [group('check')]
 fmt:
     # gitignored scratch (codex/) is not ours to format; list only tracked and
     # untracked-but-not-ignored Go files so a campaign's scratch never enters the gate
     git ls-files --cached --others --exclude-standard -z -- '*.go' | xargs -0 gofmt -s -w
     just --fmt
+    uv run --locked ruff format
 
-# verify Go and justfile formatting; never mutates
+# verify Go, Python and justfile formatting without rewriting files
 [group('check')]
 [no-exit-message]
 fmt-check:
     @out=$(git ls-files --cached --others --exclude-standard -z -- '*.go' | xargs -0 gofmt -l -s); if [ -n "$out" ]; then echo "gofmt -s would rewrite:"; echo "$out"; exit 1; fi
     just --fmt --check
+    uv run --locked ruff format --check
 
-# static analysis over the whole module (go vet; golangci-lint awaits cleanup of existing findings)
+# static analysis (Go vet and Ruff, without fixes)
 [group('check')]
 [no-exit-message]
 lint:
     go vet ./...
+    uv run --locked ruff check
+
+# check types in the Python helpers
+[group('check')]
+[no-exit-message]
+typecheck:
+    uv run --locked ty check
 
 # full Go test suite plus the shell and Python helper suites
 [group('check')]
 [no-exit-message]
-test filter="": test-helpers test-deploy test-docs test-skill-metadata
+test filter="": test-helpers test-deploy test-docs test-covermerge test-skill-metadata
     go test ./... {{ if filter != "" { "-run " + quote(filter) } else { "" } }}
 
 # Go test suite with an atomic coverage profile -> coverage.out (superset of `test`)
 [group('check')]
 [no-exit-message]
-cover: test-helpers test-deploy test-docs test-skill-metadata
+cover: test-helpers test-deploy test-docs test-covermerge test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage.out ./...
 
 # build selected packages while independent catalog lanes are being edited
@@ -112,7 +122,7 @@ race-cover shard="1" shards="1":
 # coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), the tests behind //go:build !race (which -race cannot compile) run without -race, the scripts/race-nocover.txt packages without -race (race-cover runs them under -race uncovered), plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
 [group('check')]
 [no-exit-message]
-cover-integration: test-helpers test-deploy test-docs test-skill-metadata
+cover-integration: test-helpers test-deploy test-docs test-covermerge test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage-integration.out ./internal/integration
     python3 scripts/race_split.py norace --coverprofile coverage-norace.out
     python3 scripts/race_split.py plaincover --coverprofile coverage-plain.out
@@ -126,28 +136,55 @@ cover-merge:
 # prove the race split runs every test exactly once, and that CI reaches it through `just race`
 [group('check')]
 [no-exit-message]
-race-split-check:
+race-split-check: test-covermerge
     python3 scripts/race_split.py check
-    python3 -m unittest scripts/test_covermerge.py
+
+# coverage-profile merge fixtures
+[group('check')]
+[no-exit-message]
+test-covermerge:
+    uv run --locked python -m unittest scripts/test_covermerge.py
 
 # deployment and operational dashboard helper tests
 [group('check')]
 [no-exit-message]
-test-helpers:
+test-helpers: dashboard-gen-check
     bash plugins/synthkit/skills/initial-setup/scripts/test_helpers.sh all
-    python3 -m unittest discover -s dashboards/internal -p 'test_export_selfobs_dashboard.py'
+    uv run --locked python -m unittest discover -s dashboards/internal -p 'test_export_selfobs_dashboard.py'
+
+# Render tracked Python dashboards in scratch; never rewrite the checkout or push.
+[group('check')]
+[no-exit-message]
+dashboard-gen-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/synthkit-dashboards.XXXXXX")
+    trap 'rm -rf -- "$scratch"' EXIT
+    compare() {
+      local generator=$1 output=$2
+      cp "$generator" "$scratch/"
+      env -u CARD_DEBUG -u DBGJSON uv run --locked python "$scratch/${generator##*/}"
+      if ! cmp -s "$output" "$scratch/${output##*/}"; then
+        echo "Dashboard output differs: $output. Edit $generator, then regenerate the JSON; do not edit the output by hand." >&2
+        return 1
+      fi
+    }
+    compare dashboards/internal/build_selfobs_dashboard.py dashboards/internal/synthkit-selfobs.json
+    for generator in dashboards/showcase/netobs/*.gen.py; do
+      compare "$generator" "${generator%.gen.py}.json"
+    done
 
 # deployment-helper safety and identity tests
 [group('check')]
 [no-exit-message]
 test-deploy:
-    python3 -m unittest scripts/test_synthkit_deploy.py
+    uv run --locked python -m unittest scripts/test_synthkit_deploy.py
 
 # docs-validator fixture tests
 [group('check')]
 [no-exit-message]
 test-docs:
-    python3 -m unittest scripts/test_docs_validation.py
+    uv run --locked python -m unittest scripts/test_docs_validation.py
 
 # operational-skill routing metadata checks
 [group('check')]
@@ -426,7 +463,7 @@ graph2otel-identity-privacy-check:
 
 # pre-commit gate: every CI validation that runs without a Docker daemon or service container
 [group('check')]
-check: _ui-embed fmt-check lint gen-check env-check docs-check test race race-split-check hygiene ui-check compose-check helm-test lab-check signal-fidelity troubleshooting-check
+check: _ui-embed fmt-check lint typecheck gen-check env-check docs-check test race race-split-check hygiene ui-check compose-check helm-test lab-check signal-fidelity troubleshooting-check
 
 # local Docker validation superset; hosted CI also owns schema validation via shared workflows
 [group('check')]

@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import argparse
 import html
-import unicodedata
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 

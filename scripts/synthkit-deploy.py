@@ -12,7 +12,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import shutil
@@ -20,8 +19,8 @@ import stat
 import subprocess
 import sys
 import tempfile
-from typing import NoReturn
-
+from pathlib import Path
+from typing import NoReturn, TypedDict
 
 IMAGE_REPOSITORY = "ghcr.io/rknightion/synthkit"
 IMAGE_REF_RE = re.compile(
@@ -656,9 +655,18 @@ def safe_relative_path(value: object) -> Path:
     return path
 
 
+class SnapshotEntry(TypedDict):
+    path: str
+    type: str
+    sha256: str | None
+    mode_value: int
+    uid_value: int
+    gid_value: int
+
+
 def validate_snapshot_entries(
     snapshot_dir: Path, manifest: dict[str, object]
-) -> list[dict[str, object]]:
+) -> list[SnapshotEntry]:
     data_dir = snapshot_dir / "data"
     reject_symlink_components(data_dir)
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -669,7 +677,7 @@ def validate_snapshot_entries(
         raise DeployError("snapshot_data_permissions")
     entries = manifest["entries"]
     assert isinstance(entries, list)
-    normalized: list[dict[str, object]] = []
+    normalized: list[SnapshotEntry] = []
     expected_paths: set[str] = set()
     try:
         for raw in entries:
@@ -681,6 +689,7 @@ def validate_snapshot_entries(
                 raise DeployError("manifest_duplicate_path")
             expected_paths.add(path_text)
             kind = raw.get("type")
+            digest = None
             parts = relative.parts
             parent_fd = open_directory_beneath(data_fd, parts[:-1])
             try:
@@ -709,9 +718,8 @@ def validate_snapshot_entries(
                         ):
                             raise DeployError("snapshot_file_invalid")
                         content = read_all(stored_fd)
-                        if sha256_bytes(content) != raw.get("sha256") or len(content) != raw.get(
-                            "size"
-                        ):
+                        digest = sha256_bytes(content)
+                        if digest != raw.get("sha256") or len(content) != raw.get("size"):
                             raise DeployError("snapshot_file_hash_mismatch")
                 finally:
                     os.close(stored_fd)
@@ -726,7 +734,14 @@ def validate_snapshot_entries(
             if mode < 0 or mode > 0o7777 or uid < 0 or gid < 0:
                 raise DeployError("manifest_metadata_invalid")
             normalized.append(
-                {**raw, "path": path_text, "mode_value": mode, "uid_value": uid, "gid_value": gid}
+                {
+                    "path": path_text,
+                    "type": kind,
+                    "sha256": digest,
+                    "mode_value": mode,
+                    "uid_value": uid,
+                    "gid_value": gid,
+                }
             )
 
         actual_paths: set[str] = set()
@@ -780,18 +795,18 @@ def restore_metadata(descriptor: int, uid: int, gid: int, mode: int) -> None:
 
 
 def restore_snapshot_tree(
-    snapshot_dir: Path, staging_fd: int, entries: list[dict[str, object]]
+    snapshot_dir: Path, staging_fd: int, entries: list[SnapshotEntry]
 ) -> None:
     data_dir = snapshot_dir / "data"
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     data_fd = os.open(data_dir, directory_flags)
     directories = sorted(
         (entry for entry in entries if entry["type"] == "directory"),
-        key=lambda entry: len(Path(str(entry["path"])).parts),
+        key=lambda entry: len(Path(entry["path"]).parts),
     )
     try:
         for entry in directories:
-            parts = Path(str(entry["path"])).parts
+            parts = Path(entry["path"]).parts
             parent_fd = open_directory_beneath(staging_fd, parts[:-1])
             try:
                 os.mkdir(parts[-1], mode=0o700, dir_fd=parent_fd)
@@ -799,7 +814,7 @@ def restore_snapshot_tree(
             finally:
                 os.close(parent_fd)
         for entry in (entry for entry in entries if entry["type"] == "file"):
-            parts = Path(str(entry["path"])).parts
+            parts = Path(entry["path"]).parts
             source_parent_fd = open_directory_beneath(data_fd, parts[:-1])
             target_parent_fd = open_directory_beneath(staging_fd, parts[:-1])
             try:
@@ -824,9 +839,9 @@ def restore_snapshot_tree(
                         write_all(target_fd, chunk)
                     restore_metadata(
                         target_fd,
-                        int(entry["uid_value"]),
-                        int(entry["gid_value"]),
-                        int(entry["mode_value"]),
+                        entry["uid_value"],
+                        entry["gid_value"],
+                        entry["mode_value"],
                     )
                     os.fsync(target_fd)
                 finally:
@@ -839,16 +854,16 @@ def restore_snapshot_tree(
                 os.close(source_parent_fd)
                 os.close(target_parent_fd)
         for entry in reversed(directories):
-            parts = Path(str(entry["path"])).parts
+            parts = Path(entry["path"]).parts
             parent_fd = open_directory_beneath(staging_fd, parts[:-1])
             try:
                 target_directory_fd = os.open(parts[-1], directory_flags, dir_fd=parent_fd)
                 try:
                     restore_metadata(
                         target_directory_fd,
-                        int(entry["uid_value"]),
-                        int(entry["gid_value"]),
-                        int(entry["mode_value"]),
+                        entry["uid_value"],
+                        entry["gid_value"],
+                        entry["mode_value"],
                     )
                     os.fsync(target_directory_fd)
                 finally:
@@ -1203,7 +1218,8 @@ def compose_version(value: str) -> tuple[int, int, int]:
     match = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+].*)?", value.strip())
     if not match:
         raise DeployError("compose_version_invalid")
-    return tuple(int(group) for group in match.groups())
+    major, minor, patch = match.groups()
+    return int(major), int(minor), int(patch)
 
 
 def check_compose(
