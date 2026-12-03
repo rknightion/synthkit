@@ -38,3 +38,6 @@ This is not a replay of the same source row, and does not
 represent a certificate file. All filenames, digest inputs, paths and status values are fictional;
 command-line columns contain only the corresponding fictional image name, without arguments.
 The family does not run processes, write files or registry keys, or perform any security operation.
+
+Only the roster's Windows endpoints are projected. The shared roster declares no operating system;
+the Intune families' census rule makes one cohort in five macOS, and those devices are omitted.

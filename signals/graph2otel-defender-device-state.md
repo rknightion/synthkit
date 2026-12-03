@@ -20,3 +20,9 @@ The prepared `BuildWithRoster` path is not wired to the catalogue. It takes an e
 Use `tenant_id` and the roster's Defender `device_id` to join these tables. Device names and groups are descriptive, not join keys. Only DeviceInfo carries the separate, optional `aad_device_id`. An absent registration is omitted, not replaced by an Intune key, hardware UUID, or Entra directory object ID. The reference establishes neither enrolment nor join state. No observation starts a connection, runs code, logs on, queries an endpoint, or changes the OS or device.
 
 The source time precedes collection by a modelled delay; only the newest poll window is observed. The connection's local IP matches the adapter snapshot. When the declared site runs out of addresses, the snapshot omits its address list and the connection observation is absent. Following the pinned mappers, stream report IDs and numeric process fields are doubles, known boolean flags are strings, and JSON-valued columns stay strings. The two snapshots omit action, process and report fields.
+
+The endpoint models Windows only. The shared roster declares no operating system, so the projection
+follows the Intune families' census rule: one cohort in five is macOS and is not modelled here, and
+every remaining device is the same Windows 11 endpoint that Intune, device activity and the
+vulnerability inventory describe. Mac sensor columns, POSIX `additional_fields`,
+`client_version` and `registry_device_tag` are not emitted.

@@ -37,6 +37,7 @@ func devicesFor(world *common.World, roster map[string]devicefacts.Device) ([]de
 	domainSID := sha256.Sum256([]byte(world.TenantID))
 	sidBase := fmt.Sprintf("S-1-5-21-%d-%d-%d-", binary.BigEndian.Uint32(domainSID[:4]), binary.BigEndian.Uint32(domainSID[4:8]), binary.BigEndian.Uint32(domainSID[8:12]))
 	devices := make([]device, 0, len(roster))
+	matched := 0
 	if len(roster) == 0 {
 		return devices, nil
 	}
@@ -52,6 +53,10 @@ func devicesFor(world *common.World, roster map[string]devicefacts.Device) ([]de
 		}
 		if row.SiteID != user.SiteID {
 			return nil, fmt.Errorf("defender device-state roster site does not match the tenant census")
+		}
+		matched++
+		if !windowsEndpoint(world.Seed, i) {
+			continue
 		}
 		site := world.Sites[siteIndex]
 		account, _, _ := strings.Cut(user.UPN, "@")
@@ -71,7 +76,7 @@ func devicesFor(world *common.World, roster map[string]devicefacts.Device) ([]de
 		}
 		devices = append(devices, d)
 	}
-	if len(devices) != len(roster) {
+	if matched != len(roster) {
 		return nil, fmt.Errorf("defender device-state roster contains a user outside the tenant census")
 	}
 	return devices, nil
@@ -113,4 +118,11 @@ func siteAddress(prefixes []netip.Prefix, index uint64) (netip.Addr, int) {
 		return netip.AddrFrom16(b), p.Bits()
 	}
 	return netip.Addr{}, 0
+}
+
+// windowsEndpoint is the platform rule of the Intune families: devicefacts
+// declares no operating system, so one census-ordinal cohort in five is macOS.
+// This Defender projection models the Windows endpoints only.
+func windowsEndpoint(seed uint64, ordinal int) bool {
+	return (37*ordinal+int(seed%100))%100%5 != 4
 }

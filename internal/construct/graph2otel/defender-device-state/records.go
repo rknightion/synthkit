@@ -22,7 +22,7 @@ func (d device) identity() map[string]any {
 }
 
 func (d device) info(at time.Time) otlp.LogRecord {
-	const platform, version, health = "macOS", "26.3", "Active"
+	const platform, version, health = "Windows11", "10.0.26100", "Active"
 	a := d.identity()
 	if d.aadID != "" {
 		a["aad_device_id"] = string(d.aadID)
@@ -30,16 +30,14 @@ func (d device) info(at time.Time) otlp.LogRecord {
 	a["hardware_uuid"] = d.hardwareID
 	a["public_ip"] = d.publicIP
 	a["logged_on_users"] = fmt.Sprintf(`[{"UserName":%q}]`, d.account)
-	a["client_version"] = "20.126003.10.0"
 	a["connectivity_type"] = "Streamlined"
 	a["device_category"] = "Endpoint"
 	a["device_subtype"] = "Workstation"
 	a["device_type"] = "Workstation"
-	a["os_architecture"] = "64-bit"
+	a["os_architecture"] = "x64"
 	a["os_distribution"] = platform
 	a["os_platform"] = platform
 	a["os_version"] = version
-	a["registry_device_tag"] = "mac"
 	a["vendor"] = "Example Hardware"
 	a["model"] = "Example Workstation"
 	a["sensor_health_state"] = health
@@ -52,7 +50,7 @@ func (d device) info(at time.Time) otlp.LogRecord {
 }
 
 func (d device) networkInfo(at time.Time) otlp.LogRecord {
-	const adapter = "en0"
+	const adapter = "Ethernet"
 	a := d.identity()
 	a["mac_address"] = d.mac
 	a["network_adapter_name"] = adapter
@@ -78,7 +76,6 @@ func (d device) network(at time.Time, report float64) otlp.LogRecord {
 	a["remote_ip_type"] = "Public"
 	a["remote_port"] = float64(443)
 	a["protocol"] = "Tcp"
-	a["additional_fields"] = fmt.Sprintf(`{"InitiatingProcessPosixEffectiveUser":{"Name":%q}}`, d.account)
 	// The pinned mapper prints RemoteUrl after the colon, not RemotePort.
 	return record(deviceNetwork, fmt.Sprintf("%s %s -> %s: on %s", action, d.localIP, d.remoteIP, d.name), at, a)
 }
@@ -89,7 +86,6 @@ func (d device) logon(at time.Time, report float64) otlp.LogRecord {
 	a["initiating_process_token_elevation"] = "None"
 	a["account_name"], a["account_domain"], a["account_sid"] = d.account, d.domain, d.sid
 	a["logon_type"] = kind
-	a["additional_fields"] = `{"Terminal":"/dev/console"}`
 	return record(deviceLogon, fmt.Sprintf("%s %s on %s as %s", action, kind, d.name, d.account), at, a)
 }
 
@@ -122,9 +118,9 @@ func newImage(name string, size, pid float64) image {
 }
 
 var (
-	updater           = newImage("update-observer", 98304, 410)
-	logonObserver     = newImage("session-observer", 65536, 250)
-	inventoryObserver = newImage("inventory-observer", 131072, 550)
+	updater           = newImage("update-observer.exe", 98304, 410)
+	logonObserver     = newImage("session-observer.exe", 65536, 250)
+	inventoryObserver = newImage("inventory-observer.exe", 131072, 550)
 )
 
 func (d device) stream(action string, report float64, at time.Time, process image, account, domain, sid string) map[string]any {
@@ -136,11 +132,11 @@ func (d device) stream(action string, report float64, at time.Time, process imag
 	a["initiating_process_creation_time"] = started.Format(time.RFC3339Nano)
 	a["initiating_process_file_name"] = process.name
 	a["initiating_process_file_size"] = process.size
-	a["initiating_process_folder_path"] = "/Applications/Example"
+	a["initiating_process_folder_path"] = `C:\Program Files\Example`
 	a["initiating_process_id"] = process.pid
 	a["initiating_process_md5"], a["initiating_process_sha1"], a["initiating_process_sha256"] = process.md5, process.sha1, process.sha256
 	a["initiating_process_parent_creation_time"] = started.Add(-time.Minute).Format(time.RFC3339Nano)
-	a["initiating_process_parent_file_name"] = "launchd"
+	a["initiating_process_parent_file_name"] = "services.exe"
 	a["initiating_process_parent_id"] = float64(1)
 	a["initiating_process_unique_id"] = fixture.HexID(d.id, 32, "process", process.name, started.Format(time.RFC3339Nano))
 	a["is_initiating_process_remote_session"] = "false"

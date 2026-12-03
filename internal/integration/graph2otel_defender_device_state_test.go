@@ -29,7 +29,7 @@ func TestGraph2otelDefenderDeviceStateOptionalNative(t *testing.T) {
 	}
 	newFacts := func(id string) tenantFacts {
 		t.Helper()
-		users := 3 // Select only two of the three seats.
+		users := 5 // Select only two of the five seats.
 		topology, err := common.ResolveTopology("fictional-shared-device", common.TenantConfig{
 			ID: id, UserCount: &users, Sites: []common.SiteConfig{
 				{Name: "Office-A", Country: "GB", TimeZone: "UTC", Subnets: []string{"10.42.0.0/24"}},
@@ -39,9 +39,16 @@ func TestGraph2otelDefenderDeviceStateOptionalNative(t *testing.T) {
 			t.Fatal(err)
 		}
 		world := topology.NewWorld()
-		rows, err := devicefacts.NewRoster(world, 2)
+		census, err := devicefacts.NewRoster(world, users)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var rows []devicefacts.Device
+		for i, row := range census {
+			// Select outside the Intune families' macOS cohort.
+			if (37*i+int(world.Seed%100))%100%5 != 4 && len(rows) < 2 {
+				rows = append(rows, row)
+			}
 		}
 		rows[1].EntraID = "" // The second source row has no registration reference.
 		return tenantFacts{topology, world.TenantID, rows}

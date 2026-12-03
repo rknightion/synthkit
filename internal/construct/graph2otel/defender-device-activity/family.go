@@ -48,8 +48,12 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 	var tenant string
 	var seed uint64
 	signals := []core.SignalClass{core.OTLPMetrics}
-	if len(devices) > 0 {
+	// A selected roster binds the tenant even when none of it is a Windows endpoint.
+	bound := len(roster) > 0
+	if bound {
 		tenant, seed = world.TenantID, world.Seed
+	}
+	if len(devices) > 0 {
 		signals = append(signals, core.OTLPLogs)
 	}
 	collectors := make([]common.Collector, 0, 5)
@@ -62,7 +66,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 		Collectors: collectors,
 		Signals:    signals,
 		Emit: func(ctx context.Context, tick *common.Tick) error {
-			if len(devices) > 0 && (tick.World == nil || tick.World.TenantID != tenant || tick.World.Seed != seed) {
+			if bound && (tick.World == nil || tick.World.TenantID != tenant || tick.World.Seed != seed) {
 				return fmt.Errorf("defender device activity: tick does not match the bound tenant world")
 			}
 			for _, collector := range collectors {

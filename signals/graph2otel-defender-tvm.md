@@ -42,3 +42,6 @@ logs; the common emitter, not the projection, owns resource attribution and obse
 On the wire, list attributes (`entity_ids`, `entity_id_types`, `categories`, `permission_values`) are
 one comma-joined string, and boolean attributes (`account_enabled`, `admin_consented`,
 `is_verified_publisher`) are the strings `true` or `false`, following the pinned exporter.
+
+Only the roster's Windows endpoints are projected. The shared roster declares no operating system;
+the Intune families' census rule makes one cohort in five macOS, and those devices are omitted.

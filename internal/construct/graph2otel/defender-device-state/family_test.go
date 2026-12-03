@@ -39,10 +39,10 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 	const event = device + " action_type report_id:D"
 	const process = "initiating_process_account_domain initiating_process_account_name initiating_process_account_sid initiating_process_command_line initiating_process_creation_time initiating_process_file_name initiating_process_file_size:D initiating_process_folder_path initiating_process_id:D initiating_process_md5 initiating_process_parent_creation_time initiating_process_parent_file_name initiating_process_parent_id:D initiating_process_sha1 initiating_process_sha256 initiating_process_unique_id is_initiating_process_remote_session"
 	fields := map[string]string{
-		"defender.device_network":      event + " " + process + " additional_fields initiating_process_account_upn initiating_process_token_elevation initiating_process_version_info_company_name local_ip local_ip_type local_port:D protocol remote_ip remote_ip_type remote_port:D",
-		"defender.device_logon":        event + " " + process + " account_domain account_name account_sid additional_fields initiating_process_token_elevation logon_type",
+		"defender.device_network":      event + " " + process + " initiating_process_account_upn initiating_process_token_elevation initiating_process_version_info_company_name local_ip local_ip_type local_port:D protocol remote_ip remote_ip_type remote_port:D",
+		"defender.device_logon":        event + " " + process + " account_domain account_name account_sid initiating_process_token_elevation logon_type",
 		"defender.device_event":        event + " " + process + " additional_fields initiating_process_logon_id:D initiating_process_version_info_company_name is_process_remote_session sha256",
-		"defender.device_info":         device + " aad_device_id client_version connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model os_architecture os_distribution os_platform os_version public_ip registry_device_tag sensor_health_state vendor",
+		"defender.device_info":         device + " aad_device_id connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model os_architecture os_distribution os_platform os_version public_ip sensor_health_state vendor",
 		"defender.device_network_info": device + " ip_addresses mac_address network_adapter_name network_adapter_status network_adapter_type tunnel_type",
 	}
 	world := testWorld(t, 20)
@@ -103,7 +103,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 				if err := json.Unmarshal([]byte(a["logged_on_users"].(string)), &users); err != nil || len(users) != 1 || users[0].UserName != account {
 					t.Fatalf("device %q user projection: %v %v", name, users, err)
 				}
-				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "macOS" || a["sensor_health_state"] != "Active" || row.Body != name+": macOS "+a["os_version"].(string)+", health=Active" {
+				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
 					t.Fatalf("wrong inventory state or body: %v", row)
 				}
 				assertDocumentationIP(t, a["public_ip"].(string))
@@ -150,13 +150,22 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 					t.Fatalf("device %q had inconsistent user SID", id)
 				}
 				sids[id] = a[key]
-				if a["is_initiating_process_remote_session"] != "false" || !json.Valid([]byte(a["additional_fields"].(string))) {
+				// Only the script observation has a payload; the POSIX-only fields of
+				// the other two tables do not exist on a Windows endpoint.
+				fields, present := a["additional_fields"].(string)
+				if a["is_initiating_process_remote_session"] != "false" || present != (row.EventName == "defender.device_event") || (present && !json.Valid([]byte(fields))) {
 					t.Fatalf("wrong process locality or JSON string: %v", row)
 				}
 			}
 		}
 	}
-	if len(seen) != len(fields) || len(devices) != len(world.Users) || len(sids) != len(world.Users) {
+	windows := 0
+	for i := range world.Users {
+		if (37*i+int(world.Seed%100))%100%5 != 4 {
+			windows++
+		}
+	}
+	if windows == len(world.Users) || len(seen) != len(fields) || len(devices) != windows || len(sids) != windows {
 		t.Fatalf("incomplete event or workstation coverage: events=%v devices=%d users observed=%d", seen, len(devices), len(sids))
 	}
 }

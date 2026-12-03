@@ -53,12 +53,25 @@ func activityRoster(t *testing.T, world *common.World, count int) []devicefacts.
 	return rows
 }
 
+// windowsRows keeps the rows outside the Intune families' macOS cohort.
+func windowsRows(world *common.World, roster []devicefacts.Device) []devicefacts.Device {
+	var rows []devicefacts.Device
+	for i, row := range roster {
+		if (37*i+int(world.Seed%100))%100%5 != 4 {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
 func TestDeviceActivityUsesSelectedRoster(t *testing.T) {
-	world := activityWorld(t, "", 4)
-	roster := activityRoster(t, world, 4)
+	world := activityWorld(t, "", 8)
+	roster := activityRoster(t, world, 8)
+	windows := windowsRows(world, roster)
 	// Not a census prefix and not in census order.
-	selected := []devicefacts.Device{roster[3], roster[1]}
-	want := map[string]devicefacts.Device{string(roster[3].DefenderID): roster[3], string(roster[1].DefenderID): roster[1]}
+	first, second := windows[3], windows[1]
+	selected := []devicefacts.Device{first, second}
+	want := map[string]devicefacts.Device{string(first.DefenderID): first, string(second.DefenderID): second}
 	family, err := (activity.Config{Enabled: true}).BuildWithRoster(world, selected)
 	if err != nil {
 		t.Fatal(err)
