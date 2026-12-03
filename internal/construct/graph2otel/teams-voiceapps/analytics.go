@@ -134,6 +134,8 @@ type voicePoll struct {
 	pending                []voiceLeg
 	seen                   map[string]time.Time
 	metrics                voiceMetrics
+	queueRates             []queueRate
+	lastRateObservation    time.Time
 }
 
 func (p *voicePoll) poll(now time.Time, tenant string, legs []voiceLeg, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
@@ -147,6 +149,7 @@ func (p *voicePoll) poll(now time.Time, tenant string, legs []voiceLeg, log func
 	}
 	grid := now.UTC().Truncate(voiceInterval)
 	if !grid.After(p.last) {
+		p.observeQueueRates(now, metric)
 		return
 	}
 	p.last = grid
@@ -186,7 +189,11 @@ func (p *voicePoll) poll(now time.Time, tenant string, legs []voiceLeg, log func
 	}
 	clear(p.pending[len(pending):])
 	p.pending = pending
-	p.metrics.emit(p.start, now, tenant, batch, log, metric)
+	p.metrics.emitCumulative(p.start, now, metric)
+	// Only a drained batch replaces the shares. An empty batch clears them;
+	// a tick without a source publication just observes the previous set.
+	p.queueRates = publishQueueBatch(now, tenant, batch, log)
+	p.observeQueueRates(now, metric)
 
 	poll := common.CompletedPoll{Collector: voiceCollector, Finished: now, Result: result}
 	// Both streams drained through the lagged boundary in this model. Do
@@ -278,7 +285,7 @@ func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts) {
 	batch[id] = q
 }
 
-func (m *voiceMetrics) emit(start, now time.Time, tenant string, queues map[string]queueCounts, log func(string, otlp.LogRecord), metric func(otlp.Metric)) {
+func (m *voiceMetrics) emitCumulative(start, now time.Time, metric func(otlp.Metric)) {
 	aa := otlp.Metric{Name: "teams.auto_attendant.calls", Unit: "1", Kind: otlp.MetricSum, Monotonic: true, Description: "Auto attendant call legs by bounded outcome."}
 	for k, n := range m.aa {
 		aa.Numbers = append(aa.Numbers, otlp.NumberPoint{Start: start, Time: now, Value: float64(n), Attrs: map[string]any{"auto_attendant": k.app, "voice_outcome": k.outcome}})
@@ -294,20 +301,40 @@ func (m *voiceMetrics) emit(start, now time.Time, tenant string, queues map[stri
 	if len(wait.Histograms) != 0 {
 		metric(wait)
 	}
-	answer := otlp.Metric{Name: "teams.call_queue.answer_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that were answered."}
-	abandon := otlp.Metric{Name: "teams.call_queue.abandon_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that abandoned."}
+}
+
+type queueRate struct {
+	queue           string
+	answer, abandon float64
+}
+
+func publishQueueBatch(now time.Time, tenant string, queues map[string]queueCounts, log func(string, otlp.LogRecord)) []queueRate {
+	var rates []queueRate
 	for id, q := range queues {
 		a := map[string]any{"queue": id, "known_result_legs": q.known, "answered_legs": q.answered, "abandoned_legs": q.abandoned}
 		if q.known > 0 {
 			ans, abd := float64(q.answered)/float64(q.known), float64(q.abandoned)/float64(q.known)
 			a["answer_share"], a["abandon_share"] = ans, abd
-			answer.Numbers = append(answer.Numbers, otlp.NumberPoint{Time: now, Value: ans, Attrs: map[string]any{"queue": id}})
-			abandon.Numbers = append(abandon.Numbers, otlp.NumberPoint{Time: now, Value: abd, Attrs: map[string]any{"queue": id}})
+			rates = append(rates, queueRate{id, ans, abd})
 		}
 		log(cqBatch, otlp.LogRecord{Time: now, Severity: otlp.SeverityInfo, Body: eventBody(tenant, cqBatch, id), Attrs: a})
 	}
-	if len(answer.Numbers) != 0 {
-		metric(answer)
-		metric(abandon)
+	return rates
+}
+
+func (p *voicePoll) observeQueueRates(now time.Time, metric func(otlp.Metric)) {
+	// Dispatch owns the observation cadence (including high-DPM overrides).
+	// Do not duplicate points if an explicit tick repeats or moves backwards.
+	if len(p.queueRates) == 0 || !now.After(p.lastRateObservation) {
+		return
 	}
+	p.lastRateObservation = now
+	answer := otlp.Metric{Name: "teams.call_queue.answer_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that were answered."}
+	abandon := otlp.Metric{Name: "teams.call_queue.abandon_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that abandoned."}
+	for _, rate := range p.queueRates {
+		answer.Numbers = append(answer.Numbers, otlp.NumberPoint{Time: now, Value: rate.answer, Attrs: map[string]any{"queue": rate.queue}})
+		abandon.Numbers = append(abandon.Numbers, otlp.NumberPoint{Time: now, Value: rate.abandon, Attrs: map[string]any{"queue": rate.queue}})
+	}
+	metric(answer)
+	metric(abandon)
 }
