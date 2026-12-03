@@ -4,6 +4,7 @@ package teamsphone
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -57,6 +58,51 @@ func TestPhonePollReportsCompletedSnapshots(t *testing.T) {
 			t.Fatal("disabled phone family contributed telemetry or a completed poll")
 		}
 	})
+}
+
+func TestPhonePollDurationFollowsSourceWork(t *testing.T) {
+	world, _ := phoneInventoryFixture(t)
+	now, site := time.Unix(3600, 0), world.Sites[0].ID
+	for _, tc := range []struct {
+		name    string
+		devices []voicefacts.SIPDeviceSpec
+	}{
+		{name: "empty SIP still lists devices"},
+		{name: "populated SIP also reads health", devices: []voicefacts.SIPDeviceSpec{{Key: "desk", SiteID: site}, {Key: "lobby", SiteID: site}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			voice, err := voicefacts.New(world, voicefacts.Spec{
+				Queues:     []voicefacts.QueueSpec{{Key: "unnumbered", Name: "Example Queue", SiteID: site}},
+				SIPDevices: tc.devices,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := func() []common.CompletedPoll {
+				family, err := (Config{Enabled: true}).BuildWithInventory(world, voice)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tick := &common.Tick{World: world, Now: now, Polls: &common.PollBatch{}, Emitter: &phoneTestEmitter{}}
+				emitPhoneTick(t, family, tick)
+				return tick.Polls.Completed()
+			}
+			first := run()
+			for range 3 {
+				if again := run(); !slices.Equal(first, again) {
+					t.Fatalf("same source inputs produced different completions:\nfirst: %+v\nagain: %+v", first, again)
+				}
+			}
+			durations := map[string]time.Duration{}
+			for _, poll := range first {
+				durations[poll.Collector] = poll.Duration
+			}
+			list := durations["teams.phone_numbers"]
+			if list <= 0 || durations["teams.user_configuration"] != list || durations["teams.sip_devices"] != time.Duration(1+len(tc.devices))*list {
+				t.Fatalf("want one list per collector plus one health read per SIP device, got %v", durations)
+			}
+		})
+	}
 }
 
 func checkPhonePolls(t *testing.T, world *common.World, voice *voicefacts.Inventory, numberCount, userCount, deviceCount int) {
