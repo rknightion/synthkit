@@ -6,7 +6,6 @@ package selfobscollectors
 import (
 	"context"
 	"fmt"
-	"runtime"
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
@@ -24,9 +23,10 @@ func (c Config) Build() (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
 	}
-	// The simulated exporter is an unstamped developer build, like the pinned
-	// upstream source's default. Model it on this Go runtime, not a release tag.
-	build := buildIdentity{version: "dev", goVersion: runtime.Version()}
+	// Model the dev build from graph2otel 752c2ae: its go.mod and Dockerfile
+	// select Go 1.27.4. The gauge and startup log describe that exporter,
+	// not the Go runtime executing Synthkit.
+	build := buildIdentity{version: "dev", goVersion: "go1.27.4"}
 	var health *projection
 	var startup otlp.LogRecord // Immutable process identity; the emitter owns the one-shot offer.
 	return common.Family{

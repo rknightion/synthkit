@@ -91,9 +91,10 @@ the canonical, credential-free configuration, rendered as 16 lowercase hex chara
 synthetic declaration models a separate exporter with `config.tenant_count=1`. Its simulated
 start is the first lifecycle tick, before preparation and collection. The runner fingerprints
 its typed synthetic declaration and resolved tenant identity, not deployment destinations,
-credentials, or the other selected tenants. The model uses the pinned source's unstamped `dev`
-build with the Go version of the simulation runtime. The `graph2otel` event domain routes this
-log, an explicit exception to `ingest_transport`: the source uses the undecorated exporter.
+credentials, or the other selected tenants. The gauge and event model the pinned source's
+unstamped `dev` build. Their `go.version` follows that source's `go.mod` and Docker build stage,
+not the runtime of the Synthkit process. The `graph2otel` event domain routes this log, an explicit
+exception to `ingest_transport`: the source uses the undecorated exporter.
 
 ```yaml signals
 source: graph2otel.startup
