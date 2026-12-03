@@ -117,6 +117,36 @@ func TestPushObserver_FailureLog(t *testing.T) {
 	}
 }
 
+func TestPushObserverIncompleteWriteIsStatusOnly(t *testing.T) {
+	exp := &recordingLogExporter{}
+	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exp)))
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	ctx := t.Context()
+	defer func() { _ = lp.Shutdown(ctx); _ = mp.Shutdown(ctx) }()
+	so := noop()
+	so.enabled = true
+	so.logger = lp.Logger(scopeName)
+	if err := so.initInstruments(mp, Gauges{}); err != nil {
+		t.Fatal(err)
+	}
+	so.PushObserver()(ctx, pushhook.Event{Sink: "otlplogs", IncompleteWrite: true, ErrorCode: operationalerr.CodeTimeout})
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if strings.HasPrefix(m.Name, "synthkit.push") {
+				t.Errorf("status-only failure recorded a push metric: %s", m.Name)
+			}
+		}
+	}
+	if got := len(exp.all()); got != 0 {
+		t.Errorf("status-only failure recorded %d push logs", got)
+	}
+}
+
 // TestRedactURL covers the URL-redaction helper: credentials are stripped, non-credential URLs are
 // left structurally unchanged, and malformed / empty inputs return the hard sentinel.
 func TestRedactURL(t *testing.T) {

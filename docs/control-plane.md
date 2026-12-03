@@ -397,7 +397,12 @@ curl -fsS "${control_auth[@]}" http://127.0.0.1:8088/control/status | jq '.sinks
 
 `last_acknowledgement` distinguishes protocol acceptance, partial rejection and unverified or
 deferred outcomes. HTTP transport success alone is not a durable checkpoint receipt or backend
-readback. See [checkpoint foundations](checkpoint-foundations.md) for units and current limits.
+readback. For a split [native OTLP log write](https://github.com/rknightion/synthkit/blob/main/ARCHITECTURE.md#native-otlp-log-request-limits),
+readiness can report `delivery_error` even while `last_acknowledgement` says `accepted`: the
+receipt can belong to an earlier part and the rest may not have been sent. Check the lane error
+and queue loss as well as the request receipt. Queue loss counts source envelopes removed after
+a failed write, not rejected log records. See [checkpoint foundations](checkpoint-foundations.md)
+for acknowledgement units and current limits.
 
 ### Boost volume temporarily
 

@@ -7,7 +7,8 @@
 // synthetic-data path.
 //
 // A sink exposes an Observe field of type Observer (default nil). When set — only ever by package
-// main — the sink calls it once per push with the outcome. When nil the push path is byte-for-byte
+// main — the sink calls it once per push with the outcome. Native OTLP logs can also report
+// a write failure without a request outcome. When nil the push path is byte-for-byte
 // unchanged. The composition root fans events to internal/selfobs and the always-on pushstatus
 // store without exposing the raw sink error to either consumer.
 //
@@ -22,7 +23,8 @@ import (
 	"github.com/rknightion/synthkit/internal/operationalerr"
 )
 
-// Event is the outcome of one sink push. The sink populates whatever it knows; fields it cannot
+// Event is the outcome of one sink push or, when IncompleteWrite is set, a status-only failure.
+// The sink populates whatever it knows; fields it cannot
 // cheaply determine are left zero (documented per-sink — e.g. promrw cannot surface Bytes/Status
 // because its remote_write client owns marshalling and the HTTP round-trip).
 type Event struct {
@@ -33,6 +35,7 @@ type Event struct {
 	Status          int                 // HTTP status code (0 = transport/marshal error before any response)
 	Duration        time.Duration       // wall-clock of the push call
 	DryRun          bool                // true = dry-run (no network push happened; Status/Bytes not meaningful)
+	IncompleteWrite bool                // status-only failure: only Sink and ErrorCode are meaningful, no request outcome
 	ErrorCode       operationalerr.Code // closed failure classification; never carries raw error text
 	Acknowledgement Acknowledgement     // Protocol-level acceptance only; not final backend readback or a durable checkpoint receipt.
 }

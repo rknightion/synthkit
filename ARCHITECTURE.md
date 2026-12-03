@@ -751,8 +751,8 @@ queue (`internal/sink/queue`) wired in `runner.buildWorld`: the scoped writer's 
 background senders batch (size-or-deadline) before calling the sink's real `Write`. This keeps the
 synchronous push off the tick's critical path while capacity remains and collapses
 many small per-construct round-trips into a few large batched ones. Per-identity sharding preserves
-the cumulative-counter ordering (I3); the existing `pushhook` outcome seam still fires per real push
-(now per batch). See I41 for the full contract (no WAL, backpressure, RunOnce flush, self-obs).
+the cumulative-counter ordering (I3). The `pushhook` outcome seam reports delivery at the sink's
+request boundary. See I41 for the full queue contract (no WAL, backpressure, RunOnce flush, self-obs).
 
 Protocol acceptance is explicit in `pushhook.Event.Acknowledgement` and the sanitized
 sink-history API. OTLP partial rejection and contradictory RW2 written counts fail without
@@ -760,6 +760,26 @@ retrying an already accepted subset. Missing/async evidence remains unverified/d
 HTTP success is not a durable delivery watermark. Queue `Flush` reports background failures
 since the preceding barrier rather than losing them when the pending batch is empty.
 `DrainJoined` remains a quiescence proof only. These changes do not add a queue WAL.
+
+### Native OTLP log request limits
+
+A queue item is a resource envelope, not a byte budget. The
+[native log encoder](internal/sink/otlp/log_payload.go) applies the same per-request ceiling to
+both decoded protobuf and gzip. Large batches split before transmission without truncating
+records, changing resource or scope identity, or changing record order within the batch. Each
+part uses the existing delivery authority and acknowledgement rules. These request bounds are
+neither a process memory limit nor a destination guarantee.
+
+Push history and self-observability count each body submitted to the HTTP client once, even
+when the same body is retried. Items are log records, bytes are the gzip request-body length,
+and duration covers the retry series. These counts do not measure bytes confirmed on the
+network. HTTP status and acknowledgement describe the last submitted attempt for that body,
+not a refused retry or a later unsent part.
+
+A failed write can leave an accepted prefix. The sink does not replay that prefix. A local
+failure with no submitted request for the failing part still makes the lane unready, without
+adding a push or replacing the last request receipt. Queue `Flush` fails and loss accounting
+still counts removed source envelopes, not the number of records the receiver missed.
 
 **`sink/promrw` — RW2 implementation notes.** Final pre-mangled metric names are unchanged: the name is simply the `__name__` symbol in the RW2 symbols table. The OTel metrics SDK is **banned** on the synthetic-data path — the promrw sink uses `google.golang.org/protobuf` (the protobuf runtime), not the metrics SDK. Per-series `Metadata.Type` is stamped from `Series.Kind`; classic-histogram component series (`_bucket`/`_sum`/`_count`) all carry `METRIC_TYPE_HISTOGRAM` because `state.Collect` stamps them `KindHistogram` — this is **deliberate**: RW2 per-series metadata is advisory and Mimir tolerates it, so do not "fix" it. `just proto-drift-check` detects upstream RW2-proto drift (network; run it before re-vendoring or cutting a release — it is not part of `just check`).
 
@@ -861,7 +881,8 @@ events retain their original resource, and disabled self-observability leaves st
     not an SDK; the OTel metrics SDK ban on the synthetic path is unchanged.
 - Three **stdlib-only seams** keep the SDK out of the synthetic-data path entirely:
   - `internal/pushhook` — each sink exposes an `Observe pushhook.Observer` field (nil = unchanged
-    push path), set only by main when self-obs is on. The sink reports one `pushhook.Event` per push.
+    push path), set by main for readiness and optional self-observability. The sink reports one
+    `pushhook.Event` per push. Native log status-only failures do not count as pushes.
   - `runner.TickFunc` — the runner wraps every instance `Tick`/`ProjectBatch` through an optional
     stdlib callback (`selfobs.ObserveTick`), so it can be span-wrapped + timed without the runner
     importing the SDK. nil ⇒ fn is called directly; error is returned unchanged either way.

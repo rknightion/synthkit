@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,11 +56,20 @@ func (e egress) post(ctx context.Context, body []byte, items int, blueprint stri
 	if err != nil {
 		return fmt.Errorf("otlp %s: gzip: %w", e.sinkName, err)
 	}
+	_, err = e.postGzip(ctx, gz, items, blueprint, obs, false)
+	return err
+}
+
+// postGzip keeps one push outcome per body and retry series. For native logs
+// (submittedOnly), a body that never reached client.Do does not count as a push;
+// the caller reports that failure separately. Other signals keep legacy accounting.
+func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint string, obs pushhook.Observer, submittedOnly bool) (bool, error) {
 	var start time.Time
 	if obs != nil {
 		start = time.Now()
 	}
-	var lastStatus int
+	var lastStatus, terminalStatus int
+	var submitted bool
 	ack := pushhook.Acknowledgement{Status: pushhook.AckUnknown}
 	retryErr := e.delivery.Policy(httpretry.OTLPPolicy()).Do(ctx, func(rctx context.Context) (int, error) {
 		httpReq, err := http.NewRequestWithContext(rctx, http.MethodPost, e.url, bytes.NewReader(gz))
@@ -69,26 +79,41 @@ func (e egress) post(ctx context.Context, body []byte, items int, blueprint stri
 		httpReq.Header.Set("Content-Type", "application/x-protobuf")
 		httpReq.Header.Set("Content-Encoding", "gzip")
 		httpReq.Header.Set("Authorization", e.auth)
-		ack = pushhook.Acknowledgement{Status: pushhook.AckUnknown}
-		return e.delivery.Send(rctx, e.hc, httpReq, func(resp *http.Response) (int, error) {
+		attemptAck := pushhook.Acknowledgement{Status: pushhook.AckUnknown}
+		status, sent, err := e.delivery.SendTracked(rctx, e.hc, httpReq, func(resp *http.Response) (int, error) {
 			if resp.StatusCode/100 != 2 {
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
-				lastStatus = resp.StatusCode
 				return resp.StatusCode, fmt.Errorf("otlp %s: HTTP %d", e.sinkName, resp.StatusCode)
 			}
-			lastStatus = resp.StatusCode
 			var err error
-			ack, err = otlpAcknowledgement(resp, e.sinkName, items)
+			attemptAck, err = otlpAcknowledgement(resp, e.sinkName, items)
 			return resp.StatusCode, err
 		})
+		terminalStatus = status
+		submitted = submitted || sent
+		if (submittedOnly && sent) || (!submittedOnly && status != 0) {
+			lastStatus = status
+		}
+		if !submittedOnly || sent {
+			ack = attemptAck
+		}
+		return status, err
 	})
-	if obs != nil {
+	code := operationalerr.Classify(lastStatus, retryErr)
+	if submittedOnly {
+		// A refused retry may end the series without a new HTTP outcome. Keep
+		// request evidence separate from the terminal error's classification.
+		code = operationalerr.Classify(terminalStatus, retryErr)
+		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(retryErr, ctxErr) {
+			code = operationalerr.CodeOf(ctxErr)
+		}
+	}
+	if obs != nil && (!submittedOnly || submitted) {
 		obs(ctx, pushhook.Event{
 			Sink: e.sinkName, Blueprint: blueprint, Items: items,
-			Bytes: len(gz), Status: lastStatus, Duration: time.Since(start), DryRun: false,
-			ErrorCode:       operationalerr.Classify(lastStatus, retryErr),
-			Acknowledgement: ack,
+			Bytes: len(gz), Status: lastStatus, Duration: time.Since(start),
+			ErrorCode: code, Acknowledgement: ack,
 		})
 	}
-	return httpretry.Preserve(retryErr, operationalerr.New(operationalerr.Classify(lastStatus, retryErr)))
+	return submitted, httpretry.Preserve(retryErr, operationalerr.New(code))
 }
