@@ -31,12 +31,13 @@ func newEstate(w *common.World, roster []devicefacts.Device) *estate {
 	// Match the managed-device lane: one enrolled work computer per user,
 	// mostly Windows with a macOS minority. BYOD app registrations are separate.
 	for i, user := range w.Users {
+		cohort := devicefacts.CohortAt(w.Seed, i)
 		d := device{user: user, name: names.DeviceName(uint64(i)), index: i,
-			cohort: (37*i + int(w.Seed%100)) % 100, os: "Windows", version: "10.0.26100.3000"}
+			cohort: int(cohort), os: "Windows", version: "10.0.26100.3000"}
 		if i < len(roster) {
 			d.id = string(roster[i].IntuneID)
 		}
-		if d.cohort%5 == 4 {
+		if !cohort.IsWindows() {
 			d.os, d.version = "macOS", "15.6.1"
 			e.macs = append(e.macs, d)
 		} else {

@@ -118,8 +118,8 @@ func selectDevices(w *common.World, roster []devicefacts.Device) ([]reportDevice
 		delete(byUser, expected.UserID)
 		// Preserve the managed estate's Windows partition and this report's
 		// profile seed and pilot boundary, regardless of roster order or ID.
-		cohort := (37*i + int(w.Seed%100)) % 100
-		if cohort%5 == 4 || len(devices) == pilotLimit {
+		cohort := devicefacts.CohortAt(w.Seed, i)
+		if !cohort.IsWindows() || len(devices) == pilotLimit {
 			continue
 		}
 		devices = append(devices, reportDevice{

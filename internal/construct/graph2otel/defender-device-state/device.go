@@ -55,7 +55,7 @@ func devicesFor(world *common.World, roster map[string]devicefacts.Device) ([]de
 			return nil, fmt.Errorf("defender device-state roster site does not match the tenant census")
 		}
 		matched++
-		if !windowsEndpoint(world.Seed, i) {
+		if !devicefacts.CohortAt(world.Seed, i).IsWindows() {
 			continue
 		}
 		site := world.Sites[siteIndex]
@@ -118,11 +118,4 @@ func siteAddress(prefixes []netip.Prefix, index uint64) (netip.Addr, int) {
 		return netip.AddrFrom16(b), p.Bits()
 	}
 	return netip.Addr{}, 0
-}
-
-// windowsEndpoint is the platform rule of the Intune families: devicefacts
-// declares no operating system, so one census-ordinal cohort in five is macOS.
-// This Defender projection models the Windows endpoints only.
-func windowsEndpoint(seed uint64, ordinal int) bool {
-	return (37*ordinal+int(seed%100))%100%5 != 4
 }
