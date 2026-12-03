@@ -18,13 +18,16 @@ func TestTraceProjectsExplicitEpisode(t *testing.T) {
 	world := mailWorld(t)
 	left := messagefacts.Member{TenantID: world.TenantID, UserID: world.Users[0].ID}
 	right := messagefacts.Member{TenantID: world.TenantID, UserID: world.Users[1].ID}
-	episode := mailEpisode(t, world, left, right)
+	third := messagefacts.Member{TenantID: world.TenantID, UserID: world.Users[2].ID}
+	episode := mailEpisode(t, world, left, right, third)
 	now := time.Date(2026, 1, 6, 13, 2, 0, 0, time.UTC)
 	end := now.Truncate(10 * time.Minute).Add(-15 * time.Minute)
 	received := end.Add(-123456700 * time.Nanosecond).Format("2006-01-02T15:04:05.0000000Z")
 	size := 1250.0
 	failed := exchangetrace.EpisodeObservation{Episode: episode, Recipient: left, Received: received, Status: "Failed", Size: &size}
 	unknown := exchangetrace.EpisodeObservation{Episode: episode, Recipient: right, Received: received, Status: "Unmapped"}
+	unstatedSize := 350.0
+	unstated := exchangetrace.EpisodeObservation{Episode: episode, Recipient: third, Received: received, Size: &unstatedSize}
 	calls := 0
 	f := mailTraceFamily(t, func(tenant string, from, to time.Time) []exchangetrace.EpisodeObservation {
 		calls++
@@ -32,7 +35,7 @@ func TestTraceProjectsExplicitEpisode(t *testing.T) {
 			t.Fatalf("unexpected tenant or source window: %q %s %s", tenant, from, to)
 		}
 		if to.Equal(end) {
-			return []exchangetrace.EpisodeObservation{failed, unknown, failed}
+			return []exchangetrace.EpisodeObservation{failed, unknown, failed, unstated}
 		}
 		// A later report with the same trace ID is still a duplicate inside the
 		// overlap retention window, even with a different received time.
@@ -40,8 +43,8 @@ func TestTraceProjectsExplicitEpisode(t *testing.T) {
 		return []exchangetrace.EpisodeObservation{failed}
 	})
 	first := emitTrace(t, f, world, now)
-	if len(first.logs) != 2 {
-		t.Fatalf("got %d trace rows, want two explicit recipients after trace-ID dedupe", len(first.logs))
+	if len(first.logs) != 3 {
+		t.Fatalf("got %d trace rows, want three explicit recipients after trace-ID dedupe", len(first.logs))
 	}
 	for i, member := range []messagefacts.Member{left, right} {
 		r := first.logs[i]
@@ -64,6 +67,11 @@ func TestTraceProjectsExplicitEpisode(t *testing.T) {
 		}
 		if got, ok := a["size"]; ok != (i == 0) || (ok && got != size) {
 			t.Fatalf("wrong observed size: %v", got)
+		}
+	}
+	for _, key := range []string{"status", "subject"} {
+		if _, present := first.logs[2].Attrs[key]; present {
+			t.Errorf("missing source attribute %q should be absent from the log: %+v", key, first.logs[2].Attrs)
 		}
 	}
 	if first.logs[0].Attrs["message_trace_id"] == first.logs[1].Attrs["message_trace_id"] {
@@ -144,8 +152,11 @@ func TestTraceRejectsUnassociatedObservations(t *testing.T) {
 	for _, m := range got.metrics {
 		want := map[string]float64{"m365.message_trace.messages": 2, "m365.message_trace.bytes": 0}
 		value, known := want[m.Name]
-		if !known || len(m.Numbers) != 1 || m.Numbers[0].Value != value || m.Numbers[0].Attrs["status"] != "" {
+		if !known || len(m.Numbers) != 1 || m.Numbers[0].Value != value {
 			t.Fatalf("invalid or foreign observations changed the counters: %+v", m)
+		}
+		if status, present := m.Numbers[0].Attrs["status"]; present {
+			t.Errorf("%s: missing source status should be absent, got %q", m.Name, status)
 		}
 	}
 }
@@ -153,8 +164,8 @@ func TestTraceRejectsUnassociatedObservations(t *testing.T) {
 func assertEpisodeCounters(t *testing.T, metrics []otlp.Metric) {
 	t.Helper()
 	want := map[string]map[string]float64{
-		"m365.message_trace.messages": {"Failed": 1, "Unmapped": 1},
-		"m365.message_trace.bytes":    {"Failed": 1250, "Unmapped": 0},
+		"m365.message_trace.messages": {"": 1, "Failed": 1, "Unmapped": 1},
+		"m365.message_trace.bytes":    {"": 350, "Failed": 1250, "Unmapped": 0},
 	}
 	for _, m := range metrics {
 		statuses, ok := want[m.Name]
@@ -162,9 +173,14 @@ func assertEpisodeCounters(t *testing.T, metrics []otlp.Metric) {
 			t.Fatalf("unexpected counter: %+v", m)
 		}
 		for _, p := range m.Numbers {
-			status, _ := p.Attrs["status"].(string)
-			if value, ok := statuses[status]; !ok || p.Value != value || len(p.Attrs) != 1 {
-				t.Fatalf("unexpected counter point for %s: %+v", m.Name, p)
+			raw, present := p.Attrs["status"]
+			status, _ := raw.(string)
+			wantAttrs := 0
+			if status != "" {
+				wantAttrs = 1
+			}
+			if value, ok := statuses[status]; !ok || p.Value != value || present != (status != "") || len(p.Attrs) != wantAttrs {
+				t.Errorf("unexpected counter point for %s: %+v", m.Name, p)
 			}
 			delete(statuses, status)
 		}

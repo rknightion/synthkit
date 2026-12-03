@@ -90,9 +90,11 @@ func (m *model) counter(now time.Time, name, unit, description string, value fun
 		Numbers: make([]otlp.NumberPoint, 0, len(m.totals)),
 	}
 	for _, status := range slices.Sorted(maps.Keys(m.totals)) {
-		metric.Numbers = append(metric.Numbers, otlp.NumberPoint{
-			Attrs: map[string]any{"status": status}, Start: m.start, Time: now, Value: value(m.totals[status]),
-		})
+		point := otlp.NumberPoint{Start: m.start, Time: now, Value: value(m.totals[status])}
+		if status != "" {
+			point.Attrs = map[string]any{"status": status}
+		}
+		metric.Numbers = append(metric.Numbers, point)
 	}
 	return metric
 }
