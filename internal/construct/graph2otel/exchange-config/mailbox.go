@@ -61,6 +61,12 @@ func (s snapshot) mailboxTwin(m mailbox) {
 		"is_shared": "false", "is_resource": "false", "is_inactive_mailbox": "false", "message_copy_for_sent_as_enabled": "false",
 		"message_copy_for_send_on_behalf_enabled": "false",
 	}
+	facts := s.facts.Mailboxes[m.ID]
+	setText(a, "issue_warning_quota", facts.IssueWarningQuota)
+	setText(a, "mailbox_plan", facts.MailboxPlan)
+	setText(a, "prohibit_send_quota", facts.ProhibitSendQuota)
+	setText(a, "prohibit_send_receive_quota", facts.ProhibitSendReceiveQuota)
+	setText(a, "when_mailbox_created", facts.WhenMailboxCreated)
 	if m.archive() {
 		a["archive_status"], a["archive_state"], a["archive_guid"] = "Active", "Local", s.guid("archive", m.ID)
 	}

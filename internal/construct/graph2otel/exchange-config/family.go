@@ -4,8 +4,11 @@
 package exchangeconfig
 
 import (
+	"context"
+	"fmt"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 )
 
@@ -15,9 +18,40 @@ type Config struct {
 	Enabled bool `yaml:"enabled,omitempty"`
 }
 
-// Build returns the per-tenant exchange-config family.
-func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "m365.exchange_dkim", Transport: common.TransportExchangeOnline, Interval: 1 * time.Hour,
-	}), nil
+// Build schedules Exchange Online configuration snapshots for the admitted world.
+func (c Config) Build(world *common.World) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	if world == nil || world.TenantID == "" {
+		return common.Family{}, fmt.Errorf("a materialised tenant world is required")
+	}
+	const interval = time.Hour
+	collectors := []common.Collector{
+		{Name: "m365.exchange_accepted_domains", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_dkim", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_audit_config", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_org_config", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_connectors", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_mailboxes", Transport: common.TransportExchangeOnline, Interval: interval},
+	}
+	facts := fictionalInventory(world)
+	var next time.Time
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for _, collector := range collectors {
+				tick.Emitter.CollectorInterval(collector)
+			}
+			if !tick.Now.Before(next) {
+				ProjectInventoryWithFacts(tick, facts)
+				next = tick.Now.Add(interval)
+			}
+			return nil
+		},
+	}, nil
 }

@@ -20,15 +20,13 @@ type attrs = map[string]any
 // It does not select, schedule or register collectors, and performs no mailbox
 // operations. A resolved world with no users is a known empty mailbox census.
 func ProjectInventory(tick *common.Tick) {
-	s := snapshot{tick}
-	s.domains()
-	s.auditConfig()
-	s.connectors()
-	s.orgConfig()
-	s.mailboxes()
+	ProjectInventoryWithFacts(tick, InventoryFacts{})
 }
 
-type snapshot struct{ *common.Tick }
+type snapshot struct {
+	*common.Tick
+	facts InventoryFacts
+}
 
 type gaugeDescriptor struct{ name, unit, description string }
 
@@ -86,7 +84,11 @@ func (b countBy) points() []otlp.NumberPoint {
 // Object GUIDs identify synthetic inventory, not events. Directory object IDs
 // already come from the shared World and must not be minted here.
 func (s snapshot) guid(kind, key string) string {
-	h := sha256.Sum256([]byte(s.World.TenantID + "/exchange/" + kind + "/" + key))
+	return inventoryGUID(s.World.TenantID, kind, key)
+}
+
+func inventoryGUID(tenant, kind, key string) string {
+	h := sha256.Sum256([]byte(tenant + "/exchange/" + kind + "/" + key))
 	h[6] = 0x80 | (h[6] & 0x0f)
 	h[8] = 0x80 | (h[8] & 0x3f)
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
