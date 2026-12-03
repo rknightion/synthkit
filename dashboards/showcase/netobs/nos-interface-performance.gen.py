@@ -1142,5 +1142,6 @@ dash = {
         "panels": panels,
     },
 }
-json.dump(dash, open(OUT, "w"), indent=1)
+with open(OUT, "w") as f:
+    json.dump(dash, f, indent=1)
 print("panels", len(panels))

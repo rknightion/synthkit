@@ -5,8 +5,8 @@ Operator drilldown for one discovered device: identity, reachability, adjacencie
 network, change/conflict events and the health of the exporter that polls it.
 """
 
-import os
 import json
+import os
 
 UID = "nos-device-investigation"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), UID + ".json")

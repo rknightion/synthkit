@@ -8,6 +8,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 from build_selfobs_dashboard import dashboard as source_dashboard
 
@@ -98,6 +99,31 @@ def prune_layout(value, removed):
     return value
 
 
+class QueryRecord(TypedDict):
+    owner_kind: str
+    owner: str
+    ref_id: str
+    signal: str
+    language: str
+    datasource: str
+    scope: dict[str, str]
+    expression: str
+
+
+class Omission(TypedDict):
+    panel: str
+    signal: str | None
+    reason: str
+
+
+class QueryInventory(TypedDict):
+    dashboard: str
+    deployment: str
+    resource_attribute: str
+    queries: list[QueryRecord]
+    omissions: list[Omission]
+
+
 def export(args):
     result = copy.deepcopy(source_dashboard)
     folder_uid = resource_uid(args.namespace, "folder", args.folder or "synthkit-selfmon")
@@ -109,7 +135,7 @@ def export(args):
         "the matching service.namespace resource attribute; profiles require the matching env tag. "
         "The process picker applies to metrics. See queries.json for coverage and omissions."
     )
-    inventory = {
+    inventory: QueryInventory = {
         "dashboard": result["metadata"]["name"],
         "deployment": args.deployment,
         "resource_attribute": "service.namespace",

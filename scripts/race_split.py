@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 
 import covermerge
@@ -437,7 +438,7 @@ def margin_tests():
                 continue
             text = (Path(directory) / file).read_text(errors="replace")
             starts = [m.start() for m in FUNC_START.finditer(text)] + [len(text)]
-            for begin, end in zip(starts, starts[1:]):
+            for begin, end in pairwise(starts):
                 name = TEST_DEF.match(text, begin)
                 if name and MARGIN_PROBE.search(text, begin, end):
                     found.append((os.path.relpath(directory, ROOT), name.group(1)))

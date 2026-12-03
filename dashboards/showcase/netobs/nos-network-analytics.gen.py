@@ -1,5 +1,5 @@
-import os
 import json
+import os
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nos-network-analytics.json")
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
@@ -736,5 +736,6 @@ dash = {
         "panels": panels,
     },
 }
-json.dump(dash, open(OUT, "w"), indent=2)
+with open(OUT, "w") as f:
+    json.dump(dash, f, indent=2)
 print("wrote", OUT, len(panels), "panels")

@@ -13,7 +13,7 @@ This folder visualises that self-telemetry.
 Use the offline exporter when several synthkit deployments share observability backends, or when
 dashboard resources need deployment-specific identities and datasource bindings. It imports the
 same generator as the staff dashboard, writes local resources only, and needs no credentials or
-network access. It requires Python 3.11 or newer, matching the repository's contributor prerequisites:
+network access. The standalone export requires Python 3.11 or newer:
 
 ```bash
 just selfobs-export \
@@ -92,8 +92,7 @@ PromQL query and variable selector with `promtool` when available, including for
 negative fixtures and multi-process positive fixtures. Run the additional query proof explicitly:
 
 ```bash
-REQUIRE_PROMTOOL=1 python3 -m unittest discover -s dashboards/internal \
-  -p 'test_export_selfobs_dashboard.py'
+REQUIRE_PROMTOOL=1 just test-helpers </dev/null
 just test-packages ./dashboards/internal </dev/null
 ```
 
