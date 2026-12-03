@@ -41,7 +41,7 @@ func TestTeamsTenantPickerFromOTLP(t *testing.T) {
 		return otlp.MetricResource{
 			Attrs:   map[string]any{"service.name": "graph2otel"},
 			Scope:   otlp.Scope{Name: "github.com/rknightion/graph2otel"},
-			Metrics: newProjection(id, now, []collectorSpec{spec}).metrics(now),
+			Metrics: newProjection(id, now, []collectorSpec{spec}).metrics(now, nil),
 		}
 	}
 	teams := collectorSpec{name: "teams.call_records", transport: "graph", interval: 5 * time.Minute}

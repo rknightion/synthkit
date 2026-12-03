@@ -37,7 +37,7 @@ func TestCollectorHealthRejectsPollWithoutChangingProjection(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			before := p.metrics(now)
+			before := p.metrics(now, nil)
 			clearCursor := time.Time{}
 			err := p.observePoll(now, common.CompletedPoll{
 				Collector: tc.collector, Finished: tc.finished, Result: tc.result, Watermark: &clearCursor,
@@ -45,7 +45,7 @@ func TestCollectorHealthRejectsPollWithoutChangingProjection(t *testing.T) {
 			if err == nil {
 				t.Error("accepted a poll that should have been rejected")
 			}
-			if after := p.metrics(now); !reflect.DeepEqual(before, after) {
+			if after := p.metrics(now, nil); !reflect.DeepEqual(before, after) {
 				t.Error("invalid poll changed the baseline metric snapshot")
 			}
 		})

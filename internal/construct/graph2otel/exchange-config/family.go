@@ -42,8 +42,9 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 	gauges := inventoryGauges(world)
 	var nextPoll, nextObservation time.Time
 	return common.Family{
-		Collectors: collectors,
-		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
+		RuntimeObservable: true,
+		Collectors:        collectors,
+		Signals:           []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
 		Emit: func(ctx context.Context, tick *common.Tick) error {
 			if err := ctx.Err(); err != nil {
 				return err

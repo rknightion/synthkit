@@ -15,7 +15,9 @@ func bindGraph2otelEntra(c *graph2otelConfig, _ *common.World) (graph2otelAreaBi
 		name  string
 		build func() (common.Family, error)
 	}{
-		{"entra-signin", c.EntraSignin.BuildProjection},
+		{string(graphAreaEntraSignin), func() (common.Family, error) {
+			return bindGraph2otelRuntimeArea(graphAreaEntraSignin, c.EntraSignin.BuildProjection)
+		}},
 		{"entra-risk", c.EntraRisk.Build},
 		{"entra-directory", c.EntraDirectory.Build},
 		{"entra-apps", c.EntraApps.Build},

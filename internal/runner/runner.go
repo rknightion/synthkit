@@ -148,6 +148,7 @@ type boundConstruct struct {
 	signals       []core.SignalClass // declared classes, kept even when a sink is absent (delivery manifest)
 	logSchedule   core.NativeLogSchedule
 	logGeneration *scheduledLogs // under Runner.bpMu
+	graphAreas    *graph2otelAreaControl
 }
 
 type boundWorkload struct {
@@ -615,6 +616,9 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 			inv:       inv,
 			interval:  r.instanceMetricInterval(res.Name, ci.Name, c.Signals(), c.Interval(), metricInterval, highDPM),
 			signals:   slices.Clone(c.Signals()),
+		}
+		if err := bindGraph2otelAreas(bc); err != nil {
+			return nil, nil, fmt.Errorf("runner: blueprint %q construct %q: %w", res.Name, ci.Name, err)
 		}
 		if source, ok := c.(core.NativeLogScheduler); ok {
 			if schedule := source.NativeLogSchedule(); !schedule.IsZero() {

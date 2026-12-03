@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/rknightion/synthkit/internal/construct/graph2otel"
 	"github.com/rknightion/synthkit/internal/construct/graph2otel/defender-alerts"
@@ -192,6 +193,27 @@ func Graph2otelAuthoringSummary(err error) string {
 	return ""
 }
 
+const (
+	graphAreaEntraSignin    common.Area = "entra-signin"
+	graphAreaExchangeConfig common.Area = "exchange-config"
+	graphAreaM365Teams      common.Area = "m365-teams"
+	graphAreaTeamsPhone     common.Area = "teams-phone"
+)
+
+func bindGraph2otelRuntimeArea(area common.Area, build func() (common.Family, error)) (common.Family, error) {
+	f, err := build()
+	if err != nil || !f.RuntimeObservable {
+		return f, err
+	}
+	if !slices.Contains(f.Signals, core.OTLPMetrics) || !slices.Contains(f.Signals, core.OTLPLogs) {
+		return common.Family{}, fmt.Errorf("runtime area %q requires both native signal classes", area)
+	}
+	// BuildWithWorld validates labelled emitters, including duplicate areas and
+	// the exclusion of scheduled log witnesses and poll observers.
+	f.Area = area
+	return f, nil
+}
+
 type graph2otelAreaBinding struct {
 	families []common.Family
 	prepare  common.Prepare
@@ -239,7 +261,9 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	}
 	if err := appendFamilies(
 		familyBuilder{"teams-network", c.TeamsNetwork.Build},
-		familyBuilder{"m365-teams", c.M365Teams.Build},
+		familyBuilder{string(graphAreaM365Teams), func() (common.Family, error) {
+			return bindGraph2otelRuntimeArea(graphAreaM365Teams, c.M365Teams.Build)
+		}},
 		familyBuilder{"m365-health", c.M365Health.Build},
 		familyBuilder{"selfobs-collectors", c.SelfobsCollectors.Build},
 	); err != nil {
@@ -257,7 +281,9 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		familyBuilder{"intune-analytics", c.IntuneAnalytics.Build},
 		familyBuilder{"intune-platform", c.IntunePlatform.Build},
 		familyBuilder{"m365-audit", c.M365Audit.Build},
-		familyBuilder{"exchange-config", func() (common.Family, error) { return c.ExchangeConfig.Build(world) }},
+		familyBuilder{string(graphAreaExchangeConfig), func() (common.Family, error) {
+			return bindGraph2otelRuntimeArea(graphAreaExchangeConfig, func() (common.Family, error) { return c.ExchangeConfig.Build(world) })
+		}},
 		familyBuilder{"exchange-trace", c.ExchangeTrace.Build},
 		familyBuilder{"m365-sharepoint", c.M365Sharepoint.Build},
 		familyBuilder{"purview", c.Purview.Build},

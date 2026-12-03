@@ -32,8 +32,9 @@ func (c Config) BuildWithInventory(world *common.World, voice *voicefacts.Invent
 	var standing [2][]otlp.Metric
 	var lastObservation time.Time
 	return common.Family{
-		Collectors: collectors,
-		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		RuntimeObservable: true,
+		Collectors:        collectors,
+		Signals:           []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
 		Emit: func(_ context.Context, tick *common.Tick) error {
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)

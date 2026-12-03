@@ -175,12 +175,24 @@ func (r *Runner) armLogSchedules(bp *bpRuntime, anchor time.Time) {
 }
 
 func (r *Runner) tickConstruct(ctx context.Context, bp *bpRuntime, bc *boundConstruct, model, anchor, phase time.Time) error {
-	if bc.logSchedule.IsZero() || r.opts.DryRun || r.sinks.OTLPLogs == nil {
-		return r.observeTick(ctx, bp.name, bc.kind, bc.name, func(ctx context.Context) error {
-			return bc.construct.Tick(ctx, model, bc.world)
-		})
+	needsLogs := !bc.logSchedule.IsZero() && !r.opts.DryRun && r.sinks.OTLPLogs != nil
+	var s *scheduledLogs
+	run := func(ctx context.Context) error { return bc.construct.Tick(ctx, model, bc.world) }
+	if bc.graphAreas != nil {
+		paused, logs, admitted, err := r.admitGraph2otelTick(ctx, bp, bc, needsLogs)
+		if !admitted || err != nil {
+			return err
+		}
+		s = logs
+		run = func(ctx context.Context) error {
+			return bc.graphAreas.exporter.TickWithAreas(ctx, model, bc.world, paused.pausedAreas())
+		}
+	} else if needsLogs {
+		s = r.logGeneration(bc)
 	}
-	s := r.logGeneration(bc)
+	if !needsLogs {
+		return r.observeTick(ctx, bp.name, bc.kind, bc.name, run)
+	}
 	if s == nil {
 		return nil
 	}
@@ -197,7 +209,7 @@ func (r *Runner) tickConstruct(ctx context.Context, bp *bpRuntime, bc *boundCons
 	s.arm(func() time.Time { return project(phase) })
 	tick := &logTick{state: s, key: bc.logSchedule.Key, next: func() time.Time { return project(bc.nextDue) }}
 	err := r.observeTick(ctx, bp.name, bc.kind, bc.name, func(ctx context.Context) error {
-		return bc.construct.Tick(context.WithValue(ctx, logTickKey{}, tick), model, bc.world)
+		return run(context.WithValue(ctx, logTickKey{}, tick))
 	})
 	if err != nil && !tick.wrote {
 		s.tickError(err)

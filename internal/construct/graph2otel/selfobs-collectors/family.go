@@ -53,9 +53,11 @@ func (c Config) Build() (common.Family, error) {
 			for _, c := range tick.Collectors {
 				// The emitter already deduplicates intervals from registration
 				// stubs and this enabled-roster snapshot.
-				tick.Emitter.CollectorInterval(c)
+				if tick.CollectorActive(c.Name) {
+					tick.Emitter.CollectorInterval(c)
+				}
 			}
-			for _, m := range health.metrics(tick.Now) {
+			for _, m := range health.metrics(tick.Now, tick.CollectorActive) {
 				tick.Emitter.Metric(m)
 			}
 			if tick.Process.PublishBuildInfo {

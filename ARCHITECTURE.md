@@ -1028,7 +1028,8 @@ Ops
 - **I27** `.env` parser strips inline `# comments`.
 - **I28** Generators write artifacts to explicit `--out` paths, never via stdout redirect.
 - **I29** Container restart = counter reset = clean rate() window (no counter state volume);
-  control-plane state DOES persist (/data dir).
+  the control snapshot persists (/data dir). Graph2otel area overrides belong to the loaded
+  runner binding, not the snapshot. A replacement binding starts from the admitted declaration.
 - **I30** Self-observability uses its OWN credential triplet behind a seam.
 
 Shape & verification

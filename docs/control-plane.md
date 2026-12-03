@@ -190,6 +190,7 @@ when the target node has no matching emitted metric or log family.
 | `GET /control/readiness` | Public sanitized readiness probe: process, HTTP, blueprint counts, and state-writable boolean only. With `READINESS_BLUEPRINT_FLAGS=true` it also carries `blueprint_emitting`, one boolean per loaded blueprint name; see [Per-blueprint flags on the public probe](#per-blueprint-flags-on-the-public-probe). |
 | `GET /control/schema` | Blueprint-derived schema: all modes, addressable targets, scenarios, scalable workloads, construct instances, declared causal resources with their bound consumers (`resources`, omitted when no blueprint declares one), and startup cost projections for explicit high-DPM blueprints. Add `?audience=customer` for a reduced view without operator-internal fields. |
 | `GET /control/state` | Current control snapshot (volume multiplier, active scenarios, failures, scaling, disabled blueprints/constructs/kinds). |
+| `GET /control/graph2otel/areas` | List the [controllable Graph2otel areas](#pause-a-graph2otel-area) for the loaded blueprints and their effective state. |
 | `GET /control/status` | Sink readiness strip: `last_success_ms`, failure counts, dry-run flag, per-blueprint emission, Fleet Management health, persist health. |
 | `GET /control/health` | Per-construct tick health and process metrics. |
 | `GET /control/config` | Redacted runtime configuration (secrets replaced with `[redacted]`). |
@@ -218,6 +219,7 @@ auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 | `POST /control/blueprints` | `{"disabled_blueprints": ["name", ...]}` | Full replacement of the disabled blueprint list. Kept for backward compatibility; use the item operations for ordinary UI/client toggles. |
 | `POST /control/blueprints/disable` | `{"blueprint": "name"}` | Add one blueprint to the disabled list. Idempotent. |
 | `POST /control/blueprints/enable` | `{"blueprint": "name"}` | Remove one blueprint from the disabled list. Idempotent. |
+| `POST /control/graph2otel/areas` | `{"blueprint":"name","area":"exchange-config","enabled":false}` | [Pause or resume](#pause-a-graph2otel-area) one supported area on one loaded blueprint. |
 | `POST /control/constructs` | `{"disabled_constructs": ["bp/kind:name", ...]}` | Replace the disabled construct instance list. IDs validated against the derived schema. |
 | `POST /control/kinds` | `{"disabled_kinds": ["cloudflare", ...]}` | Replace the disabled construct-kind list. All instances of these kinds go dark. |
 | `POST /control/spanmetrics` | `{"span_metrics_blueprints": ["name", ...]}` | Full replacement of the opt-in list for synthkit's own span-metrics emission. Default OFF (defer to Grafana Cloud metrics-generator or Beyla). |
@@ -231,7 +233,7 @@ auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 | `DELETE /control/blueprints/sources?id=<id>` | — | Remove a git blueprint source. |
 | `POST /control/blueprints/sources/fetch?id=<id>` | — | Trigger an immediate git fetch for a source. |
 | `POST /control/blueprints/validate` | `{"yaml": "..."}` | Validate blueprint YAML in isolation for automation compatibility. Cross-blueprint collisions are checked by `POST /control/blueprints/custom` when Save stages the exact content. |
-| `POST /control/reset` | — | Reset all control state to defaults. Live-applied blueprints keep running and stay persisted; remove them with `DELETE /control/blueprints/live`. |
+| `POST /control/reset` | — | Reset persisted control state to defaults. Live-applied blueprints keep running and stay persisted; remove them with `DELETE /control/blueprints/live`. Graph2otel area overrides are separate. |
 
 Array-bearing mutation routes are replacements, not additive patches: submitting an array omits every
 existing item not included in that request. For routine one-at-a-time scenario and blueprint
@@ -365,6 +367,35 @@ missing declared signal class as evidence. Use the inventory's exact metric name
 instead of inventing a hand-maintained mapping. Logs and traces are checked by their listed source or
 service identity in the same bounded window. A `200` from a mutation only proves that control state
 changed; the before/after emitted-data observation remains a separate acceptance check.
+
+### Pause a Graph2otel area
+
+In the console, open the loaded blueprint and use its Graph2otel area switch. The console and
+API use the same authenticated operation. `GET /control/graph2otel/areas` lists the supported
+blueprint and area pairs. `POST` to the same path with one exact pair and an explicit `enabled`
+boolean. The response describes that pair only. Repeat the same desired value after a lost response,
+or read it back; do not use the request as a toggle. If a live blueprint is removed and re-added,
+refresh the list before changing it again: names address the binding loaded at request time.
+
+An area is one emitting projection, not a whole product. The supported slugs are `entra-signin`
+(Entra sign-ins and Graph activity), `exchange-config` (Exchange configuration), `teams-phone`
+(Teams Phone inventory) and `m365-teams` (Teams census and usage). An area is selectable only if its
+emitting family was enabled when that blueprint loaded. An area switch cannot enable an undeclared
+family or stop shared call and voice generation, the Teams Network readiness witness, M365 health
+history or the single process-wide exporter writer.
+
+- `requested_enabled` is the accepted intent. `pending` means the exporter has not yet applied
+  that intent at an eligible tick. `effective_enabled` also accounts for existing blueprint,
+  kind, construct and leadership gates; `blocked_by` explains an applicable gate. None of these
+  fields is an acknowledgement from a sink.
+- Pausing stops new generation at the next eligible exporter tick. Ticks already admitted, queued
+  and in-flight writes follow the existing delivery policy. Existing telemetry is not deleted.
+- Resuming allows the next normal observation. Standing values may reappear without a new source
+  poll. An overdue collector follows its usual current-snapshot or latest-window policy, not a
+  replay of missed polls. Cumulative instruments retain their state and siblings keep their cadence.
+
+The override is temporary. Restart, HA promotion or removal and re-add starts from the blueprint
+again. Change the blueprint declaration when the area must remain off across those boundaries.
 
 ### Activate a scenario
 
@@ -524,7 +555,7 @@ a side effect outside the tick:
 
 Control state (volume multiplier, active scenarios, scaling, disabled blueprints/constructs/kinds, and the live-applied blueprint set with its owner labels) persists across restarts in the snapshot file at `CONFIG_SNAPSHOT_PATH`. The file is written lazily on the first mutation — it is normal for it not to exist on a fresh deploy.
 
-State is **not** written on a clean shutdown (it is already in the file from the last mutation). It is written only when a mutation succeeds.
+State is **not** written on a clean shutdown (it is already in the file from the last persisted mutation). A [Graph2otel runtime area override](#pause-a-graph2otel-area) never writes the snapshot.
 
 !!! note "Security note for shared-use deployments"
     The owner-only control-state snapshot persists operational state and a private git source's

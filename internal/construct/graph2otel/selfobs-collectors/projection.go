@@ -134,7 +134,7 @@ const (
 	outcomesMetric
 )
 
-func (p *projection) metrics(now time.Time) []otlp.Metric {
+func (p *projection) metrics(now time.Time, active func(string) bool) []otlp.Metric {
 	batch := []otlp.Metric{
 		availabilityMetric:  {Name: "graph2otel.collector.availability", Unit: "{collector}", Description: "Current bounded availability state for each logical collector."},
 		watermarkMetric:     {Name: "graph2otel.collector.watermark_timestamp", Unit: "s", Description: "Unix epoch seconds of each window collector's durable checkpoint watermark."},
@@ -147,6 +147,9 @@ func (p *projection) metrics(now time.Time) []otlp.Metric {
 		outcomesMetric:      {Name: "graph2otel.scrape.outcomes", Unit: "{run}", Description: "Count of collector runs by reconciled record outcome.", Kind: otlp.MetricSum, Monotonic: true},
 	}
 	for _, c := range p.collectors {
+		if active != nil && !active(c.name) {
+			continue
+		}
 		add := func(index int, value float64, attrs map[string]any) {
 			if attrs == nil {
 				attrs = make(map[string]any, 2)

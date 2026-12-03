@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,8 +63,8 @@ type ManifestLane struct {
 // DeliveryManifest is the bounded, secret-free expectation of what the running set intends to
 // deliver. Fingerprint is a hex SHA-256 over the derivation inputs (each running blueprint's name,
 // source digest and enablement, each instance's identity, enablement, cadence and declared lanes,
-// and the configured sink set); it changes whenever the effective configuration does. It carries
-// no session identity: the self-observability exporter binds that.
+// admitted area pauses and the configured sink set); it changes whenever the effective
+// configuration does. It carries no session identity: the self-observability exporter binds that.
 type DeliveryManifest struct {
 	Fingerprint string
 	Lanes       []ManifestLane
@@ -228,15 +229,23 @@ func (r *Runner) deliverySelection() deliverySelection {
 		for _, bc := range bp.constructs {
 			on := bpOn && constructEnabledIn(st, bp.name, bc.kind, bc.name)
 			declared := declare(bc.signals, false)
+			effective := declared
+			if a := bc.graphAreas; a != nil && a.applied != 0 {
+				effective = declare(a.effective[a.applied], false)
+				for _, area := range a.applied.pausedAreas() {
+					inputs = append(inputs, fmt.Sprintf("graph2otel_pause\x00%s\x00%s\x00%s", bp.name, bc.name, area))
+				}
+			}
 			for _, lane := range declared {
+				laneOn := on && slices.Contains(effective, lane)
 				if lane == "otlplogs" && !bc.logSchedule.IsZero() {
-					add(lane, on, true, bc.logSchedule.Period, true)
+					add(lane, laneOn, true, bc.logSchedule.Period, true)
 					inputs = append(inputs, fmt.Sprintf("native_log_schedule\x00%s\x00%s\x00%s\x00%s\x00%d", bp.name, bc.kind, bc.name, bc.logSchedule.Key, bc.logSchedule.Period))
-					if on {
+					if laneOn {
 						selection.logGenerations = append(selection.logGenerations, bc.logGeneration)
 					}
 				} else {
-					add(lane, on, true, bc.interval, false)
+					add(lane, laneOn, true, bc.interval, false)
 				}
 			}
 			inputs = append(inputs, fmt.Sprintf("construct\x00%s\x00%s\x00%s\x00%t\x00%d\x00%s", bp.name, bc.kind, bc.name, on, bc.interval, strings.Join(declared, ",")))

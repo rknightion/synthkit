@@ -1,12 +1,13 @@
-import { test, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { test, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, fireEvent, waitFor } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { Blueprint } from "./Blueprint";
-import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
+import { createControlStore, StoreProvider, type ControlStore, type Snapshot } from "../store/store";
 import type { Schema, State, TargetInfo } from "../api/types";
 
 beforeEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 // A fully-defaulted control State (matches control.DefaultState()): all slices/maps
 // non-nil, VolumeMultiplier 1.0. Tests override only the fields they exercise.
@@ -57,8 +58,7 @@ function fakeStore(state: Partial<Snapshot>): ControlStore {
 
 // Blueprint reads its name from the /bp/:name route param → needs a router seeded at the
 // blueprint path. createMemoryHistory() always starts at "/", so we set the initial entry.
-function renderBlueprint(store: ControlStore, name: string) {
-  const history = createMemoryHistory();
+function renderBlueprint(store: ControlStore, name: string, history = createMemoryHistory()) {
   history.set({ value: `/bp/${encodeURIComponent(name)}` });
   return render(() => (
     <StoreProvider store={store}>
@@ -90,6 +90,215 @@ function stubFetchOK() {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+const areaPath = "/mounted/control/graph2otel/areas";
+const enabledArea = {
+  blueprint: "examples/alpha", area: "entra-signin", requested_enabled: true,
+  effective_enabled: true, pending: false, blocked_by: "",
+};
+const json = (value: unknown, status = 200) => Response.json(value, { status });
+
+function stubAreaFetch(read: () => Response | Promise<Response>, write: () => Response | Promise<Response>) {
+  const prefix = document.createElement("meta");
+  prefix.name = "control-api-prefix";
+  prefix.content = "/mounted/control/";
+  document.head.append(prefix);
+  const fetchStub = vi.fn(async (url: string, init?: RequestInit) => {
+    switch (url) {
+      case areaPath: return init?.method === "POST" ? write() : read();
+      case "/mounted/control/state": return json(defaultState());
+      case "/mounted/control/schema": return json(schema({ blueprints: [enabledArea.blueprint, "examples/bravo"] }));
+      default: return json({});
+    }
+  });
+  vi.stubGlobal("fetch", fetchStub);
+  return {
+    prefix,
+    fetchStub,
+    writes: () => fetchStub.mock.calls.filter(([, init]) => init?.method === "POST"),
+  };
+}
+
+test("area switch posts exact requested intent and ignores a delayed pre-write poll", async () => {
+  const sibling = { ...enabledArea, area: "teams-phone" };
+  const initial = [enabledArea, sibling, { ...enabledArea, area: "toString" },
+    { ...enabledArea, area: "exchange-config", blueprint: "examples/bravo" }];
+  const pending = { ...enabledArea, requested_enabled: false, pending: true };
+  const resuming = { ...enabledArea, effective_enabled: false, pending: true };
+  const stale = Promise.withResolvers<Response>();
+  const pause = Promise.withResolvers<Response>();
+  const readback = Promise.withResolvers<Response>();
+  const readbackStarted = Promise.withResolvers<void>();
+  let nextRead: () => Response | Promise<Response> = () => json(initial);
+  let nextWrite: () => Response | Promise<Response> = () => pause.promise;
+  const { prefix, fetchStub, writes } = stubAreaFetch(() => nextRead(), () => nextWrite());
+  try {
+    const store = createControlStore();
+    const { getByRole, getAllByRole } = renderBlueprint(store, enabledArea.blueprint);
+    await store.refresh();
+    const signin = () => getByRole("switch", { name: "Entra sign-ins" });
+    const phone = () => getByRole("switch", { name: "Teams phone" });
+    expect(fetchStub).toHaveBeenCalledWith(areaPath, { credentials: "same-origin" });
+    expect(getAllByRole("switch")).toEqual([signin(), phone()]);
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+
+    nextRead = () => stale.promise;
+    const oldPoll = store.refresh();
+    fireEvent.click(signin());
+    expect(signin()).toBeDisabled();
+    expect(phone()).toBeEnabled();
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(signin());
+    expect(writes()).toEqual([[areaPath, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: enabledArea.blueprint, area: "entra-signin", enabled: false }),
+    }]]);
+
+    nextRead = () => {
+      readbackStarted.resolve();
+      return readback.promise;
+    };
+    pause.resolve(json(pending));
+    await readbackStarted.promise;
+    expect(signin()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
+    // This older poll cannot publish a different effective state or unlock the row.
+    stale.resolve(json([{ ...enabledArea, effective_enabled: false, blocked_by: "blueprint_disabled" }, sibling]));
+    await oldPoll;
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+    expect(signin()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
+    expect(signin()).toBeDisabled();
+    expect(phone()).toHaveAttribute("aria-checked", "true");
+
+    // The next press reverses requested off, even though effective was still on.
+    readback.resolve(json([pending, sibling]));
+    await waitFor(() => expect(signin()).toBeEnabled());
+    expect(signin()).toHaveAccessibleDescription(/Requested: off.*Pending/);
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+    nextWrite = () => json(resuming);
+    nextRead = () => json([resuming, sibling]);
+    fireEvent.click(signin());
+    expect(JSON.parse(String(writes()[1]?.[1]?.body))).toEqual({
+      blueprint: enabledArea.blueprint, area: "entra-signin", enabled: true,
+    });
+    await waitFor(() => expect(signin()).toHaveAttribute("aria-checked", "false"));
+    nextRead = () => json([enabledArea, sibling]);
+    await store.refresh();
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+    expect(signin()).not.toHaveAccessibleDescription(/Pending/);
+  } finally {
+    prefix.remove();
+  }
+});
+
+test("area switch keeps a newer effective-off read when the POST reply is delayed", async () => {
+  const pending = { ...enabledArea, requested_enabled: false, pending: true };
+  const off = { ...pending, effective_enabled: false, pending: false };
+  const pause = Promise.withResolvers<Response>();
+  const appliedPoll = Promise.withResolvers<Response>();
+  const readback = Promise.withResolvers<Response>();
+  const readbackStarted = Promise.withResolvers<void>();
+  let nextRead: () => Response | Promise<Response> = () => json([enabledArea]);
+  const { prefix } = stubAreaFetch(() => nextRead(), () => pause.promise);
+  try {
+    const store = createControlStore();
+    const { getByRole } = renderBlueprint(store, enabledArea.blueprint);
+    await store.refresh();
+    const signin = () => getByRole("switch", { name: "Entra sign-ins" });
+    expect(signin()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(signin());
+
+    nextRead = () => appliedPoll.promise;
+    const poll = store.refresh();
+    appliedPoll.resolve(json([off]));
+    await poll;
+    expect(signin()).toHaveAttribute("aria-checked", "false");
+    expect(signin()).toBeDisabled();
+
+    nextRead = () => {
+      readbackStarted.resolve();
+      return readback.promise;
+    };
+    pause.resolve(json(pending));
+    await readbackStarted.promise;
+    expect(signin()).toHaveAttribute("aria-checked", "false");
+    expect(signin()).not.toHaveAccessibleDescription(/Pending/);
+    expect(signin()).toBeDisabled();
+
+    readback.resolve(json([off]));
+    await waitFor(() => expect(signin()).toBeEnabled());
+    expect(signin()).toHaveAttribute("aria-checked", "false");
+    expect(signin()).toHaveAccessibleDescription(/Effective: off.*Requested: off/);
+  } finally {
+    prefix.remove();
+  }
+});
+
+test("area switch distinguishes parent pause, standby and failed requests", async () => {
+  const parent = { ...enabledArea, effective_enabled: false, blocked_by: "blueprint_disabled" };
+  const standby = { ...parent, blocked_by: "not_leader" };
+  let nextRead = () => json([parent]);
+  const denied = Promise.withResolvers<Response>();
+  const { prefix, writes } = stubAreaFetch(() => nextRead(), () => denied.promise);
+  try {
+    const store = createControlStore();
+    const { getByRole, queryAllByRole } = renderBlueprint(store, enabledArea.blueprint);
+    await store.refresh();
+    const signin = () => getByRole("switch", { name: "Entra sign-ins" });
+    expect(signin()).toHaveAccessibleDescription(/Effective: off.*Requested: on.*blueprint disabled/i);
+    expect(signin()).toBeEnabled();
+
+    fireEvent.click(signin());
+    expect(JSON.parse(String(writes()[0]?.[1]?.body))).toEqual({
+      blueprint: enabledArea.blueprint, area: "entra-signin", enabled: false,
+    });
+    nextRead = () => json([standby]);
+    denied.resolve(json({ error: "not_leader" }, 503));
+    await waitFor(() => expect(getByRole("alert")).toHaveTextContent(/not_leader.*Check the current requested state/));
+    await waitFor(() => expect(signin()).toHaveAccessibleDescription(/Requested: on.*standby.*read-only/i));
+    expect(signin()).toHaveAttribute("aria-checked", "false");
+    expect(signin()).toBeDisabled();
+    fireEvent.click(signin());
+    expect(writes()).toHaveLength(1);
+    await userEvent.click(getByRole("button", { name: "Dismiss" }));
+
+    nextRead = () => json({}, 404);
+    await store.refresh();
+    expect(queryAllByRole("switch")).toEqual([]);
+    expect(getByRole("button", { name: "Enabled" })).toBeInTheDocument();
+    expect(writes()).toHaveLength(1);
+    nextRead = () => json([parent]);
+    await store.refresh();
+    expect(signin()).toBeEnabled();
+  } finally {
+    prefix.remove();
+  }
+});
+
+test("area switches wait for fresh capabilities when navigating to another blueprint", async () => {
+  const bravo = { ...enabledArea, blueprint: "examples/bravo", area: "m365-teams" };
+  const navigation = Promise.withResolvers<Response>();
+  let nextRead: () => Response | Promise<Response> = () => json([enabledArea, bravo]);
+  const { prefix, writes } = stubAreaFetch(() => nextRead(), () => json({}));
+  try {
+    const store = createControlStore();
+    const history = createMemoryHistory();
+    const { getByRole, queryAllByRole } = renderBlueprint(store, enabledArea.blueprint, history);
+    await store.refresh();
+    expect(getByRole("switch", { name: "Entra sign-ins" })).toBeEnabled();
+
+    nextRead = () => navigation.promise;
+    history.set({ value: `/bp/${encodeURIComponent(bravo.blueprint)}` });
+    await waitFor(() => expect(getByRole("heading", { name: bravo.blueprint })).toBeInTheDocument());
+    expect(queryAllByRole("switch")).toEqual([]);
+    // The new visibility follows the replacement list, not the previous capability cache.
+    navigation.resolve(json([{ ...bravo, area: "exchange-config" }]));
+    await waitFor(() => expect(getByRole("switch", { name: "Exchange configuration" })).toBeEnabled());
+    expect(queryAllByRole("switch")).toHaveLength(1);
+    expect(writes()).toEqual([]);
+  } finally {
+    prefix.remove();
+  }
+});
 
 // ── data: renders the named blueprint's summary ──────────────────────────────
 test("renders the named blueprint's inventory + health summary", () => {

@@ -21,7 +21,9 @@ import (
 func buildGraph2otelCalls(c *graph2otelConfig, world *common.World, voice *voicefacts.Inventory, profile *teamscalls.WorkloadProfile) ([]common.Family, common.Prepare, error) {
 	var families []common.Family
 	if c.TeamsPhone.Enabled {
-		family, err := c.TeamsPhone.BuildWithInventory(world, voice)
+		family, err := bindGraph2otelRuntimeArea(graphAreaTeamsPhone, func() (common.Family, error) {
+			return c.TeamsPhone.BuildWithInventory(world, voice)
+		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("graph2otel teams-phone: %w", err)
 		}

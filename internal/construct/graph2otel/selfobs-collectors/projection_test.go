@@ -31,7 +31,7 @@ func TestCollectorHealthProjection(t *testing.T) {
 	}
 	expect := func(name, unit string, kind otlp.MetricKind, collector string, extra map[string]any, value float64) {
 		t.Helper()
-		for _, m := range p.metrics(at) {
+		for _, m := range p.metrics(at, nil) {
 			if m.Name != name {
 				continue
 			}
@@ -56,7 +56,7 @@ func TestCollectorHealthProjection(t *testing.T) {
 	}
 	absent := func(name, collector string) {
 		t.Helper()
-		for _, m := range p.metrics(at) {
+		for _, m := range p.metrics(at, nil) {
 			for _, point := range m.Numbers {
 				if m.Name == name && point.Attrs["collector"] == collector {
 					t.Fatalf("unexpected %s for %s: %+v", name, collector, point)
@@ -68,7 +68,7 @@ func TestCollectorHealthProjection(t *testing.T) {
 		t.Helper()
 		expect("graph2otel.collector.availability", "{collector}", otlp.MetricGauge, collector,
 			map[string]any{"collector.transport": transport, "state": state, "reason": reason}, 1)
-		for _, m := range p.metrics(at) {
+		for _, m := range p.metrics(at, nil) {
 			if m.Name == "graph2otel.collector.availability" && len(m.Numbers) != 2 {
 				t.Fatalf("availability must replace the old state, got %v", m.Numbers)
 			}
