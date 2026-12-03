@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Validate the repository-owned documentation contract without the docs hub."""
 
 from __future__ import annotations
@@ -7,11 +11,10 @@ import argparse
 import html
 import re
 import sys
+import tomllib
 import unicodedata
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-
-MIN_PYTHON = (3, 11)
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 HTML_LINK_RE = re.compile(r"(?:href|src)\s*=\s*[\"']([^\"']+)", re.IGNORECASE)
@@ -163,12 +166,6 @@ def validate(root: Path) -> list[str]:
         return [f"missing {config_path}"]
     if not docs.is_dir():
         return [f"missing {docs}"]
-    if sys.version_info < MIN_PYTHON:
-        return [
-            "Python 3.11 or newer is required (tomllib is part of the standard library from 3.11)"
-        ]
-    import tomllib
-
     try:
         with config_path.open("rb") as config_file:
             config = tomllib.load(config_file)
@@ -279,9 +276,6 @@ def main() -> int:
         help="repository root (default: this script's repository)",
     )
     args = parser.parse_args()
-    if sys.version_info < MIN_PYTHON:
-        print("docs-check: ERROR: Python 3.11 or newer is required", file=sys.stderr)
-        return 2
     errors = validate(args.root.resolve())
     if errors:
         for error in errors:

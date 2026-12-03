@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Run the local, clean-environment half of the troubleshooting symptom matrix.
@@ -11,6 +15,7 @@ disposition from matrix.json; they are not silently omitted.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -491,10 +496,9 @@ CHECKS = {
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
     # The standalone acceptance command still supports hosts outside the contributor environment.
-    if sys.version_info < (3, 11):  # noqa: UP036 - retain the standalone CLI's version diagnostic
-        print("troubleshooting-check: ERROR: Python 3.11 or newer is required", file=sys.stderr)
-        return 2
     if shutil.which("go") is None:
         print(
             "troubleshooting-check: ERROR: Go is required for the local executable rows",

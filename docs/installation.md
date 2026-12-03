@@ -28,7 +28,9 @@ synthkit ships as a single self-contained binary. Build from source with Go, or 
 
 Host Go, Node.js, Python, Bash 5, `just`, `gcx` and external documentation-query plugins are not prerequisites for the basic container start. The complete [Docker Quick Start](quickstart.md) includes configuration, state preparation, dry run, live delivery and browser readback.
 
-Python 3.11+ and Docker Buildx are additional prerequisites for the strict running-image identity helper. Independent publication/signature verification also uses GitHub CLI. These checks have their own evidence requirements in [Deployment](deployment.md#container-image); basic Docker observations do not replace them.
+Strict running-image identity verification also needs Docker Buildx and Python 3.15. Use uv for the
+locked checkout commands in the deployment guide, or a trusted absolute host interpreter when
+following the bundled verification skill. Independent publication/signature verification also uses GitHub CLI. These checks have their own evidence requirements in [Deployment](deployment.md#container-image); basic Docker observations do not replace them.
 
 ## Platform choices
 

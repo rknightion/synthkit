@@ -12,5 +12,9 @@ package = false
 [tool.ruff]
 extend = ".github/python/ruff.toml"
 
+[tool.ty.environment]
+# PEP 723 entry points import siblings directly when run as scripts.
+extra-paths = ["dashboards/internal", "scripts"]
+
 [tool.ty.analysis]
 respect-type-ignore-comments = false

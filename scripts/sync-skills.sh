@@ -81,9 +81,7 @@ fi
 # canonical here, so the stale scan must not flag them.
 vended=()
 if [ -f .vended.json ]; then
-  while IFS= read -r line; do
-    [ -n "$line" ] && vended+=("$line")
-  done < <(python3 - <<'PY'
+  vended_names=$(uv run --locked python - <<'PY'
 import json
 seen = set()
 for path in json.load(open(".vended.json")).get("files", {}):
@@ -92,7 +90,10 @@ for path in json.load(open(".vended.json")).get("files", {}):
         seen.add(parts[2])
         print(parts[2])
 PY
-)
+  )
+  while IFS= read -r line; do
+    [ -n "$line" ] && vended+=("$line")
+  done <<< "$vended_names"
 fi
 
 want_link() {
@@ -100,7 +101,7 @@ want_link() {
   local link="$1" dest="$2"
   local linkdir; linkdir="$(dirname "$link")"
   # relative target from the link's directory to the canonical dir
-  local rel; rel="$(python3 -c "import os,sys;print(os.path.relpath(sys.argv[1],sys.argv[2]))" "$dest" "$linkdir")"
+  local rel; rel="$(uv run --locked python -c "import os,sys;print(os.path.relpath(sys.argv[1],sys.argv[2]))" "$dest" "$linkdir")"
   if [ "$check" -eq 1 ]; then
     if [ "$copy" = "1" ]; then
       [ -d "$link" ] && diff -r "$link" "$dest" >/dev/null 2>&1 || { note "DRIFT (copy): $link"; fail=1; }

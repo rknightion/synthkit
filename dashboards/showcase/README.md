@@ -10,7 +10,7 @@ Each `<uid>.gen.py` is the source; it writes `<uid>.json` beside itself. Edit th
 never the JSON, then regenerate:
 
 ```bash
-python3 dashboards/showcase/netobs/<uid>.gen.py
+uv run --locked python dashboards/showcase/netobs/<uid>.gen.py
 ```
 
 ## netobs - network operations set

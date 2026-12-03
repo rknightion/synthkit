@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Build nos-noc-triage.json: the NOC shift triage board (active issues across every exporter)."""
 
 import json

@@ -106,6 +106,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Download the main publisher's exact platform digests
@@ -151,7 +152,7 @@ jobs:
             sources+=("ghcr.io/rknightion/synthkit@sha256:${platform_digest}")
           done
           docker buildx imagetools create --dry-run "${sources[@]}" > "${PUBLISHED_INDEX}"
-          digest=$(python3 - "${PUBLISHED_INDEX}" <<'PY'
+          digest=$(uv run --locked python - "${PUBLISHED_INDEX}" <<'PY'
           import hashlib
           from pathlib import Path
           import sys
@@ -165,7 +166,7 @@ jobs:
           )
           reference="ghcr.io/rknightion/synthkit@${digest}"
           just compose-check
-          python3 scripts/synthkit-deploy.py verify-image \
+          uv run --locked python scripts/synthkit-deploy.py verify-image \
             --reference "${reference}" \
             --expected-version "${version}" \
             --expected-oci-version "${oci_version}" \
@@ -198,7 +199,7 @@ jobs:
             sources+=("ghcr.io/rknightion/synthkit-skcapture@sha256:${platform_digest}")
           done
           docker buildx imagetools create --dry-run "${sources[@]}" > "${PUBLISHED_INDEX}"
-          digest=$(python3 - "${PUBLISHED_INDEX}" <<'PY'
+          digest=$(uv run --locked python - "${PUBLISHED_INDEX}" <<'PY'
           import hashlib
           from pathlib import Path
           import sys

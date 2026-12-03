@@ -26,6 +26,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${1:?usage: gitleaks-config-check.sh <gitleaks-image-ref>}"
+run_python() { uv run --project "$repo_root" --locked python "$@"; }
 
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
@@ -36,11 +37,11 @@ cp "$repo_root/.gitleaks.toml" "$fixture/.gitleaks.toml"
 # Derived fixtures. `generic_value` is a hex digest — high entropy, matched by no allowlist regex.
 # `grafana_value` is the Grafana Cloud access-policy token shape, whose own dedicated rule must
 # keep firing regardless of what this config does to generic-api-key.
-generic_value="$(python3 -c '
+generic_value="$(run_python -c '
 import hashlib
 print(hashlib.sha256(b"synthkit gitleaks fixture, not a credential").hexdigest()[:34])
 ')"
-grafana_value="$(python3 -c '
+grafana_value="$(run_python -c '
 import base64, json
 body = json.dumps({"o": "0000000", "n": "fixture-only", "k": "fixture-only-sentinel-value"})
 print("glc" + "_" + base64.b64encode(body.encode()).decode())
@@ -93,7 +94,7 @@ EOF
 
 # Read the actual source counterexample instead of copying scanner-matched text into this guard.
 # Each negative control retains its surrounding sentence, punctuation and unquoted placement.
-python3 - "$repo_root" "$fixture" <<'PY'
+run_python - "$repo_root" "$fixture" <<'PY'
 import base64
 import hashlib
 import pathlib
@@ -128,7 +129,7 @@ PY
 
 # Preserve the actual source line's API-bearing context and file path. Exercise both source
 # and added patch lines; derive replacements at runtime, never embed credential-shaped literals.
-python3 - "$repo_root" "$fixture" "$generic_value" "$grafana_value" <<'PY'
+run_python - "$repo_root" "$fixture" "$generic_value" "$grafana_value" <<'PY'
 import pathlib
 import re
 import sys
@@ -154,7 +155,7 @@ PY
 docker run --rm -v "$fixture:/scan" -w /scan "$image" \
 	dir --redact --no-banner --exit-code 0 --report-format json --report-path /scan/report.json . >/dev/null
 
-detected="$(python3 - "$fixture/report.json" <<'PY'
+detected="$(run_python - "$fixture/report.json" <<'PY'
 import json, sys
 with open(sys.argv[1]) as fh:
     for f in json.load(fh) or []:

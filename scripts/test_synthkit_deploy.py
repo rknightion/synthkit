@@ -786,6 +786,8 @@ class DeployCLITest(unittest.TestCase):
                 scripts = root / "scripts"
                 scripts.mkdir()
                 (scripts / SCRIPT.name).write_bytes(SCRIPT.read_bytes())
+                for name in ("pyproject.toml", "uv.lock"):
+                    (root / name).write_bytes((SCRIPT.parents[1] / name).read_bytes())
                 published = root / "digests"
                 published.mkdir()
                 manifest = "sha256:" + "c" * 64
@@ -855,6 +857,10 @@ class DeployCLITest(unittest.TestCase):
                     os.environ,
                     PATH=str(tools) + os.pathsep + os.environ["PATH"],
                     HOME=str(root),
+                    UV_PYTHON=sys.executable,
+                    UV_PROJECT_ENVIRONMENT=str(root / ".venv"),
+                    UV_OFFLINE="1",
+                    UV_NO_DEV="1",
                     RELEASE_TAG=tag,
                     SOURCE_REVISION=fixture["revision"],
                     PUBLISHED_DIGESTS=str(published),

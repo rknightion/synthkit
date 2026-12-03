@@ -129,7 +129,7 @@ func TestExportScopeMatchesRealReceiverResources(t *testing.T) {
 				out := filepath.Join(t.TempDir(), "export")
 				commandCtx, commandCancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer commandCancel()
-				command := exec.CommandContext(commandCtx, "python3", "export_selfobs_dashboard.py", "--namespace", "fixture", "--deployment", deployment, "--out", out)
+				command := exec.CommandContext(commandCtx, "uv", "run", "--locked", "python", "export_selfobs_dashboard.py", "--namespace", "fixture", "--deployment", deployment, "--out", out)
 				if output, err := command.CombinedOutput(); err != nil {
 					t.Fatalf("export command: %v: %s", err, output)
 				}

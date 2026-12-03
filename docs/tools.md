@@ -424,7 +424,7 @@ navigation, every relative Markdown/HTML link, and the intentional `404.md` page
 just docs-check
 ```
 
-The command uses only Python 3.11+ standard-library `tomllib`; it does not install
-dependencies or contact the documentation hub. Run it before opening a documentation
-change. The same check runs in `.github/workflows/trigger-docs-sync.yml` before the
+The validator uses Python 3.15's standard-library `tomllib`. uv prepares the locked
+Python environment; the validator does not contact the documentation hub. Run it before
+opening a documentation change. The same check runs in `.github/workflows/trigger-docs-sync.yml` before the
 cross-repository sync is dispatched.

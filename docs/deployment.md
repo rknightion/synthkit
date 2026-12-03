@@ -312,7 +312,7 @@ independent and use the publication record for older artifacts, including the pr
 label above. Never derive an expected label from the candidate being verified.
 
 ```bash
-python3 scripts/synthkit-deploy.py verify-image \
+uv run --locked python scripts/synthkit-deploy.py verify-image \
   --reference ghcr.io/rknightion/synthkit@sha256:<index> \
   --expected-version X.Y.Z \
   --expected-oci-version X.Y.Z \
@@ -384,12 +384,12 @@ each selector change, verify the exact digest and its complete revision from pub
 signature, and provenance evidence:
 
 ```bash
-python3 scripts/synthkit-deploy.py verify-image \
+uv run --locked python scripts/synthkit-deploy.py verify-image \
   --reference ghcr.io/rknightion/synthkit@sha256:f3598bc125d40e82ac820a3ad971266838da2427daa727a29ec941ed41c28a66 \
   --expected-version 1.4.0-rc.37 --expected-oci-version v1.4.0-rc.37 \
   --expected-revision 0683180cc71e3aa2cbea3a8bfcf42a9ec85ae30b \
   --source-ref refs/tags/v1.4.0-rc.37 --platform linux/amd64
-python3 scripts/synthkit-deploy.py verify-image \
+uv run --locked python scripts/synthkit-deploy.py verify-image \
   --reference ghcr.io/rknightion/synthkit@sha256:3a434bfbde910c71d7f98c81968f92a68a7bb854d563dcf1b34f4a622043c2cf \
   --expected-version 1.4.0-rc.38 --expected-oci-version v1.4.0-rc.38 \
   --expected-revision c6e4d1fa1776e4f7589acbb82bfde75f4773ccb2 \
@@ -424,7 +424,7 @@ case "$CURRENT_REF" in
 esac
 
 just compose-check
-python3 scripts/synthkit-deploy.py verify-image \
+uv run --locked python scripts/synthkit-deploy.py verify-image \
   --reference "$CANDIDATE_REF" --expected-version "$CANDIDATE_VERSION" \
   --expected-oci-version "$CANDIDATE_OCI_VERSION" --expected-revision "$CANDIDATE_REVISION" \
   --source-ref "refs/tags/v$CANDIDATE_VERSION" --platform linux/amd64
@@ -458,11 +458,11 @@ The snapshot is deliberately taken after the state readback, so its retained man
 same persisted control state that the candidate and rollback checks compare:
 
 ```bash
-CURRENT_JSON="$(python3 scripts/synthkit-deploy.py inspect-running \
+CURRENT_JSON="$(uv run --locked python scripts/synthkit-deploy.py inspect-running \
   --container "$CONTAINER_ID" --expected-reference "$CURRENT_REF" \
   --expected-version "$CURRENT_VERSION" --expected-revision "$CURRENT_REVISION")"
 docker compose stop synthkit
-SNAPSHOT_JSON="$(python3 scripts/synthkit-deploy.py snapshot-state \
+SNAPSHOT_JSON="$(uv run --locked python scripts/synthkit-deploy.py snapshot-state \
   --state-dir "$STATE_DIR" --records-dir "$RECORDS_DIR" --checkout-root "$CHECKOUT" \
   --name before-upgrade --container "$CONTAINER_ID")"
 SNAPSHOT_MANIFEST_SHA="$(jq -r .manifest_sha256 <<<"$SNAPSHOT_JSON")"
@@ -473,7 +473,7 @@ directory is created mode `0700`; records, manifests, and stored files are mode 
 rejects links, devices, sockets, FIFOs, and records inside the checkout.
 
 ```bash
-python3 scripts/synthkit-deploy.py write-record \
+uv run --locked python scripts/synthkit-deploy.py write-record \
   --records-dir "$RECORDS_DIR" --checkout-root "$CHECKOUT" --name known-good \
   --field "configured_ref=$(jq -r .configured_ref <<<"$CURRENT_JSON")" \
   --field "index_digest=$(jq -r .index_digest <<<"$CURRENT_JSON")" \
@@ -490,12 +490,12 @@ rollback. A concurrent byte, inode, ownership, or mode change aborts rather than
 content:
 
 ```bash
-ENV_SHA="$(python3 -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path(".env").read_bytes()).hexdigest())')"
-SELECTOR_JSON="$(python3 scripts/synthkit-deploy.py set-image \
+ENV_SHA="$(uv run --locked python -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path(".env").read_bytes()).hexdigest())')"
+SELECTOR_JSON="$(uv run --locked python scripts/synthkit-deploy.py set-image \
   --env-file .env --expected-sha256 "$ENV_SHA" --reference "$CANDIDATE_REF")"
 ROLLBACK_ENV_SHA="$(jq -r .sha256 <<<"$SELECTOR_JSON")"
 docker compose up -d --wait --force-recreate synthkit
-CANDIDATE_JSON="$(python3 scripts/synthkit-deploy.py inspect-running \
+CANDIDATE_JSON="$(uv run --locked python scripts/synthkit-deploy.py inspect-running \
   --container "$(docker compose ps -q synthkit)" --expected-reference "$CANDIDATE_REF" \
   --expected-version "$CANDIDATE_VERSION" --expected-revision "$CANDIDATE_REVISION")"
 ```
@@ -544,10 +544,10 @@ retained pre-upgrade snapshot before selecting the old exact reference:
 ```bash
 ROLLBACK_CONTAINER_ID="$(docker compose ps -q synthkit)"
 docker compose stop synthkit
-CANDIDATE_SNAPSHOT_JSON="$(python3 scripts/synthkit-deploy.py snapshot-state \
+CANDIDATE_SNAPSHOT_JSON="$(uv run --locked python scripts/synthkit-deploy.py snapshot-state \
   --state-dir "$STATE_DIR" --records-dir "$RECORDS_DIR" --checkout-root "$CHECKOUT" \
   --name candidate-after-upgrade --container "$ROLLBACK_CONTAINER_ID")"
-python3 scripts/synthkit-deploy.py write-record \
+uv run --locked python scripts/synthkit-deploy.py write-record \
   --records-dir "$RECORDS_DIR" --checkout-root "$CHECKOUT" --name candidate \
   --field "configured_ref=$(jq -r .configured_ref <<<"$CANDIDATE_JSON")" \
   --field "index_digest=$(jq -r .index_digest <<<"$CANDIDATE_JSON")" \
@@ -557,14 +557,14 @@ python3 scripts/synthkit-deploy.py write-record \
   --field "version=$(jq -r .version <<<"$CANDIDATE_JSON")" \
   --field "revision=$(jq -r .revision <<<"$CANDIDATE_JSON")" \
   --field "state_manifest_sha256=$(jq -r .manifest_sha256 <<<"$CANDIDATE_SNAPSHOT_JSON")"
-python3 scripts/synthkit-deploy.py restore-state \
+uv run --locked python scripts/synthkit-deploy.py restore-state \
   --state-dir "$STATE_DIR" --expected-root "$DEPLOYMENT_ROOT" \
   --records-dir "$RECORDS_DIR" --name before-upgrade \
   --expected-manifest-sha256 "$SNAPSHOT_MANIFEST_SHA" --container "$ROLLBACK_CONTAINER_ID"
-python3 scripts/synthkit-deploy.py set-image \
+uv run --locked python scripts/synthkit-deploy.py set-image \
   --env-file .env --expected-sha256 "$ROLLBACK_ENV_SHA" --reference "$CURRENT_REF"
 docker compose up -d --wait --force-recreate synthkit
-python3 scripts/synthkit-deploy.py inspect-running \
+uv run --locked python scripts/synthkit-deploy.py inspect-running \
   --container "$(docker compose ps -q synthkit)" --expected-reference "$CURRENT_REF" \
   --expected-version "$CURRENT_VERSION" --expected-revision "$CURRENT_REVISION"
 ```
@@ -581,7 +581,16 @@ or displaced state.
 
 Restoring uid/gid metadata can require elevated host privileges. If the helper returns
 `restore_requires_elevated_privileges`, revalidate every exact path and rerun only the
-`restore-state` command with `sudo`; do not run the entire upgrade workflow as root.
+`restore-state` command. Use absolute paths to a root-controlled copy of the helper and a
+root-owned Python 3.15 installation outside any checkout or virtual environment. Do not invoke the script's shebang,
+reuse the caller's environment, or run the entire upgrade workflow as root.
+
+```bash
+sudo -- /absolute/path/to/root-owned/python3.15 -I /absolute/path/to/trusted/synthkit/scripts/synthkit-deploy.py restore-state \
+  --state-dir "$STATE_DIR" --expected-root "$DEPLOYMENT_ROOT" \
+  --records-dir "$RECORDS_DIR" --name before-upgrade \
+  --expected-manifest-sha256 "$SNAPSHOT_MANIFEST_SHA" --container "$ROLLBACK_CONTAINER_ID"
+```
 
 After the rollback window, review each exact artifact path and account for backups or encrypted
 storage before removal. Arm only one validated target, pause for operator confirmation, then remove
