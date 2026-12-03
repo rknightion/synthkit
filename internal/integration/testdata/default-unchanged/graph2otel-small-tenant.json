@@ -3,7 +3,7 @@
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
     "otlp_metrics": {
-      "graph2otel.build_info": [1, "bbf1f9ff1304c117"],
+      "graph2otel.build_info": [1, "9c197b620e5279a0"],
       "graph2otel.collector.availability": [17, "7ae606ee0c7e29b5"],
       "graph2otel.collector.expected_interval": [17, "ad47d8c19e1c6842"],
       "graph2otel.collector.watermark_timestamp": [3, "be02723c8ae76be3"],
@@ -41,7 +41,7 @@
       "teams.pstn_gateway.count": [1, "2cf2227156bdbeb8"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [565, "1109949b4af11e5c"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [565, "49c9f12165105e66"]
     }
   }
 }
