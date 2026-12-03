@@ -167,16 +167,28 @@ integrations:
 					t.Fatalf("unlinked post: %v", rec)
 				}
 			case "m365.service_message":
-				var teams bool
-				for _, attr := range a {
-					if attr.GetKey() == "services" {
-						for _, v := range attr.GetValue().GetArrayValue().GetValues() {
-							teams = teams || v.GetStringValue() == "Microsoft Teams"
-						}
-					}
+				services := graph2otelValue(a, "services").GetValue()
+				if v, ok := services.(*commonpb.AnyValue_StringValue); !ok || v.StringValue != "Microsoft Teams" {
+					t.Errorf("services = %T %v, want an OTLP string with the Teams service", services, services)
 				}
-				if !teams || rec.GetTimeUnixNano() != 0 {
-					t.Fatalf("invalid message: %v", rec)
+				category := graph2otelString(a, "category")
+				wantMajor := "false"
+				if category == "planForChange" {
+					wantMajor = "true"
+				}
+				if graph2otelString(a, "is_major_change") != wantMajor || graph2otelString(a, "has_attachments") != "false" {
+					t.Errorf("message flags must be strings: %v", rec)
+				}
+				deadline := graph2otelValue(a, "action_required_by_date_time")
+				if category == "preventOrFixIssue" {
+					if _, err := time.Parse(time.RFC3339Nano, deadline.GetStringValue()); err != nil {
+						t.Errorf("expected a string deadline: %v", rec)
+					}
+				} else if deadline != nil {
+					t.Errorf("deadline must be omitted when absent at source: %v", rec)
+				}
+				if rec.GetTimeUnixNano() != 0 {
+					t.Fatalf("message event time was rewritten: %v", rec)
 				}
 			case "m365.collaboration_activity_user":
 				if graph2otelString(a, "workload") == "teams" {

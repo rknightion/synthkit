@@ -41,7 +41,9 @@ func messageSnapshot(seed uint64, now time.Time) ([]otlp.LogRecord, otlp.Metric)
 		id := fmt.Sprintf("MC-SYNTH-%x-%s", seed, start.Format("20060102"))
 		attrs := map[string]any{
 			"id": id, "title": m.title, "category": m.category, "severity": severity,
-			"is_major_change": strconv.FormatBool(m.major), "has_attachments": "false", "services": []string{teams},
+			"is_major_change": strconv.FormatBool(m.major), "has_attachments": "false",
+			// graph2otel's logKV joins service names into one string; these notices affect only Teams.
+			"services":        teams,
 			"start_date_time": timestamp(start), "end_date_time": timestamp(start.Add(messageLifetime)),
 			"last_modified_date_time": timestamp(start), "message_body": m.body,
 		}

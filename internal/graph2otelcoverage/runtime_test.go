@@ -56,6 +56,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		}
 	}
 	metricFrames, logFrames := metrics.Captured(), logs.Captured()
+	t.Run("native_log_types", func(t *testing.T) { checkNativeLogTypes(t, fixtureTenant, logFrames) })
 	catalogue := pinnedCatalogue(t)
 	inventory, err := observed(catalogue, fixtureTenant, metricFrames, logFrames)
 	if err != nil {

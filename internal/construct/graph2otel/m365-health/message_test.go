@@ -24,8 +24,7 @@ func TestMessageSnapshot(t *testing.T) {
 	counts := map[string]float64{}
 	var major, deadline bool
 	for _, r := range rows {
-		services, _ := r.Attrs["services"].([]string)
-		if !r.Time.IsZero() || !r.ObservedTime.IsZero() || r.EventName != "m365.service_message" || len(services) == 0 || services[0] != "Microsoft Teams" || r.Attrs["severity"] != "normal" {
+		if !r.Time.IsZero() || !r.ObservedTime.IsZero() || r.EventName != "m365.service_message" || r.Attrs["services"] != "Microsoft Teams" || r.Attrs["severity"] != "normal" {
 			t.Fatalf("invalid Teams message: %+v", r)
 		}
 		counts[r.Attrs["category"].(string)]++
