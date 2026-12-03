@@ -191,6 +191,8 @@ compression calculation, info, pipeline or lifecycle attribution is admitted. ES
 basis beside them; do not copy deliberate all-family populations from `e2e/fixtures/` into a
 shipped blueprint. Ordinary sparse rates may not emit every family in one CLI tick.
 
+For graph2otel Teams voice, follow the [Teams authoring guide](https://github.com/rknightion/synthkit/blob/main/docs/constructs.md#graph2otel-teams). Bind numbers and users by the fictional tenant's reservation and roster selectors, not by real phone numbers or identities. Verify the exact selection and preview with isolated state; local output does not prove dashboard coverage.
+
 For native OTLP pod logs, select `k8s_monitoring.pod_logs_collector: otel_collector`
 when modelling the captured OTel Collector shape. Inspect `collector_profile` in
 `-inventory-json` and follow the collector comparison procedure in

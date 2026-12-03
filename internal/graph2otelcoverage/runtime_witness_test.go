@@ -48,9 +48,13 @@ func (i observation) witness(r requirement) (bool, error) {
 			return false, nil
 		}
 	}
-	// The pinned unknown-concealment query uses `unless`: proving both inputs
-	// exist does not prove absence of the report gauge in scope. This capture
-	// has no witness for per-export negative presence; retain both obligations.
+	// A native stream site does not certify the two query-derived site pickers.
+	// The pinned unknown-concealment query similarly needs negative presence,
+	// not just both positive inputs. Keep these exact obligations pending.
+	switch r.id {
+	case "dashboard/teams/variable/site/metric/teams.streams", "dashboard/teams/variable/sites/metric/teams.streams":
+		return false, nil
+	}
 	return !strings.HasPrefix(r.id, "dashboard/teams/panel-112/C/"), nil
 }
 
@@ -195,14 +199,17 @@ func validateFilter(f *labelFilter) error {
 }
 
 func (i observation) selector(r requirement, sel *queryExpr, keys []string) bool {
+	// Prepare each static matcher once per selector, not once per observation.
+	// The bounded voice fixture has many points in sparse conditional branches.
+	matches := inputMatchers{context: r.context, prepared: map[matcher]func(string) bool{}}
 	if sel.op == "stream" {
 		for _, row := range i.records[r.signal.name] {
-			if !matchAll(sel.matchers, row.indexed, r.context) {
+			if !matches.all(sel.matchers, row.indexed) {
 				continue
 			}
 			labels := maps.Clone(row.indexed)
 			maps.Copy(labels, row.metadata)
-			if witnessStages(sel.stages, labels, r.context) && hasFields(labels, keys) {
+			if matches.stages(sel.stages, labels) && hasFields(labels, keys) {
 				return true
 			}
 		}
@@ -219,7 +226,7 @@ func (i observation) selector(r requirement, sel *queryExpr, keys []string) bool
 		rows = i.concealment[0]
 	}
 	for _, labels := range rows {
-		if hasFields(labels, keys) && matchAll(sel.matchers, labels, r.context) {
+		if hasFields(labels, keys) && matches.all(sel.matchers, labels) {
 			return true
 		}
 	}
@@ -235,9 +242,14 @@ func hasFields(labels map[string]string, keys []string) bool {
 	return true
 }
 
-func matchAll(matchers []matcher, labels map[string]string, c *queryContext) bool {
+type inputMatchers struct {
+	context  *queryContext
+	prepared map[matcher]func(string) bool
+}
+
+func (in inputMatchers) all(matchers []matcher, labels map[string]string) bool {
 	for _, m := range matchers {
-		yes, known := matchInput(m, labels, c)
+		yes, known := in.match(m, labels)
 		if !known || !yes {
 			return false
 		}
@@ -266,35 +278,46 @@ func matcherValue(m matcher, c *queryContext) (string, bool) {
 	return all, all != "" && variablePattern.FindString(all) == ""
 }
 
-func matchInput(m matcher, labels map[string]string, c *queryContext) (bool, bool) {
-	value, known := matcherValue(m, c)
+func (in inputMatchers) match(m matcher, labels map[string]string) (bool, bool) {
 	actual, present := labels[m.key]
-	// Even when the backend would match a missing field as empty, it is not positive
-	// evidence that the intended named field was emitted on this point or record.
-	if !known || !present {
+	// A missing field is never positive evidence, even for a negative matcher.
+	if !present {
 		return false, false
+	}
+	pred, prepared := in.prepared[m]
+	if !prepared {
+		pred = prepareMatcher(m, in.context)
+		in.prepared[m] = pred
+	}
+	return pred != nil && pred(actual), pred != nil
+}
+
+func prepareMatcher(m matcher, c *queryContext) func(string) bool {
+	value, known := matcherValue(m, c)
+	if !known {
+		return nil
 	}
 	switch m.op {
 	case "=":
-		return actual == value, true
+		return func(actual string) bool { return actual == value }
 	case "!=":
-		return actual != value, true
+		return func(actual string) bool { return actual != value }
 	case "=~", "!~":
 		re, err := regexp.Compile("^(?:" + value + ")$")
 		if err != nil {
-			return false, false
+			return nil
 		}
-		return re.MatchString(actual) == (m.op == "=~"), true
+		return func(actual string) bool { return re.MatchString(actual) == (m.op == "=~") }
 	}
-	return false, false
+	return nil
 }
 
-func witnessFilter(f *labelFilter, labels map[string]string, c *queryContext) (bool, bool) {
+func (in inputMatchers) filter(f *labelFilter, labels map[string]string) (bool, bool) {
 	if f.op == "" {
-		return matchInput(f.match, labels, c)
+		return in.match(f.match, labels)
 	}
-	a, ka := witnessFilter(f.args[0], labels, c)
-	b, kb := witnessFilter(f.args[1], labels, c)
+	a, ka := in.filter(f.args[0], labels)
+	b, kb := in.filter(f.args[1], labels)
 	if !ka || !kb {
 		return false, false
 	} // both named operands must be witnessed
@@ -304,11 +327,11 @@ func witnessFilter(f *labelFilter, labels map[string]string, c *queryContext) (b
 	return a && b, true
 }
 
-func witnessStages(stages []logStage, labels map[string]string, c *queryContext) bool {
+func (in inputMatchers) stages(stages []logStage, labels map[string]string) bool {
 	for _, st := range stages {
 		switch st.op {
 		case "filter":
-			matched, known := witnessFilter(st.filter, labels, c)
+			matched, known := in.filter(st.filter, labels)
 			if !known || !matched {
 				return false
 			}

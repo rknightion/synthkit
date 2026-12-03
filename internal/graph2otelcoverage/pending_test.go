@@ -65,6 +65,8 @@ func TestCatalogueKeepsSourcedOptionalLogFactsPending(t *testing.T) {
 	for _, tc := range []struct{ event, optional, required string }{
 		{"m365.teams_device_usage", "deleted_date", "report_refresh_date"},
 		{"m365.service_health_post", "description_original_length", "body_truncated"},
+		{"teams.call", "shared_reflexive_ip", "call_id"},
+		{"teams.pstn_call", "license_capability", "call_type"},
 	} {
 		t.Run(tc.event, func(t *testing.T) {
 			spec := c.logs[tc.event]

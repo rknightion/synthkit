@@ -1147,6 +1147,34 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `tenant.trunks[].name` | string |  | Name is the unique synthetic trunk name. |
 | `tenant.trunks[].site` | string |  | Site names the site attached to the trunk. |
 | `tenant.trunks[].fqdn` | string |  | FQDN optionally overrides the generated hostname. It must be a subdomain of the tenant domain. |
+| `voice` | object | yes |  |
+| `voice.numbers[]` | object |  |  |
+| `voice.numbers[].site` | string |  |  |
+| `voice.numbers[].slot` | int |  | Slot is a one-based YAML integer selecting an existing number at this site. |
+| `voice.numbers[].route` | string |  |  |
+| `voice.numbers[].subscriber` | int | yes | Subscriber is a one-based YAML integer selecting a user at this site. Omit when assigning to an app. |
+| `voice.numbers[].app` | string | yes |  |
+| `voice.attendants[]` | object |  |  |
+| `voice.attendants[].key` | string |  |  |
+| `voice.attendants[].name` | string |  |  |
+| `voice.attendants[].site` | string |  |  |
+| `voice.attendants[].menu[]` | string |  |  |
+| `voice.queues[]` | object |  |  |
+| `voice.queues[].key` | string |  |  |
+| `voice.queues[].name` | string |  |  |
+| `voice.queues[].site` | string |  |  |
+| `voice.queues[].agents[]` | object |  |  |
+| `voice.queues[].agents[].site` | string |  |  |
+| `voice.queues[].agents[].user` | int |  | User is a one-based YAML integer selecting a user at the agent's site. |
+| `voice.queues[].agents[].opted_in` | bool |  |  |
+| `voice.sip_devices[]` | object |  |  |
+| `voice.sip_devices[].key` | string |  |  |
+| `voice.sip_devices[].site` | string |  |  |
+| `teams_call_workload` | object | yes |  |
+| `teams_call_workload.employee_starts_per_seat_busy_hour` | float |  |  |
+| `teams_call_workload.offered_inbound_per_busy_hour` | float |  |  |
+| `teams_call_workload.service_inbound_share` | float |  |  |
+| `teams_call_workload.employee_outbound_share` | float |  |  |
 | `teams_calls` | object |  |  |
 | `teams_calls.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
 | `teams_call_metrics` | object |  |  |

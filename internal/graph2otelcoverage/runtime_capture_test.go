@@ -31,6 +31,17 @@ type capture struct {
 	shapes map[string]captureShape
 }
 
+// The one-signal-type removal controls re-normalise their changed native
+// frames and use the unchanged observation of the other type from the same
+// fixture. These helpers share read-only witness rows, never another tenant.
+func (out *capture) reuseMetricWitness(original capture) {
+	out.catalogue.metrics, out.points, out.concealment = original.catalogue.metrics, original.points, original.concealment
+}
+
+func (out *capture) reuseLogWitness(original capture) {
+	out.catalogue.logs, out.records = original.catalogue.logs, original.records
+}
+
 func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []otlp.LogResource) (capture, error) {
 	out := capture{
 		observation: observation{
@@ -167,6 +178,9 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 			if transport, _ := record.Attrs["ingest_transport"].(string); name != "graph2otel.startup" && transport == "" {
 				return capture{}, fmt.Errorf("log %s: missing transport", name)
 			}
+			if err := checkVoiceLogClock(record); err != nil {
+				return capture{}, fmt.Errorf("log %q: %w", name, err)
+			}
 			keys := recordShape(name, "log", "", domain, res.Scope.Name, clock, res.Attrs, record.Attrs, at)
 			out.catalogue.logs[name] = append(out.catalogue.logs[name], logSample{domain: domain, keys: keys})
 			metadata, err := projectLabels(record.Attrs)
@@ -189,7 +203,7 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	if record.ObservedTime.IsZero() {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
-	var collectionClock bool
+	collectionClock := voiceCollectionSnapshot(record.EventName)
 	switch record.EventName {
 	case "teams.network_region", "teams.network_site", "teams.network_subnet", "teams.pstn_gateway", "teams.ip_phone_policy", "teams.sip_devices_configuration":
 		// networktopology, pstngateways and sipdevicepolicy at graph2otel 752c2ae.

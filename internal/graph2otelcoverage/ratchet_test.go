@@ -144,7 +144,8 @@ func (i inventory) catalogueWitness(r requirement) (bool, error) {
 		// adds the original length only when a post exceeds the body cap. These
 		// exact catalogue obligations stay pending, not covered, until emitted.
 		if s.kind == "log" && (s.name == "m365.teams_device_usage" && k == "deleted_date" ||
-			s.name == "m365.service_health_post" && k == "description_original_length") {
+			s.name == "m365.service_health_post" && k == "description_original_length" ||
+			slices.Contains(voiceCatalogueGaps[s.name], k)) {
 			missingOptional = true
 			continue
 		}

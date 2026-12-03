@@ -1,11 +1,6 @@
 [
   "catalogue/log/teams.direct_routing_call",
-  "catalogue/log/teams.direct_routing_poll",
   "catalogue/log/teams.pstn_call",
-  "catalogue/metric/teams.direct_routing.calls",
-  "catalogue/metric/teams.direct_routing.network_effectiveness_ratio",
-  "catalogue/metric/teams.pstn.calls",
-  "catalogue/metric/teams.pstn.minutes",
   "dashboard/main/panel-365/A/metric/teams.pstn.calls",
   "dashboard/main/panel-366/A/metric/teams.pstn.minutes",
   "dashboard/main/panel-367/A/metric/teams.direct_routing.calls",
@@ -16,16 +11,6 @@
   "dashboard/main/panel-554/A/log/teams.pstn_call",
   "dashboard/main/panel-555/A/log/teams.direct_routing_call",
   "dashboard/main/panel-555/A/log/teams.pstn_call",
-  "dashboard/teams/panel-6/A/log/teams.direct_routing_call",
-  "dashboard/teams/panel-7/A/metric/teams.direct_routing.calls",
-  "dashboard/teams/panel-74/A/log/teams.pstn_call",
-  "dashboard/teams/panel-75/A/metric/teams.pstn.calls",
-  "dashboard/teams/panel-76/A/metric/teams.pstn.minutes",
-  "dashboard/teams/panel-77/A/log/teams.direct_routing_call",
-  "dashboard/teams/panel-78/A/metric/teams.direct_routing.calls",
-  "dashboard/teams/panel-79/A/metric/teams.direct_routing.calls",
-  "dashboard/teams/panel-80/A/metric/teams.direct_routing.network_effectiveness_ratio",
-  "dashboard/teams/panel-81/A/log/teams.direct_routing_poll",
   "dashboard/teams/panel-82/A/log/teams.pstn_call",
   "dashboard/teams/panel-83/A/log/teams.direct_routing_call"
 ]

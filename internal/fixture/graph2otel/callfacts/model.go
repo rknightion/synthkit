@@ -301,4 +301,14 @@ type Version struct {
 type Batch struct {
 	Calls    []*Call
 	Versions []Version
+	Source   SourceBatch
+}
+
+// SourceBatch records which source minutes this batch transfers, even when no
+// calls arrive. (From, Through] is the interval of possible call start times;
+// equal bounds mean no new minutes. Origin is the first source boundary of the
+// process, before any draws. Receivers compare From with their own last Through
+// (or Origin on first receipt) to detect missing input, not missing delivery.
+type SourceBatch struct {
+	Origin, From, Through time.Time
 }

@@ -1,10 +1,6 @@
 # Graph2otel Teams voice apps [slug: graph2otel-teams-voiceapps]
 
-Catalogue builds still use the interval-only stub for `teams.voice_apps`. They do not run the
-projector or emit the product signals described below. The projector accepts a prepared call
-batch and the tenant's voice inventory; it does not install a scheduler or supply either input.
-
-The Teams voice-app projector models the voice analytics and configuration of one tenant. The
+The Teams voice-app family projects the voice analytics and configuration of one tenant. The
 [pinned voice analytics mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/voiceapps.go),
 [its metric mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/metrics.go),
 [auto attendant mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/autoattendants/autoattendants.go)
@@ -58,19 +54,25 @@ configuration hashes. Each app in the shared inventory has one snapshot, even if
 account has no external number. Each due inventory poll reports its own completion based on its
 object count, without a window watermark. Diagnostics alone do not make an empty queue inventory
 populated. Snapshots have no source times; order them by collection time.
+The mapped Teams Admin configuration flags are `"true"` or `"false"` strings on the wire and in
+`config_sha256` input. This does not change VAAC's native boolean `first_is_caller` when present.
 List attributes are comma-separated strings on the wire; the lists are hashed as ordered arrays
-before that conversion. Each attendant menu follows the declared queue order. Transfer targets
+before that conversion. A list clipped to 100 entries keeps its original integer `_count` and
+carries the string `"true"` in `_truncated`; an unclipped list has no truncation flag.
+Each attendant menu follows the declared queue order. Transfer targets
 are queue resource-account IDs (`ApplicationEndpoint`), not the config GUIDs used by VAAC to
 join report legs to snapshots. Action and target-type lists remain positional; the target ID list
 excludes the disconnect option. An omitted queue policy does not assert a routing method or set
-a timeout or overflow threshold. `teams.call_queue_diagnostic` is envelope evidence,
+a timeout or overflow threshold. An explicit positive timeout used for queue routing is reported
+in `call_queue_timeout_threshold_seconds` as an integer for whole seconds or a double for fractional
+seconds, matching the pinned call queue mapper. `teams.call_queue_diagnostic` is envelope evidence,
 not queue-specific. It groups duplicate `(level, message)` entries within a poll and carries no
 configuration hash. A clean response does not invent a warning.
 
-The pinned mapper describes more optional fields than a default modelled route substantiates.
+The pinned mapper describes more optional fields than a default modeled route substantiates.
 In particular, local PSTN route labels are not copied into VAAC call type or connectivity columns;
-`auto_attendant_call_flow` and `call_queue_final_state_action` remain absent without sourced
-per-leg inputs. Healthy simulated calls do not inject unkeyed rows to populate the diagnostic panel.
+VAAC menu-flow and final-action domains are not inferred from test placeholders. No malformed
+unkeyed rows are injected into healthy scheduler output to populate the diagnostic dashboard panel.
 These polls finish at the simulation tick, with no separately modelled source latency. The next
 export can repeat the observer's last state but cannot complete a new poll before its due slot.
 Registration alone does not run a poll. The shared-inventory adapter does not itself register the

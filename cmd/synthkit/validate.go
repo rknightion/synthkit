@@ -94,9 +94,9 @@ func runValidateContext(ctx context.Context, envPath string, out io.Writer) erro
 		}
 		for _, l := range loaded {
 			warnings := append([]string{}, l.Resolved.Warnings...)
-			count, estimated := bpsource.ProjectCardinality(reg, l.Resolved)
-			if count < 0 {
-				addError(l.Resolved.Name, "cardinality", fmt.Errorf("series projection unavailable"))
+			count, estimated, err := bpsource.ProjectCardinalityWithError(reg, l.Resolved)
+			if err != nil {
+				addError(l.Resolved.Name, "cardinality", err)
 			}
 			report.Blueprints = append(report.Blueprints, validateBlueprint{l.Resolved.Name, l.Provenance, count, estimated, warnings})
 		}

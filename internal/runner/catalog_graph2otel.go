@@ -4,6 +4,7 @@ package runner
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/rknightion/synthkit/internal/construct/graph2otel"
@@ -43,13 +44,58 @@ import (
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
+	"gopkg.in/yaml.v3"
 )
+
+type graph2otelWorkloadNumber float64
+
+func (n *graph2otelWorkloadNumber) UnmarshalYAML(node *yaml.Node) error {
+	var value float64
+	if err := node.Decode(&value); err != nil {
+		// The decoder can include the entire scalar for malformed explicit tags.
+		// Keep the location but never return the rejected value or the decoder error.
+		return &yaml.TypeError{Errors: []string{
+			fmt.Sprintf("line %d, column %d: teams_call_workload value must be a YAML number", node.Line, node.Column),
+		}}
+	}
+	*n = graph2otelWorkloadNumber(value)
+	return nil
+}
+
+// graph2otelTeamsCallWorkload is the YAML form of teamscalls.WorkloadProfile.
+type graph2otelTeamsCallWorkload struct {
+	// Employee starts per seat at that seat's local busy-hour peak.
+	EmployeeStartsPerSeatBusyHour graph2otelWorkloadNumber `yaml:"employee_starts_per_seat_busy_hour"`
+	// Tenant-wide offered inbound calls per hour at simultaneous local peaks.
+	OfferedInboundPerBusyHour graph2otelWorkloadNumber `yaml:"offered_inbound_per_busy_hour"`
+	// Fraction of offered inbound calls to assigned service numbers, from 0 to 1.
+	ServiceInboundShare graph2otelWorkloadNumber `yaml:"service_inbound_share"`
+	// Fraction of employee starts by assigned subscribers that are outbound phone calls, from 0 to 1.
+	EmployeeOutboundShare graph2otelWorkloadNumber `yaml:"employee_outbound_share"`
+}
+
+func (c *graph2otelTeamsCallWorkload) profile() *teamscalls.WorkloadProfile {
+	if c == nil {
+		return nil
+	}
+	return &teamscalls.WorkloadProfile{
+		EmployeeStartsPerSeatBusyHour: float64(c.EmployeeStartsPerSeatBusyHour),
+		OfferedInboundPerBusyHour:     float64(c.OfferedInboundPerBusyHour),
+		ServiceInboundShare:           float64(c.ServiceInboundShare),
+		EmployeeOutboundShare:         float64(c.EmployeeOutboundShare),
+	}
+}
 
 // graph2otelConfig keeps family-specific YAML strict while families stay
 // isolated from each other and from the parent construct package.
 type graph2otelConfig struct {
 	// Tenant sets fictional identity and topology shared by the enabled families.
-	Tenant                 common.TenantConfig           `yaml:"tenant,omitempty"`
+	Tenant common.TenantConfig `yaml:"tenant,omitempty"`
+	// Voice assigns existing tenant reservations and declares shared app and SIP inventory.
+	Voice *voicefacts.Declaration `yaml:"voice,omitempty" json:",omitempty"`
+	// TeamsCallWorkload sets literal demand for enabled call-derived families. Omit for employee-only defaults.
+	TeamsCallWorkload      *graph2otelTeamsCallWorkload  `yaml:"teams_call_workload,omitempty" json:",omitempty"`
 	TeamsCalls             teamscalls.Config             `yaml:"teams_calls,omitempty"`
 	TeamsCallMetrics       teamscallmetrics.Config       `yaml:"teams_call_metrics,omitempty"`
 	TeamsPstn              teamspstn.Config              `yaml:"teams_pstn,omitempty"`
@@ -97,7 +143,7 @@ func (c *graph2otelConfig) ResolveIntegration(fx *fixture.Set) error {
 	return nil
 }
 
-// FailureTargets uses the admitted topology also passed to BuildWithTopology.
+// FailureTargets projects the same admitted topology that Build materialises.
 func (c *graph2otelConfig) FailureTargets() []failuremode.Target {
 	if c.topology == nil {
 		return nil
@@ -130,21 +176,53 @@ func registerGraph2otel(reg *core.Registry) {
 	})
 }
 
+// graph2otelAuthoringError carries only the summaries of the two validators
+// whose errors exclude authored values. It never wraps a general Build error.
+type graph2otelAuthoringError string
+
+func (e graph2otelAuthoringError) Error() string { return string(e) }
+
+// Graph2otelAuthoringSummary returns an explicitly safe authoring diagnostic,
+// not the text of the surrounding runner or construct error.
+func Graph2otelAuthoringSummary(err error) string {
+	var summary graph2otelAuthoringError
+	if errors.As(err, &summary) {
+		return summary.Error()
+	}
+	return ""
+}
+
 func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	c, ok := raw.(*graph2otelConfig)
 	if !ok || c == nil {
 		return nil, fmt.Errorf("graph2otel: unexpected config type %T", raw)
 	}
+	topology := c.topology
+	if topology == nil {
+		var err error
+		topology, err = graph2otel.ResolveDeclaration(c.Tenant, fx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	world := topology.NewWorld()
+	var voice *voicefacts.Inventory
+	if c.Voice != nil {
+		var err error
+		voice, err = voicefacts.NewFromDeclaration(world, *c.Voice)
+		if err != nil {
+			return nil, graph2otelAuthoringError("graph2otel voice declaration: " + err.Error())
+		}
+	}
+	families, prepare, err := buildGraph2otelCalls(c, world, voice, c.TeamsCallWorkload.profile())
+	if err != nil {
+		return nil, err
+	}
 	builders := []struct {
 		name  string
 		build func() (common.Family, error)
 	}{
-		{"teams-calls", c.TeamsCalls.Build},
-		{"teams-call-metrics", c.TeamsCallMetrics.Build},
-		{"teams-pstn", c.TeamsPstn.Build},
-		{"teams-voiceapps", c.TeamsVoiceapps.Build},
 		{"teams-network", c.TeamsNetwork.Build},
-		{"teams-phone", c.TeamsPhone.Build},
 		{"m365-teams", c.M365Teams.Build},
 		{"m365-health", c.M365Health.Build},
 		{"selfobs-collectors", c.SelfobsCollectors.Build},
@@ -172,7 +250,6 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		{"mdca", c.Mdca.Build},
 		{"selfobs-exporter", c.SelfobsExporter.Build},
 	}
-	families := make([]common.Family, 0, len(builders))
 	for _, b := range builders {
 		family, err := b.build()
 		if err != nil {
@@ -180,28 +257,23 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		}
 		families = append(families, family)
 	}
-	topology := c.topology
-	if topology == nil {
-		var err error
-		topology, err = graph2otel.ResolveDeclaration(c.Tenant, fx)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if !c.SelfobsCollectors.Enabled {
-		return graph2otel.BuildWithTopology(topology, families, nil)
+		return graph2otel.BuildWithWorld(world, families, prepare, nil, false)
 	}
-	// Only the strict synthetic declaration and its admitted tenant go into
-	// the fingerprint. Runtime fixtures, destination settings and credentials
-	// are not graph2otel declaration fields.
+	// Hash the effective declaration, not a workload with no call consumer.
+	// Do not mutate the admitted config or hash runtime fixture data.
+	effective := *c
+	if prepare == nil {
+		effective.TeamsCallWorkload = nil
+	}
 	canonical, err := json.Marshal(struct {
 		TenantID    string            `json:"tenant_id"`
 		Declaration *graph2otelConfig `json:"declaration"`
-	}{TenantID: topology.TenantID(), Declaration: c})
+	}{TenantID: topology.TenantID(), Declaration: &effective})
 	if err != nil {
 		return nil, fmt.Errorf("graph2otel: canonical startup declaration: %w", err)
 	}
 	// Use the declaration already admitted as the sole process metric writer.
 	// A tenant-only build cannot infer uniqueness from its local configuration.
-	return graph2otel.BuildWithProcessContext(topology, families, nil, canonical, c.SelfobsExporter.Enabled)
+	return graph2otel.BuildWithWorld(world, families, prepare, canonical, c.SelfobsExporter.Enabled)
 }

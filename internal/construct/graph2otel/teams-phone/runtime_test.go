@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package teamsphone
+
+import (
+	"regexp"
+	"strconv"
+	"testing"
+	"time"
+
+	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+func TestPhonePollReportsCompletedSnapshots(t *testing.T) {
+	world, voice := phoneInventoryFixture(t)
+	start := time.Unix(3600, 0)
+	t.Run("enabled", func(t *testing.T) {
+		checkPhonePolls(t, world, voice, 3, 3, 1)
+	})
+	t.Run("numbers and users only", func(t *testing.T) {
+		voice, err := voicefacts.New(world, voicefacts.Spec{
+			Queues: []voicefacts.QueueSpec{{Key: "unnumbered", Name: "Example Queue", SiteID: world.Sites[0].ID}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPhonePolls(t, world, voice, 3, 2, 0)
+	})
+	t.Run("SIP only", func(t *testing.T) {
+		zero := 0
+		world, err := common.NewWorld("sip-fixture", common.TenantConfig{UserCount: &zero,
+			Sites: []common.SiteConfig{{Name: "office", Country: "GB", TimeZone: "Europe/London"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		voice, err := voicefacts.New(world, voicefacts.Spec{
+			SIPDevices: []voicefacts.SIPDeviceSpec{{Key: "desk", SiteID: world.Sites[0].ID}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPhonePolls(t, world, voice, 0, 0, 1)
+	})
+	t.Run("disabled with same inventory", func(t *testing.T) {
+		family, err := (Config{Enabled: false}).BuildWithInventory(world, voice)
+		if err != nil || family.Emit != nil || len(family.Collectors) != 0 || len(family.Signals) != 0 {
+			t.Fatalf("disabled phone family is not inert: %+v, err=%v", family, err)
+		}
+		// This is an enabled poll time on the same populated world. The disabled
+		// family contributes no producer to schedule on that tick.
+		got, batch := &phoneTestEmitter{}, &common.PollBatch{}
+		emitPhoneTick(t, family, &common.Tick{World: world, Now: start, Emitter: got, Polls: batch})
+		if len(got.logs)+len(got.metrics)+len(got.intervals)+len(batch.Completed()) != 0 {
+			t.Fatal("disabled phone family contributed telemetry or a completed poll")
+		}
+	})
+}
+
+func checkPhonePolls(t *testing.T, world *common.World, voice *voicefacts.Inventory, numberCount, userCount, deviceCount int) {
+	t.Helper()
+	family, err := (Config{Enabled: true}).BuildWithInventory(world, voice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const numbers, users, sip = "teams.phone_numbers", "teams.user_configuration", "teams.sip_devices"
+	counts := map[string]int{numbers: numberCount, users: userCount, sip: deviceCount}
+	seenIDs := map[string]bool{}
+	idShape := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	start := time.Unix(3600, 0)
+	for _, step := range []struct {
+		after time.Duration
+		due   bool
+	}{{0, true}, {59 * time.Minute, false}, {3 * time.Hour, true}, {3*time.Hour + time.Minute, false}, {4 * time.Hour, true}} {
+		got, batch := &phoneTestEmitter{}, &common.PollBatch{}
+		now := start.Add(step.after)
+		emitPhoneTick(t, family, &common.Tick{World: world, Now: now, Polls: batch, Emitter: got})
+		if len(got.intervals) != len(counts) {
+			t.Fatalf("at %s: expected interval for each collector, got %v", step.after, got.intervals)
+		}
+		for name := range counts {
+			if got.intervals[name] != (common.Collector{Name: name, Transport: common.TransportGraph, Interval: time.Hour}) {
+				t.Fatalf("at %s: wrong interval for %s: %v", step.after, name, got.intervals)
+			}
+		}
+		completed := batch.Completed()
+		if !step.due {
+			if len(completed)+len(got.logs)+len(got.metrics) != 0 {
+				t.Fatalf("at %s: emitted an early or backfilled snapshot", step.after)
+			}
+			continue
+		}
+		if len(completed) != len(counts) {
+			t.Fatalf("at %s: want one completed poll per collector, got %+v", step.after, completed)
+		}
+		seen := map[string]bool{}
+		for _, poll := range completed {
+			count, ok := counts[poll.Collector]
+			result := common.PollEmpty
+			if count > 0 {
+				result = common.PollSuccess
+			}
+			if !ok || seen[poll.Collector] || poll.Result != result || !poll.Finished.Equal(now) || poll.Duration < 0 || poll.Watermark != nil || poll.Cause != "" || poll.Err != nil || poll.Panicked {
+				t.Fatalf("at %s: unexpected completion: %+v", step.after, poll)
+			}
+			seen[poll.Collector] = true
+		}
+		ids := map[string]string{}
+		sipCount := 0
+		for _, row := range got.logs {
+			if !row.Time.IsZero() || row.Severity != otlp.SeverityInfo {
+				t.Fatalf("at %s: invalid source clock or severity: %+v", step.after, row)
+			}
+			switch row.EventName {
+			case "m365.teams.phone_inventory_snapshot":
+				name, _ := row.Attrs["collector"].(string)
+				id, _ := row.Attrs["snapshot_id"].(string)
+				if (name != numbers && name != users) || ids[name] != "" || !idShape.MatchString(id) || seenIDs[id] || row.Attrs["entity_count"] != strconv.Itoa(counts[name]) {
+					t.Fatalf("at %s: invalid inventory marker: %+v", step.after, row)
+				}
+				ids[name], seenIDs[id] = id, true
+			case "m365.teams.sip_device":
+				sipCount++
+				if row.Attrs["software_update_readout"] != "not_reported" || row.Attrs["snapshot_id"] != nil {
+					t.Fatalf("at %s: invented SIP source state or poll ID: %+v", step.after, row)
+				}
+			}
+		}
+		if len(ids) != 2 || sipCount != deviceCount {
+			t.Fatalf("at %s: want two inventory markers and %d devices, got %v and %d", step.after, deviceCount, ids, sipCount)
+		}
+		rows := map[string]int{}
+		for _, row := range got.logs {
+			var owner string
+			switch row.EventName {
+			case "m365.teams.phone_number":
+				owner = numbers
+			case "m365.teams.user_configuration":
+				owner = users
+			default:
+				continue
+			}
+			rows[owner]++
+			if row.Attrs["snapshot_id"] != ids[owner] {
+				t.Fatalf("at %s: row did not join its collector's current run: %+v", step.after, row)
+			}
+		}
+		if rows[numbers] != numberCount || rows[users] != userCount {
+			t.Fatalf("at %s: wrong number and user snapshot row counts: %v", step.after, rows)
+		}
+	}
+}
+
+func emitPhoneTick(t *testing.T, family common.Family, tick *common.Tick) {
+	t.Helper()
+	if family.Emit != nil {
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type phoneTestEmitter struct {
+	common.Emitter
+	intervals map[string]common.Collector
+	logs      []otlp.LogRecord
+	metrics   []otlp.Metric
+}
+
+func (e *phoneTestEmitter) CollectorInterval(c common.Collector) {
+	if e.intervals == nil {
+		e.intervals = make(map[string]common.Collector)
+	}
+	e.intervals[c.Name] = c
+}
+
+func (e *phoneTestEmitter) Log(_ common.Transport, row otlp.LogRecord) { e.logs = append(e.logs, row) }
+func (e *phoneTestEmitter) Metric(metric otlp.Metric)                  { e.metrics = append(e.metrics, metric) }

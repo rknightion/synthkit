@@ -61,10 +61,20 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	voiceStart := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	voiceMetrics, voiceLogs := runVoiceInputFixture(t, voiceStart)
+	voice, err := observed(catalogue, voiceTenant, voiceMetrics, voiceLogs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reqs := pinnedRequirements(t)
 	pending := os.DirFS("testdata/pending")
-	witness := inventory.fixtureWitness(catalogue, fixtureTenant)
+	// Each requirement's entire expression must be witnessed within the
+	// capture for its family. Never pool rows (or their keys) across tenants.
+	healthWitness := memoWitness(inventory.fixtureWitness(catalogue, fixtureTenant))
+	voiceWitness := memoWitness(voice.witness)
 	var covered []string
+	witness := jointWitness(healthWitness, voiceWitness)
 	problems := checkPending(pending, reqs, func(r requirement) (bool, error) {
 		yes, err := witness(r)
 		if yes {
@@ -84,11 +94,16 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if !multiDay {
 		t.Error("scheduled collector interval did not span more than one day of emitted sample time")
 	}
+	var voiceShapes []captureShape
+	for _, k := range slices.Sorted(maps.Keys(voice.shapes)) {
+		voiceShapes = append(voiceShapes, voice.shapes[k])
+	}
 	manifest, err := json.Marshal(struct {
-		Start, End time.Time
-		Shapes     []captureShape
-		Covered    []string
-	}{start, end, shapes, covered})
+		Start, End  time.Time
+		Shapes      []captureShape
+		VoiceShapes []captureShape
+		Covered     []string
+	}{start, end, shapes, voiceShapes, covered})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +115,10 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.FailNow()
 	}
 	checkCompletedSourceCapture(t, start, metricFrames, logFrames)
+	checkVoiceInputJoins(t, voiceStart, voiceInputClocks(t, voiceStart, voiceLogs))
+	checkVoiceInputValues(t, voiceStart, voiceMetrics)
+	checkActualVoiceClockErrors(t, catalogue, voiceLogs)
+	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness)
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
@@ -122,11 +141,12 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		if len(affected) == 0 {
 			t.Fatal("no witness for the scheduled collector interval")
 		}
-		without, err := observed(catalogue, fixtureTenant, withoutMetric(metricFrames, metric), logFrames)
+		without, err := observed(catalogue, fixtureTenant, withoutMetric(metricFrames, metric), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
+		without.reuseLogWitness(inventory)
+		problems := checkPending(pending, reqs, jointWitness(without.fixtureWitness(catalogue, fixtureTenant), voiceWitness))
 		if len(problems) != len(affected) {
 			t.Fatalf("removed one instrument: got %v across %d affected requirements", problems, len(affected))
 		}
@@ -141,11 +161,12 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 
 	t.Run("actual_emitted_log_removal", func(t *testing.T) {
 		const event = "teams.network_region"
-		without, err := observed(catalogue, fixtureTenant, metricFrames, withoutEvent(logFrames, event))
+		without, err := observed(catalogue, fixtureTenant, nil, withoutEvent(logFrames, event))
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
+		without.reuseMetricWitness(inventory)
+		problems := checkPending(pending, reqs, jointWitness(without.fixtureWitness(catalogue, fixtureTenant), voiceWitness))
 		want := []string{"catalogue/log/teams.network_region", "dashboard/teams/panel-4101/A/log/teams.network_region (Network regions)"}
 		if len(problems) != len(want) {
 			t.Fatalf("removed one named event: got %v", problems)
@@ -165,7 +186,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, without.fixtureWitness(catalogue, fixtureTenant))
+		problems := checkPending(pending, reqs, jointWitness(without.fixtureWitness(catalogue, fixtureTenant), voiceWitness))
 		want := []string{
 			"catalogue/metric/graph2otel.scrape.outcomes",
 			"catalogue/log/graph2otel.startup",
@@ -183,6 +204,36 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 			t.Logf("completed-source or startup removal correctly failed: %s", msg)
 		}
 	})
+}
+
+type inputWitness func(requirement) (bool, error)
+
+func jointWitness(health, voice inputWitness) inputWitness {
+	return func(r requirement) (bool, error) {
+		switch r.signal.family {
+		case "teams-calls", "teams-call-metrics", "teams-pstn", "teams-voiceapps", "teams-phone":
+			return voice(r)
+		default:
+			return health(r)
+		}
+	}
+}
+
+// Removal controls reuse only the untouched tenant's verdicts.
+func memoWitness(witness inputWitness) inputWitness {
+	type verdict struct {
+		covered bool
+		err     error
+	}
+	seen := map[string]verdict{}
+	return func(r requirement) (bool, error) {
+		v, ok := seen[r.id]
+		if !ok {
+			v.covered, v.err = witness(r)
+			seen[r.id] = v
+		}
+		return v.covered, v.err
+	}
 }
 
 func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.MetricResource, logs []otlp.LogResource) {
