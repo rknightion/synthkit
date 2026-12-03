@@ -112,7 +112,7 @@ func selectDevices(w *common.World, roster []devicefacts.Device) ([]reportDevice
 		if device.SiteID != expected.SiteID {
 			return nil, fmt.Errorf("intune analytics roster does not match a tenant site")
 		}
-		if device.IntuneID != expected.IntuneID {
+		if device != expected {
 			return nil, fmt.Errorf("intune analytics roster managed-device identity does not match the admitted tenant")
 		}
 		delete(byUser, expected.UserID)

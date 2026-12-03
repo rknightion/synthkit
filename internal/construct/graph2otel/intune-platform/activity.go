@@ -165,12 +165,12 @@ func (*platform) rbac(p poll) {
 	if assignments > 0 {
 		p.gauge("rbac.role_assignments", "{assignment}", point(1, map[string]any{"is_built_in": "true", "scope_type": scope}))
 		p.log("role_assignment", fmt.Sprintf("intune role assignment Fleet Read Operators: role=%s scope_type=%s members=1", roleName, scope), false, map[string]any{
-			"role_assignment_id": p.localID("role-assignment", 0), "display_name": "Fleet Read Operators", "scope_type": scope, "is_built_in": true, "role_id": roleID, "role_name": roleName, "members": p.World.Users[0].ID, "members_count": 1,
+			"role_assignment_id": p.localID("role-assignment", 0), "display_name": "Fleet Read Operators", "scope_type": scope, "is_built_in": "true", "role_id": roleID, "role_name": roleName, "members": p.World.Users[0].ID, "members_count": 1,
 		}, time.Time{})
 	}
 	p.gauge("rbac.role_definitions", "{role}", point(1, map[string]any{"is_built_in": "true", "is_built_in_role_definition": "true", "role_definition_type": definitionType}))
 	p.log("role_definition", fmt.Sprintf("intune role definition %s: is_built_in=true assignment_count=%d actions=0", roleName, assignments), false, map[string]any{
-		"role_id": roleID, "role_name": roleName, "display_name": roleName, "is_built_in": true, "is_built_in_role_definition": true, "role_definition_type": definitionType, "assignment_count": assignments,
+		"role_id": roleID, "role_name": roleName, "display_name": roleName, "is_built_in": "true", "is_built_in_role_definition": "true", "role_definition_type": definitionType, "assignment_count": assignments,
 	}, time.Time{})
 }
 

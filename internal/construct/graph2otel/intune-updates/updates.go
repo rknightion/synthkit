@@ -5,6 +5,7 @@ package intuneupdates
 import (
 	"cmp"
 	"fmt"
+	"strconv"
 	"time"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
@@ -156,18 +157,20 @@ func windowsUpdates(t *common.Tick) {
 		if created.After(t.Now) {
 			continue
 		}
+		// graph2otel's log path joins list attributes with "," and stamps
+		// flags as "true"/"false" strings, so each single-item list is its item.
 		a := map[string]any{
 			"policy_id": policyID, "audience_id": audience, "created_date_time": timestamp(created),
-			"auto_enrollment_update_categories": []string{category}, "compliance_change_rule_types": []string{"contentApprovalRule"},
-			"content_filter_types": []string{category + "UpdateFilter"}, "deployment_start_delays": []string{"P1D"},
+			"auto_enrollment_update_categories": category, "compliance_change_rule_types": "contentApprovalRule",
+			"content_filter_types": category + "UpdateFilter", "deployment_start_delays": "P1D",
 		}
 		if category == "quality" {
-			a["content_filter_classifications"], a["content_filter_cadences"] = []string{"security"}, []string{"monthly"}
-			a["offer_as_optional"], a["is_hotpatch_enabled"] = false, true
+			a["content_filter_classifications"], a["content_filter_cadences"] = "security", "monthly"
+			a["offer_as_optional"], a["is_hotpatch_enabled"] = "false", "true"
 			a["rules_never_evaluated"] = int64(0)
-			a["rule_last_evaluated_date_times"] = []string{timestamp(t.Now.UTC().Truncate(24 * time.Hour))}
+			a["rule_last_evaluated_date_times"] = timestamp(t.Now.UTC().Truncate(24 * time.Hour))
 		} else {
-			a["offer_while_recommended_by"] = []string{"microsoft"}
+			a["offer_while_recommended_by"] = "microsoft"
 			a["rules_never_evaluated"] = int64(1)
 		}
 		policies.add(1, category)
@@ -182,15 +185,15 @@ func windowsUpdates(t *common.Tick) {
 		}
 		if category == "quality" {
 			b["update_classification"], b["update_cadence"] = "security", "monthly"
-			b["is_expeditable"], b["is_expedited"], b["is_readiness_test"] = true, true, false
+			b["is_expeditable"], b["is_expedited"], b["is_readiness_test"] = "true", "true", "false"
 			b["days_until_forced_reboot"] = int64(0)
 			b["update_release_date_time"] = timestamp(created.AddDate(0, 0, -7))
 		} else {
 			b["catalog_entry_id"], b["display_name"] = objectID(t, "wufb-content", category), "Workstation driver bundle"
 			effective, severity = "paused", otlp.SeverityWarn
-			b["deployment_state_reasons"] = []string{"safeguardHold"}
+			b["deployment_state_reasons"] = "safeguardHold"
 		}
-		b["deployment_effective_state"], b["deployment_requested_state"], b["deployment_state_matches_request"] = effective, requested, effective == requested
+		b["deployment_effective_state"], b["deployment_requested_state"], b["deployment_state_matches_request"] = effective, requested, strconv.FormatBool(effective == requested)
 		deployments.add(1, effective, requested, entryType)
 		snapshot(t, transport, "intune.windows_update_deployment", fmt.Sprintf("windows update deployment %s: effective=%s requested=%s", id, effective, requested), severity, b)
 	}
