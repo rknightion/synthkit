@@ -2,6 +2,90 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.7.0](https://github.com/rknightion/synthkit/compare/v1.6.4...v1.7.0) (2026-12-03)
+
+
+### Features
+
+* add the global enterprise Teams blueprint ([#969](https://github.com/rknightion/synthkit/issues/969)) ([20c2296](https://github.com/rknightion/synthkit/commit/20c2296baff618dd88b32b1526f3bdc614f28a15))
+* **blueprints:** add the midsize Teams tenant ([#962](https://github.com/rknightion/synthkit/issues/962)) ([3db25a5](https://github.com/rknightion/synthkit/commit/3db25a545d113f965dbc03b4d7777d146e325644))
+* **blueprints:** enable two Graph2otel families in stock ([#997](https://github.com/rknightion/synthkit/issues/997)) ([8f160c0](https://github.com/rknightion/synthkit/commit/8f160c0a0fd8c76ae7316daf0ecba8c99e04f7a7))
+* **blueprints:** select voice for the small Teams tenant ([#959](https://github.com/rknightion/synthkit/issues/959)) ([c82aca4](https://github.com/rknightion/synthkit/commit/c82aca4c773275de9fe40eff84157286157480ea))
+* **control:** pause Graph2otel areas per blueprint ([#998](https://github.com/rknightion/synthkit/issues/998)) ([713ebca](https://github.com/rknightion/synthkit/commit/713ebca7eb8565b7be8afe6a721ee7ebcb23fbd7))
+* **graph2otel:** activate explicitly selected Teams voice families ([#957](https://github.com/rknightion/synthkit/issues/957)) ([1dba834](https://github.com/rknightion/synthkit/commit/1dba83491f5e2aa53e3f836c7a2e6b5055ee5f85))
+* **graph2otel:** activate selected Entra sign-ins and Graph activity ([#978](https://github.com/rknightion/synthkit/issues/978)) ([1df904c](https://github.com/rknightion/synthkit/commit/1df904c0d06dd601359840861637e4014648fbd1))
+* **graph2otel:** activate selected Exchange configuration ([#974](https://github.com/rknightion/synthkit/issues/974)) ([24604cd](https://github.com/rknightion/synthkit/commit/24604cd3f4c4b30ecafd43e91f197d4b6286cebc))
+* **graph2otel:** activate Teams health and usage telemetry ([#944](https://github.com/rknightion/synthkit/issues/944)) ([e8c6325](https://github.com/rknightion/synthkit/commit/e8c63258aa8075930a3528af9ea213f5a5c4374a))
+* **graph2otel:** add a fictional tenant identity vocabulary ([#926](https://github.com/rknightion/synthkit/issues/926)) ([97db458](https://github.com/rknightion/synthkit/commit/97db458a049b723cf7331d95a63fb843fec8300a))
+* **graph2otel:** add a non-voice small Teams tenant ([#945](https://github.com/rknightion/synthkit/issues/945)) ([80f4e1e](https://github.com/rknightion/synthkit/commit/80f4e1ed95e4f42ed4ba5c6cb7a9def7fe3acfa7))
+* **graph2otel:** add passive collector health projections ([#941](https://github.com/rknightion/synthkit/issues/941)) ([285b947](https://github.com/rknightion/synthkit/commit/285b947b7ddfdaf3343f0528184b666c2aff6b71))
+* **graph2otel:** add passive default-off Intune area projections ([#955](https://github.com/rknightion/synthkit/issues/955)) ([917dceb](https://github.com/rknightion/synthkit/commit/917dceb7aa37d35544c8936b7a1a30554215bc70))
+* **graph2otel:** add passive Defender and Cloud Apps projections ([#954](https://github.com/rknightion/synthkit/issues/954)) ([c30d0bf](https://github.com/rknightion/synthkit/commit/c30d0bfb79354aa4f1227eecddae7ecf7d9bbc83))
+* **graph2otel:** add passive Entra projections and identity facts ([#947](https://github.com/rknightion/synthkit/issues/947)) ([69e5476](https://github.com/rknightion/synthkit/commit/69e547662ae290a550d7abf92062e5e5337266f4))
+* **graph2otel:** add passive Entra risk projections ([#950](https://github.com/rknightion/synthkit/issues/950)) ([eea8925](https://github.com/rknightion/synthkit/commit/eea892513ec2ca49436c6cedcabffb6417aae6fa))
+* **graph2otel:** add passive microsoft 365 health models ([#932](https://github.com/rknightion/synthkit/issues/932)) ([45d3bef](https://github.com/rknightion/synthkit/commit/45d3befdb3f6a95dec14a1146a12dec8fa5896ee))
+* **graph2otel:** add passive Microsoft 365 projections ([#946](https://github.com/rknightion/synthkit/issues/946)) ([7031ca5](https://github.com/rknightion/synthkit/commit/7031ca5fcb97d2b4d7c3815d112479268d9e51e1))
+* **graph2otel:** add passive source poll facts ([#933](https://github.com/rknightion/synthkit/issues/933)) ([8855357](https://github.com/rknightion/synthkit/commit/885535739460961347b5d902605d42541fd098db))
+* **graph2otel:** add passive teams call and voice facts ([#931](https://github.com/rknightion/synthkit/issues/931)) ([01e4f30](https://github.com/rknightion/synthkit/commit/01e4f30c838dc6b323f4743b6391bb3be168327d))
+* **graph2otel:** add passive teams call metrics ([#937](https://github.com/rknightion/synthkit/issues/937)) ([ca7ec0b](https://github.com/rknightion/synthkit/commit/ca7ec0bf812bdac8588ff15ce64feae0d1479aae))
+* **graph2otel:** add passive teams call record projection ([#936](https://github.com/rknightion/synthkit/issues/936)) ([427152d](https://github.com/rknightion/synthkit/commit/427152d4dc7e409a098aed3371da290fe727e1d8))
+* **graph2otel:** add passive teams census and usage ([#935](https://github.com/rknightion/synthkit/issues/935)) ([d79c3bf](https://github.com/rknightion/synthkit/commit/d79c3bf3978a621356137d5124d103ae8fab18e0))
+* **graph2otel:** add passive teams phone inventory projections ([#938](https://github.com/rknightion/synthkit/issues/938)) ([0ad79a0](https://github.com/rknightion/synthkit/commit/0ad79a076f493a4db9f06e1ee76f14634f16658e))
+* **graph2otel:** add passive teams pstn report projections ([#939](https://github.com/rknightion/synthkit/issues/939)) ([87a0811](https://github.com/rknightion/synthkit/commit/87a0811b15a508fcd5edbe0471232b2399f50f59))
+* **graph2otel:** add passive teams voice app projections ([#940](https://github.com/rknightion/synthkit/issues/940)) ([0fbb5ab](https://github.com/rknightion/synthkit/commit/0fbb5ab0a40e543183b3b6c8a9bcb2bea0c7b950))
+* **graph2otel:** add the tenant construct and family foundation ([#927](https://github.com/rknightion/synthkit/issues/927)) ([fd83982](https://github.com/rknightion/synthkit/commit/fd8398257a6e7970d9365af297cd76d7a6ea4c35))
+* **graph2otel:** emit Teams network twins and check coverage ([#930](https://github.com/rknightion/synthkit/issues/930)) ([a4f2e30](https://github.com/rknightion/synthkit/commit/a4f2e305f1f296d399e76dbc15889a40fe311e05))
+* **incidents:** add graph2otel site and trunk targeting ([#928](https://github.com/rknightion/synthkit/issues/928)) ([69b5b0a](https://github.com/rknightion/synthkit/commit/69b5b0a15fd83e23085957db72bb76c530bbbd73))
+* **ledger:** mint fresh event GUIDs for constructs ([#924](https://github.com/rknightion/synthkit/issues/924)) ([0e22ef5](https://github.com/rknightion/synthkit/commit/0e22ef539fc278a20653234fd117e060dd1e80af))
+* **otlp:** carry native log event names and event inventory ([#925](https://github.com/rknightion/synthkit/issues/925)) ([22fc34d](https://github.com/rknightion/synthkit/commit/22fc34d55d3444700ff67130e860d3c6c78d86b3))
+
+
+### Bug Fixes
+
+* **deps:** update go modules (non-major) ([#770](https://github.com/rknightion/synthkit/issues/770)) ([f41ea7c](https://github.com/rknightion/synthkit/commit/f41ea7cddc436ab5f72123905481f345c07070c9))
+* **deps:** update grafana ([#766](https://github.com/rknightion/synthkit/issues/766)) ([f929197](https://github.com/rknightion/synthkit/commit/f92919796e76812eada8fbfa5ca9bcebaf2c1baf))
+* **deps:** update kubernetes libraries to v0.37.3 ([#827](https://github.com/rknightion/synthkit/issues/827)) ([33d6c92](https://github.com/rknightion/synthkit/commit/33d6c926c0fec623c880e35984713c0408399f1a))
+* **deps:** update module filippo.io/age to v1.4.0 ([#855](https://github.com/rknightion/synthkit/issues/855)) ([d1ab2b4](https://github.com/rknightion/synthkit/commit/d1ab2b43aab965459fb1c557b44942ed8099fef5))
+* **deps:** update module github.com/grafana/nanogit to v1.7.7 ([#825](https://github.com/rknightion/synthkit/issues/825)) ([5612321](https://github.com/rknightion/synthkit/commit/5612321844880eecc204215e663b170780e30298))
+* **deps:** update module github.com/grafana/nanogit to v1.7.8 ([#838](https://github.com/rknightion/synthkit/issues/838)) ([b40ae7a](https://github.com/rknightion/synthkit/commit/b40ae7ae8252402eff5b42552738fbab1e8047df))
+* **graph2otel:** encode service-message services as a string ([#977](https://github.com/rknightion/synthkit/issues/977)) ([4851af3](https://github.com/rknightion/synthkit/commit/4851af3c6ba35cf09b5524e469a927b95d9a88c0))
+* **graph2otel:** judge native log readiness by scheduled writes ([#963](https://github.com/rknightion/synthkit/issues/963)) ([1ba4fc5](https://github.com/rknightion/synthkit/commit/1ba4fc5d7e50d8a2a6d2558ee1eefab15dc54b68))
+* **graph2otel:** model the exporter Go build version ([#973](https://github.com/rknightion/synthkit/issues/973)) ([9e453dd](https://github.com/rknightion/synthkit/commit/9e453dde1d89dbffc59e8c0e4c6e38489cbfd5b6))
+* **graph2otel:** preserve passive Defender source boundaries ([#976](https://github.com/rknightion/synthkit/issues/976)) ([eb1730b](https://github.com/rknightion/synthkit/commit/eb1730bc69c28ceb4fafea34bb93112b4c7ed5fa))
+* **graph2otel:** re-observe Teams inventory gauges between polls ([#986](https://github.com/rknightion/synthkit/issues/986)) ([2f8722b](https://github.com/rknightion/synthkit/commit/2f8722b1986d95014a98f350c8888902a20e4f39))
+* **graph2otel:** re-observe the last VAAC queue-rate batch ([#991](https://github.com/rknightion/synthkit/issues/991)) ([cd3004d](https://github.com/rknightion/synthkit/commit/cd3004df672d7a8f2f75735cb4b6e5d4c4ab2cd9))
+* **graph2otel:** report expected intervals in direct composition ([#975](https://github.com/rknightion/synthkit/issues/975)) ([63c291f](https://github.com/rknightion/synthkit/commit/63c291f8b58827563912e6b32842aa6486519b3d))
+* **image:** require patched alpine packages for skcapture ([#870](https://github.com/rknightion/synthkit/issues/870)) ([0895476](https://github.com/rknightion/synthkit/commit/08954766270cb8ff247775b0a28c01a2f05566fc))
+* **lab:** avoid short-reading membership checks under pipefail ([#989](https://github.com/rknightion/synthkit/issues/989)) ([e3e67a2](https://github.com/rknightion/synthkit/commit/e3e67a2d5a8ed5e6d209a63c6340cbc309d2e08e))
+* **otlp:** bound native log requests by encoded size ([#934](https://github.com/rknightion/synthkit/issues/934)) ([f52720c](https://github.com/rknightion/synthkit/commit/f52720ccd8d18c2c8a235ace6394ce680b8f7b6a))
+* **otlp:** cap log requests at 3000 records ([#980](https://github.com/rknightion/synthkit/issues/980)) ([33fb72f](https://github.com/rknightion/synthkit/commit/33fb72fc49bfee44a809eae545ad06cd6e8c4e6c))
+* run synthkit python helpers with locked python 3.15 ([#992](https://github.com/rknightion/synthkit/issues/992)) ([300aea3](https://github.com/rknightion/synthkit/commit/300aea384f18d8a221c3f139035b202963738008))
+
+
+### Refactor
+
+* **graph2otel:** share the passive endpoint platform partition ([#994](https://github.com/rknightion/synthkit/issues/994)) ([a9269d1](https://github.com/rknightion/synthkit/commit/a9269d1ac1a44d8d0a7d77b0f815165ec59c4120))
+
+
+### Documentation
+
+* document the Operator Connect assignment route ([#971](https://github.com/rknightion/synthkit/issues/971)) ([d10682e](https://github.com/rknightion/synthkit/commit/d10682e08aac2c89e7d1a70d59fa84466133f916))
+* pull requests are reviewed by Cursor Bugbot ([#749](https://github.com/rknightion/synthkit/issues/749)) ([2769d81](https://github.com/rknightion/synthkit/commit/2769d8199233c3da171229bc7779c3b9db255f73))
+* pull requests are reviewed on demand, Codex first and Bugbot second ([#796](https://github.com/rknightion/synthkit/issues/796)) ([65e6975](https://github.com/rknightion/synthkit/commit/65e6975524970adaca6a46a446fd478b44593163))
+* use open issues labelled ready as the queue ([#869](https://github.com/rknightion/synthkit/issues/869)) ([4245fcf](https://github.com/rknightion/synthkit/commit/4245fcfe54b787df5bf7359b501b5e2c6a5b72c8))
+
+
+### Build & CI
+
+* align security workflows with the fleet standard ([7e97eab](https://github.com/rknightion/synthkit/commit/7e97eab7af23b3ec5f62b47fb88c39443305adae))
+* fix setup-go pin version comment for zizmor ([#743](https://github.com/rknightion/synthkit/issues/743)) ([8fffe15](https://github.com/rknightion/synthkit/commit/8fffe153def478cb3a25dcac6524186a168ee904))
+* isolate the named-state chart helper from the race sweep ([#960](https://github.com/rknightion/synthkit/issues/960)) ([f422d84](https://github.com/rknightion/synthkit/commit/f422d843fca521a756303c27063da2594b0d1090))
+* rebalance race coverage across four shards ([#952](https://github.com/rknightion/synthkit/issues/952)) ([7fcffb6](https://github.com/rknightion/synthkit/commit/7fcffb61de8e4a0ba1230abc305c027fabec5d09))
+* run the slowest race packages without coverage so main stops timing out ([#843](https://github.com/rknightion/synthkit/issues/843)) ([0f7f8d2](https://github.com/rknightion/synthkit/commit/0f7f8d28be42c981415dd18728ce88bac8ea0d0b))
+* skip application suites on hub pin, release and vend-sync pull requests ([#842](https://github.com/rknightion/synthkit/issues/842)) ([8c01cc3](https://github.com/rknightion/synthkit/commit/8c01cc3a188c564545bb16ab31d1d2dd88d5eae3))
+* start e2e without waiting for the Go job, and run race and coverage once, sharded ([#839](https://github.com/rknightion/synthkit/issues/839)) ([3437b3d](https://github.com/rknightion/synthkit/commit/3437b3d874b94582cb15dee359682b1d18a31a44))
+* trim repeated CI work (fleet CI review) ([#841](https://github.com/rknightion/synthkit/issues/841)) ([c158c40](https://github.com/rknightion/synthkit/commit/c158c40484c2f4c578182932533a78366c2df8e1))
+
 ## [1.6.4](https://github.com/rknightion/synthkit/compare/v1.6.3...v1.6.4) (2026-11-10)
 
 
