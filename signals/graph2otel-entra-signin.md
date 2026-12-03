@@ -1,7 +1,8 @@
 # Graph2otel Entra signin [slug: graph2otel-entra-signin]
 
-The registered `entra_signin` family is an opt-in, passive projection of a fictional tenant. It
-models interactive sign-ins via Graph, sign-ins via Blob, and Graph activity via Blob. The transport
+The stock Graph2otel blueprints select `entra_signin`. Custom blueprints select it explicitly.
+This passive fictional projection models interactive sign-ins via Graph, sign-ins via Blob,
+and Graph activity via Blob. The transport
 labels describe synthetic source routes, not requests to a live tenant or storage account. The
 [collector registry](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/docs/collectors.md)
 provides the collector names and intervals. A registered interval does not prove a completed poll.

@@ -105,6 +105,14 @@ integrations:
     teams_phone: {enabled: true}
     teams_network: {enabled: true}
     m365_teams: {enabled: true}
+    # Pinned Graph2otel 752c2ae polls these Graph and Blob streams every 5m.
+    # Foreground sessions and token refreshes scale with 72 staff (about 11 human sign-ins
+    # per fully active window). Graph activity is one row per request: background integrations
+    # and occasional delegated reads model about 75 rows per active window, not a measured rate.
+    entra_signin: {enabled: true}
+    # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
+    # member (72 logs plus six configuration rows); bounded gauges are read every 60s.
+    exchange_config: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true}
     selfobs_exporter: {enabled: true} # Select at most one process writer across Graph2otel tenants.

@@ -3,8 +3,13 @@
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
     "otlp_metrics": {
-      "graph2otel.collector.availability": [17, "dc95734d92b2c519"],
-      "graph2otel.collector.expected_interval": [17, "a1de9262f9d294c7"],
+      "entra.graph_activity.endpoint_requests": [6, "d345363e7cfcd3af"],
+      "entra.graph_activity.request.duration": [2, "128d13ef187bb352"],
+      "entra.graph_activity.requests": [6, "8aab8452bf0f92b7"],
+      "entra.graph_activity.response.size": [2, "58fd7abfc6e6235a"],
+      "entra.signin.count": [3, "bfdaae421ff40873"],
+      "graph2otel.collector.availability": [29, "ecc0d5da77e72b89"],
+      "graph2otel.collector.expected_interval": [29, "00f3cc4b4c3b2d7d"],
       "graph2otel.collector.watermark_timestamp": [3, "2d487777e7458484"],
       "graph2otel.scrape.budget": [17, "8c94d1970004e4d0"],
       "graph2otel.scrape.duration": [17, "cf20d4ba591f1a37"],
@@ -16,6 +21,14 @@
       "m365.collaboration_activity.shared_externally": [2, "ec2b502ab0293be5"],
       "m365.collaboration_activity.users": [9, "50e64dd28ef2445e"],
       "m365.collaboration_activity.users.deleted": [3, "4c0623bdf9da6d6e"],
+      "m365.exchange.accepted_domains": [1, "962ccae185a7fd15"],
+      "m365.exchange.audit_config.enabled": [2, "044abb9db2ca6b19"],
+      "m365.exchange.connectors": [4, "8bf0f27cb361bb02"],
+      "m365.exchange.connectors.without_tls": [2, "8e0fd0aceab4ac70"],
+      "m365.exchange.dkim.signing": [1, "02cf833b377f9187"],
+      "m365.exchange.mailboxes": [2, "0898859e97df0001"],
+      "m365.exchange.mailboxes.setting_enabled": [12, "fced33a4069ab358"],
+      "m365.exchange.org_config.setting_enabled": [7, "713eaa69ebe23f01"],
       "m365.service_health.issues.total": [2, "532f665c63b2f597"],
       "m365.service_health.services.total": [1, "8c33deb425741ef9"],
       "m365.service_health.status": [3, "a69b61201c791ad6"],
@@ -39,7 +52,7 @@
       "teams.pstn_gateway.count": [1, "a9e6183840488d33"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [11671, "98bea1a01f938388"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [14104, "1ec34fe7169ac5d2"]
     }
   }
 }

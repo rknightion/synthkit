@@ -1,8 +1,9 @@
 # Graph2otel Exchange config [slug: graph2otel-exchange-config]
 
-The existing `graph2otel.exchange_config.enabled` switch selects Exchange Online configuration
-snapshots from the admitted fictional tenant. Stock blueprints leave it off. The family reports
-[expected collector intervals](graph2otel-selfobs-collectors.md), not actual poll success or availability.
+The stock Graph2otel blueprints select `graph2otel.exchange_config.enabled`. Custom blueprints
+select it explicitly for Exchange Online configuration snapshots from their admitted fictional tenant.
+The family reports [expected collector intervals](graph2otel-selfobs-collectors.md), not actual
+poll success or availability.
 
 ## Inventory projection
 

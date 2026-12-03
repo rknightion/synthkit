@@ -3,9 +3,14 @@
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
     "otlp_metrics": {
+      "entra.graph_activity.endpoint_requests": [3, "7efaf346655bc3f7"],
+      "entra.graph_activity.request.duration": [1, "a707e6cfb1bd0ec5"],
+      "entra.graph_activity.requests": [3, "ab1c119eb76be5d2"],
+      "entra.graph_activity.response.size": [1, "2ce5d91945186004"],
+      "entra.signin.count": [2, "6418ca466441581e"],
       "graph2otel.build_info": [1, "9c197b620e5279a0"],
-      "graph2otel.collector.availability": [17, "7ae606ee0c7e29b5"],
-      "graph2otel.collector.expected_interval": [17, "ad47d8c19e1c6842"],
+      "graph2otel.collector.availability": [29, "3494d91c75a5ed10"],
+      "graph2otel.collector.expected_interval": [29, "139ba06d19f769a5"],
       "graph2otel.collector.watermark_timestamp": [3, "be02723c8ae76be3"],
       "graph2otel.scrape.budget": [17, "86346be9cbf1626c"],
       "graph2otel.scrape.duration": [17, "5e1037252ce79d79"],
@@ -13,11 +18,19 @@
       "graph2otel.scrape.outcomes": [17, "0288efbf6157e4c1"],
       "graph2otel.scrape.staleness": [17, "882563c660a07c1c"],
       "graph2otel.scrape.success": [17, "ab071c2aaada9c19"],
-      "graph2otel.series.total": [1, "d46b86df138edfda"],
+      "graph2otel.series.total": [1, "9cc98b073f7cb881"],
       "m365.collaboration_activity.actions": [14, "b3fd15ccab418445"],
       "m365.collaboration_activity.shared_externally": [2, "24678ff54bcfef41"],
       "m365.collaboration_activity.users": [9, "063cc75bf90265c3"],
       "m365.collaboration_activity.users.deleted": [3, "38c30f2a73ff88c7"],
+      "m365.exchange.accepted_domains": [1, "3d531bd45012c8e5"],
+      "m365.exchange.audit_config.enabled": [2, "2bd5918bf16253b8"],
+      "m365.exchange.connectors": [4, "c16df5476d3ca397"],
+      "m365.exchange.connectors.without_tls": [2, "05c4f8205be1ec73"],
+      "m365.exchange.dkim.signing": [1, "ad62ea364cef9403"],
+      "m365.exchange.mailboxes": [1, "409b35fe5d31745e"],
+      "m365.exchange.mailboxes.setting_enabled": [12, "88946e71c45b6fc2"],
+      "m365.exchange.org_config.setting_enabled": [7, "a830f582e46e6e3e"],
       "m365.service_health.issues.total": [2, "27402eea5a8bb615"],
       "m365.service_health.services.total": [1, "2cf6fcc9c0021091"],
       "m365.service_health.status": [3, "bff0eea2c16cc056"],
@@ -41,7 +54,7 @@
       "teams.pstn_gateway.count": [1, "2cf2227156bdbeb8"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [565, "65c4ce6df117a4a1"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [734, "622384f369019688"]
     }
   }
 }
