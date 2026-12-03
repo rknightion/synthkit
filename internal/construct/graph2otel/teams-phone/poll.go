@@ -13,6 +13,10 @@ import (
 const (
 	pollInterval     = time.Hour
 	devicesCollector = "teams.sip_devices"
+
+	// As in M365 health, allow one second per modelled Graph snapshot operation.
+	// This is a fixture assumption, not a measure of service or projector latency.
+	snapshotOperationDuration = time.Second
 )
 
 type phonePoll struct {
@@ -32,27 +36,29 @@ func (p *poller) collect(now time.Time, inv inventory) (phonePoll, bool) {
 	// A snapshot observes current inventory. After a missed poll there is
 	// nothing to backfill; the next full interval starts at this observation.
 	p.next = now.Add(pollInterval)
-	numbers, numberPoll := runSnapshot(now, numbersCollector, inv.numbers, func(rows []numberRow) snapshot {
+	// Each source walk has a logical list operation, even when empty. SIP also
+	// reads health sequentially for each modelled device. No HTTP pages or retries
+	// are modelled separately.
+	numbers, numberPoll := runSnapshot(now, numbersCollector, snapshotOperationDuration, inv.numbers, func(rows []numberRow) snapshot {
 		return projectNumbers(now, snapshotID(), rows)
 	})
-	users, userPoll := runSnapshot(now, usersCollector, inv.users, func(rows []userRow) snapshot {
+	users, userPoll := runSnapshot(now, usersCollector, snapshotOperationDuration, inv.users, func(rows []userRow) snapshot {
 		return projectUsers(now, snapshotID(), rows)
 	})
-	devices, devicePoll := runSnapshot(now, devicesCollector, inv.devices, projectDevices)
+	deviceDuration := time.Duration(1+len(inv.devices)) * snapshotOperationDuration
+	devices, devicePoll := runSnapshot(now, devicesCollector, deviceDuration, inv.devices, projectDevices)
 	return phonePoll{numbers, users, devices, [3]common.CompletedPoll{numberPoll, userPoll, devicePoll}}, true
 }
 
-func runSnapshot[Row, Projection any](now time.Time, collector string, rows []Row, project func([]Row) Projection) (Projection, common.CompletedPoll) {
-	started := time.Now()
+func runSnapshot[Row, Projection any](now time.Time, collector string, duration time.Duration, rows []Row, project func([]Row) Projection) (Projection, common.CompletedPoll) {
 	output := project(rows)
-	elapsed := time.Since(started)
 	// The source facts are the modelled rows, not the emitted gauges or
 	// completion markers. These snapshots do not drain a source window.
 	result := common.PollEmpty
 	if len(rows) != 0 {
 		result = common.PollSuccess
 	}
-	return output, common.CompletedPoll{Collector: collector, Finished: now, Duration: elapsed, Result: result}
+	return output, common.CompletedPoll{Collector: collector, Finished: now, Duration: duration, Result: result}
 }
 
 func snapshotID() string {

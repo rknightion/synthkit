@@ -22,41 +22,87 @@ integrations:
           latitude: 51.5
           longitude: -0.1
           subnets: [10.89.10.0/24]
+          phone_count: 15 # Reserve one slot per modelled seat plus three service slots; five are assigned.
         - name: North
           country: GB
           time_zone: Europe/London
           latitude: 53.8
           longitude: -1.5
           subnets: [10.89.20.0/24]
+          phone_count: 12 # One reservation per modelled seat at this branch.
         - name: South
           country: GB
           time_zone: Europe/London
           latitude: 50.9
           longitude: -1.4
           subnets: [10.89.30.0/24]
+          phone_count: 12 # One reservation per modelled seat at this branch.
         - name: East
           country: GB
           time_zone: Europe/London
           latitude: 52.6
           longitude: 1.3
           subnets: [10.89.40.0/24]
+          phone_count: 12 # One reservation per modelled seat at this branch.
         - name: West
           country: GB
           time_zone: Europe/London
           latitude: 51.5
           longitude: -2.6
           subnets: [10.89.50.0/24]
+          phone_count: 12 # One reservation per modelled seat at this branch.
         - name: Central
           country: GB
           time_zone: Europe/London
           latitude: 52.5
           longitude: -1.9
           subnets: [10.89.60.0/24]
+          phone_count: 12 # One reservation per modelled seat at this branch.
       trunks:
-        # The reference aggregate showed one trunk. Model it at Main for the gateway configuration snapshot only.
+        # The reference aggregate showed one trunk. Model it at Main for the gateway snapshot and Direct Routing.
         - name: Main-Trunk
           site: Main
           fqdn: sbc.small-tenant.example.com
+    # Slots select fictional UK reservations; the shared inventory supplies subscriber and app identities.
+    voice:
+      # The front desk uses the Main trunk; both queues also have a Calling Plan line.
+      # Staff direct dial gets one line per branch and two at Main. The other 65 slots stay idle.
+      numbers:
+        - {site: Main, slot: 13, route: direct_routing, app: reception}
+        - {site: Main, slot: 14, route: calling_plan, app: service}
+        - {site: Main, slot: 15, route: calling_plan, app: support}
+        - {site: Main, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: Main, slot: 2, route: direct_routing, subscriber: 2}
+        - {site: North, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: South, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: East, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: West, slot: 1, route: calling_plan, subscriber: 1}
+        - {site: Central, slot: 1, route: calling_plan, subscriber: 1}
+      attendants:
+        - {key: reception, name: Reception, site: Main, menu: [service, support]}
+      # Each queue has a Main contact and a branch backup. Roster membership does not assign a number.
+      queues:
+        - key: service
+          name: Service
+          site: Main
+          agents: [{site: Main, user: 1, opted_in: true}, {site: North, user: 2, opted_in: true}]
+        - key: support
+          name: Support
+          site: Main
+          agents: [{site: Main, user: 2, opted_in: true}, {site: South, user: 2, opted_in: true}]
+    # The reference aggregate had about 1,400 new calls over 31 hours, concentrated in business hours,
+    # with inbound PSTN to voice apps dominant. These model assumptions are not measured rates:
+    # 72 x 0.40 + 48 = 76.8 peak starts/hour before setup failures.
+    teams_call_workload:
+      employee_starts_per_seat_busy_hour: 0.40 # Internal collaboration on top of the shared phone lines.
+      offered_inbound_per_busy_hour: 48 # One estate-wide budget for external callers at the local peak.
+      service_inbound_share: 0.90 # Most external callers enter via the attendant or a queue, not staff lines.
+      employee_outbound_share: 0 # No separate assumption about staff dial-out.
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
+    teams_phone: {enabled: true}
     teams_network: {enabled: true}
     m365_teams: {enabled: true}
     m365_health: {enabled: true}

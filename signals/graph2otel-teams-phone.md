@@ -4,7 +4,7 @@ These snapshots describe the current tenant estate, not the history of a number 
 
 ## Collector health
 
-All three are registered snapshots at the source pin, not window collectors. Each due snapshot reports its own completion to [collector health](graph2otel-selfobs-collectors.md) when enabled. A completed walk with no modelled rows reports `empty`, even if it emits a completion marker or a zero-valued gauge. A nonempty walk reports `success`. Finish is on the simulation clock; elapsed time measures each local projection, not service latency or export time. Between polls, an export can repeat the previous scrape metrics but does not count a new run. None of these snapshots sets a watermark or supplies an event timestamp to the twins.
+All three are registered snapshots at the source pin, not window collectors. Each due snapshot reports its own completion to [collector health](graph2otel-selfobs-collectors.md) when enabled. A completed walk with no modelled rows reports `empty`, even if it emits a completion marker or a zero-valued gauge. A nonempty walk reports `success`. Finish stays on the simulation clock. Elapsed time models one logical Graph list operation per poll, even for an empty list, plus one sequential health read per modelled SIP device. This fixture estimate does not model HTTP pagination or retries and is not a measurement of Graph latency, local projection or export time. Between polls, an export can repeat the previous scrape metrics but does not count a new run. None of these snapshots sets a watermark or supplies an event timestamp to the twins.
 
 ## Numbers and user configuration
 
