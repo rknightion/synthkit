@@ -20,11 +20,17 @@ type Collector struct {
 }
 
 // Family is one declaration's renderer, including the signals and collector
-// metadata it contributes. A disabled family has a nil Emit and no metadata.
+// metadata it contributes. A disabled family has no callbacks or metadata.
+// AccountPolls folds completed source facts into state, even when a producer
+// returns an error. It must not emit telemetry. AfterPolls renders only when
+// preparation, production and accounting all succeeded. Neither callback is
+// dispatched by the current construct.
 type Family struct {
-	Collectors []Collector
-	Signals    []core.SignalClass
-	Emit       func(context.Context, *Tick) error
+	Collectors   []Collector
+	Signals      []core.SignalClass
+	Emit         func(context.Context, *Tick) error
+	AccountPolls func(*Tick) error
+	AfterPolls   func(context.Context, *Tick) error
 }
 
 // Tick supplies the current collection time and the shared tenant inventory.
@@ -35,6 +41,7 @@ type Tick struct {
 	Shape      *shape.Engine
 	Emitter    Emitter
 	Collectors []Collector
+	Polls      *PollBatch
 }
 
 // Emitter is the family-facing native OTLP port. The construct owns resource
