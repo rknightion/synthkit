@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/pushhook"
 
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -26,15 +28,29 @@ import (
 // the envelope is the only thing proving the hand-encoding is wire-correct.
 func decodeResourceLogs(t *testing.T, body []byte) []*logspb.ResourceLogs {
 	t.Helper()
+	var out []*logspb.ResourceLogs
+	for _, raw := range decodeLogEnvelope(t, body) {
+		rl := &logspb.ResourceLogs{}
+		if err := proto.Unmarshal(raw, rl); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, rl)
+	}
+	return out
+}
+
+func decodeLogEnvelope(t *testing.T, body []byte) [][]byte {
+	t.Helper()
 	zr, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer zr.Close()
 	raw, err := io.ReadAll(zr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []*logspb.ResourceLogs
+	var out [][]byte
 	for len(raw) > 0 {
 		num, typ, n := protowire.ConsumeTag(raw)
 		if n < 0 || num != 1 || typ != protowire.BytesType {
@@ -46,17 +62,18 @@ func decodeResourceLogs(t *testing.T, body []byte) []*logspb.ResourceLogs {
 			t.Fatal("bad LEN record")
 		}
 		raw = raw[n:]
-		rl := &logspb.ResourceLogs{}
-		if err := proto.Unmarshal(v, rl); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, rl)
+		out = append(out, v)
 	}
 	return out
 }
 
 // postLogs ships resources through a real (non-dry-run) sink and returns the decoded blocks.
 func postLogs(t *testing.T, resources []LogResource) []*logspb.ResourceLogs {
+	t.Helper()
+	return decodeResourceLogs(t, postLogsBody(t, resources))
+}
+
+func postLogsBody(t *testing.T, resources []LogResource) []byte {
 	t.Helper()
 	var body []byte
 	var gotPath, gotEncoding, gotType string
@@ -81,7 +98,7 @@ func postLogs(t *testing.T, resources []LogResource) []*logspb.ResourceLogs {
 	if gotEncoding != "gzip" || gotType != "application/x-protobuf" {
 		t.Errorf("headers: encoding=%q type=%q", gotEncoding, gotType)
 	}
-	return decodeResourceLogs(t, body)
+	return body
 }
 
 // podLogResource is the shape the k8s-monitoring podLogsViaOpenTelemetry transport really sends
@@ -253,6 +270,135 @@ func TestLogsMultiResourceEnvelope(t *testing.T) {
 	rls := postLogs(t, []LogResource{a, b})
 	if len(rls) != 2 {
 		t.Fatalf("want 2 ResourceLogs blocks, got %d", len(rls))
+	}
+}
+
+// Proto3 getters cannot distinguish an omitted string from an explicitly empty wire field.
+func logWireBytesFields(t *testing.T, data []byte, field protowire.Number) [][]byte {
+	t.Helper()
+	var values [][]byte
+	for len(data) > 0 {
+		num, typ, n := protowire.ConsumeField(data)
+		if n < 0 {
+			t.Fatal(protowire.ParseError(n))
+		}
+		if num == field {
+			if typ != protowire.BytesType {
+				t.Fatalf("field %d has wire type %v, want LEN", field, typ)
+			}
+			_, _, tagLen := protowire.ConsumeTag(data)
+			value, _ := protowire.ConsumeBytes(data[tagLen:n])
+			values = append(values, value)
+		}
+		data = data[n:]
+	}
+	return values
+}
+
+func TestLogsWriteEncodesEventNamesAndGroupedResources(t *testing.T) {
+	const domainKey = "graph2otel.event_domain"
+	source := time.Unix(1700000000, 1234)
+	collected := source.Add(30 * time.Second)
+	scope := Scope{Name: "github.com/rknightion/graph2otel", Version: "0.1.0"}
+	resources := []LogResource{
+		{Attrs: map[string]any{"service.name": "graph2otel", domainKey: "teams"}, Scope: scope, Records: []LogRecord{
+			{EventName: "teams.pstn_call", Time: source, ObservedTime: collected, Severity: SeverityWarn, SeverityText: "WARN", Body: "Teams PSTN call",
+				Attrs: map[string]any{"tenant_id": "example", "ingest_transport": "graph", "synthetic.count": int64(12), "synthetic.ratio": 0.25, "synthetic.flag": false}},
+			{EventName: "teams.call_participant"},
+		}},
+		{Attrs: map[string]any{"service.name": "graph2otel", domainKey: "teams"}, Scope: Scope{Name: scope.Name, Version: "0.2.0"}, Records: []LogRecord{
+			{EventName: "teams.pstn_gateway"},
+		}},
+		{Attrs: map[string]any{"service.name": "graph2otel", domainKey: "m365"}, Scope: scope, Records: []LogRecord{
+			{EventName: "m365.teams_device_usage"},
+		}},
+		podLogResource(source),
+	}
+	body := postLogsBody(t, resources)
+	blocks := decodeResourceLogs(t, body)
+	if len(blocks) != 4 {
+		t.Fatalf("want four ResourceLogs blocks, including two Teams blocks with distinct scope versions; got %d", len(blocks))
+	}
+	var first *logspb.LogRecord
+	for i, want := range []struct {
+		domain  string
+		version string
+		names   []string
+	}{
+		{"teams", "0.1.0", []string{"teams.pstn_call", "teams.call_participant"}},
+		{"teams", "0.2.0", []string{"teams.pstn_gateway"}},
+		{"m365", "0.1.0", []string{"m365.teams_device_usage"}},
+		{"", "", []string{""}},
+	} {
+		var domain string
+		for _, a := range blocks[i].GetResource().GetAttributes() {
+			if a.GetKey() == domainKey {
+				domain = a.GetValue().GetStringValue()
+			}
+		}
+		if domain != want.domain {
+			t.Fatalf("block %d domain = %q, want %q", i, domain, want.domain)
+		}
+		scopes := blocks[i].GetScopeLogs()
+		if len(scopes) != 1 {
+			t.Fatalf("domain %q: got %d scopes, want 1", domain, len(scopes))
+		}
+		gotScope := scopes[0].GetScope()
+		if want.domain != "" {
+			if gotScope.GetName() != scope.Name || gotScope.GetVersion() != want.version {
+				t.Errorf("block %d (%s): got scope %v, want %s/%s", i, domain, gotScope, scope.Name, want.version)
+			}
+		} else if gotScope != nil {
+			t.Errorf("block %d: unnamed pod scope should be absent, got %v", i, gotScope)
+		}
+		records := scopes[0].GetLogRecords()
+		var names []string
+		for _, rec := range records {
+			names = append(names, rec.GetEventName())
+		}
+		if !slices.Equal(names, want.names) {
+			t.Fatalf("domain %q: decoded event names %q, want %q", domain, names, want.names)
+		}
+		if i == 0 {
+			first = records[0]
+		}
+	}
+	if first.GetTimeUnixNano() != uint64(source.UnixNano()) || first.GetObservedTimeUnixNano() != uint64(collected.UnixNano()) {
+		t.Errorf("source/observed timestamps = %d/%d", first.GetTimeUnixNano(), first.GetObservedTimeUnixNano())
+	}
+	if first.GetSeverityNumber() != logspb.SeverityNumber_SEVERITY_NUMBER_WARN || first.GetSeverityText() != "WARN" || first.GetBody().GetStringValue() != "Teams PSTN call" {
+		t.Errorf("severity/body did not round trip: %v", first)
+	}
+	wantAttrs := map[string]*commonpb.AnyValue{
+		"tenant_id":        {Value: &commonpb.AnyValue_StringValue{StringValue: "example"}},
+		"ingest_transport": {Value: &commonpb.AnyValue_StringValue{StringValue: "graph"}},
+		"synthetic.count":  {Value: &commonpb.AnyValue_IntValue{IntValue: 12}},
+		"synthetic.ratio":  {Value: &commonpb.AnyValue_DoubleValue{DoubleValue: 0.25}},
+		"synthetic.flag":   {Value: &commonpb.AnyValue_BoolValue{BoolValue: false}},
+	}
+	for _, a := range first.GetAttributes() {
+		if want := wantAttrs[a.GetKey()]; want == nil || !proto.Equal(a.GetValue(), want) {
+			t.Errorf("record attribute %q = %v, want %v", a.GetKey(), a.GetValue(), want)
+		}
+		delete(wantAttrs, a.GetKey())
+	}
+	if len(wantAttrs) != 0 {
+		t.Errorf("record missing attributes: %v", wantAttrs)
+	}
+
+	// Check the actual protobuf tags, including absence on the unnamed pod record.
+	var eventNames []string
+	for _, block := range decodeLogEnvelope(t, body) {
+		for _, scope := range logWireBytesFields(t, block, 2) {
+			for _, rec := range logWireBytesFields(t, scope, 2) {
+				for _, name := range logWireBytesFields(t, rec, 12) {
+					eventNames = append(eventNames, string(name))
+				}
+			}
+		}
+	}
+	if want := []string{"teams.pstn_call", "teams.call_participant", "teams.pstn_gateway", "m365.teams_device_usage"}; !slices.Equal(eventNames, want) {
+		t.Errorf("wire field 12 occurrences = %q, want exactly %q", eventNames, want)
 	}
 }
 

@@ -1126,17 +1126,7 @@ func printInventory(prom *promrw.Sink, lokiSink *loki.Sink, otlpSink *otlp.Sink,
 	fmt.Println()
 
 	if otlpLogsSink != nil {
-		logResAttrs, logRecAttrs := otlpLogsSink.Inventory()
-		fmt.Println("== otlp logs (transport otlp_logs): service → resource attrs / record attrs ==")
-		logSvcs := make([]string, 0, len(logResAttrs))
-		for s := range logResAttrs {
-			logSvcs = append(logSvcs, s)
-		}
-		sort.Strings(logSvcs)
-		for _, s := range logSvcs {
-			fmt.Printf("%s\n  resource=%v\n  record=%v\n", s, logResAttrs[s], logRecAttrs[s])
-		}
-		fmt.Println()
+		writeOTLPLogInventory(os.Stdout, otlpLogsSink)
 	}
 
 	resAttrs, spanNames, spanAttrs := otlpSink.Inventory()

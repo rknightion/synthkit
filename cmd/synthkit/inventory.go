@@ -3,9 +3,15 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+
 	"github.com/rknightion/synthkit/internal/inventory"
 	"github.com/rknightion/synthkit/internal/runner"
 	"github.com/rknightion/synthkit/internal/sink/loki"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // withSynthProvenance stamps the producer provenance the signal-fidelity comparator needs onto a
@@ -51,4 +57,19 @@ func lokiDumpInventory(sink *loki.Sink) (map[string][]string, map[string][]strin
 		metadata[family.Source] = family.StructuredMetadataKeys
 	}
 	return streams, metadata
+}
+
+func writeOTLPLogInventory(out io.Writer, sink *otlp.LogsSink) {
+	writeSection := func(groupBy string, resAttrs, recordAttrs map[string][]string) {
+		fmt.Fprintf(out, "== otlp logs (transport otlp_logs): %s → resource attrs / record attrs ==\n", groupBy)
+		for _, group := range slices.Sorted(maps.Keys(resAttrs)) {
+			fmt.Fprintf(out, "%s\n  resource=%v\n  record=%v\n", group, resAttrs[group], recordAttrs[group])
+		}
+		fmt.Fprintln(out)
+	}
+	resAttrs, recordAttrs := sink.Inventory()
+	writeSection("service", resAttrs, recordAttrs)
+	if resAttrs, recordAttrs := sink.EventInventory(); len(resAttrs) > 0 {
+		writeSection("event_name", resAttrs, recordAttrs)
+	}
 }
