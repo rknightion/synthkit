@@ -1515,6 +1515,12 @@ func canonicalAlloyVersion(k K8sMonitoringDecl) string {
 	return v
 }
 
+// integrationConfigResolver prepares integration-owned facts after decoding and
+// fan-out. It receives the same fixture set as Build and performs no runtime work.
+type integrationConfigResolver interface {
+	ResolveIntegration(*fixture.Set) error
+}
+
 // resolveSection decodes one top-level direct-config section (features|integrations) into
 // construct instances. Every declared kind must be registered AND carry the section's
 // Group, so a Grafana Cloud feature under `integrations:` (or an external source under
@@ -1566,10 +1572,13 @@ func resolveSection(r *Resolved, d *Decl, reg *core.Registry, seed string, secti
 			if err := strictDecode(rest, cfg, fmt.Sprintf("blueprint %q: %s %q config", d.Name, noun, key)); err != nil {
 				return err
 			}
-			r.Constructs = append(r.Constructs, ConstructInstance{
-				Kind: key, Name: name, Config: cfg,
-				Fixtures: &fixture.Set{Seed: scopeSeed, Env: env, Cloud: cloud, GPU: selection},
-			})
+			fx := &fixture.Set{Seed: scopeSeed, Env: env, Cloud: cloud, GPU: selection}
+			if resolver, ok := cfg.(integrationConfigResolver); want == core.GroupIntegration && ok {
+				if err := resolver.ResolveIntegration(fx); err != nil {
+					return fmt.Errorf("blueprint %q: integration %q: %w", d.Name, name, err)
+				}
+			}
+			r.Constructs = append(r.Constructs, ConstructInstance{Kind: key, Name: name, Config: cfg, Fixtures: fx})
 			return nil
 		}
 		if fan := forEach || len(envSubset) > 0; !fan || len(envCtxs) == 0 {

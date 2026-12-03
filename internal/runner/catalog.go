@@ -193,6 +193,7 @@ func Catalog() *core.Registry {
 	reg.RegisterConstruct(withMetricProducer(qualificationpipeline.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducers(beylaagent.Registration(), producerPromRW, producerOTLPNative))
 	reg.RegisterConstruct(withMetricProducer(nettopo.Registration(), producerPromRW))
+	registerGraph2otel(reg)
 
 	// AI Factory registrations are isolated in single-owner wiring files.
 	registerAIFSnmpExporter(reg)

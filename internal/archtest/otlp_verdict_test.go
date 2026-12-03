@@ -31,6 +31,7 @@ import (
 // OTLP lane emitting the construct's EXISTING promrw family names — see that file's
 // "not permission to re-emit" note.
 var otlpNativeAllowed = map[string]bool{
+	"graph2otel":       true,
 	"datadog_receiver": true,
 	"k8s_cluster":      true,
 	"host":             true,
@@ -249,7 +250,7 @@ func TestOTLPVerdictCoverageIsComplete(t *testing.T) {
 	checkStale("otlpScrapeOnlyForbidden", otlpScrapeOnlyForbidden)
 	checkStale("otlpUnresolved", otlpUnresolved)
 
-	const wantTotal = 54
+	const wantTotal = 55
 	if got := len(allKinds); got != wantTotal {
 		t.Errorf("runner.Catalog() registers %d kinds, want %d (signals/otlp-native-verdicts.md "+
 			"includes the Datadog receiver, DCGM exporter, Solace exporter and captured CloudWatch consumer additions to the 45-package baseline — if the catalog has genuinely "+

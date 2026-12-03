@@ -53,9 +53,11 @@ func schemaSourceDirs(moduleRoot string) ([]string, error) {
 	var dirs []string
 	dirs = append(dirs, filepath.Join(moduleRoot, "internal", "blueprint"), filepath.Join(moduleRoot, "internal", "agento11yprovision"),
 		filepath.Join(moduleRoot, "internal", "causal"), filepath.Join(moduleRoot, "internal", "pipelinerun"),
-		filepath.Join(moduleRoot, "internal", "shape"), filepath.Join(moduleRoot, "internal", "telemetryspec"))
+		filepath.Join(moduleRoot, "internal", "shape"), filepath.Join(moduleRoot, "internal", "telemetryspec"),
+		filepath.Join(moduleRoot, "internal", "fixture", "graph2otel"))
 	for _, glob := range []string{
 		filepath.Join(moduleRoot, "internal", "construct", "*"),
+		filepath.Join(moduleRoot, "internal", "construct", "graph2otel", "*"),
 		filepath.Join(moduleRoot, "internal", "workload", "*"),
 	} {
 		matches, err := filepath.Glob(glob)

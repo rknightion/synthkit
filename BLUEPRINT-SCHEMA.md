@@ -1122,6 +1122,96 @@ aws_glue_* CloudWatch metrics for AWS Glue ETL jobs (namespace: Glue, no AWS/ pr
 |---|---|---|---|
 | `jobs[]` | string |  | Jobs is the list of AWS Glue job names to emit. If empty, one synthetic job derived from fx.Seed is used. |
 
+## graph2otel config
+
+**Location:** `integrations.graph2otel`  ·  **group:** integration
+
+Graph2otel exporter with a shared fictional tenant and explicitly enabled signal families
+
+| key | type | optional | description |
+|---|---|---|---|
+| `tenant` | object |  |  |
+| `tenant.id` | string |  | ID overrides the declaration-seeded tenant GUID. Use a synthetic UUID only. |
+| `tenant.display_name` | string |  | DisplayName is the fictional tenant name. Defaults to Example Tenant. |
+| `tenant.domain` | string |  | Domain overrides the synthetic verified domain with an example.com, example.net or example.org domain or subdomain. |
+| `tenant.user_count` | int | yes | UserCount is the synthetic census size. Omitted models a small office with 25 people; zero is allowed. |
+| `tenant.sites[]` | object |  | Sites sets the offices used for geography, time zones and local network joins. Omitted models one UK office. |
+| `tenant.sites[].name` | string |  | Name is a unique synthetic site key used by trunks. Use letters, digits, dots, underscores or hyphens. |
+| `tenant.sites[].country` | string |  | Country is the two-letter country code. |
+| `tenant.sites[].time_zone` | string |  | TimeZone is the site's IANA time zone for business-hours arrivals. |
+| `tenant.sites[].latitude` | float |  | Latitude is the office region's latitude in degrees. |
+| `tenant.sites[].longitude` | float |  | Longitude is the office region's longitude in degrees. |
+| `tenant.sites[].subnets[]` | string |  | Subnets are non-overlapping private or documentation CIDRs; omitted generates a private subnet. |
+| `tenant.sites[].phone_count` | int |  | PhoneCount allocates fictional UK drama numbers to the site. The tenant shares a pool of up to 1,000 numbers. |
+| `tenant.trunks[]` | object |  | Trunks declares calling routes by site. Omitted creates one synthetic trunk per site; an empty list creates none. |
+| `tenant.trunks[].name` | string |  | Name is the unique synthetic trunk name. |
+| `tenant.trunks[].site` | string |  | Site names the site attached to the trunk. |
+| `tenant.trunks[].fqdn` | string |  | FQDN optionally overrides the generated hostname. It must be a subdomain of the tenant domain. |
+| `teams_calls` | object |  |  |
+| `teams_calls.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `teams_call_metrics` | object |  |  |
+| `teams_call_metrics.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `teams_pstn` | object |  |  |
+| `teams_pstn.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `teams_voiceapps` | object |  |  |
+| `teams_voiceapps.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `teams_network` | object |  |  |
+| `teams_network.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `teams_phone` | object |  |  |
+| `teams_phone.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_teams` | object |  |  |
+| `m365_teams.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_health` | object |  |  |
+| `m365_health.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `selfobs_collectors` | object |  |  |
+| `selfobs_collectors.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_signin` | object |  |  |
+| `entra_signin.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_risk` | object |  |  |
+| `entra_risk.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_directory` | object |  |  |
+| `entra_directory.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_apps` | object |  |  |
+| `entra_apps.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_policy` | object |  |  |
+| `entra_policy.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `entra_governance` | object |  |  |
+| `entra_governance.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `intune_devices` | object |  |  |
+| `intune_devices.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `intune_config` | object |  |  |
+| `intune_config.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `intune_updates` | object |  |  |
+| `intune_updates.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `intune_analytics` | object |  |  |
+| `intune_analytics.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `intune_platform` | object |  |  |
+| `intune_platform.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_audit` | object |  |  |
+| `m365_audit.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `exchange_config` | object |  |  |
+| `exchange_config.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `exchange_trace` | object |  |  |
+| `exchange_trace.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_sharepoint` | object |  |  |
+| `m365_sharepoint.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `purview` | object |  |  |
+| `purview.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `defender_device_activity` | object |  |  |
+| `defender_device_activity.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `defender_device_state` | object |  |  |
+| `defender_device_state.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `defender_alerts` | object |  |  |
+| `defender_alerts.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `defender_office` | object |  |  |
+| `defender_office.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `defender_tvm` | object |  |  |
+| `defender_tvm.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `mdca` | object |  |  |
+| `mdca.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `selfobs_exporter` | object |  |  |
+| `selfobs_exporter.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+
 ## host config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology

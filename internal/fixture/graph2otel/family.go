@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package common
+
+import (
+	"context"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/shape"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+// Collector is an enabled logical upstream collector, not a family slug.
+// Families sharing a collector agree on its metadata.
+type Collector struct {
+	Name      string
+	Transport Transport
+	Interval  time.Duration
+}
+
+// Family is one declaration's renderer, including the signals and collector
+// metadata it contributes. A disabled family has a nil Emit and no metadata.
+type Family struct {
+	Collectors []Collector
+	Signals    []core.SignalClass
+	Emit       func(context.Context, *Tick) error
+}
+
+// Tick supplies the current collection time and the shared tenant inventory.
+// World and Collectors are read-only; Emit calls for this tick are serial.
+type Tick struct {
+	World      *World
+	Now        time.Time
+	Shape      *shape.Engine
+	Emitter    Emitter
+	Collectors []Collector
+}
+
+// Emitter is the family-facing native OTLP port. The construct owns resource
+// identity, tenant/transport stamping and delivery.
+type Emitter interface {
+	Log(Transport, otlp.LogRecord)
+	StartupLog(otlp.LogRecord)
+	Metric(otlp.Metric)
+	ProcessMetric(otlp.Metric)
+	CollectorInterval(Collector)
+	SeriesTotal()
+}
+
+// IntervalStub exports the registered collector's observed configuration only.
+// It makes no claims about successful polls or coverage of business signals.
+func IntervalStub(enabled bool, collector Collector) Family {
+	if !enabled {
+		return Family{}
+	}
+	return Family{
+		Collectors: []Collector{collector},
+		Signals:    []core.SignalClass{core.OTLPMetrics},
+		Emit: func(_ context.Context, tick *Tick) error {
+			tick.Emitter.CollectorInterval(collector)
+			return nil
+		},
+	}
+}
+
+// Transport distinguishes the pinned producer's collection transports.
+// These strings come from graph2otel internal/telemetry/transport.go at 752c2ae.
+type Transport string
+
+const (
+	TransportGraph          Transport = "graph"
+	TransportBlob           Transport = "blob"
+	TransportO365Activity   Transport = "o365_activity"
+	TransportAuditQuery     Transport = "audit_query"
+	TransportReportExport   Transport = "report_export"
+	TransportMDCA           Transport = "mdca"
+	TransportExchangeOnline Transport = "exchange_online"
+	TransportVAAC           Transport = "vaac"
+	TransportTeamsAdmin     Transport = "teams_admin"
+)
+
+// Valid reports whether the transport belongs to the pinned log vocabulary.
+func (t Transport) Valid() bool {
+	switch t {
+	case TransportGraph, TransportBlob, TransportO365Activity, TransportAuditQuery, TransportReportExport, TransportMDCA, TransportExchangeOnline, TransportVAAC, TransportTeamsAdmin:
+		return true
+	default:
+		return false
+	}
+}
