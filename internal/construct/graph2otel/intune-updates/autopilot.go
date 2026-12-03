@@ -44,15 +44,15 @@ func (r reportTargets) forDevice(d device) reportTarget {
 func windowsFleet(w *common.World) []device {
 	fleet := make([]device, 0, len(w.Users))
 	for i, u := range w.Users {
-		cohort := (37*i + int(w.Seed%100)) % 100
-		if cohort%5 == 4 {
+		cohort := devicefacts.CohortAt(w.Seed, i)
+		if !cohort.IsWindows() {
 			continue
 		}
 		// Keep the old replacement phase independent of target availability
 		// and of the roster's identity recipe. Registration counts use the
 		// modelled Windows estate, not an identity join to this roster.
 		b := idHash("intune-managed-device", w.TenantID, u.ID)
-		fleet = append(fleet, device{serial: fmt.Sprintf("FICTIONAL-%06d", i+1), ordinal: i, cohort: cohort, seed: binary.BigEndian.Uint64(b[16:24])})
+		fleet = append(fleet, device{serial: fmt.Sprintf("FICTIONAL-%06d", i+1), ordinal: i, cohort: int(cohort), seed: binary.BigEndian.Uint64(b[16:24])})
 	}
 	return fleet
 }

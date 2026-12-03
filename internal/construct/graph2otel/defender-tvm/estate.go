@@ -41,7 +41,7 @@ func newEstate(w *common.World, now time.Time, roster []devicefacts.Device, apps
 			if !ok || d.DefenderID == "" || d.Name == "" {
 				return nil, fmt.Errorf("defender-tvm device fact lacks a hunting identity or tenant user")
 			}
-			if !windowsEndpoint(w.Seed, slot) {
+			if !devicefacts.CohortAt(w.Seed, slot).IsWindows() {
 				continue
 			}
 			h := e.digest("device-inventory", d.UserID)
@@ -77,11 +77,4 @@ func (d device) attributes() attrs {
 
 func (e *estate) daysAgo(days int) string {
 	return e.asOf.AddDate(0, 0, -days).Format(time.RFC3339)
-}
-
-// windowsEndpoint is the platform rule of the Intune families: devicefacts
-// declares no operating system, so one census-ordinal cohort in five is macOS.
-// This Defender projection models the Windows endpoints only.
-func windowsEndpoint(seed uint64, ordinal int) bool {
-	return (37*ordinal+int(seed%100))%100%5 != 4
 }

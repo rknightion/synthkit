@@ -79,7 +79,7 @@ func tenantDevices(world *common.World, roster []devicefacts.Device) ([]device, 
 		// Model a mainly Windows estate with a macOS minority and a small
 		// staged rollout with encryption and compliance exceptions.
 		user := world.Users[i]
-		cohort := (37*i + int(world.Seed%100)) % 100
+		cohort := devicefacts.CohortAt(world.Seed, i)
 		d := device{
 			user: user, ordinal: i, id: id, name: binding.Name,
 			serial: fmt.Sprintf("FICTIONAL-%06d", i+1),
@@ -87,7 +87,7 @@ func tenantDevices(world *common.World, roster []devicefacts.Device) ([]device, 
 			compliance: "compliant", encrypted: true,
 			syncPhase: time.Duration(i%8) * time.Hour, eventPhase: rand.NewPCG(world.Seed, uint64(i)).Uint64(),
 		}
-		if cohort%5 == 4 {
+		if !cohort.IsWindows() {
 			d.os, d.platform, d.version, d.kind = "macOS", "macos", "15.6.1", "macMDM"
 		}
 		switch {
