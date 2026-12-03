@@ -334,11 +334,10 @@ func TestB1DeliveryReadinessQuiet(t *testing.T) {
 				_, _ = metricDigest.Write(digest[:])
 			}
 		}
-		wantLogs := []string{"7e8cb7c798ee57d82b028f34a0c365996f345d502c9d80e978a3c77b0401d249", "a8d98a2f1457ea4bfdd012d00b693c5b88b86471477f87e45758f2140c4cffa6"}
+		wantLogs := []string{"24407709efa1465166022f5a5720711b8d42f66ad153d009d4a1bf0a849c8802", "ade27bf87b8306a4da16dee87166f8ebdee7558fbe838150a23bde74c203be58"}
 		wantMetrics := "de04b17b424e964def6b387f9ad29ebcd000aec4254e938e34a5e84e565f341d"
-		// Go 1.27.4 is the modelled exporter identity. Until the model pins it,
-		// the startup log and build-info metric report the simulation runtime.
-		// Keep the unchanged pre-voice B1 digests for the Go 1.27.3 pin.
+		// Go 1.27.4 is the modelled exporter identity and module minimum.
+		// The Go 1.27.3 overrides are historical and outside the supported build range.
 		if runtime.Version() == "go1.27.3" {
 			wantLogs[0] = "dda70344f49f8e4ff08fed23b60849aff7aa8021d7be354f2031177dcda563b0"
 			wantMetrics = "218d025ca8bb7d0bc1c1269975c7bbd6710102710811e84f53d4007f4c73d07e"
