@@ -34,10 +34,12 @@ done
 case "$BASE_URL" in https://*) ;; *) echo "--base-url must use https" >&2; exit 2;; esac
 [ -n "${CONTROL_TOKEN:-}" ] || { echo "required: CONTROL_TOKEN in the environment" >&2; exit 2; }
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+run_python() { uv run --project "$repo_root" --locked python "$@"; }
 gcx_api() { gcx --context "$CONTEXT" api "$@"; }
 
 # 1. Build the Infinity datasource payload (a normal proxy datasource + secure HTTP Basic auth).
-PAYLOAD="$(BASE_URL="$BASE_URL" DS_NAME="$DS_NAME" CONTROL_TOKEN="${CONTROL_TOKEN:-}" python3 - <<'PY'
+PAYLOAD="$(BASE_URL="$BASE_URL" DS_NAME="$DS_NAME" CONTROL_TOKEN="${CONTROL_TOKEN:-}" run_python - <<'PY'
 import json, os
 url, name, token = os.environ["BASE_URL"], os.environ["DS_NAME"], os.environ.get("CONTROL_TOKEN", "")
 ds = {"name": name, "type": "yesoreyeram-infinity-datasource", "access": "proxy", "url": url}
@@ -51,11 +53,12 @@ PY
 
 # 2. Create or update the datasource (idempotent: PUT if the name already exists, else POST).
 echo "→ provisioning datasource '$DS_NAME' on $CONTEXT"
-DS_NAME_ENC="$(DS_NAME="$DS_NAME" python3 -c 'import urllib.parse,os;print(urllib.parse.quote(os.environ["DS_NAME"],safe=""))')"
+DS_NAME_ENC="$(DS_NAME="$DS_NAME" run_python -c 'import urllib.parse,os;print(urllib.parse.quote(os.environ["DS_NAME"],safe=""))')"
 # NOTE: not named UID — that variable is readonly in bash.
-DS_UID="$(gcx_api "/api/datasources/name/$DS_NAME_ENC" -o json 2>/dev/null | python3 -c 'import sys,json
+# Retain lookup fallback, but never create a datasource because the Python launcher failed.
+DS_UID="$({ gcx_api "/api/datasources/name/$DS_NAME_ENC" -o json 2>/dev/null || true; } | run_python -c 'import sys,json
 try: print(json.load(sys.stdin).get("uid",""))
-except Exception: print("")' || true)"
+except Exception: print("")')"
 if [ -n "$DS_UID" ]; then
   echo "  updating existing datasource uid=$DS_UID"
   printf '%s' "$PAYLOAD" | gcx_api "/api/datasources/uid/$DS_UID" -X PUT -d @- >/dev/null

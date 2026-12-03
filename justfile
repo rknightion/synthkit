@@ -45,7 +45,7 @@ _ui-embed: _ui-install _ui-build
 [private]
 [working-directory('dashboards/internal')]
 _selfobs-build:
-    python3 build_selfobs_dashboard.py
+    uv run --locked python build_selfobs_dashboard.py
 
 # format Go and Python sources and this justfile in place
 [group('check')]
@@ -111,33 +111,33 @@ vet-packages *packages:
 [group('check')]
 [no-exit-message]
 race:
-    python3 scripts/race_split.py run --exclude '/internal/integration$'
+    uv run --locked python scripts/race_split.py run --exclude '/internal/integration$'
 
 # race tier plus a merged atomic coverage profile, one balanced slice of it per call (CI runs the slices on separate runners and merges them with `just cover-merge`); the scripts/race-nocover.txt packages run under -race without coverage, and cover-integration covers them
 [group('check')]
 [no-exit-message]
 race-cover shard="1" shards="1":
-    python3 scripts/race_split.py run --exclude '/internal/integration$' --shard {{ shard }} --shards {{ shards }} --coverprofile coverage-race-{{ shard }}.out
+    uv run --locked python scripts/race_split.py run --exclude '/internal/integration$' --shard {{ shard }} --shards {{ shards }} --coverprofile coverage-race-{{ shard }}.out
 
 # coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), the tests behind //go:build !race (which -race cannot compile) run without -race, the scripts/race-nocover.txt packages without -race (race-cover runs them under -race uncovered), plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
 [group('check')]
 [no-exit-message]
 cover-integration: test-helpers test-deploy test-docs test-covermerge test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage-integration.out ./internal/integration
-    python3 scripts/race_split.py norace --coverprofile coverage-norace.out
-    python3 scripts/race_split.py plaincover --coverprofile coverage-plain.out
+    uv run --locked python scripts/race_split.py norace --coverprofile coverage-norace.out
+    uv run --locked python scripts/race_split.py plaincover --coverprofile coverage-plain.out
 
 # merge the coverage-*.out profiles (integration, norace, plain, one per race shard) into coverage.out
 [group('check')]
 [no-exit-message]
 cover-merge:
-    python3 scripts/covermerge.py -o coverage.out coverage-*.out
+    uv run --locked python scripts/covermerge.py -o coverage.out coverage-*.out
 
 # prove the race split runs every test exactly once, and that CI reaches it through `just race`
 [group('check')]
 [no-exit-message]
 race-split-check: test-covermerge
-    python3 scripts/race_split.py check
+    uv run --locked python scripts/race_split.py check
 
 # coverage-profile merge fixtures
 [group('check')]
@@ -240,12 +240,11 @@ secret-scan-config:
 env-check:
     go test ./internal/config/ -run TestEnvSurfaceAligned -v
 
-# validate the repository-owned docs.toml contract (needs Python 3.11+)
+# validate the repository-owned docs.toml contract
 [group('check')]
 [no-exit-message]
 docs-check:
-    @python3 -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11 or newer is required for docs-check"'
-    python3 scripts/validate-docs.py
+    uv run --locked python scripts/validate-docs.py
 
 # BLUEPRINT-SCHEMA.md and fielddocs.json match the live Go types
 [group('check')]
@@ -274,11 +273,11 @@ ui-check: _ui-install _ui-test _ui-build
 [script('bash')]
 compose-check:
     set -euo pipefail
-    expected=$(python3 scripts/synthkit-deploy.py resolve-image \
+    expected=$(uv run --locked python scripts/synthkit-deploy.py resolve-image \
       --env-file .env.example \
       --default-ref ghcr.io/rknightion/synthkit:1.3.1 |
-      python3 -c 'import json, sys; print(json.load(sys.stdin)["reference"])')
-    python3 scripts/synthkit-deploy.py check-compose \
+      uv run --locked python -c 'import json, sys; print(json.load(sys.stdin)["reference"])')
+    uv run --locked python scripts/synthkit-deploy.py check-compose \
       --compose-file docker-compose.yml \
       --env-file .env.example \
       --expected-reference "$expected"
@@ -410,7 +409,7 @@ proto-drift-check:
       exit 1
     fi
 
-# scan 44,000 offline graph2otel identity rows with both privacy guards (needs Python 3.12+)
+# scan 44,000 offline graph2otel identity rows with both privacy guards
 [group('check')]
 [script('bash')]
 graph2otel-identity-privacy-check:
@@ -445,7 +444,7 @@ graph2otel-identity-privacy-check:
     # Neither guard's output may reach the terminal, even on failure.
     # The sweep counts the empty segment after the final newline as a line.
     failed=0
-    if sweep=$(python3 .github/privacy/sweep --files "$sample" 2>&1) &&
+    if sweep=$(uv run --locked python .github/privacy/sweep --files "$sample" 2>&1) &&
         [[ "$sweep" == "privacy sweep: clean, $((rows + 1)) line(s) from 1 file(s) against "* ]]; then
         echo "privacy sweep cleared $rows identity rows"
     else
@@ -545,7 +544,7 @@ dashgen *args:
 [group('gen')]
 [positional-arguments]
 selfobs-export *args:
-    python3 dashboards/internal/export_selfobs_dashboard.py "$@"
+    uv run --locked python dashboards/internal/export_selfobs_dashboard.py "$@"
 
 # regenerate BLUEPRINT-SCHEMA.md and internal/blueprintschema/fielddocs.json from the live Go types
 [group('gen')]

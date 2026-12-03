@@ -25,8 +25,8 @@ cd "$SYNTHKIT_CHECKOUT"
 
 Resolve documentation and helpers under `$SYNTHKIT_CHECKOUT`, not a harness-specific plugin root
 or cache. Ordinary Docker startup needs no host Go, Node.js, `just` or `gcx`. Full identity
-verification below additionally needs Python 3.11+ and the existing checkout helper. If that
-prerequisite is absent, basic Docker/control-plane/browser observations may still be collected,
+verification below additionally needs a trusted host Python 3.15 interpreter. If it is absent,
+basic Docker/control-plane/browser observations may still be collected,
 but record identity as unverified and full verification as blocked. Do not mark this skill complete
 or substitute those observations for its required identity proof.
 
@@ -37,10 +37,14 @@ source revision from that exact artifact's public publication metadata or an app
 record. The committed `.env.example` supplies the approved default reference; the image's
 publication/provenance and `$SYNTHKIT_CHECKOUT/docs/deployment.md` supply its identity context.
 Do not use the running binary's output as its own expected identity, infer identity from a mutable
-tag, or assume the image matches the current checkout. Run the closed read-only cross-check:
+tag, or assume the image matches the current checkout. Select the absolute path to a trusted
+Python 3.15 installation outside any checkout or virtual environment, such as Homebrew's
+`/opt/homebrew/bin/python3.15`. Do not select an interpreter through the caller's project or
+virtual environment. Run the closed read-only cross-check:
 
 ```bash
-python3 "$SYNTHKIT_CHECKOUT/scripts/synthkit-deploy.py" inspect-running \
+SYNTHKIT_PYTHON="/absolute/path/to/python3.15"
+"$SYNTHKIT_PYTHON" -I "$SYNTHKIT_CHECKOUT/scripts/synthkit-deploy.py" inspect-running \
   --container "$(docker compose ps -q synthkit)" \
   --expected-reference "ghcr.io/rknightion/synthkit@sha256:<index>" \
   --expected-version "<published-binary-version>" \

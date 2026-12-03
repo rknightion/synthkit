@@ -13,7 +13,7 @@ This folder visualises that self-telemetry.
 Use the offline exporter when several synthkit deployments share observability backends, or when
 dashboard resources need deployment-specific identities and datasource bindings. It imports the
 same generator as the staff dashboard, writes local resources only, and needs no credentials or
-network access. The standalone export requires Python 3.11 or newer:
+network access once uv has prepared the locked Python 3.15 environment:
 
 ```bash
 just selfobs-export \
@@ -162,7 +162,7 @@ just selfobs-dashboard
 
 # Or step-by-step:
 cd dashboards/internal
-python3 build_selfobs_dashboard.py                                   # → synthkit-selfobs.json
+uv run --locked python build_selfobs_dashboard.py                                   # → synthkit-selfobs.json
 gcx --context <staff-stack> resources validate -p synthkit-selfobs.json       # {"failures":[]}
 gcx --context <staff-stack> resources push     -p synthkit-selfobs.json
 
@@ -171,7 +171,7 @@ GCX_AGENT_MODE=true gcx dashboards snapshot synthkit-selfobs --context <staff-st
   --output-dir snapshots --since 3h --width 1920 --theme dark
 
 # verify a non-first tab: float it to position 0 under a temp uid, snapshot, then delete
-python3 - <<'PY'
+uv run --locked python - <<'PY'
 import json,copy
 d=json.load(open("synthkit-selfobs.json")); tabs=d["spec"]["layout"]["spec"]["tabs"]
 i=[t["spec"]["title"] for t in tabs].index("Push pipeline (RED)")   # tab to verify

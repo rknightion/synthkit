@@ -36,8 +36,8 @@ And locally/on the host: the **operator UI** at `/control/ui` with a green sink-
 
 - Go 1.27 (for local runs) or Docker Engine 24.0+ with Docker Compose 2.24.4+ (for the
   containerised deploy).
-- Bash 5.0+, Python 3.11+, and `just` 1.58.0+ for the supported Compose path. The literal clean
-  host bootstrap is [Installation](installation.md#clean-public-clone-to-healthy-compose).
+- Bash 5.0+, uv (for locked Python 3.15), and `just` 1.58.0+ for the helper commands in this runbook.
+  See [Installation](installation.md#clean-public-clone-to-healthy-compose) for the basic Compose path.
 - `gcx` 1.2.0+ configured with a context for the customer stack (and optionally the staff stack)
   only when remote verification is requested. See the
   `gcx:setup-gcx` skill if it is not yet set up.
@@ -157,7 +157,7 @@ compose port mapping. Control state persists to the mounted `/data` volume
 Before signal queries, prove that the container still runs the intended immutable release:
 
 ```bash
-python3 scripts/synthkit-deploy.py inspect-running \
+uv run --locked python scripts/synthkit-deploy.py inspect-running \
   --container "$(docker compose ps -q synthkit)" \
   --expected-reference "ghcr.io/rknightion/synthkit@sha256:<index>" \
   --expected-version "X.Y.Z" --expected-revision "<40-hex-source-sha>"

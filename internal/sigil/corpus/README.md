@@ -25,8 +25,8 @@ source examples in the current corpus format; loader/assembler wiring belongs se
 
 ### Reproduction and checks
 
-Run `python3 internal/sigil/corpus/generate_regulated.py` from the repository root.
-Use `python3 internal/sigil/corpus/generate_regulated.py --check` to detect a missing or
+Run `uv run --locked python internal/sigil/corpus/generate_regulated.py` from the repository root.
+Use `uv run --locked python internal/sigil/corpus/generate_regulated.py --check` to detect a missing or
 stale asset, and `go test ./internal/sigil/corpus` to exercise the real embedded loader.
 The generator has no network, input-file or free-text arguments. Its only source is
 handwritten fictional text in the script, never customer material or deployment/design

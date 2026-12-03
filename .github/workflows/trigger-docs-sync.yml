@@ -30,10 +30,7 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15'
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
 
       - name: Validate repository documentation
         run: just docs-check

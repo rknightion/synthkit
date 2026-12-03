@@ -109,6 +109,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       - run: just race-cover ${{ matrix.shard }} ${{ env.SHARDS }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,8 +132,9 @@ jobs:
         with:
           pattern: coverage-*
           merge-multiple: true
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       - name: Merge coverage profiles
-        run: python3 scripts/covermerge.py -o coverage.out coverage-*.out
+        run: uv run --locked python scripts/covermerge.py -o coverage.out coverage-*.out
 
   # OSS hygiene: SPDX header coverage + the forbidden-words content guard (real terms injected from
   # the FORBIDDEN_WORDS_PATTERN repo secret; the credential-shape layer always runs). Mirrored in
@@ -150,6 +152,7 @@ jobs:
       - run: just hygiene
         env:
           FORBIDDEN_WORDS_PATTERN: ${{ secrets.FORBIDDEN_WORDS_PATTERN }}
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       # GitHub-only, and also run by the go job: these read the root Markdown files (CHANGELOG.md,
       # AGENTS.md, CONTRIBUTING.md), the skills links and .vended.json, which a release or vend-sync
       # pull request changes while the go job is skipped for it.
@@ -172,6 +175,7 @@ jobs:
         with:
           just-version: '1.59.0'
       - run: just secret-scan
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       - run: just secret-scan-config
 
   ui:
@@ -205,6 +209,7 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.59.0'
+      - uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
       - run: just image
       - run: just compose-check
 

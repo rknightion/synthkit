@@ -321,6 +321,16 @@ Shared CSS values live in `internal/control/ui/design-tokens/tokens.css`; the co
 file is a compatibility and layout adapter. Tokens follow the approved design-board artifact
 version `1791408283-0027`; preserve its light/dark contract when adding consumers.
 
+## Python helpers
+
+Run repository Python helpers with `uv run --locked python` from the checkout. Directly executable
+Python utilities declare Python 3.15 in their script metadata. The provisioning, gitleaks config
+and troubleshooting recipes are checkout tasks. Operational skills launched by a plugin and the
+privileged restore retry are host commands: invoke the standard-library deployment helper with a
+trusted absolute Python 3.15 interpreter and `-I`, never through uv or a project environment.
+The privileged retry also requires root-owned Python. The shared privacy sweep and its instructions
+are managed upstream; SynthKit recipes run the unchanged sweep with locked Python.
+
 ## Dashboard export contracts
 
 `synthkit-dash` copies datasource mapping values literally into v2 `datasource.name`; supply the

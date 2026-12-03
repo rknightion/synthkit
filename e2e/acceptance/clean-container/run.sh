@@ -7,7 +7,7 @@ set -eu
 
 if [ "${1:-}" != "--after-bootstrap" ]; then
   apt-get update
-  apt-get install -y --no-install-recommends bash ca-certificates curl python3
+  apt-get install -y --no-install-recommends bash ca-certificates curl
   exec bash "$0" --after-bootstrap
 fi
 
@@ -36,7 +36,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://just.systems/install.sh \
 export PATH="$HOME/.local/bin:$PATH"
 
 bash --version
-python3 --version
+uv --version
 just --version
 docker --version
 docker compose version
@@ -45,6 +45,7 @@ cleanup_workspace="$(mktemp -d)"
 cleanup_root="$cleanup_workspace/synthkit"
 git clone https://github.com/rknightion/synthkit.git "$cleanup_root"
 cd "$cleanup_root"
+uv run --locked python --version
 
 install -m 600 .env.example .env
 
@@ -66,8 +67,8 @@ BLUEPRINT_NAMES=otlp-native docker compose --project-name "$cleanup_project" \
 
 docker compose --project-name "$cleanup_project" up -d --wait
 docker compose --project-name "$cleanup_project" ps --format json \
-  | python3 -c 'import json, sys; items = [json.loads(line) for line in sys.stdin if line.strip()]; rows = [row for item in items for row in (item if isinstance(item, list) else [item])]; assert any(row.get("Service") == "synthkit" and row.get("Health") == "healthy" for row in rows)'
+  | uv run --locked python -c 'import json, sys; items = [json.loads(line) for line in sys.stdin if line.strip()]; rows = [row for item in items for row in (item if isinstance(item, list) else [item])]; assert any(row.get("Service") == "synthkit" and row.get("Health") == "healthy" for row in rows)'
 docker run --rm --network "${cleanup_project}_default" --entrypoint /bin/sh \
   node:24-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 \
   -ceu 'wget -qO- http://synthkit:8088/control/readiness' \
-  | python3 -c 'import json, sys; r = json.load(sys.stdin); assert r["ready"] is True and r["setup_required"] is True and r["live_ready"] is False and r["blueprints"]["loaded"] == 0 and r["persisted_state"]["writable"] is True'
+  | uv run --locked python -c 'import json, sys; r = json.load(sys.stdin); assert r["ready"] is True and r["setup_required"] is True and r["live_ready"] is False and r["blueprints"]["loaded"] == 0 and r["persisted_state"]["writable"] is True'

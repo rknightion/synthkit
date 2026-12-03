@@ -37,10 +37,9 @@ just setup </dev/null
 just build </dev/null
 ```
 
-`setup` installs Go modules, UI dependencies and the locked Python environment. Standalone operator
-and documentation commands still use system `python3` (3.11 or newer). If uv manages Python 3.15
-for you, keep a system `python3` available too. `just build` compile-checks the module and installs no
-binary; build a single command with `just build-packages ./cmd/<name>`, as
+`setup` installs Go modules, UI dependencies and the locked Python environment. The `just` recipes
+use uv to run Python 3.15; no separate system Python is needed. `just build` compile-checks the
+module and installs no binary; build a single command with `just build-packages ./cmd/<name>`, as
 [agent-observability provisioning](agent-observability-provisioning.md) does. That command's
 `TestPublic*` proofs need Linux, where `SSL_CERT_FILE` is honoured; on macOS they fail the TLS
 handshake. `just lint` runs Go vet and Ruff without fixing files; `just typecheck` runs ty on the
@@ -95,8 +94,8 @@ appropriate validation rather than tests that only repeat the implementation. Do
 or rewrite a captured baseline merely to make the change pass.
 
 For graph2otel fictional identity changes, also run `just graph2otel-identity-privacy-check </dev/null`.
-This explicit offline check needs Python 3.12 or newer on `PATH`; the ordinary Go tests do not
-invoke Python. It generates a fresh temporary sample and runs both privacy guards without printing
+This explicit offline check runs the managed privacy sweep under the locked Python environment.
+It generates a fresh temporary sample and runs both privacy guards without printing
 sample rows or matches. By default it uses the public checks, not the ignored local terms file.
 An exported `FORBIDDEN_WORDS_PATTERN` adds a pattern for that invocation only. A public pass does
 not establish clearance against private terms.

@@ -48,8 +48,8 @@ docker info >/dev/null
 The published image includes the binary and operator UI. Host Go, Node.js, `just`, `gcx` and
 third-party documentation tools are not prerequisites for ordinary startup or browser readback.
 Bash 5+ helpers and source-build tools are optional paths. Full immutable deployment identity
-verification additionally requires Python 3.11+ and the existing checkout helper; without that
-prerequisite, startup/browser observations can proceed but the deployment is not fully verified.
+verification additionally requires a trusted host Python 3.15 interpreter; without it,
+startup/browser observations can proceed but the deployment is not fully verified.
 Keep that verification requirement separate from the tools needed to start Compose.
 
 **Core rules**
@@ -206,7 +206,7 @@ Fleet registration is valid when the operator chose metrics-only mode.
 ## Step 7: Deploy the selected image
 The image is pulled from `ghcr.io/rknightion/synthkit`. Keep the eligible published
 `SYNTHKIT_IMAGE_REF` copied from `.env.example`, or replace it only with a release that has already
-passed `scripts/synthkit-deploy.py verify-image`. Prefer the exact index digest.
+passed the release verification described in the deployment guide. Prefer the exact index digest.
 Take its independent binary version, OCI label and source inputs from the publication record in
 `$SYNTHKIT_CHECKOUT/docs/deployment.md`; stable and prerelease label spellings differ.
 That verification trusts the reusable
@@ -269,7 +269,7 @@ changes in a separate normal apply.
 **REQUIRED SUB-SKILL:** Read
 `$SYNTHKIT_CHECKOUT/plugins/synthkit/skills/verify-deployment/SKILL.md` to verify the immutable
 running identity, local control plane and actual backend readback. Its browser-first route needs
-no Grafana query plugin. If the Python 3.11+ identity prerequisite is unavailable, report basic
+no Grafana query plugin. If the trusted host Python 3.15 interpreter is unavailable, report basic
 startup/readback observations separately and full verification as blocked; do not replace the
 required helper proof with weaker Docker observations or call setup fully verified.
 
