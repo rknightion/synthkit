@@ -4,9 +4,18 @@
 package entradirectory
 
 import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // Config gates the entra-directory family.
@@ -20,4 +29,200 @@ func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, common.Collector{
 		Name: "entra.organization", Transport: common.TransportGraph, Interval: 15 * time.Minute,
 	}), nil
+}
+
+// BuildWithApplications prepares the directory projections for an explicit caller.
+// It is not used by the catalogue. The first accepted tick binds the family to
+// one tenant. Any supplied read-only application inventory must match that tenant.
+func (c Config) BuildWithApplications(apps *directoryfacts.ApplicationInventory) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	collectors := make([]common.Collector, len(polls))
+	for i, p := range polls {
+		collectors[i] = common.Collector{Name: p.name, Transport: common.TransportGraph, Interval: p.interval}
+	}
+	var d *directory
+	var boundTenant string
+	var last [len(polls)]time.Time
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if tick.World == nil {
+				return fmt.Errorf("entra-directory requires a tenant world")
+			}
+			tenant := common.CanonicalTenantID(tick.World.TenantID)
+			if tenant == "" {
+				return fmt.Errorf("entra-directory requires a valid tenant ID")
+			}
+			if boundTenant != "" && tenant != boundTenant {
+				return fmt.Errorf("entra-directory projection is already bound to a different tenant")
+			}
+			if apps != nil && apps.TenantID != tenant {
+				return fmt.Errorf("entra-directory application inventory belongs to a different tenant")
+			}
+			if d == nil {
+				d = newDirectory(tick.World, tick.Now.UTC(), apps)
+				boundTenant = tenant
+			}
+			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter}
+			for i, p := range polls {
+				if tick.Now.Before(d.first) {
+					continue
+				}
+				elapsed := tick.Now.Sub(d.first)
+				boundary := d.first.Add(elapsed.Truncate(p.interval))
+				if boundary.After(last[i]) {
+					p.emit(s)
+					last[i] = boundary
+				}
+			}
+			return nil
+		},
+	}, nil
+}
+
+// The pinned scheduler starts with a current snapshot. The minute-based
+// synthkit clock then refreshes at each collector's interval without replaying
+// missed snapshots. The single table drives both polling and registration.
+var polls = [...]struct {
+	name     string
+	interval time.Duration
+	emit     func(snapshot)
+}{
+	{"entra.deleted_items", 30 * time.Minute, snapshot.deletedItems},
+	{"entra.devices", 15 * time.Minute, snapshot.devices},
+	{"entra.directory_counts", 5 * time.Minute, snapshot.directoryCounts},
+	{"entra.domains", 15 * time.Minute, snapshot.domains},
+	{"entra.groups", 5 * time.Minute, snapshot.groups},
+	{"entra.licensing", 15 * time.Minute, snapshot.licensing},
+	{"entra.mfa_registration", time.Hour, snapshot.mfa},
+	{"entra.organization", 15 * time.Minute, snapshot.organization},
+	{"entra.privileged_groups", 5 * time.Minute, snapshot.privilegedGroups},
+	{"entra.signin_activity", time.Hour, snapshot.signinActivity},
+	{"entra.syncerrors", 6 * time.Hour, snapshot.syncErrors},
+	{"entra.users", 15 * time.Minute, snapshot.users},
+}
+
+type directory struct {
+	world                    *common.World
+	first                    time.Time
+	hybrid                   bool
+	members                  int
+	synced                   int
+	userCounts               [2][2]int
+	userStale                [2]int
+	groupsBy                 []groupCohort
+	devicesBy                []deviceCohort
+	apps                     []appActivity
+	applications, principals int
+	localAppActivity         bool
+}
+
+func newDirectory(w *common.World, now time.Time, inventory *directoryfacts.ApplicationInventory) *directory {
+	// A small shop tends to be cloud-only; a larger established estate can
+	// retain on-premises AD. This is a synthetic posture, not Graph discovery.
+	d := &directory{world: w, first: now, hybrid: len(w.Users) >= 250}
+	for i := range w.Users {
+		typ, enabled, synced := d.userState(i)
+		d.userCounts[typ][index(enabled)]++
+		if typ == 0 && enabled {
+			d.members++
+		}
+		if synced {
+			d.synced++
+		}
+		// Inactive and leaver accounts are retained briefly for offboarding;
+		// the deeper inactive cohort is a strict subset of the 30-day cohort.
+		if !enabled || i%43 == 42 {
+			d.userStale[0]++
+			if i%3 == 2 {
+				d.userStale[1]++
+			}
+		}
+	}
+	d.setGroupAndDeviceCohorts()
+	d.setAppActivity(inventory)
+	if inventory == nil {
+		// Preserve the standalone model's one principal per synthetic app.
+		d.localAppActivity = true
+		d.applications, d.principals = len(d.apps), len(d.apps)
+	} else {
+		// The census includes the agent blueprint pair and the resource's
+		// local principal. Agent identities do not imply further app pairs.
+		d.applications = len(inventory.Applications) + 1
+		d.principals = d.applications + 1
+	}
+	return d
+}
+
+var userTypes = [...]string{"member", "guest"}
+
+func (d *directory) userState(i int) (typ int, enabled, synced bool) {
+	// Partner users are a small minority; disabled accounts are retained
+	// during offboarding. Only internal accounts come from on-premises AD.
+	typ = index(i%19 == 18)
+	return typ, i%31 != 30, d.hybrid && typ == 0 && i%5 != 4
+}
+
+func index(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func (d *directory) id(kind string, i int) string {
+	// Use stable synthetic object IDs in a separate namespace from active
+	// users, never event/request IDs or upstream tenant identifiers.
+	h := fixture.HexID(d.world.TenantID, 32, "entra-directory", kind, strconv.Itoa(i))
+	return fmt.Sprintf("%s-%s-8%s-a%s-%s", h[:8], h[8:12], h[13:16], h[17:20], h[20:])
+}
+
+type attrs = map[string]any
+
+type snapshot struct {
+	*directory
+	now time.Time
+	out common.Emitter
+}
+
+func point(value int, labels attrs) otlp.NumberPoint {
+	return otlp.NumberPoint{Value: float64(value), Attrs: labels}
+}
+
+func (s snapshot) one(name, unit, description string, value int) {
+	s.gauge(name, unit, description, point(value, nil))
+}
+
+func (s snapshot) gauge(name, unit, description string, points ...otlp.NumberPoint) {
+	if len(points) == 0 {
+		return
+	}
+	for i := range points {
+		points[i].Time = s.now
+	}
+	s.out.Metric(otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricGauge, Numbers: points})
+}
+
+func (s snapshot) log(name, body string, warn bool, labels attrs) {
+	severity := otlp.SeverityInfo
+	if warn {
+		severity = otlp.SeverityWarn
+	}
+	// All seven events are inventory twins. The source mapper leaves the
+	// record timestamp unset even when a time is present in its attributes.
+	s.out.Log(common.TransportGraph, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: labels})
+}
+
+func labelled(key string, counts map[string]int) []otlp.NumberPoint {
+	points := make([]otlp.NumberPoint, 0, len(counts))
+	for _, label := range slices.Sorted(maps.Keys(counts)) {
+		points = append(points, point(counts[label], attrs{key: label}))
+	}
+	return points
 }
