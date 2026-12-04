@@ -60,7 +60,7 @@ var voiceCatalogueGaps = map[string][]string{
 }
 
 func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource, baseline capture,
-	pending fs.FS, reqs []requirement, healthWitness inputWitness) {
+	pending fs.FS, reqs []requirement, healthWitness inputWitness, callID string) {
 	t.Helper()
 	for _, tc := range []struct {
 		name    string
@@ -86,12 +86,15 @@ func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResour
 			}
 			// Re-normalise the actual changed frames, reusing only the untouched
 			// signal type of this same tenant. No synthetic replacement samples.
+			rosterLogs := tc.logs
 			if tc.metrics != nil {
 				without.reuseLogWitness(baseline)
+				rosterLogs = logs
 			} else {
 				without.reuseMetricWitness(baseline)
 			}
-			problems := checkPending(pending, reqs, jointWitness(healthWitness, without.witness))
+			voiceWitness := withTeamsCallRoster(cat, rosterLogs, voiceTenant, callID, without.witness)
+			problems := checkPending(pending, reqs, jointWitness(healthWitness, voiceWitness))
 			if len(problems) != tc.count {
 				t.Fatalf("removed %s: want %d missing inputs, got %v", tc.name, tc.count, problems)
 			}
