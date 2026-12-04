@@ -54,7 +54,5 @@
   "dashboard/teams/panel-43/I/metric/teams.streams",
   "dashboard/teams/panel-43/J/metric/teams.streams",
   "dashboard/teams/panel-43/K/metric/teams.streams",
-  "dashboard/teams/panel-43/L/metric/teams.streams",
-  "dashboard/teams/variable/site/metric/teams.streams",
-  "dashboard/teams/variable/sites/metric/teams.streams"
+  "dashboard/teams/panel-43/L/metric/teams.streams"
 ]

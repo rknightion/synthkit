@@ -79,7 +79,11 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.Fatal("no same-collection original Teams call, stream and user roster")
 	}
 	callID := voiceText(roster.Records[0], "call_id")
-	voiceWitness := memoWitness(withTeamsCallRoster(catalogue, voiceLogs, voiceTenant, callID, voice.witness))
+	siteInputs := captureTeamsSiteInputs(t, catalogue, voiceStart)
+	voiceWitnessFor := func(logs []otlp.LogResource, capture capture) inputWitness {
+		return withTeamsSitePickers(catalogue, siteInputs, withTeamsCallRoster(catalogue, logs, voiceTenant, callID, capture.witness))
+	}
+	voiceWitness := memoWitness(voiceWitnessFor(voiceLogs, voice))
 	var covered []string
 	witness := jointWitness(healthWitness, voiceWitness)
 	problems := checkPending(pending, reqs, func(r requirement) (bool, error) {
@@ -127,7 +131,8 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkVoiceInputJoins(t, voiceStart, voiceInputClocks(t, voiceStart, voiceLogs))
 	checkVoiceInputValues(t, voiceStart, voiceMetrics)
 	checkActualVoiceClockErrors(t, catalogue, voiceLogs)
-	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness, callID)
+	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness, voiceWitnessFor)
+	checkTeamsSitePickerRemovals(t, catalogue, pending, reqs, witness, siteInputs)
 	checkTeamsCallRosterRemovals(t, catalogue, pending, reqs, witness, roster, callID)
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
 
