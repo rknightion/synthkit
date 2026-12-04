@@ -119,39 +119,52 @@ function stubAreaFetch(read: () => Response | Promise<Response>, write: () => Re
   };
 }
 
-test("area switch posts exact requested intent and ignores a delayed pre-write poll", async () => {
+test.each([
+  { area: "entra-signin", label: "Entra sign-ins", aliases: ["toString"] },
+  { area: "teams-calls-voice", label: "Teams calls and voice",
+    aliases: ["teams-calls", "teams-call-metrics", "teams-pstn", "teams-voiceapps",
+      "teams-network", "m365-health", "selfobs"] },
+])("$label switch posts exact requested intent and ignores a delayed pre-write poll", async ({ area, label, aliases }) => {
+  const selected = { ...enabledArea, area };
   const sibling = { ...enabledArea, area: "teams-phone" };
-  const initial = [enabledArea, sibling, { ...enabledArea, area: "toString" },
-    { ...enabledArea, area: "exchange-config", blueprint: "examples/bravo" }];
-  const pending = { ...enabledArea, requested_enabled: false, pending: true };
-  const resuming = { ...enabledArea, effective_enabled: false, pending: true };
+  const unsupported = [sibling, ...aliases.map((alias) => ({ ...selected, area: alias })),
+    { ...selected, blueprint: "examples/bravo" },
+    { ...selected, area: "exchange-config", blueprint: "examples/bravo" }];
+  const pending = { ...selected, requested_enabled: false, pending: true };
+  const resuming = { ...selected, effective_enabled: false, pending: true };
   const stale = Promise.withResolvers<Response>();
   const pause = Promise.withResolvers<Response>();
   const readback = Promise.withResolvers<Response>();
   const readbackStarted = Promise.withResolvers<void>();
-  let nextRead: () => Response | Promise<Response> = () => json(initial);
+  let nextRead: () => Response | Promise<Response> = () => json(unsupported);
   let nextWrite: () => Response | Promise<Response> = () => pause.promise;
   const { prefix, fetchStub, writes } = stubAreaFetch(() => nextRead(), () => nextWrite());
   try {
     const store = createControlStore();
-    const { getByRole, getAllByRole } = renderBlueprint(store, enabledArea.blueprint);
+    const { getByRole, queryAllByRole } = renderBlueprint(store, selected.blueprint);
     await store.refresh();
-    const signin = () => getByRole("switch", { name: "Entra sign-ins" });
+    const control = () => getByRole("switch", { name: label });
     const phone = () => getByRole("switch", { name: "Teams phone" });
     expect(fetchStub).toHaveBeenCalledWith(areaPath, { credentials: "same-origin" });
-    expect(getAllByRole("switch")).toEqual([signin(), phone()]);
-    expect(signin()).toHaveAttribute("aria-checked", "true");
+    expect(queryAllByRole("switch")).toEqual([phone()]);
+    expect(writes()).toEqual([]);
+
+    nextRead = () => json([selected, ...unsupported]);
+    await store.refresh();
+    expect(queryAllByRole("switch")).toEqual([control(), phone()]);
+    expect(control()).toHaveAttribute("aria-checked", "true");
+    expect(writes()).toEqual([]);
 
     nextRead = () => stale.promise;
     const oldPoll = store.refresh();
-    fireEvent.click(signin());
-    expect(signin()).toBeDisabled();
+    fireEvent.click(control());
+    expect(control()).toBeDisabled();
     expect(phone()).toBeEnabled();
-    expect(signin()).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(signin());
+    expect(control()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(control());
     expect(writes()).toEqual([[areaPath, {
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ blueprint: enabledArea.blueprint, area: "entra-signin", enabled: false }),
+      body: JSON.stringify({ blueprint: selected.blueprint, area, enabled: false }),
     }]]);
 
     nextRead = () => {
@@ -160,31 +173,44 @@ test("area switch posts exact requested intent and ignores a delayed pre-write p
     };
     pause.resolve(json(pending));
     await readbackStarted.promise;
-    expect(signin()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
+    expect(control()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
     // This older poll cannot publish a different effective state or unlock the row.
-    stale.resolve(json([{ ...enabledArea, effective_enabled: false, blocked_by: "blueprint_disabled" }, sibling]));
+    stale.resolve(json([{ ...selected, effective_enabled: false, blocked_by: "blueprint_disabled" }, sibling]));
     await oldPoll;
-    expect(signin()).toHaveAttribute("aria-checked", "true");
-    expect(signin()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
-    expect(signin()).toBeDisabled();
+    expect(control()).toHaveAttribute("aria-checked", "true");
+    expect(control()).toHaveAccessibleDescription(/Requested: on.*Checking request/);
+    expect(control()).toBeDisabled();
     expect(phone()).toHaveAttribute("aria-checked", "true");
 
     // The next press reverses requested off, even though effective was still on.
     readback.resolve(json([pending, sibling]));
-    await waitFor(() => expect(signin()).toBeEnabled());
-    expect(signin()).toHaveAccessibleDescription(/Requested: off.*Pending/);
-    expect(signin()).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(control()).toBeEnabled());
+    expect(control()).toHaveAccessibleDescription(/Requested: off.*Pending/);
+    expect(control()).toHaveAttribute("aria-checked", "true");
     nextWrite = () => json(resuming);
     nextRead = () => json([resuming, sibling]);
-    fireEvent.click(signin());
+    fireEvent.click(control());
     expect(JSON.parse(String(writes()[1]?.[1]?.body))).toEqual({
-      blueprint: enabledArea.blueprint, area: "entra-signin", enabled: true,
+      blueprint: selected.blueprint, area, enabled: true,
     });
-    await waitFor(() => expect(signin()).toHaveAttribute("aria-checked", "false"));
-    nextRead = () => json([enabledArea, sibling]);
+    await waitFor(() => expect(control()).toHaveAttribute("aria-checked", "false"));
+    nextRead = () => json([selected, sibling]);
     await store.refresh();
-    expect(signin()).toHaveAttribute("aria-checked", "true");
-    expect(signin()).not.toHaveAccessibleDescription(/Pending/);
+    expect(control()).toHaveAttribute("aria-checked", "true");
+    expect(control()).not.toHaveAccessibleDescription(/Pending/);
+
+    nextRead = () => json([{ ...selected, effective_enabled: false, blocked_by: "not_leader" }, sibling]);
+    await store.refresh();
+    expect(control()).toBeDisabled();
+    expect(control()).toHaveAccessibleDescription(/Effective: off.*Requested: on.*Standby/);
+    fireEvent.click(control());
+    expect(writes()).toHaveLength(2);
+
+    // A rejected capability response cannot announce a switch, even with a valid-looking body.
+    nextRead = () => json([selected, sibling], 401);
+    await store.refresh();
+    expect(queryAllByRole("switch")).toEqual([]);
+    expect(writes()).toHaveLength(2);
   } finally {
     prefix.remove();
   }

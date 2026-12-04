@@ -43,7 +43,7 @@ func (c Config) Build() (common.Family, error) {
 			// collectors' completed runs. Keep only the first diagnostic.
 			var firstErr error
 			for _, poll := range tick.Polls.Completed() {
-				if err := health.observePoll(tick.Now, poll); err != nil && firstErr == nil {
+				if err := health.observePoll(tick.Now, poll, tick.CollectorActive(poll.Collector)); err != nil && firstErr == nil {
 					firstErr = fmt.Errorf("collector health: %w", err)
 				}
 			}

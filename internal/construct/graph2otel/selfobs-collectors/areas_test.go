@@ -3,6 +3,7 @@
 package selfobscollectors
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"testing"
@@ -72,6 +73,97 @@ func TestPausedCollectorHealthIsHiddenButRetained(t *testing.T) {
 	if got := resumed.collectorPoints(selected); !reflect.DeepEqual(got, want) {
 		t.Fatalf("resumed health changed state instead of only observation time: got %v, want %v", got, want)
 	}
+}
+
+func TestMutedCompletionsRetainLatestHealthWithoutCounting(t *testing.T) {
+	family, err := (Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const selected, shared = "teams.phone_numbers", "teams.call_records"
+	start := time.Unix(1_800_000_000, 0).UTC()
+	collectors := []common.Collector{
+		{Name: selected, Transport: common.TransportTeamsAdmin, Interval: time.Hour},
+		{Name: shared, Transport: common.TransportGraph, Interval: time.Minute},
+	}
+	project := func(minute int, muted bool, polls ...common.CompletedPoll) *healthCapture {
+		t.Helper()
+		capture := &healthCapture{}
+		tick := &common.Tick{
+			World: &common.World{}, Now: start.Add(time.Duration(minute) * time.Minute),
+			Collectors: collectors, Emitter: capture, Polls: &common.PollBatch{},
+			Process:         common.ExporterProcess{Started: start},
+			CollectorPaused: func(name string) bool { return muted && name == selected },
+		}
+		for _, poll := range polls {
+			tick.RecordCompletedPoll(poll)
+		}
+		if err := family.AccountPolls(tick); err != nil {
+			t.Fatal(err)
+		}
+		if err := family.AfterPolls(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		return capture
+	}
+	poll := func(name string, minute int, result common.PollResult) common.CompletedPoll {
+		return common.CompletedPoll{Collector: name, Finished: start.Add(time.Duration(minute) * time.Minute), Duration: 2 * time.Second, Result: result}
+	}
+	visibleFailure := poll(selected, 1, common.PollFailure)
+	project(1, false, visibleFailure, poll(shared, 1, common.PollSuccess))
+	warmSuccess := poll(selected, 2, common.PollSuccess)
+	watermark := start.Add(time.Minute)
+	warmSuccess.Watermark = &watermark
+	project(2, true, warmSuccess, poll(shared, 2, common.PollSuccess))
+	warmFailure := poll(selected, 3, common.PollFailure)
+	warmFailure.Cause, warmFailure.Err = "timeout", context.DeadlineExceeded
+	muted := project(3, true, warmFailure, poll(shared, 3, common.PollSuccess))
+	if !slices.Equal(muted.intervals, []string{shared}) || len(muted.collectorPoints(selected)) != 0 ||
+		muted.collectorPoints(shared)["graph2otel.scrape.outcomes"].Value != 3 {
+		t.Fatalf("muted output leaked or interrupted the active collector: %+v", muted)
+	}
+
+	assertSums := func(capture *healthCapture, n float64, at time.Time) {
+		t.Helper()
+		want := map[string]map[string]any{
+			"graph2otel.scrape.errors":   {"collector": selected, "error.type": "error"},
+			"graph2otel.scrape.outcomes": {"collector": selected, "result": "failure", "ingest_transport": "teams_admin"},
+		}
+		for _, m := range capture.metrics {
+			if m.Kind != otlp.MetricSum {
+				continue
+			}
+			for _, point := range m.Numbers {
+				if point.Attrs["collector"] != selected {
+					continue
+				}
+				if point.Value != n || !point.Start.Equal(start) || !point.Time.Equal(at) || !reflect.DeepEqual(point.Attrs, want[m.Name]) {
+					t.Fatalf("%s leaked hidden increments or changed start: %+v", m.Name, point)
+				}
+				delete(want, m.Name)
+			}
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing retained sums: %v", want)
+		}
+	}
+	resumed := project(4, false)
+	points := resumed.collectorPoints(selected)
+	if !slices.Equal(resumed.intervals, []string{selected, shared}) ||
+		points["graph2otel.collector.availability"].Attrs["state"] != "failed" || points["graph2otel.collector.availability"].Attrs["reason"] != "timeout" {
+		t.Fatalf("did not resume the latest availability and roster: %+v", resumed)
+	}
+	for name, want := range map[string]float64{
+		"graph2otel.scrape.success": 0, "graph2otel.scrape.duration": 2, "graph2otel.scrape.staleness": 60,
+		"graph2otel.scrape.last_timestamp":         float64(warmFailure.Finished.Unix()),
+		"graph2otel.collector.watermark_timestamp": float64(watermark.Unix()),
+	} {
+		if got, ok := points[name]; !ok || got.Value != want || !got.Time.Equal(start.Add(4*time.Minute)) {
+			t.Fatalf("%s = %+v, want latest value %v at resume", name, got, want)
+		}
+	}
+	assertSums(resumed, 1, start.Add(4*time.Minute))
+	assertSums(project(5, false, poll(selected, 5, common.PollFailure)), 2, start.Add(5*time.Minute))
 }
 
 type healthCapture struct {

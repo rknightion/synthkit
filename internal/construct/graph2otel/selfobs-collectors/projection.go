@@ -57,7 +57,7 @@ func newProjection(tenant string, started time.Time, specs []collectorSpec) *pro
 	return p
 }
 
-func (p *projection) observePoll(now time.Time, poll common.CompletedPoll) error {
+func (p *projection) observePoll(now time.Time, poll common.CompletedPoll, active bool) error {
 	c := p.byName[poll.Collector]
 	if c == nil {
 		return fmt.Errorf("unregistered completed poll %q", poll.Collector)
@@ -84,11 +84,17 @@ func (p *projection) observePoll(now time.Time, poll common.CompletedPoll) error
 	}
 	c.state, c.reason = state, reason
 	c.finished, c.duration = poll.Finished, poll.Duration
-	c.outcomes[string(poll.Result)]++
 	c.success = 1
 	if !healthy {
 		c.success = 0
-		c.errors[scrapeErrorType(poll)]++
+	}
+	// Latest health follows every real completion. Lifetime sums record only
+	// completions from collectors with an active contributor on this tick.
+	if active {
+		c.outcomes[string(poll.Result)]++
+		if !healthy {
+			c.errors[scrapeErrorType(poll)]++
+		}
 	}
 	// A source refusal handled without a run error is still unhealthy but not
 	// stale. An unhandled refusal must not clear the staleness clock.

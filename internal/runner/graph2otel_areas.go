@@ -18,22 +18,22 @@ import (
 
 type graph2otelAreaExporter interface {
 	RuntimeAreas() []common.Area
-	TickWithAreas(context.Context, time.Time, *core.World, []common.Area) error
+	TickWithAreas(context.Context, time.Time, *core.World, common.AreaSelection) error
 	EffectiveSignals([]common.Area) []core.SignalClass
 }
 
-var graph2otelAreaSlugs = [...]common.Area{graphAreaEntraSignin, graphAreaExchangeConfig, graphAreaM365Teams, graphAreaTeamsPhone}
+var graph2otelAreaSlugs = [...]common.Area{graphAreaEntraSignin, graphAreaExchangeConfig, graphAreaM365Teams, graphAreaTeamsPhone, graphAreaTeamsCallsVoice}
 
 type areaMask uint8
 
-func (mask areaMask) pausedAreas() []common.Area {
-	var paused []common.Area
+func (mask areaMask) areas() []common.Area {
+	var selected []common.Area
 	for i, area := range graph2otelAreaSlugs {
 		if mask&(1<<i) != 0 {
-			paused = append(paused, area)
+			selected = append(selected, area)
 		}
 	}
-	return paused
+	return selected
 }
 
 type graph2otelAreaControl struct {
@@ -60,11 +60,11 @@ func bindGraph2otelAreas(bc *boundConstruct) error {
 		}
 		a.supported |= 1 << i
 	}
-	// The four capabilities bound this table to 16 entries. Compute metadata
+	// The five capabilities bound this table to 32 entries. Compute metadata
 	// before publication, so manifest reads never call the exporter under bpMu.
 	for mask := areaMask(1); int(mask) < len(a.effective); mask++ {
 		if mask & ^a.supported == 0 {
-			a.effective[mask] = slices.Clone(x.EffectiveSignals(mask.pausedAreas()))
+			a.effective[mask] = slices.Clone(x.EffectiveSignals(mask.areas()))
 		}
 	}
 	bc.graphAreas = a
@@ -178,7 +178,8 @@ func (r *Runner) SetGraph2otelArea(ctx context.Context, blueprint, area string, 
 	return row, err
 }
 
-func (r *Runner) admitGraph2otelTick(ctx context.Context, bp *bpRuntime, bc *boundConstruct, needsLogs bool) (paused areaMask, logs *scheduledLogs, admitted bool, err error) {
+func (r *Runner) admitGraph2otelTick(ctx context.Context, bp *bpRuntime, bc *boundConstruct, needsLogs bool) (selection common.AreaSelection, logs *scheduledLogs, admitted bool, err error) {
+	var muted, resumed areaMask
 	// Take a short production admission, not a delivery permit around triggering
 	// native writes. Queues still own the existing independent send admissions.
 	err = r.opts.Gate.Do(ctx, ha.Delivery, func(ctx context.Context) error {
@@ -190,9 +191,12 @@ func (r *Runner) admitGraph2otelTick(ctx context.Context, bp *bpRuntime, bc *bou
 		if !slices.Contains(r.bps, bp) || areaBlocker(r.ctl.Load(), bp, bc, true) != "" || (needsLogs && bc.logGeneration == nil) {
 			return nil
 		}
-		bc.graphAreas.applied = bc.graphAreas.requested
-		paused, logs, admitted = bc.graphAreas.applied, bc.logGeneration, true
+		a := bc.graphAreas
+		muted = a.requested
+		resumed = a.applied &^ muted
+		a.applied = muted
+		logs, admitted = bc.logGeneration, true
 		return nil
 	})
-	return paused, logs, admitted, err
+	return common.AreaSelection{Muted: muted.areas(), Resumed: resumed.areas()}, logs, admitted, err
 }

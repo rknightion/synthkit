@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/blueprint"
+	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
@@ -154,6 +156,104 @@ func TestGraph2otelVoiceAuthoringEffectiveStartupFingerprint(t *testing.T) {
 	}
 }
 
+func TestGraph2otelCallsVoiceAreaNativeWire(t *testing.T) {
+	const metricsTenant = "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb"
+	const voiceTenant = "dddddddd-dddd-8ddd-addd-dddddddddddd"
+	reg := Catalog()
+	r, take := newGraph2otelWireCapture(t, reg)
+	decl := graph2otelDecl + authoredVoiceTenant + authoredVoiceInventory + authoredVoiceProfile
+	add := func(yaml string) {
+		t.Helper()
+		bp, err := blueprint.Load([]byte(yaml), reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.AddBlueprint(bp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(decl + "    teams_call_metrics: {enabled: true}\n")
+	lanes := r.DeliveryManifest().Lanes
+	if !slices.ContainsFunc(lanes, func(l ManifestLane) bool { return l.Sink == "otlpmetrics" && l.State == LaneExpected }) ||
+		slices.ContainsFunc(lanes, func(l ManifestLane) bool { return l.Sink == "otlplogs" }) {
+		t.Fatalf("metrics-only group advertised wrong lanes: %+v", lanes)
+	}
+	add(strings.NewReplacer("graph-smoke", "voice-peer", metricsTenant, voiceTenant).Replace(decl) +
+		"    teams_voiceapps: {enabled: true}\n    teams_phone: {enabled: true}\n")
+	setOff := func(bp string) {
+		t.Helper()
+		if row, err := r.SetGraph2otelArea(t.Context(), bp, "teams-calls-voice", false); err != nil || !row.Pending {
+			t.Fatalf("mute %s: %+v (%v)", bp, row, err)
+		}
+	}
+	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	run := func(minutes int) {
+		t.Helper()
+		if err := r.RunOnce(t.Context(), start.Add(time.Duration(minutes)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(metricsOn, voiceOn bool) {
+		t.Helper()
+		payloads := take()
+		positive, admin, phone := false, false, false
+		for _, rows := range graph2otelWireLogs(t, payloads) {
+			for _, row := range rows {
+				if tenant := graph2otelString(row.GetAttributes(), "tenant_id"); tenant != voiceTenant {
+					t.Fatalf("metrics-only group must not emit logs, got tenant %q event %q", tenant, row.GetEventName())
+				}
+				switch row.GetEventName() {
+				case "teams.call_queue":
+					admin = true
+				case "m365.teams.phone_number":
+					phone = true
+				}
+				if !voiceOn && strings.HasPrefix(row.GetEventName(), "teams.") {
+					t.Errorf("muted voice event reached the receiver: %s", row.GetEventName())
+				}
+			}
+		}
+		voiceMetric := false
+		for _, m := range graph2otelWireMetrics(t, payloads) {
+			checkPoint := func(attrs []*commonpb.KeyValue) string {
+				tenant := graph2otelString(attrs, "tenant_id")
+				collector := graph2otelString(attrs, "collector")
+				phonePoint := strings.HasPrefix(m.GetName(), "m365.teams.") ||
+					slices.Contains([]string{"teams.phone_numbers", "teams.user_configuration", "teams.sip_devices"}, collector)
+				if (tenant == metricsTenant && !metricsOn) || (tenant == voiceTenant && !voiceOn && !phonePoint) {
+					t.Errorf("muted group reached the receiver: %s tenant=%s collector=%q", m.GetName(), tenant, collector)
+				}
+				return tenant
+			}
+			for _, p := range m.GetSum().GetDataPoints() {
+				if tenant := checkPoint(p.GetAttributes()); m.GetName() == "teams.calls" && tenant == metricsTenant {
+					positive = positive || p.GetAsDouble() > 0 || p.GetAsInt() > 0
+				}
+			}
+			for _, p := range m.GetGauge().GetDataPoints() {
+				tenant := checkPoint(p.GetAttributes())
+				voiceMetric = voiceMetric || tenant == voiceTenant && m.GetName() == "teams.call_queue.count"
+			}
+			for _, p := range m.GetHistogram().GetDataPoints() {
+				checkPoint(p.GetAttributes())
+			}
+		}
+		if positive != metricsOn || admin != voiceOn || voiceMetric != voiceOn || !phone {
+			t.Fatalf("wire: positive calls=%t, admin=%t, queue gauge=%t, Phone=%t; want %t, %t, %t, true", positive, admin, voiceMetric, phone, metricsOn, voiceOn, voiceOn)
+		}
+	}
+	for i := range 60 {
+		run(i)
+	}
+	check(true, true)
+	setOff("graph-smoke")
+	run(60) // Both peer inventories are naturally due; only one tenant is muted.
+	check(false, true)
+	setOff("voice-peer")
+	run(120) // The peer's independent Phone poll still writes current inventory.
+	check(false, false)
+}
+
 // Follow the public YAML and native sink paths with no injected registry or world.
 func authoredVoiceCapture(t *testing.T, config string, ticks int) (map[string][]*logspb.LogRecord, bool) {
 	t.Helper()
@@ -162,6 +262,40 @@ func authoredVoiceCapture(t *testing.T, config string, ticks int) (map[string][]
 	if err != nil {
 		t.Fatal(err)
 	}
+	r, take := newGraph2otelWireCapture(t, reg)
+	if err := r.AddBlueprint(resolved); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for i := range ticks {
+		if err := r.RunOnce(t.Context(), start.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	payloads := take()
+	events := map[string][]*logspb.LogRecord{}
+	for _, rows := range graph2otelWireLogs(t, payloads) {
+		for _, row := range rows {
+			if graph2otelString(row.GetAttributes(), "tenant_id") != "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb" {
+				t.Fatalf("incorrect native tenant on %q", row.GetEventName())
+			}
+			events[row.GetEventName()] = append(events[row.GetEventName()], row)
+		}
+	}
+	for _, m := range graph2otelWireMetrics(t, payloads) {
+		if m.GetName() == "teams.calls" {
+			for _, p := range m.GetSum().GetDataPoints() {
+				if p.GetAsDouble() > 0 || p.GetAsInt() > 0 {
+					return events, true
+				}
+			}
+		}
+	}
+	return events, false
+}
+
+func newGraph2otelWireCapture(t *testing.T, reg *core.Registry) (*Runner, func() map[string][][]byte) {
+	t.Helper()
 	var mu sync.Mutex
 	payloads := map[string][][]byte{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -187,18 +321,18 @@ func authoredVoiceCapture(t *testing.T, config string, ticks int) (map[string][]
 		defer cancel()
 		r.DrainQueues(ctx)
 	})
-	if err := r.AddBlueprint(resolved); err != nil {
-		t.Fatal(err)
+	return r, func() map[string][][]byte {
+		mu.Lock()
+		defer mu.Unlock()
+		frames := payloads
+		payloads = map[string][][]byte{}
+		return frames
 	}
-	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
-	for i := range ticks {
-		if err := r.RunOnce(t.Context(), start.Add(time.Duration(i)*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	events := map[string][]*logspb.LogRecord{}
+}
+
+func graph2otelWireLogs(t *testing.T, payloads map[string][][]byte) [][]*logspb.LogRecord {
+	t.Helper()
+	var logs [][]*logspb.LogRecord
 	for _, data := range payloads["/v1/logs"] {
 		for _, frame := range graph2otelResourceFrames(t, data) {
 			var res logspb.ResourceLogs
@@ -206,15 +340,16 @@ func authoredVoiceCapture(t *testing.T, config string, ticks int) (map[string][]
 				t.Fatal(err)
 			}
 			for _, scope := range res.GetScopeLogs() {
-				for _, row := range scope.GetLogRecords() {
-					if graph2otelString(row.GetAttributes(), "tenant_id") != "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb" {
-						t.Fatalf("incorrect native tenant on %q", row.GetEventName())
-					}
-					events[row.GetEventName()] = append(events[row.GetEventName()], row)
-				}
+				logs = append(logs, scope.GetLogRecords())
 			}
 		}
 	}
+	return logs
+}
+
+func graph2otelWireMetrics(t *testing.T, payloads map[string][][]byte) []*metricspb.Metric {
+	t.Helper()
+	var metrics []*metricspb.Metric
 	for _, data := range payloads["/v1/metrics"] {
 		for _, frame := range graph2otelResourceFrames(t, data) {
 			var res metricspb.ResourceMetrics
@@ -222,17 +357,9 @@ func authoredVoiceCapture(t *testing.T, config string, ticks int) (map[string][]
 				t.Fatal(err)
 			}
 			for _, scope := range res.GetScopeMetrics() {
-				for _, m := range scope.GetMetrics() {
-					if m.GetName() == "teams.calls" {
-						for _, p := range m.GetSum().GetDataPoints() {
-							if p.GetAsDouble() > 0 || p.GetAsInt() > 0 {
-								return events, true
-							}
-						}
-					}
-				}
+				metrics = append(metrics, scope.GetMetrics()...)
 			}
 		}
 	}
-	return events, false
+	return metrics
 }

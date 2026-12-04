@@ -179,13 +179,13 @@ func (r *Runner) tickConstruct(ctx context.Context, bp *bpRuntime, bc *boundCons
 	var s *scheduledLogs
 	run := func(ctx context.Context) error { return bc.construct.Tick(ctx, model, bc.world) }
 	if bc.graphAreas != nil {
-		paused, logs, admitted, err := r.admitGraph2otelTick(ctx, bp, bc, needsLogs)
+		selection, logs, admitted, err := r.admitGraph2otelTick(ctx, bp, bc, needsLogs)
 		if !admitted || err != nil {
 			return err
 		}
 		s = logs
 		run = func(ctx context.Context) error {
-			return bc.graphAreas.exporter.TickWithAreas(ctx, model, bc.world, paused.pausedAreas())
+			return bc.graphAreas.exporter.TickWithAreas(ctx, model, bc.world, selection)
 		}
 	} else if needsLogs {
 		s = r.logGeneration(bc)

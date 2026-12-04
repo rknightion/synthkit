@@ -21,13 +21,13 @@ func (s *streams) record(tick *common.Tick, rng *rand.Rand, transport common.Tra
 	case interactive, nonInteractive, servicePrincipal, managedIdentity, platformPrincipal:
 		event := s.signIn(rng, kind, office, user, at)
 		rec = event.log()
-		if transport == common.TransportBlob && recent(tick.Now, at) {
+		if transport == common.TransportBlob && recent(tick.Now, at) && tick.AreaMode != common.AreaMuted {
 			s.metrics.signins.add(event.labels, at)
 		}
 	case graphActivity:
 		event := s.activity(rng, s.domain, office, user, at)
 		rec = event.log()
-		if recent(tick.Now, at) {
+		if recent(tick.Now, at) && tick.AreaMode != common.AreaMuted {
 			s.metrics.observe(event)
 		}
 	}

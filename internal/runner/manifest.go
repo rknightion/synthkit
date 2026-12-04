@@ -232,7 +232,7 @@ func (r *Runner) deliverySelection() deliverySelection {
 			effective := declared
 			if a := bc.graphAreas; a != nil && a.applied != 0 {
 				effective = declare(a.effective[a.applied], false)
-				for _, area := range a.applied.pausedAreas() {
+				for _, area := range a.applied.areas() {
 					inputs = append(inputs, fmt.Sprintf("graph2otel_pause\x00%s\x00%s\x00%s", bp.name, bc.name, area))
 				}
 			}

@@ -65,7 +65,7 @@ func (w *clientWindow) emit(tick *common.Tick, collected bool) {
 			w.snapshot = append(w.snapshot, otlp.NumberPoint{Attrs: attrs(clientVersions, k), Value: float64(totals[k])})
 		}
 	}
-	if len(w.snapshot) == 0 {
+	if tick.AreaMode == common.AreaMuted || len(w.snapshot) == 0 {
 		return
 	}
 	points := make([]otlp.NumberPoint, len(w.snapshot))

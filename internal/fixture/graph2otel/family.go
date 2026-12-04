@@ -22,6 +22,20 @@ type Collector struct {
 // Area identifies a runtime-selectable, built projection family.
 type Area string
 
+// AreaSelection selects output modes for one tick. Muted takes precedence.
+type AreaSelection struct {
+	Muted, Resumed []Area
+}
+
+// AreaMode applies only while a selected family's Emit is running.
+type AreaMode uint8
+
+const (
+	AreaNormal AreaMode = iota
+	AreaMuted
+	AreaResumed
+)
+
 // Family is one declaration's renderer, including the signals and collector
 // metadata it contributes. A disabled family has no callbacks or metadata.
 // AccountPolls folds completed source facts into state, even when a producer
@@ -29,7 +43,8 @@ type Area string
 // preparation, production and accounting all succeeded. Recurring logs are
 // produced by Emit; the post-poll startup offer is not a recurring log source.
 type Family struct {
-	// RuntimeObservable is set only by enabled business projection builders.
+	// RuntimeObservable opts an enabled business projection into running Emit
+	// even while its output is muted.
 	RuntimeObservable bool
 	// Area is assigned by the composition root to an opted-in family.
 	Area              Area
@@ -44,15 +59,20 @@ type Family struct {
 // Tick supplies the current collection time and the shared tenant inventory.
 // World and Collectors are read-only; Emit calls for this tick are serial.
 type Tick struct {
-	World      *World
-	Now        time.Time
-	Shape      *shape.Engine
-	Emitter    Emitter
+	World   *World
+	Now     time.Time
+	Shape   *shape.Engine
+	Emitter Emitter
+	// AreaMode lets a projection keep source state warm without counting muted observations.
+	AreaMode   AreaMode
 	Collectors []Collector
 	Polls      *PollBatch
 	Process    ExporterProcess
 	// CollectorPaused queries the exporter's immutable selection for this tick.
 	CollectorPaused func(name string) bool
+	// FreshArea reports this tick's selected resume edges, even during Prepare.
+	// Muted, empty and unsupported areas are false. A nil lookup means no edge.
+	FreshArea func(Area) bool
 }
 
 // CollectorActive reports whether a declared collector has an active contributor.

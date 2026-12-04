@@ -36,32 +36,60 @@ func newSnapshots(world *common.World) *snapshots {
 
 func (s *snapshots) emit(tick *common.Tick) {
 	now := tick.Now
-	log := func(record otlp.LogRecord) { tick.Emitter.Log(common.TransportGraph, record) }
-	if due(now, &s.censusDue, censusCadence) {
+	var log func(otlp.LogRecord)
+	if tick.AreaMode != common.AreaMuted {
+		log = func(record otlp.LogRecord) { tick.Emitter.Log(common.TransportGraph, record) }
+	}
+	censusDue := due(now, &s.censusDue, censusCadence)
+	// Resume re-observes current inventory, without claiming a scheduled poll.
+	if censusDue || tick.AreaMode == common.AreaResumed {
 		s.censusMetrics = nil
 		projectCensus(now, &s.estate.inventory, projection{log: log, metric: func(metric otlp.Metric) {
 			s.censusMetrics = append(s.censusMetrics, metric)
 		}})
-		recordSnapshot(tick, censusCollector, len(s.estate.inventory.teams))
-	}
-	if due(now, &s.usageDue, usageCadence) {
-		// The report publishes daily, two UTC calendar days behind collection
-		// in this model. The report's activity days use a separate clock.
-		utc := now.UTC()
-		refresh := time.Date(utc.Year(), utc.Month(), utc.Day()-2, 0, 0, 0, 0, time.UTC)
-		if !refresh.Equal(s.refresh) {
-			s.refresh = refresh
-			s.report = s.estate.makeUsage(refresh)
+		if censusDue {
+			recordSnapshot(tick, censusCollector, len(s.estate.inventory.teams))
 		}
-		s.usageMetrics = nil
-		projectUsage(now, &s.report, projection{log: log, metric: func(metric otlp.Metric) {
-			s.usageMetrics = append(s.usageMetrics, metric)
-		}})
+	}
+	s.observeUsage(tick, log)
+	if tick.AreaMode != common.AreaMuted {
+		emitGauges(tick, s.censusMetrics)
+		emitGauges(tick, s.usageMetrics)
+	}
+}
+
+func (s *snapshots) observeUsage(tick *common.Tick, log func(otlp.LogRecord)) {
+	scheduled := due(tick.Now, &s.usageDue, usageCadence)
+	resumed := tick.AreaMode == common.AreaResumed
+	if !scheduled && !resumed {
+		return
+	}
+	// The report publishes daily, two UTC calendar days behind collection
+	// in this model. The report's activity days use a separate clock.
+	utc := tick.Now.UTC()
+	refresh := time.Date(utc.Year(), utc.Month(), utc.Day()-2, 0, 0, 0, 0, time.UTC)
+	fresh := refresh.After(s.refresh)
+	if !scheduled && !fresh {
+		return
+	}
+	if fresh {
+		// Track materialisation, even when muted or when the image has no logs.
+		s.refresh = refresh
+		s.report = s.estate.makeUsage(refresh)
+	}
+	if resumed && !fresh {
+		// A genuine scheduled poll still updates gauges and completion, but
+		// a resume never replays usage rows for an already observed source date.
+		log = nil
+	}
+	s.usageMetrics = nil
+	projectUsage(tick.Now, &s.report, projection{log: log, metric: func(metric otlp.Metric) {
+		s.usageMetrics = append(s.usageMetrics, metric)
+	}})
+	if scheduled {
 		// D30 calendar rows are processed even when all mapped counts are zero.
 		recordSnapshot(tick, usageCollector, len(s.report.devices)+len(s.report.teams)+len(s.report.trend))
 	}
-	emitGauges(tick, s.censusMetrics)
-	emitGauges(tick, s.usageMetrics)
 }
 
 func due(now time.Time, next *time.Time, interval time.Duration) bool {

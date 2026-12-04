@@ -14,6 +14,9 @@ import (
 
 	"github.com/rknightion/synthkit/internal/blueprint"
 	"github.com/rknightion/synthkit/internal/control"
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/fixture"
+	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/ha"
 	"github.com/rknightion/synthkit/internal/pushstatus"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
@@ -28,6 +31,10 @@ const graphAreasAll = `    voice:
     exchange_config: {enabled: true}
     m365_teams: {enabled: true}
     teams_phone: {enabled: true}
+    teams_calls: {enabled: true}
+    teams_call_metrics: {enabled: true}
+    teams_pstn: {enabled: true}
+    teams_voiceapps: {enabled: true}
     teams_network: {enabled: true}
     entra_risk: {enabled: true}
     selfobs_collectors: {enabled: true}
@@ -56,20 +63,22 @@ func TestGraph2otelAreaRegistry(t *testing.T) {
 		t.Fatal("runner does not expose runtime control for its built Graph2otel families")
 	}
 	var want []control.Graph2otelAreaStatus
-	for _, area := range []string{"entra-signin", "exchange-config", "m365-teams", "teams-phone"} {
+	for _, area := range []string{"entra-signin", "exchange-config", "m365-teams", "teams-calls-voice", "teams-phone"} {
 		want = append(want, control.Graph2otelAreaStatus{Blueprint: "area-a", Area: area, RequestedEnabled: true, EffectiveEnabled: true})
 	}
 	want = append(want, control.Graph2otelAreaStatus{Blueprint: "area-b", Area: "exchange-config", RequestedEnabled: true, EffectiveEnabled: true})
 	if got := runtime.Graph2otelAreas(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want exact built pairs %v", got, want)
 	}
-	for _, area := range []string{"entra-risk", "selfobs-collectors", "selfobs-exporter", "teams-network", "teams", "*", " entra-signin"} {
+	for _, area := range []string{"entra-risk", "selfobs-collectors", "selfobs-exporter", "teams-network", "teams-calls", "teams-call-metrics", "teams-pstn", "teams-voiceapps", "teams", "*", " entra-signin"} {
 		if _, err := runtime.SetGraph2otelArea(t.Context(), "area-a", area, false); !errors.Is(err, control.ErrGraph2otelUnsupportedArea) {
 			t.Fatalf("%q: got %v, want unsupported area", area, err)
 		}
 	}
-	if _, err := runtime.SetGraph2otelArea(t.Context(), "area-b", "entra-signin", true); !errors.Is(err, control.ErrGraph2otelUnsupportedArea) {
-		t.Fatalf("disabled declaration: got %v, want unsupported area", err)
+	for _, area := range []string{"entra-signin", "teams-calls-voice"} {
+		if _, err := runtime.SetGraph2otelArea(t.Context(), "area-b", area, true); !errors.Is(err, control.ErrGraph2otelUnsupportedArea) {
+			t.Fatalf("unbuilt %q: got %v, want unsupported area", area, err)
+		}
 	}
 	if _, err := runtime.SetGraph2otelArea(t.Context(), "area-*", "entra-signin", false); !errors.Is(err, control.ErrGraph2otelBlueprintNotLoaded) {
 		t.Fatalf("inexact blueprint: got %v, want not loaded", err)
@@ -204,6 +213,47 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 		capture(wantA, wantB)
 	}
 	capture(true, true)
+	lastLog := 0
+	readInventory := func(when time.Time, startupAllowed bool) map[string][]otlp.LogRecord {
+		t.Helper()
+		frames := logs.Captured()
+		rows := map[string][]otlp.LogRecord{}
+		for _, frame := range frames[lastLog:] {
+			for _, row := range frame.Records {
+				if startupAllowed && row.EventName == "graph2otel.startup" {
+					continue
+				}
+				tenant, _ := row.Attrs["tenant_id"].(string)
+				if (tenant != tenantA && tenant != tenantB) || !strings.HasPrefix(row.EventName, "m365.exchange_") ||
+					!row.Time.IsZero() || !row.ObservedTime.Equal(when) {
+					t.Fatalf("unexpected inventory at %s: %s tenant=%q source=%s observed=%s", when, row.EventName, tenant, row.Time, row.ObservedTime)
+				}
+				row.ObservedTime = time.Time{}
+				rows[tenant] = append(rows[tenant], row)
+			}
+		}
+		lastLog = len(frames)
+		return rows
+	}
+	initialInventory := readInventory(at, true)
+	for _, tenant := range []string{tenantA, tenantB} {
+		for _, event := range []string{"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config", "m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox"} {
+			if !slices.ContainsFunc(initialInventory[tenant], func(row otlp.LogRecord) bool { return row.EventName == event }) {
+				t.Fatalf("baseline is missing %s for %s", event, tenant)
+			}
+		}
+	}
+	assertInventory := func(step time.Duration, tenants ...string) {
+		t.Helper()
+		want := map[string][]otlp.LogRecord{}
+		for _, tenant := range tenants {
+			want[tenant] = initialInventory[tenant]
+		}
+		got := readInventory(at.Add(step), false)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("inventory at +%v does not match the exact initial census for %v: got %d A and %d B rows", step, tenants, len(got[tenantA]), len(got[tenantB]))
+		}
+	}
 	if err := r.MasterTick(ctx, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -226,17 +276,21 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 	if i := slices.IndexFunc(lanes, func(l ManifestLane) bool { return l.Sink == "otlplogs" }); i < 0 || lanes[i].State != LaneDisabled {
 		t.Fatalf("startup-only log lane should still be declared, but disabled: %+v", lanes)
 	}
-	logCount := len(logs.Captured())
+	assertInventory(2 * time.Minute)
 	set("area-a", true, false, true)
 	run(3*time.Minute, true, false)
-	if len(logs.Captured()) != logCount {
-		t.Fatal("next standing observation forced an hourly snapshot or re-offered startup")
-	}
+	assertInventory(3*time.Minute, tenantA)
 	set("area-b", true, false, true)
 	run(4*time.Minute, true, true)
+	assertInventory(4*time.Minute, tenantB)
 	set("area-a", false, true, true)
 	set("area-a", true, true, false)
 	run(5*time.Minute, true, true)
+	assertInventory(5 * time.Minute)
+	run(59*time.Minute, true, true)
+	assertInventory(59 * time.Minute)
+	run(time.Hour, true, true)
+	assertInventory(time.Hour, tenantA, tenantB)
 	if r.DeliveryManifest().Fingerprint != manifest.Fingerprint {
 		t.Fatal("resume or coalesced off/on changed all-on fingerprint")
 	}
@@ -449,6 +503,87 @@ func TestGraph2otelAreaAuthorityAndReplacement(t *testing.T) {
 	check(true, true, false, "")
 	gate.Revoke()
 	check(true, false, false, "not_leader")
+}
+
+// Observe the runner-to-exporter boundary without replacing preparation or any
+// family. The leaves need not already implement all off-grid resume observations.
+type graphAreaDispatchRecorder struct {
+	core.Construct
+	graph2otelAreaExporter
+	dispatches *[]common.AreaSelection
+}
+
+func (x graphAreaDispatchRecorder) TickWithAreas(ctx context.Context, at time.Time, world *core.World, selection common.AreaSelection) error {
+	*x.dispatches = append(*x.dispatches, selection)
+	return x.graph2otelAreaExporter.TickWithAreas(ctx, at, world, selection)
+}
+
+func TestGraph2otelAreaDispatchEdges(t *testing.T) {
+	var dispatches []common.AreaSelection
+	original, _ := Catalog().Construct("graph2otel")
+	reg := core.NewRegistry()
+	build := original.Build
+	original.Build = func(cfg any, fx *fixture.Set) (core.Construct, error) {
+		x, err := build(cfg, fx)
+		if err != nil {
+			return nil, err
+		}
+		return graphAreaDispatchRecorder{x, x.(graph2otelAreaExporter), &dispatches}, nil
+	}
+	reg.RegisterConstruct(original)
+	r := New(Sinks{}, reg, Options{DryRun: true})
+	const name = "example/area-a"
+	lb := control.LiveBlueprint{Name: name, Namespace: "example", YAML: strings.Replace(graph2otelDecl, "graph-smoke", "area-a", 1) +
+		graphAreaExchangeDecl + "    teams_call_metrics: {enabled: true}\n"}
+	apply := func() {
+		t.Helper()
+		if err := r.ApplyLiveBlueprint(lb, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply()
+	at := time.Date(2026, 12, 7, 12, 5, 0, 0, time.UTC)
+	run := func(want ...common.AreaSelection) {
+		t.Helper()
+		if err := r.RunOnce(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Minute)
+		if !slices.EqualFunc(dispatches, want, func(a, b common.AreaSelection) bool {
+			return slices.Equal(a.Muted, b.Muted) && slices.Equal(a.Resumed, b.Resumed)
+		}) {
+			t.Fatalf("dispatch = %+v, want %+v", dispatches, want)
+		}
+		dispatches = nil
+	}
+	set := func(area common.Area, enabled bool, pending bool) {
+		t.Helper()
+		row, err := r.SetGraph2otelArea(t.Context(), name, string(area), enabled)
+		if err != nil || row.Pending != pending {
+			t.Fatalf("request %s=%t: got %+v (%v), want pending=%t", area, enabled, row, err, pending)
+		}
+	}
+	const exchange, calls common.Area = "exchange-config", "teams-calls-voice"
+	set(calls, false, true)
+	set(calls, false, true)
+	run(common.AreaSelection{Muted: []common.Area{calls}})
+	set(calls, true, true)
+	set(exchange, false, true)
+	r.ApplyControl(control.State{DisabledBlueprints: []string{name}})
+	run() // Both requests remain pending while there is no eligible dispatch.
+	set(calls, true, true)
+	r.ApplyControl(control.State{})
+	run(common.AreaSelection{Muted: []common.Area{exchange}, Resumed: []common.Area{calls}})
+	set(calls, true, false)
+	set(calls, false, true)
+	set(calls, true, false)
+	run(common.AreaSelection{Muted: []common.Area{exchange}})
+	set(exchange, true, true)
+	if err := r.RemoveLiveBlueprint(name, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	run(common.AreaSelection{}) // Replacement inherits neither a mute nor a pending resume.
 }
 
 type graphAreaLogSink func(context.Context, []otlp.LogResource) error

@@ -391,6 +391,12 @@ const areaNames = [
   ["entra-signin", "Entra sign-ins"],
   ["exchange-config", "Exchange configuration"],
   ["m365-teams", "Microsoft 365 Teams"],
+  ["teams-calls-voice", "Teams calls and voice",
+    "Temporary demo switch for enabled call records, call metrics, PSTN and Direct Routing reports, " +
+    "and auto attendant and call queue output (configuration and reports). " +
+    "Does not affect Teams Phone inventory, Teams Network, M365 health or the process-wide exporter writer. " +
+    "From the next eligible tick, off stops new sends for this group and on re-observes current valid values. " +
+    "Previously sent data can remain visible. Missed events are not replayed, and new events are not guaranteed immediately."],
   ["teams-phone", "Teams phone"],
 ] as const;
 
@@ -435,36 +441,42 @@ function Graph2otelAreas(props: {
               and enabled does not confirm delivery.
             </p>
             <For each={available()}>
-              {([area, label]) => (
+              {([area, label, help]) => (
                 <Show when={rowFor(area)}>
                   {(row) => {
                     const details = createUniqueId();
+                    const helpId = help ? createUniqueId() : undefined;
                     const busy = () => props.resource.busy(row());
                     const readOnly = () => row().blocked_by === "not_leader";
                     return (
-                      <div class="scl">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-label={label}
-                          aria-checked={row().effective_enabled}
-                          aria-describedby={details}
-                          disabled={busy() || readOnly()}
-                          class={"bpchip" + (row().effective_enabled ? "" : " off")}
-                          onClick={() => void toggle(area, label)}
-                        >
-                          {label}
-                        </button>
-                        <span id={details} aria-live="polite">
-                          Effective: {row().effective_enabled ? "on" : "off"}.{" "}
-                          Requested: {row().requested_enabled ? "on" : "off"}.{" "}
-                          {row().pending ? "Pending next eligible tick. " : ""}
-                          {areaBlocker[row().blocked_by]}{" "}
-                          <Show when={busy()} fallback={readOnly() ? "" : `Activate to request ${row().requested_enabled ? "off" : "on"}.`}>
-                            Checking request.
-                          </Show>
-                        </span>
-                      </div>
+                      <>
+                        <div class="scl">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-label={label}
+                            aria-checked={row().effective_enabled}
+                            aria-describedby={helpId ? `${details} ${helpId}` : details}
+                            disabled={busy() || readOnly()}
+                            class={"bpchip" + (row().effective_enabled ? "" : " off")}
+                            onClick={() => void toggle(area, label)}
+                          >
+                            {label}
+                          </button>
+                          <span id={details} aria-live="polite">
+                            Effective: {row().effective_enabled ? "on" : "off"}.{" "}
+                            Requested: {row().requested_enabled ? "on" : "off"}.{" "}
+                            {row().pending ? "Pending next eligible tick. " : ""}
+                            {areaBlocker[row().blocked_by]}{" "}
+                            <Show when={busy()} fallback={readOnly() ? "" : `Activate to request ${row().requested_enabled ? "off" : "on"}.`}>
+                              Checking request.
+                            </Show>
+                          </span>
+                        </div>
+                        <Show when={help}>
+                          <p class="gh" id={helpId}>{help}</p>
+                        </Show>
+                      </>
                     );
                   }}
                 </Show>

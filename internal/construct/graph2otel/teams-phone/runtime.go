@@ -39,8 +39,17 @@ func (c Config) BuildWithInventory(world *common.World, voice *voicefacts.Invent
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
 			}
-			poll, due := polls.collect(tick.Now, inv)
-			if due {
+			// The independent OTLP reader observes standing gauges on each
+			// advancing exporter tick. A resume read also needs a fresh time.
+			if !tick.Now.After(lastObservation) {
+				return nil
+			}
+			lastObservation = tick.Now.Round(0)
+			// Advance the regular clock independently of the resume edge. A
+			// naturally due resume uses the same walk, and mute only discards
+			// offers at the exporter boundary, not these source completions.
+			if polls.advanceIfDue(tick.Now) || tick.AreaMode == common.AreaResumed {
+				poll := collectInventory(tick.Now, inv)
 				standing = [2][]otlp.Metric{poll.numbers.metrics, poll.users.metrics}
 				emitTwins(tick.Emitter, poll.numbers.logs)
 				emitTwins(tick.Emitter, poll.users.logs)
@@ -49,13 +58,6 @@ func (c Config) BuildWithInventory(world *common.World, voice *voicefacts.Invent
 					tick.RecordCompletedPoll(completion)
 				}
 			}
-			// Pinned GaugeSnapshot exposes the latest collector values to the
-			// independent OTLP reader. Runner owns the effective exporter
-			// cadence; reject only duplicate or older wall-clock point times.
-			if !tick.Now.After(lastObservation) {
-				return nil
-			}
-			lastObservation = tick.Now.Round(0)
 			for _, snapshot := range standing {
 				for _, metric := range snapshot {
 					if len(metric.Numbers) == 0 {

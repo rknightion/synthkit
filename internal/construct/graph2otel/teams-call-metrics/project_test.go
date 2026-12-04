@@ -49,8 +49,26 @@ type projector = func(context.Context, *common.Tick, *callfacts.Batch) error
 
 func projectAt(t *testing.T, project projector, now time.Time, versions ...callfacts.Version) map[string]otlp.Metric {
 	t.Helper()
+	return projectModeAt(t, project, now, common.AreaNormal, versions...)
+}
+
+type mutedMetricCapture struct{ common.Emitter }
+
+func (mutedMetricCapture) Metric(otlp.Metric) {}
+
+func projectModeAt(t *testing.T, project projector, now time.Time, mode common.AreaMode, versions ...callfacts.Version) map[string]otlp.Metric {
+	t.Helper()
+	return projectBatchAt(t, project, now, mode, &callfacts.Batch{Versions: versions})
+}
+
+func projectBatchAt(t *testing.T, project projector, now time.Time, mode common.AreaMode, batch *callfacts.Batch) map[string]otlp.Metric {
+	t.Helper()
 	out := make(map[string]otlp.Metric)
-	if err := project(t.Context(), &common.Tick{Now: now, Emitter: capture{t: t, metrics: out}}, &callfacts.Batch{Versions: versions}); err != nil {
+	var emitter common.Emitter = capture{t: t, metrics: out}
+	if mode == common.AreaMuted {
+		emitter = mutedMetricCapture{}
+	}
+	if err := project(t.Context(), &common.Tick{Now: now, Emitter: emitter, AreaMode: mode}, batch); err != nil {
 		t.Fatal(err)
 	}
 	delete(out, "graph2otel.api.unexpected")
@@ -266,17 +284,19 @@ func TestCapacityKeepsActiveCallsAndExpiresWithoutRecount(t *testing.T) {
 	project := NewProjector()
 	projectAt(t, project, now, version("admitted", start, start, 1, "good"))
 	batch := make([]callfacts.Version, 1000)
-	for count := 1; count < 250_000; {
-		for i := range batch[:min(len(batch), 250_000-count)] {
+	for count := 1; count < 249_999; {
+		n := min(len(batch), 249_999-count)
+		for i := range batch[:n] {
 			batch[i] = version(fmt.Sprintf("call-%d", count+i), start, time.Time{}, 1, "unclassified")
 		}
-		n := min(len(batch), 250_000-count)
 		projectAt(t, project, now, batch[:n]...)
 		count += n
 	}
 	recent := now.Add(-time.Minute)
 	newCall := version("new", recent, recent, 1, "good")
-	out := projectAt(t, project, now, newCall, version("admitted", start, start, 2, "poor"))
+	// The muted batch takes the last slot but does not charge the rejected call.
+	projectModeAt(t, project, now, common.AreaMuted, version("last-slot", start, time.Time{}, 1, "unclassified"), newCall)
+	out := projectModeAt(t, project, now, common.AreaResumed, newCall, version("admitted", start, start, 2, "poor"))
 	assertOneNumber(t, out, "teams.call.metrics_skipped", "{call}", otlp.MetricSum, map[string]any{"reason_bucket": "capacity"}, 1)
 	assertOneNumber(t, out, "teams.call.health_transitions", "{transition}", otlp.MetricSum, map[string]any{"from_health": "good", "to_health": "poor"}, 1)
 	callAttrs := map[string]any{"type": "unknown", "call_health": "good", "has_video": "unknown", "has_sharing": "unknown", "has_pstn": "unknown"}
@@ -316,6 +336,267 @@ func TestSiteAdmissionIsStableAndOnlyCountsValidNames(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("site admissions: got %v, want %v", got, want)
+	}
+}
+
+func TestMutedCallMetricsPreserveActiveDistributions(t *testing.T) {
+	now := time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC)
+	version := func(id, site, rating, stage, health string, rttMs, jitterMs, loss float64) callfacts.Version {
+		start := now.Add(-2 * time.Minute)
+		return callfacts.Version{Number: 1, Call: &callfacts.Call{ID: id, Start: start, End: start.Add(time.Minute)}, Record: callfacts.Record{
+			Rollup:   callfacts.Rollup{Health: health},
+			Failures: []callfacts.Failure{{Stage: stage}},
+			Streams: []callfacts.StreamObservation{{
+				SessionID: "session-a", Media: "audio", Verdict: callfacts.Verdict{Health: health},
+				Caller: callfacts.Side{Site: callfacts.Site{Name: site}, Network: callfacts.Network{Transport: "udp"},
+					Endpoint: callfacts.Endpoint{Feedback: &callfacts.Feedback{Rating: rating}}},
+				Stream: callfacts.Stream{Start: start, Direction: "callerToCallee", Measurements: callfacts.Measurements{
+					AverageRTTMs: &rttMs, AverageJitterMs: &jitterMs, AverageLoss: &loss,
+				}},
+			}},
+		}}
+	}
+	visible := version("visible", "Main Site", "good", "callSetup", "good", 125, 0, 0)
+	hidden := version("hidden", "Main Site", "poor", "midCall", "poor", 9000, 10, 1)
+	hiddenOnly := version("hidden-only", "Spare Site", "bad", "midCall", "poor", 1000, 2, 0.1)
+	changedStart := visible
+	changedStart.Number++
+	call := *visible.Call
+	call.Start = call.Start.Add(time.Second)
+	changedStart.Call = &call
+	later := version("later", "Main Site", "good", "callSetup", "good", 6000, 50, 0.05)
+
+	project, visibleOnly := NewProjector(), NewProjector()
+	projectAt(t, project, now, visible)
+	projectAt(t, visibleOnly, now, visible)
+	projectModeAt(t, project, now.Add(5*time.Minute), common.AreaMuted, hidden, hiddenOnly, changedStart)
+	resume := now.Add(6 * time.Minute)
+	got := projectModeAt(t, project, resume, common.AreaResumed)
+	want := projectAt(t, visibleOnly, resume)
+	assertSameCallMetrics(t, got, want)
+
+	next := now.Add(10 * time.Minute)
+	got = projectAt(t, project, next, later)
+	want = projectAt(t, visibleOnly, next, later)
+	assertSameCallMetrics(t, got, want)
+	for _, tc := range []struct {
+		name             string
+		low, high        float64
+		bucketA, bucketB int
+	}{
+		{"teams.stream.rtt", 0.125, 6, 7, 12}, // RTT includes the overflow bucket.
+		{"teams.stream.jitter", 0, 0.05, 0, 5},
+		{"teams.stream.packet_loss", 0, 0.05, 0, 5},
+	} {
+		m := got[tc.name]
+		if len(m.Histograms) != 1 {
+			t.Fatalf("%s has %d points, want one", tc.name, len(m.Histograms))
+		}
+		p := m.Histograms[0]
+		buckets := make([]uint64, len(p.Bounds)+1)
+		buckets[tc.bucketA], buckets[tc.bucketB] = 1, 1
+		if p.Count != 2 || p.Sum != tc.low+tc.high || !p.HasMinMax || p.Min != tc.low || p.Max != tc.high ||
+			!slices.Equal(p.BucketCounts, buckets) || !p.Start.Equal(now) || !p.Time.Equal(next) {
+			t.Errorf("%s active-only distribution: %+v, want buckets %v and original start %v", tc.name, p, buckets, now)
+		}
+	}
+}
+
+func TestMutedVersionsStayConsumedAndKeepClientsAndSitesWarm(t *testing.T) {
+	now := time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC)
+	start, end := now.Add(-2*time.Minute), now.Add(-time.Minute)
+	stream := func(site string) callfacts.StreamObservation {
+		return callfacts.StreamObservation{Media: "audio", Verdict: callfacts.Verdict{Health: "good"},
+			Caller: callfacts.Side{Site: callfacts.Site{Name: site}, Network: callfacts.Network{Transport: "udp"}},
+			Stream: callfacts.Stream{Start: start, Direction: "callerToCallee", Measurements: callfacts.Measurements{AverageRTTMs: new(125.0)}},
+		}
+	}
+	first := callfacts.Version{Number: 1, Call: &callfacts.Call{ID: "warm", Start: start, End: end}, Record: callfacts.Record{
+		Rollup:  callfacts.Rollup{Health: "good"},
+		Clients: []callfacts.Agent{{Platform: "iOS", ProductFamily: "Teams", Version: "25001.5"}},
+	}}
+	for i := range 16 {
+		first.Record.Streams = append(first.Record.Streams, stream(fmt.Sprintf("Warm Site %02d", i)))
+	}
+	second := first
+	second.Number = 2
+	second.Record.Rollup.Health = "poor"
+	second.Record.Clients = []callfacts.Agent{{Platform: "Windows", ProductFamily: "Teams", Version: "1.0"}}
+	third := second
+	third.Number = 3
+	third.Record.Rollup.Health = "good"
+
+	project := NewProjector()
+	projectModeAt(t, project, now, common.AreaMuted, first)
+	projectModeAt(t, project, now.Add(5*time.Minute), common.AreaMuted, second, first)
+	resume := now.Add(6 * time.Minute)
+	out := projectModeAt(t, project, resume, common.AreaResumed, third)
+	transition := assertOneNumber(t, out, "teams.call.health_transitions", "{transition}", otlp.MetricSum,
+		map[string]any{"from_health": "poor", "to_health": "good"}, 1)
+	client := assertOneNumber(t, out, "teams.client_versions", "{call}", otlp.MetricGauge,
+		map[string]any{"platform": "ios", "product_family": "teams", "version_bucket": "25xxx"}, 1)
+	if !client.Time.Equal(resume) || !client.Start.IsZero() || !transition.Start.Equal(now) || !transition.Time.Equal(resume) || len(out) != 2 {
+		t.Fatalf("resume must expose only the real transition and warm client snapshot, got %+v", out)
+	}
+
+	newCall := first
+	newCall.Call = &callfacts.Call{ID: "new", Start: start, End: end}
+	newCall.Record.Streams = []callfacts.StreamObservation{stream("Later Site")}
+	newCall.Record.Clients = nil
+	out = projectAt(t, project, now.Add(10*time.Minute), third, newCall)
+	p := assertOneNumber(t, out, "teams.stream.transport", "{stream}", otlp.MetricSum,
+		map[string]any{"site": "overflow", "transport": "udp"}, 1)
+	if !p.Start.Equal(now) {
+		t.Errorf("first active stream uses start %v, want process-side %v", p.Start, now)
+	}
+	assertOneNumber(t, out, "teams.call.health_transitions", "{transition}", otlp.MetricSum, transition.Attrs, 1)
+
+	projectModeAt(t, project, now.Add(time.Hour), common.AreaMuted)
+	out = projectModeAt(t, project, now.Add(time.Hour+time.Minute), common.AreaResumed)
+	if _, present := out["teams.client_versions"]; present {
+		t.Errorf("resume reported expired clients: %+v", out["teams.client_versions"])
+	}
+}
+
+func TestResumedCallMetricsAcceptOrdinaryThenFresh(t *testing.T) {
+	now := time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC)
+	resume := now.Add(6 * time.Minute)
+	start := resume.Truncate(5 * time.Minute).Add(-41 * time.Minute)
+	version := func(id string, start, available time.Time, rttMs, jitterMs, loss float64) callfacts.Version {
+		return callfacts.Version{Number: 1, AvailableAt: available,
+			Call: &callfacts.Call{ID: id, Type: "peerToPeer", Start: start, End: start.Add(2 * time.Minute), Modalities: []string{"audio"}},
+			Record: callfacts.Record{Rollup: callfacts.Rollup{Health: "good"}, Counts: callfacts.ParticipantCounts{Total: 2},
+				Clients: []callfacts.Agent{{Platform: "iOS", ProductFamily: "Teams", Version: "25001.5"}},
+				Streams: []callfacts.StreamObservation{{Media: "audio", Verdict: callfacts.Verdict{Health: "good"},
+					Caller: callfacts.Side{Site: callfacts.Site{Name: "Main Site"}, Network: callfacts.Network{Transport: "udp"}},
+					Stream: callfacts.Stream{Start: start, Direction: "callerToCallee", Measurements: callfacts.Measurements{
+						AverageRTTMs: &rttMs, AverageJitterMs: &jitterMs, AverageLoss: &loss,
+					}},
+				}},
+			},
+		}
+	}
+	baseline := version("baseline", start.Add(-10*time.Minute), now, 125, 0, 0)
+	muted := version("muted", start.Add(-5*time.Minute), now.Add(5*time.Minute), 9000, 400, 1)
+	ordinary := version("ordinary", start.Add(-time.Minute), now.Add(5*time.Minute), 250, 125, 0.005)
+	fresh := version("fresh", start, resume.Truncate(5*time.Minute), 500, 250, 0.05)
+	collision := version(ordinary.Call.ID, ordinary.Call.Start, fresh.AvailableAt, 6000, 400, 1)
+	old := version("old", now.Add(-31*24*time.Hour), fresh.AvailableAt, 1000, 100, 0.5)
+	incomplete := version("incomplete", start, fresh.AvailableAt, 7000, 400, 1)
+	incomplete.Call.End = time.Time{}
+	future := version("not-ready", start, resume.Add(4*time.Minute), 8000, 400, 1)
+
+	project := NewProjector()
+	// Neither mode may consume edge-only keys, even if supplied a ready version.
+	before := projectBatchAt(t, project, now, common.AreaNormal, &callfacts.Batch{Versions: []callfacts.Version{baseline},
+		Edge: &callfacts.Cohort{Versions: []callfacts.Version{version(fresh.Call.ID, start, now, 6000, 400, 1)}},
+	})
+	projectBatchAt(t, project, now.Add(5*time.Minute), common.AreaMuted, &callfacts.Batch{Versions: []callfacts.Version{muted},
+		Edge: &callfacts.Cohort{Versions: []callfacts.Version{collision}},
+	})
+	got := projectBatchAt(t, project, resume, common.AreaResumed, &callfacts.Batch{Versions: []callfacts.Version{ordinary},
+		Edge: &callfacts.Cohort{
+			Calls:    []*callfacts.Call{fresh.Call, {ID: "calls-only", Start: start, End: fresh.Call.End}},
+			Versions: []callfacts.Version{fresh, fresh, collision, muted, {}, old, incomplete, future},
+		},
+	})
+
+	for _, name := range []string{"teams.calls", "teams.streams", "teams.stream.transport"} {
+		original := before[name]
+		if len(original.Numbers) != 1 || original.Numbers[0].Value != 1 {
+			t.Fatalf("%s baseline must contain one observation: %+v", name, original)
+		}
+		p := assertOneNumber(t, got, name, original.Unit, otlp.MetricSum, original.Numbers[0].Attrs, 3)
+		if !p.Start.Equal(now) || !p.Time.Equal(resume) {
+			t.Errorf("%s lost its start or resume timestamp: %+v", name, p)
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		samples       [3]float64
+		bucketIndices [3]int
+	}{
+		{"teams.stream.rtt", [3]float64{0.125, 0.25, 0.5}, [3]int{7, 8, 8}},
+		{"teams.stream.jitter", [3]float64{0, 0.125, 0.25}, [3]int{0, 7, 8}},
+		{"teams.stream.packet_loss", [3]float64{0, 0.005, 0.05}, [3]int{0, 2, 5}},
+	} {
+		original, points := before[tc.name].Histograms, got[tc.name].Histograms
+		if len(original) != 1 || original[0].Count != 1 || len(points) != 1 {
+			t.Fatalf("%s needs one baseline and one resume point: %v, %v", tc.name, original, points)
+		}
+		baseline, p := original[0], points[0]
+		buckets := slices.Clone(baseline.BucketCounts)
+		for _, index := range tc.bucketIndices[1:] {
+			buckets[index]++
+		}
+		if baseline.BucketCounts[tc.bucketIndices[0]] != 1 || baseline.Sum != tc.samples[0] ||
+			p.Count-baseline.Count != 2 || p.Sum != tc.samples[0]+tc.samples[1]+tc.samples[2] ||
+			!p.HasMinMax || p.Min != tc.samples[0] || p.Max != tc.samples[2] ||
+			!slices.Equal(p.Bounds, baseline.Bounds) || !slices.Equal(p.BucketCounts, buckets) || !reflect.DeepEqual(p.Attrs, baseline.Attrs) ||
+			!p.Start.Equal(baseline.Start) || !p.Time.Equal(resume) {
+			t.Errorf("%s resume = %+v, want exactly two new samples %v and cumulative buckets %v", tc.name, p, tc.samples[1:], buckets)
+		}
+	}
+	clientAttrs := map[string]any{"platform": "ios", "product_family": "teams", "version_bucket": "25xxx"}
+	assertOneNumber(t, got, "teams.client_versions", "{call}", otlp.MetricGauge, clientAttrs, 4) // The standing cohort stays warm.
+	if len(got) != 7 {
+		t.Fatalf("unexpected series at resume: %+v", got)
+	}
+
+	next := now.Add(10 * time.Minute)
+	// Redelivery of either accepted key and a stale complete version for an
+	// incomplete key must not become new observations at the next ordinary poll.
+	complete := incomplete
+	call := *complete.Call
+	call.End = fresh.Call.End
+	complete.Call = &call
+	after := projectAt(t, project, next, ordinary, fresh, muted, complete)
+	for _, metric := range got {
+		for i := range metric.Numbers {
+			metric.Numbers[i].Time = next
+		}
+		for i := range metric.Histograms {
+			metric.Histograms[i].Time = next
+		}
+	}
+	assertSameCallMetrics(t, after, got)
+}
+
+func TestEdgeOnlyRefreshesClientsWithoutMovingGrid(t *testing.T) {
+	now := time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC)
+	version := func(id string, end, available time.Time) callfacts.Version {
+		return callfacts.Version{Number: 1, AvailableAt: available,
+			Call: &callfacts.Call{ID: id, Start: end.Add(-time.Minute), End: end},
+			Record: callfacts.Record{Rollup: callfacts.Rollup{Health: "good"},
+				Clients: []callfacts.Agent{{Platform: "iOS", ProductFamily: "Teams", Version: "25001.5"}}},
+		}
+	}
+	project := NewProjector()
+	attrs := map[string]any{"platform": "ios", "product_family": "teams", "version_bucket": "25xxx"}
+	baseline := version("ageing", now.Add(-52*time.Minute), now)
+	assertOneNumber(t, projectAt(t, project, now, baseline), "teams.client_versions", "{call}", otlp.MetricGauge, attrs, 1)
+	projectModeAt(t, project, now.Add(5*time.Minute), common.AreaMuted)
+	resume := now.Add(6 * time.Minute)
+	edge := version("edge-only", now.Add(-34*time.Minute), now.Add(5*time.Minute))
+	out := projectBatchAt(t, project, resume, common.AreaResumed, &callfacts.Batch{Edge: &callfacts.Cohort{Versions: []callfacts.Version{edge}}})
+	assertOneNumber(t, out, "teams.client_versions", "{call}", otlp.MetricGauge, attrs, 2)
+	// The ageing call leaves the rolling window at 12:08, but an ordinary
+	// between-grid export should still reuse the snapshot until 12:10.
+	assertOneNumber(t, projectAt(t, project, now.Add(9*time.Minute)), "teams.client_versions", "{call}", otlp.MetricGauge, attrs, 2)
+	assertOneNumber(t, projectAt(t, project, now.Add(10*time.Minute)), "teams.client_versions", "{call}", otlp.MetricGauge, attrs, 1)
+}
+
+func assertSameCallMetrics(t *testing.T, got, want map[string]otlp.Metric) {
+	t.Helper()
+	for name, expected := range want {
+		if !reflect.DeepEqual(got[name], expected) {
+			t.Errorf("%s after mute = %+v, want active-only %+v", name, got[name], expected)
+		}
+	}
+	for name := range got {
+		if _, ok := want[name]; !ok {
+			t.Errorf("muted-only instrument %s appeared on active tick", name)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/callfacts"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -24,6 +25,8 @@ const (
 	voiceInterval  = 5 * time.Minute
 	voiceLag       = 15 * time.Minute
 	voiceOverlap   = 6 * time.Hour
+	// The ordinary Teams call model caps each call (and its VAAC legs) at one hour.
+	voiceCallHorizon = time.Hour
 )
 
 // voiceLeg is the projection input, not another call generator. Numeric report
@@ -130,31 +133,89 @@ func (leg voiceLeg) log(tenant, key string) otlp.LogRecord {
 }
 
 type voicePoll struct {
-	start, last, watermark time.Time
-	pending                []voiceLeg
-	seen                   map[string]time.Time
-	metrics                voiceMetrics
-	queueRates             []queueRate
-	lastRateObservation    time.Time
+	start, last, watermark    time.Time
+	sourceThrough, gapThrough time.Time
+	pending                   []voiceLeg
+	seen                      map[string]time.Time
+	metrics                   voiceMetrics
+	ordinary, edge            map[string]queueCounts
+	lastObservation           time.Time
 }
 
-func (p *voicePoll) poll(now time.Time, tenant string, legs []voiceLeg, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
+type voiceInput struct {
+	ordinary, edge []voiceLeg
+	source         callfacts.SourceBatch
+}
+
+func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, input voiceInput, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
+	active := mode != common.AreaMuted
 	if p.start.IsZero() {
 		p.start = now
 	}
-	for _, leg := range legs {
+	for _, leg := range input.ordinary {
 		if !leg.end.IsZero() {
 			p.pending = append(p.pending, leg)
 		}
 	}
+	p.receive(input.source)
 	grid := now.UTC().Truncate(voiceInterval)
-	if !grid.After(p.last) {
-		p.observeQueueRates(now, metric)
-		return
-	}
-	p.last = grid
 	through := grid.Add(-voiceLag)
 	oldest := through.Add(-voiceOverlap)
+	due := grid.After(p.last)
+	var poll common.CompletedPoll
+	var ordinary, edge map[string]queueCounts
+	if due {
+		ordinary, poll = p.scan(now, oldest, through, tenant, active, log)
+		p.last = grid
+		// Standing rates reflect accepted ordinary legs, including a partial
+		// scan. Completeness only governs whether the edge may merge them.
+		p.ordinary, p.edge = ordinary, nil
+	}
+	resumed := mode == common.AreaResumed && now.After(p.lastObservation)
+	if resumed && len(input.edge) != 0 {
+		edge = make(map[string]queueCounts)
+		seen := make(map[string]time.Time)
+		for _, leg := range input.edge {
+			key := leg.key()
+			if key == "" || leg.end.Before(oldest) || leg.end.After(through) {
+				continue
+			}
+			if _, duplicate := p.seen[key]; !duplicate {
+				p.accept(leg, key, tenant, seen, edge, true, log)
+			}
+		}
+		if len(edge) != 0 {
+			// Only a successful ordinary scan at this dispatch can share the
+			// edge's denominator. Earlier standing batches never enter it.
+			if poll.Result == common.PollSuccess {
+				for id, q := range edge {
+					n := ordinary[id]
+					edge[id] = queueCounts{q.known + n.known, q.answered + n.answered, q.abandoned + n.abandoned}
+				}
+			}
+			p.edge = edge
+		}
+	}
+	if active {
+		if due || resumed {
+			p.metrics.emitCumulative(p.start, now, metric)
+		}
+		for id, q := range ordinary {
+			if _, replaced := edge[id]; !replaced {
+				log(cqBatch, q.log(now, tenant, id))
+			}
+		}
+		for id, q := range edge {
+			log(cqBatch, q.log(now, tenant, id))
+		}
+	}
+	p.observeQueueRates(now, active, metric)
+	if due {
+		complete(poll)
+	}
+}
+
+func (p *voicePoll) scan(now, oldest, through time.Time, tenant string, active bool, log func(string, otlp.LogRecord)) (map[string]queueCounts, common.CompletedPoll) {
 	if p.seen == nil {
 		p.seen = make(map[string]time.Time)
 	}
@@ -177,32 +238,56 @@ func (p *voicePoll) poll(now time.Time, tenant string, legs []voiceLeg, log func
 		// Source rows in the drained window count even if dedupe suppresses
 		// their export. Derived metrics and batches do not count as rows.
 		result = common.PollSuccess
-		key := leg.key()
-		if _, seen := p.seen[key]; seen {
-			continue
-		}
-		log(leg.event(), leg.log(tenant, key))
-		if key != "" {
-			p.seen[key] = leg.end
-			p.metrics.record(leg, batch)
-		}
+		p.accept(leg, leg.key(), tenant, p.seen, batch, active, log)
 	}
 	clear(p.pending[len(pending):])
 	p.pending = pending
-	p.metrics.emitCumulative(p.start, now, metric)
-	// Only a drained batch replaces the shares. An empty batch clears them;
-	// a tick without a source publication just observes the previous set.
-	p.queueRates = publishQueueBatch(now, tenant, batch, log)
-	p.observeQueueRates(now, metric)
 
 	poll := common.CompletedPoll{Collector: voiceCollector, Finished: now, Result: result}
-	// Both streams drained through the lagged boundary in this model. Do
-	// not move the in-memory checkpoint across a gap the window cannot cover.
-	if p.watermark.IsZero() || !oldest.After(p.watermark) {
+	// Keep coverage separate from the rates derived from the accepted prefix.
+	sourceGap := !p.sourceThrough.IsZero() && (p.sourceThrough.Before(through) || !p.gapThrough.IsZero() && !oldest.After(p.gapThrough))
+	overlapGap := !p.last.IsZero() && oldest.After(p.last.Add(-voiceLag))
+	if sourceGap || overlapGap && (result == common.PollSuccess || !p.sourceThrough.IsZero()) {
+		poll.Result, poll.Cause = common.PollFailure, "accounting_mismatch"
+		if result == common.PollSuccess {
+			poll.Result = common.PollPartial
+		}
+	}
+	// Current ratios may recover when a gap ages out of the scan. That
+	// does not restore continuity to a checkpoint before the gap.
+	if !sourceGap && !overlapGap && (p.watermark.IsZero() || !oldest.After(p.watermark)) {
 		p.watermark = through
 		poll.Watermark = &through
 	}
-	complete(poll)
+	return batch, poll
+}
+
+func (p *voicePoll) receive(source callfacts.SourceBatch) {
+	if source.Through.IsZero() || !source.Through.After(p.sourceThrough) {
+		return
+	}
+	previous := p.sourceThrough
+	if previous.IsZero() {
+		previous = source.Origin
+	}
+	if !previous.IsZero() && source.From.After(previous) {
+		// Source ranges cover call starts; the last omitted call may end later.
+		p.gapThrough = source.From.Add(voiceCallHorizon)
+	}
+	p.sourceThrough = source.Through
+}
+
+func (p *voicePoll) accept(leg voiceLeg, key, tenant string, seen map[string]time.Time, batch map[string]queueCounts, active bool, log func(string, otlp.LogRecord)) {
+	if _, duplicate := seen[key]; duplicate {
+		return
+	}
+	if active {
+		log(leg.event(), leg.log(tenant, key))
+	}
+	if key != "" {
+		seen[key] = leg.end
+		p.metrics.record(leg, batch, active)
+	}
 }
 
 var waitBuckets = []float64{1, 5, 10, 20, 30, 60, 120, 300, 600}
@@ -232,12 +317,15 @@ func resourceID(s string) string {
 	return strings.ToLower(s)
 }
 
-func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts) {
+func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts, active bool) {
 	id := resourceID(leg.app)
 	if id == "" {
 		return
 	}
 	if !leg.queue {
+		if !active {
+			return
+		}
 		outcome := "other"
 		switch leg.result {
 		case "service_terminated", "terminated_automatic_selection", "terminated_no_operator":
@@ -253,7 +341,7 @@ func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts) {
 		m.aa[aaSeries{id, outcome}]++
 		return
 	}
-	if leg.wait != nil && *leg.wait >= 0 && !math.IsInf(*leg.wait, 0) {
+	if active && leg.wait != nil && *leg.wait >= 0 && !math.IsInf(*leg.wait, 0) {
 		if m.waits == nil {
 			m.waits = make(map[string]waitSeries)
 		}
@@ -303,38 +391,47 @@ func (m *voiceMetrics) emitCumulative(start, now time.Time, metric func(otlp.Met
 	}
 }
 
-type queueRate struct {
-	queue           string
-	answer, abandon float64
+func (q queueCounts) shares() (float64, float64) {
+	return float64(q.answered) / float64(q.known), float64(q.abandoned) / float64(q.known)
 }
 
-func publishQueueBatch(now time.Time, tenant string, queues map[string]queueCounts, log func(string, otlp.LogRecord)) []queueRate {
-	var rates []queueRate
-	for id, q := range queues {
-		a := map[string]any{"queue": id, "known_result_legs": q.known, "answered_legs": q.answered, "abandoned_legs": q.abandoned}
-		if q.known > 0 {
-			ans, abd := float64(q.answered)/float64(q.known), float64(q.abandoned)/float64(q.known)
-			a["answer_share"], a["abandon_share"] = ans, abd
-			rates = append(rates, queueRate{id, ans, abd})
-		}
-		log(cqBatch, otlp.LogRecord{Time: now, Severity: otlp.SeverityInfo, Body: eventBody(tenant, cqBatch, id), Attrs: a})
+func (q queueCounts) log(now time.Time, tenant, id string) otlp.LogRecord {
+	a := map[string]any{"queue": id, "known_result_legs": q.known, "answered_legs": q.answered, "abandoned_legs": q.abandoned}
+	if q.known > 0 {
+		a["answer_share"], a["abandon_share"] = q.shares()
 	}
-	return rates
+	return otlp.LogRecord{Time: now, Severity: otlp.SeverityInfo, Body: eventBody(tenant, cqBatch, id), Attrs: a}
 }
 
-func (p *voicePoll) observeQueueRates(now time.Time, metric func(otlp.Metric)) {
+func (p *voicePoll) observeQueueRates(now time.Time, active bool, metric func(otlp.Metric)) {
 	// Dispatch owns the observation cadence (including high-DPM overrides).
 	// Do not duplicate points if an explicit tick repeats or moves backwards.
-	if len(p.queueRates) == 0 || !now.After(p.lastRateObservation) {
+	if !now.After(p.lastObservation) {
 		return
 	}
-	p.lastRateObservation = now
+	p.lastObservation = now
+	if !active {
+		return
+	}
 	answer := otlp.Metric{Name: "teams.call_queue.answer_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that were answered."}
 	abandon := otlp.Metric{Name: "teams.call_queue.abandon_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that abandoned."}
-	for _, rate := range p.queueRates {
-		answer.Numbers = append(answer.Numbers, otlp.NumberPoint{Time: now, Value: rate.answer, Attrs: map[string]any{"queue": rate.queue}})
-		abandon.Numbers = append(abandon.Numbers, otlp.NumberPoint{Time: now, Value: rate.abandon, Attrs: map[string]any{"queue": rate.queue}})
+	appendRate := func(id string, q queueCounts) {
+		if q.known > 0 {
+			a, b := q.shares()
+			answer.Numbers = append(answer.Numbers, otlp.NumberPoint{Time: now, Value: a, Attrs: map[string]any{"queue": id}})
+			abandon.Numbers = append(abandon.Numbers, otlp.NumberPoint{Time: now, Value: b, Attrs: map[string]any{"queue": id}})
+		}
 	}
-	metric(answer)
-	metric(abandon)
+	for id, q := range p.ordinary {
+		if _, replaced := p.edge[id]; !replaced {
+			appendRate(id, q)
+		}
+	}
+	for id, q := range p.edge {
+		appendRate(id, q)
+	}
+	if len(answer.Numbers) != 0 {
+		metric(answer)
+		metric(abandon)
+	}
 }

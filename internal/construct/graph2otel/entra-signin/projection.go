@@ -44,7 +44,10 @@ const (
 	graphActivity stream = 7 // Preserve the retained A1 activity RNG domain.
 )
 
-const fiveMinutes = 5 * time.Minute
+const (
+	fiveMinutes = 5 * time.Minute
+	maxPollRows = 10_000
+)
 
 type source struct {
 	common.Collector
@@ -100,8 +103,9 @@ func (s *streams) init(w *common.World, tenantID string) {
 		byID[site.ID] = i
 	}
 	for _, user := range w.Users {
-		i := byID[user.SiteID]
-		s.offices[i].users = append(s.offices[i].users, user)
+		if i, ok := byID[user.SiteID]; ok && user.ID != "" {
+			s.offices[i].users = append(s.offices[i].users, user)
+		}
 	}
 	s.browser = makePrincipal(tenantID, "Example Workspace")
 	s.worker = makePrincipal(tenantID, "Example Directory Sync")
@@ -143,6 +147,7 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 		s.init(tick.World, tenantID)
 	}
 	s.lastTick = tick.Now
+	var full [len(sources)]bool
 	for i, src := range sources {
 		tick.Emitter.CollectorInterval(src.Collector)
 		clock := common.Clock{Interval: src.Interval, PublicationLag: src.lag}
@@ -152,24 +157,38 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 			continue
 		}
 		s.lastPoll[i] = poll
-		s.collect(tick, src, from, to, poll)
+		full[i] = s.collect(tick, src, from, to, poll) == maxPollRows
 	}
-	s.metrics.emit(tick)
+	if tick.AreaMode == common.AreaResumed {
+		for i, src := range sources {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !full[i] {
+				s.collectEdge(tick, src)
+			}
+		}
+	}
+	// Muted windows still collect into the discard emitter. Active ticks
+	// publish standing totals even when no source poll is due.
+	if tick.AreaMode != common.AreaMuted {
+		s.metrics.emit(tick)
+	}
 	return nil
 }
 
-func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) {
+func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) int {
 	kind := src.kind
 	// A private stream/window RNG leaves the shared shape RNG and other
 	// collectors' event selection unchanged. Request IDs remain fresh.
 	rng := rand.New(rand.NewPCG(s.seed^uint64(kind+1), uint64(poll.Unix())))
 	volume := tick.Shape.VolumeMultiplier()
 	if volume <= 0 || math.IsNaN(volume) {
-		return
+		return 0
 	}
 	// Keep the synthetic log batch bounded at extreme volume. This is a
 	// ceiling on modelled arrivals, not a claim of dropped upstream records.
-	remaining := 10_000
+	remaining := maxPollRows
 	hours := src.Interval.Hours()
 	for i, office := range s.offices {
 		business := float64(len(office.users)) * common.ArrivalFactor(tick.Shape, office.site, from.Add(src.Interval/2))
@@ -177,21 +196,57 @@ func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Tim
 		n := int(min(float64(remaining), math.Floor(rate*hours+rng.Float64())))
 		remaining -= n
 		for range n {
-			at := from.Add(1 + time.Duration(rng.Int64N(int64(to.Sub(from)))))
-			if kind >= nonInteractive && kind <= platformPrincipal && rng.IntN(40) == 0 {
-				// A slower blob cohort can cross the 20m metric recency cut-off.
-				at = at.Add(-8 * time.Minute)
-			}
-			person := common.User{}
-			if len(office.users) != 0 && (kind != graphActivity || rng.Float64()*rate < graphUserRate*business) {
-				person = office.users[rng.IntN(len(office.users))]
-			}
-			s.record(tick, rng, src.Transport, kind, office, person, at)
+			s.draw(tick, rng, src, office, business, rate, from, to)
 		}
 		if remaining == 0 {
 			break
 		}
 	}
+	return maxPollRows - remaining
+}
+
+func (s *streams) collectEdge(tick *common.Tick, src source) {
+	volume := tick.Shape.VolumeMultiplier()
+	if volume <= 0 || math.IsNaN(volume) {
+		return
+	}
+	clock := common.Clock{Interval: src.Interval, PublicationLag: src.lag}
+	from, to := clock.EventWindow(tick.Now)
+	// Domain-separate the edge draws, including different admitted resumes
+	// within the same source window. Do not reopen or advance lastPoll.
+	const edgeDomain = 0x656e747261656467 // "entraedg"
+	rng := rand.New(rand.NewPCG(s.seed^uint64(src.kind+1)^edgeDomain, uint64(tick.Now.UnixNano())))
+	// Sample one office in proportion to the existing rates. Office/user
+	// membership is indexed at init; there is no user or historical row scan.
+	selected := -1
+	var total, business, rate float64
+	for i, office := range s.offices {
+		b := float64(len(office.users)) * common.ArrivalFactor(tick.Shape, office.site, from.Add(src.Interval/2))
+		r := hourlyRate(src.kind, i, b, volume)
+		if r <= 0 {
+			continue
+		}
+		total += r
+		if rng.Float64()*total < r {
+			selected, business, rate = i, b, r
+		}
+	}
+	if selected >= 0 {
+		s.draw(tick, rng, src, s.offices[selected], business, rate, from, to)
+	}
+}
+
+func (s *streams) draw(tick *common.Tick, rng *rand.Rand, src source, office office, business, rate float64, from, to time.Time) {
+	at := from.Add(1 + time.Duration(rng.Int64N(int64(to.Sub(from)))))
+	if src.kind >= nonInteractive && src.kind <= platformPrincipal && rng.IntN(40) == 0 {
+		// A slower blob cohort can cross the 20m metric recency cut-off.
+		at = at.Add(-8 * time.Minute)
+	}
+	person := common.User{}
+	if len(office.users) != 0 && (src.kind != graphActivity || rng.Float64()*rate < graphUserRate*business) {
+		person = office.users[rng.IntN(len(office.users))]
+	}
+	s.record(tick, rng, src.Transport, src.kind, office, person, at)
 }
 
 const graphUserRate = .35 // occasional delegated directory reads per active user-hour

@@ -64,17 +64,23 @@ func projectCensus(now time.Time, inventory *census, out projection) {
 		if orphan {
 			ownerless++
 		}
-		out.log(teamRecord(t, orphan))
+		if out.log != nil {
+			out.log(teamRecord(t, orphan))
+		}
 		// A scope denial can follow successful subresource reads. Keep those
 		// twins but suppress the partial aggregate for the denied subresource.
 		for _, a := range t.apps {
 			hasRSC := len(a.grants) != 0
 			apps[bucket{a.distribution, hasRSC}]++
-			out.log(appRecord(t, a, hasRSC))
+			if out.log != nil {
+				out.log(appRecord(t, a, hasRSC))
+			}
 		}
 		for _, c := range t.channels {
 			channels[bucket{c.membership, c.archived}]++
-			out.log(channelRecord(t, c))
+			if out.log != nil {
+				out.log(channelRecord(t, c))
+			}
 		}
 	}
 	out.metric(gauge("m365.teams.total", "1", "Total Teams by visibility.", countPoints(now, "visibility", visibility)))

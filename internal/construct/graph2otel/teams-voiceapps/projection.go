@@ -94,32 +94,45 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 				tick.Emitter.Log(transport, record)
 			}
 		}
-		admin.poll(tick.Now, snapshot, log(common.TransportTeamsAdmin), tick.Emitter.Metric, tick.RecordCompletedPoll)
-		var legs []voiceLeg
+		admin.poll(tick.Now, tick.AreaMode, snapshot, log(common.TransportTeamsAdmin), tick.Emitter.Metric, tick.RecordCompletedPoll)
+		var input voiceInput
 		if batch != nil {
-			for _, c := range batch.Calls {
-				if c == nil || c.Phone == nil || !c.Phone.Inbound || !c.Phone.IsServiceNumber || c.Phone.VoiceApp == nil {
-					continue
-				}
-				p, v := c.Phone, c.Phone.VoiceApp
-				// The ingress endpoint is the assigned resource account, not a
-				// subscriber or a queue selected after the call reaches the menu.
-				if p.ResourceAccount.ID == "" || p.ResourceAccount.Kind != "app" || p.Subscriber != (callfacts.Identity{}) {
-					continue
-				}
-				key := routeKey{site: c.SiteID, number: p.To, account: p.ResourceAccount.ID,
-					attendant: v.Attendant.ID, queue: v.Queue.ID, route: p.Route}
-				if _, ok := allowed[key]; !ok || v.Start.Before(c.Start) || v.End.After(c.End) {
-					continue
-				}
-				legs = append(legs, model.plan(routedCall{attendant: key.attendant, attendantUPN: appUPNs[key.attendant], queue: key.queue, queueUPN: appUPNs[key.queue],
-					conference: v.ConferenceID, dialog: v.DialogID, start: v.Start, end: v.End})...)
+			input.source = batch.Source
+			input.ordinary = planCalls(&model, batch.Calls, allowed, appUPNs)
+			if tick.AreaMode == common.AreaResumed && tick.Now.After(voice.lastObservation) && batch.Edge != nil {
+				// The isolated queue starts with no earlier traffic. The warm
+				// model's busy-until times cannot describe historical occupancy.
+				var isolated queueModel
+				input.edge = planCalls(&isolated, batch.Edge.Calls, allowed, appUPNs)
+				input.edge = append(input.edge, isolated.drain(tick.Now.UTC().Truncate(voiceInterval).Add(-voiceLag), queues)...)
 			}
 		}
 		// The scheduler announces completed source minutes. A menu may cross
 		// that frontier; wait for the next minute before assigning its agent.
-		legs = append(legs, model.drain(tick.Now.UTC().Truncate(time.Minute), queues)...)
-		voice.poll(tick.Now, tick.World.TenantID, legs, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
+		input.ordinary = append(input.ordinary, model.drain(tick.Now.UTC().Truncate(time.Minute), queues)...)
+		voice.poll(tick.Now, tick.AreaMode, tick.World.TenantID, input, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
 		return nil
 	}
+}
+
+func planCalls(model *queueModel, calls []*callfacts.Call, allowed map[routeKey]struct{}, appUPNs map[string]string) []voiceLeg {
+	var legs []voiceLeg
+	for _, c := range calls {
+		if c == nil || c.Phone == nil || !c.Phone.Inbound || !c.Phone.IsServiceNumber || c.Phone.VoiceApp == nil {
+			continue
+		}
+		p, v := c.Phone, c.Phone.VoiceApp
+		// Only a connected call to the assigned resource account can reach the app.
+		if p.RoutingResult != nil && !p.RoutingResult.Successful || p.ResourceAccount.ID == "" || p.ResourceAccount.Kind != "app" || p.Subscriber != (callfacts.Identity{}) {
+			continue
+		}
+		key := routeKey{site: c.SiteID, number: p.To, account: p.ResourceAccount.ID,
+			attendant: v.Attendant.ID, queue: v.Queue.ID, route: p.Route}
+		if _, ok := allowed[key]; !ok || v.Start.Before(c.Start) || v.End.After(c.End) {
+			continue
+		}
+		legs = append(legs, model.plan(routedCall{attendant: key.attendant, attendantUPN: appUPNs[key.attendant], queue: key.queue, queueUPN: appUPNs[key.queue],
+			conference: v.ConferenceID, dialog: v.DialogID, start: v.Start, end: v.End})...)
+	}
+	return legs
 }

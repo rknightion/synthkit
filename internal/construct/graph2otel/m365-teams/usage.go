@@ -80,23 +80,8 @@ func projectUsage(now time.Time, u *usage, out projection) {
 		out.metric(gauge("m365.teams_usage.names_concealed", "1", "Whether Microsoft Graph usage reports conceal names (1: on, 0: off, absent: unknown).", []otlp.NumberPoint{point(now, value, nil)}))
 	}
 	projectDevices(now, u.devices, out)
-	for _, row := range u.teams {
-		if row.refresh.IsZero() {
-			continue
-		}
-		attrs := row.reportMeta.attrs()
-		put(attrs, "id", row.id)
-		put(attrs, "display_name", row.name)
-		put(attrs, "team_type", row.teamType)
-		putDate(attrs, "last_activity_date", row.last)
-		row.deleted.put(attrs, "is_deleted")
-		u.concealed.put(attrs, "names_concealed")
-		for _, key := range teamCountKeys {
-			if count, ok := row.counts[key]; ok && count >= 0 {
-				attrs[key] = int64(count)
-			}
-		}
-		out.log(otlp.LogRecord{EventName: "m365.team_activity", Time: row.refresh, Severity: otlp.SeverityInfo, Body: "Teams activity summary", Attrs: attrs})
+	if out.log != nil {
+		projectTeamActivity(u.teams, u.concealed, out.log)
 	}
 	projectTrend(now, u.trend, out)
 
@@ -109,6 +94,27 @@ func projectUsage(now time.Time, u *usage, out projection) {
 	}
 	if len(freshness) > 0 {
 		out.metric(gauge("m365.teams_usage.report_refresh_timestamp", "s", "UTC midnight of the source Report Refresh Date, in Unix seconds, for the D7 device and D30 user activity counts reports. Absent if not established.", freshness))
+	}
+}
+
+func projectTeamActivity(rows []teamRow, concealed answer, log func(otlp.LogRecord)) {
+	for _, row := range rows {
+		if row.refresh.IsZero() {
+			continue
+		}
+		attrs := row.reportMeta.attrs()
+		put(attrs, "id", row.id)
+		put(attrs, "display_name", row.name)
+		put(attrs, "team_type", row.teamType)
+		putDate(attrs, "last_activity_date", row.last)
+		row.deleted.put(attrs, "is_deleted")
+		concealed.put(attrs, "names_concealed")
+		for _, key := range teamCountKeys {
+			if count, ok := row.counts[key]; ok && count >= 0 {
+				attrs[key] = int64(count)
+			}
+		}
+		log(otlp.LogRecord{EventName: "m365.team_activity", Time: row.refresh, Severity: otlp.SeverityInfo, Body: "Teams activity summary", Attrs: attrs})
 	}
 }
 
@@ -127,8 +133,8 @@ func projectDevices(now time.Time, rows []deviceRow, out projection) {
 				incomplete[i] = true
 			}
 		}
-		if row.refresh.IsZero() {
-			continue // A row without a timestamp can still contribute to the platform mix.
+		if out.log == nil || row.refresh.IsZero() {
+			continue // Platform counts do not depend on producing dated events.
 		}
 		attrs := row.reportMeta.attrs()
 		put(attrs, "user_id", row.id)
