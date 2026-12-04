@@ -40,7 +40,7 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 	}
 	facts := fictionalInventory(world)
 	gauges := inventoryGauges(world)
-	var nextPoll, nextObservation time.Time
+	var nextPoll, nextObservation, lastTick time.Time
 	return common.Family{
 		RuntimeObservable: true,
 		Collectors:        collectors,
@@ -49,20 +49,38 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			for _, collector := range collectors {
-				tick.Emitter.CollectorInterval(collector)
+			resumed := tick.AreaMode == common.AreaResumed
+			if tick.Now.After(lastTick) {
+				lastTick = tick.Now
+			} else if resumed {
+				// A resume observation must not repeat or precede an accepted tick.
+				return nil
 			}
-			if !tick.Now.Before(nextPoll) {
-				projectInventoryLogs(tick, facts)
+			pollDue := !tick.Now.Before(nextPoll)
+			if pollDue {
 				nextPoll = tick.Now.Add(interval)
 			}
-			if !tick.Now.Before(nextObservation) {
-				observeInventory(tick, gauges)
+			observationDue := !tick.Now.Before(nextObservation)
+			if observationDue {
 				if nextObservation.IsZero() {
 					nextObservation = tick.Now
 				}
 				// Keep the reader's phase on odd ticks and skip missed exports.
 				nextObservation = tick.Now.Add(metricInterval - tick.Now.Sub(nextObservation)%metricInterval)
+			}
+			// Both clocks advance while muted. The source facts are already built;
+			// there is no poll result to ingest or maintain by rendering them.
+			if tick.AreaMode == common.AreaMuted {
+				return nil
+			}
+			for _, collector := range collectors {
+				tick.Emitter.CollectorInterval(collector)
+			}
+			if pollDue || resumed {
+				projectInventoryLogs(tick, facts)
+			}
+			if observationDue || resumed {
+				observeInventory(tick, gauges)
 			}
 			return nil
 		},

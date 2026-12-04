@@ -124,10 +124,7 @@ func (s *scheduler) advance(now time.Time, env environment) (*callfacts.Batch, *
 	}}
 	for at := first; !at.After(minute); at = at.Add(time.Minute) {
 		for i, site := range s.p.sites {
-			factor := businessHours(site.Site, at.Add(-30*time.Second))
-			if env.arrivalFactor != nil {
-				factor = env.arrivalFactor(site.Site, at.Add(-30*time.Second))
-			}
+			factor := env.factor(site.Site, at.Add(-30*time.Second))
 			if !(factor > 0) || math.IsInf(factor, 0) {
 				continue
 			}
@@ -187,7 +184,7 @@ func sourceStart(minuteEnd time.Time, r *rand.Rand) time.Time {
 
 func (s *scheduler) announce(batch *callfacts.Batch, c *callfacts.Call) {
 	batch.Calls = append(batch.Calls, c)
-	if c.Phone == nil || c.Phone.RoutingResult == nil || c.Phone.RoutingResult.Successful {
+	if connected(c) {
 		s.enqueue(c)
 	}
 }
@@ -203,13 +200,18 @@ func (s *scheduler) enqueue(c *callfacts.Call) {
 	} else if u < .32 {
 		count = 2
 	}
-	ready := c.End.Add(17*time.Minute + time.Duration(s.rng.IntN(18*60+1))*time.Second)
+	poll := firstRelease(c.End, s.rng.IntN(18*60+1))
+	s.nextOrder++
+	heap.Push(&s.queue, &pendingCall{call: c, at: poll, order: s.nextOrder, count: count, version: 1, revise: count > 1})
+}
+
+func firstRelease(end time.Time, extraSeconds int) time.Time {
+	ready := end.Add(17*time.Minute + time.Duration(extraSeconds)*time.Second)
 	poll := ready.Truncate(pollInterval)
 	if poll.Before(ready) {
 		poll = poll.Add(pollInterval)
 	}
-	s.nextOrder++
-	heap.Push(&s.queue, &pendingCall{call: c, at: poll, order: s.nextOrder, count: count, version: 1, revise: count > 1})
+	return poll
 }
 
 func refineMeasurements(c *callfacts.Call) *callfacts.Call {
@@ -245,6 +247,13 @@ func laterTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+func (env environment) factor(site callfacts.Site, when time.Time) float64 {
+	if env.arrivalFactor != nil {
+		return env.arrivalFactor(site, when)
+	}
+	return businessHours(site, when)
 }
 
 func businessHours(site callfacts.Site, when time.Time) float64 {

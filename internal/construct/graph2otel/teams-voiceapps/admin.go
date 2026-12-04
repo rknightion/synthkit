@@ -123,13 +123,16 @@ func (c attendantConfig) twin() otlp.LogRecord {
 	return twin("auto attendant "+c.name, a)
 }
 
-func (c queueConfig) twin() (otlp.LogRecord, string) {
-	const prefix = "call_queue_"
-	method := "unknown"
+func (c queueConfig) routingMethod() string {
 	methods := [...]string{"Attendant", "Serial", "RoundRobin", "LongestIdle"}
 	if c.routing != nil && *c.routing >= 0 && *c.routing < len(methods) {
-		method = methods[*c.routing]
+		return methods[*c.routing]
 	}
+	return "unknown"
+}
+
+func (c queueConfig) twin(method string) otlp.LogRecord {
+	const prefix = "call_queue_"
 	a := map[string]any{
 		prefix + "routing_method":  method,
 		prefix + "overflow_action": "DisconnectWithBusy", prefix + "overflow_action_raw": int64(0),
@@ -183,7 +186,7 @@ func (c queueConfig) twin() (otlp.LogRecord, string) {
 	}
 	setList(a, prefix+"agent_ids", ids)
 	a[prefix+"agent_opt_in_count"] = optedIn
-	return twin("call queue "+c.name, a), method
+	return twin("call queue "+c.name, a)
 }
 
 type adminPoll struct {
@@ -191,20 +194,28 @@ type adminPoll struct {
 	queueCount            otlp.Metric
 }
 
-func (p *adminPoll) poll(now time.Time, snapshot adminSnapshot, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
-	grid := now.UTC().Truncate(adminInterval)
-	if grid.After(p.last) {
-		p.last = grid
-		p.collect(now, snapshot, log, complete)
-	}
-	// Pinned GaugeSnapshot retains the last admitted queue census until the
-	// next admin poll. Runner owns the effective exporter cadence;
-	// reject only duplicate or older wall-clock point times.
+func (p *adminPoll) poll(now time.Time, mode common.AreaMode, snapshot adminSnapshot, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
+	// Runner owns observation cadence. Reject duplicate and older ticks.
 	if !now.After(p.lastObservation) {
 		return
 	}
 	p.lastObservation = now.Round(0)
-	if len(p.queueCount.Numbers) != 0 {
+	active := mode != common.AreaMuted
+	grid := now.UTC().Truncate(adminInterval)
+	if grid.After(p.last) {
+		p.last = grid
+		p.projectInventory(snapshot, active, log)
+		completeInventory(now, aaCollector, len(snapshot.attendants), complete)
+		if active {
+			publishDiagnostics(snapshot.diagnostics, log)
+		}
+		completeInventory(now, cqCollector, len(snapshot.queues), complete)
+	} else if mode == common.AreaResumed {
+		// Read current configuration without claiming an Admin response or
+		// advancing the hourly grid. Only a due poll has diagnostics.
+		p.projectInventory(snapshot, true, log)
+	}
+	if active && len(p.queueCount.Numbers) != 0 {
 		m := p.queueCount
 		m.Numbers = slices.Clone(m.Numbers)
 		for i := range m.Numbers {
@@ -214,32 +225,39 @@ func (p *adminPoll) poll(now time.Time, snapshot adminSnapshot, log func(string,
 	}
 }
 
-func (p *adminPoll) collect(now time.Time, snapshot adminSnapshot, log func(string, otlp.LogRecord), complete func(common.CompletedPoll)) {
-	inventoryComplete := func(collector string, rows int) {
-		result := common.PollEmpty
-		if rows > 0 {
-			result = common.PollSuccess
+func completeInventory(now time.Time, collector string, rows int, complete func(common.CompletedPoll)) {
+	result := common.PollEmpty
+	if rows > 0 {
+		result = common.PollSuccess
+	}
+	complete(common.CompletedPoll{Collector: collector, Finished: now, Result: result})
+}
+
+func (p *adminPoll) projectInventory(snapshot adminSnapshot, active bool, log func(string, otlp.LogRecord)) {
+	if active {
+		for _, c := range snapshot.attendants {
+			log(aaConfig, c.twin())
 		}
-		complete(common.CompletedPoll{Collector: collector, Finished: now, Result: result})
 	}
-	for _, c := range snapshot.attendants {
-		log(aaConfig, c.twin())
-	}
-	inventoryComplete(aaCollector, len(snapshot.attendants))
 	counts := make(map[string]int)
 	for _, c := range snapshot.queues {
-		r, method := c.twin()
-		log(cqConfig, r)
+		method := c.routingMethod()
 		counts[method]++
+		if active {
+			log(cqConfig, c.twin(method))
+		}
 	}
 	p.queueCount = otlp.Metric{Name: "teams.call_queue.count", Unit: "{call_queue}", Kind: otlp.MetricGauge,
 		Description: "Teams call queues by routing method. A queue whose routing method is missing or not a known integer counts under unknown, so the total equals the number of queues."}
 	for _, method := range slices.Sorted(maps.Keys(counts)) {
 		p.queueCount.Numbers = append(p.queueCount.Numbers, otlp.NumberPoint{Value: float64(counts[method]), Attrs: map[string]any{"routing_method": method}})
 	}
-	order := make([]queueDiagnostic, 0, len(snapshot.diagnostics))
+}
+
+func publishDiagnostics(diagnostics []queueDiagnostic, log func(string, otlp.LogRecord)) {
+	order := make([]queueDiagnostic, 0, len(diagnostics))
 	repeats := make(map[queueDiagnostic]int64)
-	for _, d := range snapshot.diagnostics {
+	for _, d := range diagnostics {
 		if repeats[d] == 0 {
 			order = append(order, d)
 		}
@@ -258,6 +276,4 @@ func (p *adminPoll) collect(now time.Time, snapshot adminSnapshot, log func(stri
 		putText(a, "call_queue_diagnostic_message", d.message)
 		log(cqDiagnostic, otlp.LogRecord{Body: d.message, Severity: severity, Attrs: a})
 	}
-	// Envelope diagnostics are not fetched queue records or run errors.
-	inventoryComplete(cqCollector, len(snapshot.queues))
 }

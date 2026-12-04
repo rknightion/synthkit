@@ -377,22 +377,46 @@ boolean. The response describes that pair only. Repeat the same desired value af
 or read it back; do not use the request as a toggle. If a live blueprint is removed and re-added,
 refresh the list before changing it again: names address the binding loaded at request time.
 
-An area is one emitting projection, not a whole product. The supported slugs are `entra-signin`
-(Entra sign-ins and Graph activity), `exchange-config` (Exchange configuration), `teams-phone`
-(Teams Phone inventory) and `m365-teams` (Teams census and usage). An area is selectable only if its
-emitting family was enabled when that blueprint loaded. An area switch cannot enable an undeclared
-family or stop shared call and voice generation, the Teams Network readiness witness, M365 health
-history or the single process-wide exporter writer.
+An area controls publication for part of one synthetic tenant. Use the list from the running
+process as the source of truth: an area is selectable only if the loaded blueprint actually
+builds an emitting projection for it. The switch does not enable families that were left off.
 
-- `requested_enabled` is the accepted intent. `pending` means the exporter has not yet applied
-  that intent at an eligible tick. `effective_enabled` also accounts for existing blueprint,
-  kind, construct and leadership gates; `blocked_by` explains an applicable gate. None of these
-  fields is an acknowledgement from a sink.
-- Pausing stops new generation at the next eligible exporter tick. Ticks already admitted, queued
-  and in-flight writes follow the existing delivery policy. Existing telemetry is not deleted.
-- Resuming allows the next normal observation. Standing values may reappear without a new source
-  poll. An overdue collector follows its usual current-snapshot or latest-window policy, not a
-  replay of missed polls. Cumulative instruments retain their state and siblings keep their cadence.
+- `teams-calls-voice` groups the configured call records, call metrics, PSTN and Direct Routing
+  reports, and auto attendant and call queue analytics and Admin inventory. It also supports a
+  blueprint that emits only call metrics. It does not include Teams Phone inventory.
+- The other controls are `entra-signin` (Entra sign-ins and Graph activity), `exchange-config`
+  (Exchange configuration), `teams-phone` (Teams Phone inventory) and `m365-teams` (Teams census
+  and usage). These are independent of the calls and voice control. Teams Network and its
+  readiness witness, M365 service health and the process-wide exporter writer are outside these
+  area controls. Collector telemetry shared with a still-enabled area can continue.
+
+`requested_enabled` is the accepted intent. `pending` means the exporter has not yet applied
+that intent at an eligible tick. `effective_enabled` also accounts for existing blueprint,
+kind, construct and leadership gates; `blocked_by` explains an applicable gate. The switch uses
+normal exporter admission and cadence; the request does not trigger an export. Neither the API
+response nor the console state confirms that a sink received data or a dashboard updated.
+
+- **Off:** From the next eligible exporter tick, the area sends no new records or points, even
+  for late rows or rows that were already due. The simulated source keeps running; pausing does
+  not count as a source failure. Ticks already admitted and writes already queued or in flight
+  follow the existing delivery policy. Off does not delete history or mark old samples stale, so
+  lookback, range queries and tiles can still show earlier data.
+- **On:** When the exporter applies a change from off to on, it can publish current, usable values
+  such as Direct Routing effectiveness and call queue answer and abandon shares without waiting
+  for another report poll. That tick allows one bounded set of fresh synthetic rows and current
+  inventory observations, using only eligible input from the configured families. Repeating an on
+  request does not create another set. Missing input or an empty route can yield no rows. Fresh
+  summaries use the rows actually accepted for them, not a stale ratio or an invented denominator.
+  Cumulative counters and histograms retain their start times and increase only for observations
+  accepted for publication while on, including eligible fresh rows.
+- **Events and reports:** The fresh set does not replay suppressed rows or complete a normal report
+  window. New queue rows describe a separate synthetic observation, not what happened in the
+  running queue at an earlier time. Ordinary records first eligible on that tick may also be
+  published. Regular poll schedules, source event times and object dates do not shift.
+  M365 Teams can publish a fresh census, but usage rows need a new report refresh date, even if
+  the same-date report was collected while off. A fresh observation is not necessarily a recent
+  event. Delivery and query windows still affect what appears, so no dashboard tile is guaranteed
+  to populate on that tick.
 
 The override is temporary. Restart, HA promotion or removal and re-add starts from the blueprint
 again. Change the blueprint declaration when the area must remain off across those boundaries.

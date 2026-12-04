@@ -55,6 +55,17 @@ func NewPreparation(inventory *voicefacts.Inventory, profile *WorkloadProfile) f
 // random streams are not created until the first tick. Errors describe model
 // constraints without quoting submitted values.
 func NewPreparationForWorld(world *common.World, inventory *voicefacts.Inventory, profile *WorkloadProfile) (func(context.Context, *common.Tick) (*callfacts.Batch, error), error) {
+	return NewPreparationForWorldWithEdge(world, inventory, profile, "", EdgeDemand{})
+}
+
+// EdgeDemand describes the built consumers of the grouped Teams area.
+// Records is true when call-record logs or call metrics are built.
+type EdgeDemand struct {
+	Records, PSTN, VoiceApps bool
+}
+
+// NewPreparationForWorldWithEdge opts the bound source into ready resume cohorts.
+func NewPreparationForWorldWithEdge(world *common.World, inventory *voicefacts.Inventory, profile *WorkloadProfile, area common.Area, demand EdgeDemand) (func(context.Context, *common.Tick) (*callfacts.Batch, error), error) {
 	if world == nil {
 		return nil, fmt.Errorf("Teams call scheduler requires a tenant world")
 	}
@@ -62,9 +73,21 @@ func NewPreparationForWorld(world *common.World, inventory *voicefacts.Inventory
 	if err != nil {
 		return nil, err
 	}
+	var plan edgePlan
+	edgeEnabled := area != "" && demand != (EdgeDemand{})
+	if edgeEnabled {
+		plan = planEdge(p, demand)
+	}
+	var latest time.Time
 	var source *scheduler
 	var sourceSites map[string]common.Site
 	return func(ctx context.Context, tick *common.Tick) (*callfacts.Batch, error) {
+		newTick := edgeEnabled && tick.World == world && tick.Now.After(latest)
+		if newTick {
+			// Include ordinary, muted and cancelled ticks; an admitted edge
+			// is never retried as new source work at the same time.
+			latest = tick.Now
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -103,6 +126,12 @@ func NewPreparationForWorld(world *common.World, inventory *voicefacts.Inventory
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if newTick && tick.FreshArea != nil && tick.FreshArea(area) {
+			batch.Edge = plan.sample(source, tick.Now, env)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if work != nil {
 			work.observe(tick, len(batch.Versions))
 		}
@@ -125,11 +154,18 @@ func Project(ctx context.Context, tick *common.Tick, batch *callfacts.Batch) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, version := range batch.Versions {
+	projectVersions(tick, batch.Versions)
+	if tick.AreaMode == common.AreaResumed && batch.Edge != nil {
+		projectVersions(tick, batch.Edge.Versions)
+	}
+	return nil
+}
+
+func projectVersions(tick *common.Tick, versions []callfacts.Version) {
+	for _, version := range versions {
 		for name, record := range ProjectLogs(tick.World.TenantID, version) {
 			record.EventName = name
 			tick.Emitter.Log(common.TransportGraph, record)
 		}
 	}
-	return nil
 }

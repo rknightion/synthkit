@@ -234,9 +234,10 @@ same users, sites and voice inventory. Opt in with each family's `enabled` switc
   health. Duplicate process owners are rejected. A sole tenant is not elected automatically, and
   this does not coordinate independent synthkit processes.
 
-To pause an enabled projection without changing the declaration, use the
-[Graph2otel area switch](control-plane.md#pause-a-graph2otel-area). It does not alter the shared
-inventory or transfer the process writer.
+The declaration switches above select families individually. The console groups configured
+calls and voice output under one control; Teams Phone inventory has its own control. See the
+[Graph2otel area switch](control-plane.md#pause-a-graph2otel-area) for what pauses and which
+fresh observations can be published when the exporter applies the change back to on.
 
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers

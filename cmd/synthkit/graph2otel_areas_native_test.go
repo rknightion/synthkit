@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -95,22 +97,41 @@ integrations:
 	if err := blueprint.ValidateSet(loaded); err != nil {
 		t.Fatal(err)
 	}
-	r := runner.New(runner.Sinks{
-		OTLPMetrics: otlp.NewMetrics(server.URL, "", "", false),
-		OTLPLogs:    otlp.NewLogs(server.URL, "", "", false),
-	}, reg, runner.Options{SendDeadline: 3 * time.Second, SendDrainDeadline: 5 * time.Second, SendShards: 2})
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := r.JoinQueues(ctx); err != nil {
-			t.Error(err)
+	newRun := func(endpoint string) *runner.Runner {
+		r := runner.New(runner.Sinks{
+			OTLPMetrics: otlp.NewMetrics(endpoint, "", "", false),
+			OTLPLogs:    otlp.NewLogs(endpoint, "", "", false),
+		}, reg, runner.Options{SendDeadline: 3 * time.Second, SendDrainDeadline: 5 * time.Second, SendShards: 2})
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := r.JoinQueues(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, bp := range loaded {
+			if err := r.AddBlueprint(bp); err != nil {
+				t.Fatal(err)
+			}
 		}
-	})
-	for _, bp := range loaded {
-		if err := r.AddBlueprint(bp); err != nil {
-			t.Fatal(err)
-		}
+		return r
 	}
+	r := newRun(server.URL)
+	var ordinaryBatches []*b1Wire
+	ordinaryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		batch, err := readAreaBatch(req)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "invalid OTLP export", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		ordinaryBatches = append(ordinaryBatches, batch)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	t.Cleanup(ordinaryServer.Close)
+	ordinary := newRun(ordinaryServer.URL)
 
 	const sentinel = "example-area-test"
 	handler := control.NewHandler(control.NewStore(""), nil, sentinel, r)
@@ -236,23 +257,54 @@ integrations:
 	}
 	t.Log("baseline received two tenants' cumulative Entra sums/histograms, Exchange gauges/mailbox twins, and only the original process writer")
 
+	ordinaryAt := func(minute int) *areaTenantFrame {
+		t.Helper()
+		now := start.Add(time.Duration(minute) * time.Minute)
+		if err := ordinary.RunOnce(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		batches := ordinaryBatches
+		ordinaryBatches = nil
+		mu.Unlock()
+		frame, _ := collectAreaFrame(t, batches, now, false)
+		return frame[areaWriter]
+	}
+	oracle := entraWireOracle{ids: make(map[string]bool), drawn: make(map[string]bool)}
+	oracle.check(t, base[areaWriter], nil, nil, false)
+	ordinaryAt(0)
+
 	var pausedRow row
 	decode(paused, &pausedRow)
 	wantRow(pausedRow, "entra-signin", false, true)
-	peer := base[areaPeer]
-	for _, minute := range []int{5, 180} {
+	checkMutedEntra := func(minute int, peer *areaTenantFrame) *areaTenantFrame {
+		t.Helper()
 		off := tick(minute)
 		read("entra-signin", false)
 		off[areaWriter].wantEntraOff(t)
 		off[areaWriter].wantExchange(t, base[areaWriter], true, minute == 180)
-		off[areaPeer].wantEntra(t, peer, true)
+		off[areaPeer].wantEntra(t, peer, true) // Nonempty source window at the muted tick.
 		off[areaPeer].wantExchange(t, base[areaPeer], true, minute == 180)
-		peer = off[areaPeer]
+		return off[areaPeer]
 	}
+	peer := checkMutedEntra(5, base[areaPeer])
+	set("entra-signin", true)
+	short := tick(6)
+	read("entra-signin", true)
+	oracle.check(t, short[areaWriter], base[areaWriter], ordinaryAt(5), true)
+	short[areaPeer].wantEntra(t, peer, false)
+	active := tick(10)
+	active[areaWriter].wantEntra(t, short[areaWriter], true)
+	oracle.check(t, active[areaWriter], short[areaWriter], ordinaryAt(10), false)
+	active[areaPeer].wantEntra(t, peer, true)
+
+	set("entra-signin", false)
+	peer = checkMutedEntra(180, active[areaPeer])
 	set("entra-signin", true)
 	resumed := tick(181)
 	read("entra-signin", true)
-	resumed[areaWriter].wantEntra(t, base[areaWriter], true)
+	oracle.check(t, resumed[areaWriter], active[areaWriter], ordinaryAt(180), true)
+	resumed[areaPeer].wantEntra(t, peer, false)
 	resumed[areaWriter].wantExchange(t, base[areaWriter], true, false)
 	resumed[areaPeer].wantExchange(t, base[areaPeer], true, false)
 
@@ -264,18 +316,42 @@ integrations:
 	quiet[areaPeer].wantExchange(t, base[areaPeer], true, false)
 	set("exchange-config", true)
 	standing := tick(183)
-	standing[areaWriter].wantExchange(t, base[areaWriter], true, false)
+	standing[areaWriter].wantExchange(t, base[areaWriter], true, true)
+	standing[areaPeer].wantExchange(t, base[areaPeer], true, false)
 	read("exchange-config", true)
+	previous := tick(185)
+	previous[areaWriter].wantEntra(t, standing[areaWriter], true)
 
 	set("exchange-config", false)
 	longOff := tick(360)
-	longOff[areaWriter].wantEntra(t, standing[areaWriter], true)
+	longOff[areaWriter].wantEntra(t, previous[areaWriter], true)
 	longOff[areaWriter].wantExchange(t, nil, false, false)
 	longOff[areaPeer].wantExchange(t, base[areaPeer], true, true)
 	set("exchange-config", true)
-	tick(361)[areaWriter].wantExchange(t, base[areaWriter], true, true)
+	on := tick(361)
+	on[areaWriter].wantExchange(t, base[areaWriter], true, true)
 	read("exchange-config", true)
-	tick(362)[areaWriter].wantExchange(t, base[areaWriter], true, false)
+	// Account only for visible ordinary arrivals since the last Entra edge.
+	for _, step := range []struct {
+		minute int
+		frame  areaFrame
+	}{{182, quiet}, {183, standing}, {185, previous}, {360, longOff}, {361, on}} {
+		oracle.check(t, step.frame[areaWriter], resumed[areaWriter], ordinaryAt(step.minute), false)
+		resumed = step.frame
+	}
+	set("entra-signin", false)
+	off := tick(362)
+	off[areaWriter].wantEntraOff(t)
+	off[areaWriter].wantExchange(t, base[areaWriter], true, false)
+	set("entra-signin", true)
+	collision := tick(365)
+	read("entra-signin", true)
+	oracle.check(t, collision[areaWriter], on[areaWriter], ordinaryAt(365), true)
+	next := tick(370)
+	oracle.check(t, next[areaWriter], collision[areaWriter], ordinaryAt(370), false)
+	due := tick(420)
+	due[areaWriter].wantExchange(t, base[areaWriter], true, true)
+	due[areaPeer].wantExchange(t, base[areaPeer], true, true)
 }
 
 // Each arm loads the same two tenants. Only the selected area of the writer
@@ -283,33 +359,54 @@ integrations:
 func TestGraph2otelTeamsAreaNativeDelivery(t *testing.T) {
 	for _, area := range []string{"teams-phone", "m365-teams"} {
 		t.Run(area, func(t *testing.T) {
-			start := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+			phone := area == "teams-phone"
+			hour, offset, due := 18, 10, 360 // The muted usage poll crosses UTC midnight; the later rollover has a non-due edge.
+			if phone {
+				hour, offset, due = 12, 0, 60 // Retain the busy-hour PSTN shared-inventory witness.
+			}
+			start := time.Date(2026, 12, 7, hour, offset, 0, 0, time.UTC)
+			at := func(minute int) time.Time { return start.Add(time.Duration(minute) * time.Minute) }
 			changed, set := newTeamsAreaRun(t, start)
 			alwaysOn, _ := newTeamsAreaRun(t, start)
-			phone := area == "teams-phone"
-			due := 360 // Usage is six-hourly; M365 census is also due here.
-			if phone {
-				due = 60
+			var baseline, prior *areaTenantFrame
+			snapshotIDs := make(map[string]bool)
+			type expectation struct {
+				muted, census, usageDue, report, edge bool
+				lastCensus, lastReport                int // Last real polls, relative to start.
+				earlyImage                            int // Nonzero only when source refresh leads the ordinary poll.
 			}
-			observe := func(minute int, enabled bool, runs, last int) *areaTenantFrame {
+			observe := func(minute int, wantStep expectation) *areaTenantFrame {
 				t.Helper()
 				got, want := changed(minute), alwaysOn(minute)
 				got[areaPeer].wantSameTeamsWire(t, want[areaPeer], "")
 				f := got[areaWriter]
 				f.wantSameTeamsWire(t, want[areaWriter], area)
-				f.wantTeamsArea(t, want[areaWriter], area, enabled, runs, start, start.Add(time.Duration(last)*time.Minute))
+				sourceReport := max(wantStep.lastReport, wantStep.earlyImage)
+				f.wantTeamsArea(t, want[areaWriter], baseline, area, !wantStep.muted, wantStep.census || wantStep.edge, wantStep.report, at(sourceReport), wantStep.earlyImage != 0, snapshotIDs)
+				if !wantStep.muted {
+					f.wantTeamsHealth(t, prior, area, wantStep.census, wantStep.usageDue, wantStep.edge, start, at(wantStep.lastCensus), at(wantStep.lastReport))
+					prior = f
+				}
+				for _, tenant := range got {
+					if minute != 0 && len(tenant.logs["graph2otel.startup"]) != 0 {
+						t.Fatal("area dispatch replayed a startup record")
+					}
+				}
 				return f
 			}
-			observe(0, true, 1, 0)
+			baseline = observe(0, expectation{census: true, usageDue: !phone, report: !phone})
+			t.Logf("%s: observed normal native census, standing gauges and source clocks", area)
+			mute := expectation{muted: true}
 			set(area, false)
-			observe(1, false, 0, 0)
+			observe(1, mute)
 			set(area, true)
-			observe(2, true, 1, 0) // Standing gauges now; source twins not yet due.
+			observe(2, expectation{edge: true})
 			set(area, false)
 			if !phone {
-				observe(60, false, 0, 0) // Miss a census independently of usage.
+				observe(60, mute) // Muted census independently of usage.
 			}
-			off := observe(due, false, 0, 0)
+			observe(due-1, mute)
+			off := observe(due, mute)
 			if phone {
 				var pstn float64
 				for _, p := range off.metrics["teams.calls"].GetSum().GetDataPoints() {
@@ -322,9 +419,36 @@ func TestGraph2otelTeamsAreaNativeDelivery(t *testing.T) {
 				}
 			}
 			set(area, true)
-			observe(due+1, true, 2, due+1) // One current snapshot, not missed polls replayed.
-			observe(due+2, true, 2, due+1)
-			t.Logf("%s: quiet resume at +2m, hidden at +%dm, one due native snapshot per collector at +%dm", area, due, due+1)
+			observe(due+1, expectation{edge: true, lastCensus: due, lastReport: due})
+			observe(due+2, expectation{lastCensus: due, lastReport: due})
+			observe(due+60, expectation{census: true, lastCensus: due + 60, lastReport: due})
+			if !phone {
+				observe(720, expectation{census: true, usageDue: true, report: true, lastCensus: 720, lastReport: 720})
+				// At a due edge, the ordinary poll completes but cannot replay
+				// the same source date previously seen by the receiver.
+				set(area, false)
+				observe(1079, mute)
+				set(area, true)
+				observe(1080, expectation{edge: true, census: true, usageDue: true, lastCensus: 1080, lastReport: 1080})
+				observe(1440, expectation{census: true, usageDue: true, report: true, lastCensus: 1440, lastReport: 1440})
+
+				// UTC midnight is ten minutes before the next six-hour poll.
+				// The true report image can refresh now, but only once on edges.
+				const rollover = 1790
+				set(area, false)
+				observe(rollover-1, mute)
+				set(area, true)
+				early := observe(rollover, expectation{edge: true, report: true, earlyImage: rollover, lastCensus: rollover - 1, lastReport: 1440})
+				observe(rollover+1, expectation{earlyImage: rollover, lastCensus: rollover - 1, lastReport: 1440})
+				set(area, false)
+				observe(rollover+2, mute)
+				set(area, true)
+				second := observe(rollover+3, expectation{edge: true, earlyImage: rollover, lastCensus: rollover - 1, lastReport: 1440})
+				observe(1799, expectation{earlyImage: rollover, lastCensus: rollover - 1, lastReport: 1440})
+				regular := observe(1800, expectation{census: true, usageDue: true, report: true, lastCensus: 1800, lastReport: 1800})
+				early.wantSameUsageImage(t, regular, true)
+				second.wantSameUsageImage(t, regular, false)
+			}
 		})
 	}
 }
@@ -470,7 +594,7 @@ func (f *areaTenantFrame) wantSameTeamsWire(t *testing.T, control *areaTenantFra
 	}
 }
 
-func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control *areaTenantFrame, area string, enabled bool, runs int, start, last time.Time) {
+func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control, baseline *areaTenantFrame, area string, enabled, census, report bool, lastReport time.Time, earlyImage bool, snapshotIDs map[string]bool) {
 	t.Helper()
 	for name, m := range f.metrics {
 		if teamsAreaOf(name) == area && !enabled {
@@ -484,28 +608,37 @@ func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control *areaTenantFrame, 
 			}
 		}
 	}
-	due := enabled && f.now.Equal(last)
+	phone := area == "teams-phone"
+	inventory := []string{"m365.team", "m365.team_channel", "m365.teams_app"}
+	if phone {
+		inventory = []string{"m365.teams.phone_number", "m365.teams.user_configuration", "m365.teams.phone_inventory_snapshot"}
+	}
 	for name := range f.logs {
-		if teamsAreaOf(name) == area && !due {
-			t.Fatalf("%s exported unexpected source twin %s at %s", area, name, f.now)
+		if teamsAreaOf(name) != area {
+			continue
+		}
+		if !enabled || !(census && slices.Contains(inventory, name) || report && (name == "m365.teams_device_usage" || name == "m365.team_activity")) {
+			t.Errorf("%s exported unexpected source twin %s at %s", area, name, f.now)
 		}
 	}
 	if !enabled {
 		return
 	}
-	phone := area == "teams-phone"
 	gauge := "m365.teams.total"
 	wantValue, dimensions := float64(1), 3 // One department-sized team at the only site, three visibility buckets.
 	event, wantTwins := "m365.team", 1
-	collectors := map[string]string{"m365.teams": "success", "m365.teams_usage": "success"}
 	if phone {
 		gauge, wantValue, dimensions = "m365.teams.phone_numbers.total", 2, 2 // Distinct assigned and unused number buckets.
 		event, wantTwins = "m365.teams.phone_number", 2
-		collectors = map[string]string{"teams.phone_numbers": "success", "teams.user_configuration": "success", "teams.sip_devices": "empty"}
 	}
 	for name, m := range control.metrics {
+		// During the off-grid refresh, the untreated binding still has
+		// yesterday's report. Compare only those usage points at the true poll.
+		if earlyImage && isTeamsUsageMetric(name) {
+			continue
+		}
 		if teamsAreaOf(name) == area && !slices.Equal(teamsMetricPoints(t, f.metrics[name], ""), teamsMetricPoints(t, m, "")) {
-			t.Fatalf("%s at %s: standing points for %s did not match the untreated observation", area, f.now, name)
+			t.Errorf("%s at %s: standing points for %s did not match the untreated observation", area, f.now, name)
 		}
 	}
 	points := f.metrics[gauge].GetGauge().GetDataPoints()
@@ -528,14 +661,14 @@ func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control *areaTenantFrame, 
 	if len(points) != dimensions || total != wantValue {
 		t.Fatalf("%s at %s: got %d standing points totalling %g, want %d totalling %g", gauge, f.now, len(points), total, dimensions, wantValue)
 	}
-	refresh := time.Date(f.now.Year(), f.now.Month(), f.now.Day()-2, 0, 0, 0, 0, time.UTC)
+	refresh := time.Date(lastReport.Year(), lastReport.Month(), lastReport.Day()-2, 0, 0, 0, 0, time.UTC)
 	if !phone {
 		// A report date is a standing business value, not the collector's last-run clock.
 		periods := make(map[string]bool)
 		for _, p := range f.metrics["m365.teams_usage.report_refresh_timestamp"].GetGauge().GetDataPoints() {
 			period := areaAttr(p.GetAttributes(), "report_period").GetStringValue()
 			if (period != "7" && period != "30") || periods[period] || p.GetAsDouble() != float64(refresh.Unix()) || p.GetTimeUnixNano() != uint64(f.now.UnixNano()) {
-				t.Fatalf("invalid standing Teams usage refresh at %s: %v", f.now, p)
+				t.Errorf("invalid standing Teams usage refresh at %s: got %g, want source date %s", f.now, p.GetAsDouble(), refresh.Format(time.DateOnly))
 			}
 			periods[period] = true
 		}
@@ -543,30 +676,117 @@ func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control *areaTenantFrame, 
 			t.Fatalf("missing D7 or D30 standing Teams usage refresh at %s", f.now)
 		}
 	}
-	if due {
+	if census {
 		f.wantTeamsTwins(t, event, wantTwins, time.Time{}, "id")
 		if phone {
 			f.wantTeamsTwins(t, "m365.teams.user_configuration", areaUsers, time.Time{}, "id")
-			if len(f.logs["m365.teams.sip_device"]) != 0 {
-				t.Fatal("empty SIP collector invented devices")
-			}
-		} else {
-			f.wantTeamsTwins(t, "m365.teams_device_usage", areaUsers, refresh, "user_id")
+			f.wantPhoneSnapshotIDs(t, snapshotIDs)
+			inventory = inventory[:2] // Completion markers are checked as a separate contract.
+		}
+		if baseline == nil {
+			baseline = control
+		}
+		f.wantCurrentInventory(t, baseline, area, inventory, "graph")
+	}
+	if report {
+		f.wantTeamsTwins(t, "m365.teams_device_usage", areaUsers, refresh, "user_id")
+		f.wantTeamsTwins(t, "m365.team_activity", 1, refresh, "id")
+		if !earlyImage {
+			f.wantSameUsageImage(t, control, true)
 		}
 	}
-	outcomes := f.metrics["graph2otel.scrape.outcomes"].GetSum()
-	if !outcomes.GetIsMonotonic() || outcomes.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
-		t.Fatal("missing native cumulative collector outcomes")
+}
+
+func isTeamsUsageMetric(name string) bool {
+	return name == "teams.device_usage.users" || strings.HasPrefix(name, "m365.teams_usage.")
+}
+
+func (f *areaTenantFrame) wantSameUsageImage(t *testing.T, regular *areaTenantFrame, report bool) {
+	t.Helper()
+	for _, frame := range []*areaTenantFrame{f, regular} {
+		other := regular
+		if frame == regular {
+			other = f
+		}
+		for name, m := range frame.metrics {
+			if !isTeamsUsageMetric(name) {
+				continue
+			}
+			normalise := func(m *metricspb.Metric) []string {
+				copy := proto.CloneOf(m)
+				for _, p := range copy.GetGauge().GetDataPoints() {
+					p.TimeUnixNano = 0
+				}
+				return teamsMetricPoints(t, copy, "")
+			}
+			if !slices.Equal(normalise(m), normalise(other.metrics[name])) {
+				t.Errorf("M365 Teams at %s: early %s differs from the ordinary image at %s", f.now, name, regular.now)
+			}
+		}
 	}
-	f.wantTeamsCollectorPoints(t, collectors, outcomes.GetDataPoints(), float64(runs), start)
-	f.wantTeamsCollectorPoints(t, collectors, f.metrics["graph2otel.scrape.last_timestamp"].GetGauge().GetDataPoints(), float64(last.Unix()), time.Time{})
+	if report {
+		for _, name := range []string{"m365.teams_device_usage", "m365.team_activity"} {
+			normalise := func(rows []*logspb.LogRecord) []string {
+				copies := make([]*logspb.LogRecord, 0, len(rows))
+				for _, row := range rows {
+					copy := proto.CloneOf(row)
+					copy.ObservedTimeUnixNano = 0
+					copies = append(copies, copy)
+				}
+				return teamsLogFacts(t, copies)
+			}
+			if !slices.Equal(normalise(f.logs[name]), normalise(regular.logs[name])) {
+				t.Errorf("M365 Teams at %s: early %s source rows differ from the ordinary image at %s", f.now, name, regular.now)
+			}
+		}
+	}
+}
+
+// Inventory twins are fresh observations of existing objects, not timed source
+// events. Compare the entire business record after normalising only observation
+// time and the fresh, separately verified Phone walk ID.
+func (f *areaTenantFrame) wantCurrentInventory(t *testing.T, baseline *areaTenantFrame, area string, events []string, transport string) {
+	t.Helper()
+	for _, event := range events {
+		prior := baseline.logs[event]
+		if len(prior) == 0 {
+			t.Fatalf("%s fixture did not establish a baseline for %s", area, event)
+		}
+		rows := f.logs[event]
+		if len(rows) != len(prior) {
+			t.Errorf("%s at %s: got %d %s twins, want %d fresh current twins", area, f.now, len(rows), event, len(prior))
+			continue
+		}
+		normalise := func(rows []*logspb.LogRecord) []string {
+			out := make([]*logspb.LogRecord, 0, len(rows))
+			for _, row := range rows {
+				if row.GetTimeUnixNano() != 0 || areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() != transport {
+					t.Errorf("%s at %s: invented inventory source time or wrong transport for %s", area, f.now, event)
+				}
+				copy := proto.CloneOf(row)
+				copy.ObservedTimeUnixNano = 0
+				out = append(out, copy)
+			}
+			return teamsLogFacts(t, out)
+		}
+		current := normalise(rows)
+		for i := 1; i < len(current); i++ {
+			if current[i] == current[i-1] {
+				t.Errorf("%s at %s: duplicate current %s inventory twin", area, f.now, event)
+				break
+			}
+		}
+		if !slices.Equal(current, normalise(prior)) {
+			t.Errorf("%s at %s: current %s inventory changed source object facts", area, f.now, event)
+		}
+	}
 }
 
 func (f *areaTenantFrame) wantTeamsTwins(t *testing.T, event string, count int, sourceTime time.Time, idKey string) {
 	t.Helper()
 	logs := f.logs[event]
 	if len(logs) != count {
-		t.Fatalf("%s at %s: got %d source twins, want %d", event, f.now, len(logs), count)
+		t.Errorf("%s at %s: got %d source twins, want %d", event, f.now, len(logs), count)
 	}
 	var stamp uint64
 	if !sourceTime.IsZero() {
@@ -579,7 +799,87 @@ func (f *areaTenantFrame) wantTeamsTwins(t *testing.T, event string, count int, 
 		if id == "" || seen[id] || row.GetTimeUnixNano() != stamp || areaAttr(attrs, "ingest_transport").GetStringValue() != "graph" {
 			t.Fatalf("%s at %s: missing or repeated source identity, wrong source time or transport", event, f.now)
 		}
+		if !sourceTime.IsZero() {
+			if areaAttr(attrs, "report_refresh_date").GetStringValue() != sourceTime.Format(time.DateOnly) ||
+				areaAttr(attrs, "report_period").GetStringValue() != "7" {
+				t.Fatalf("%s at %s: report refresh date or D7 period differs from the source", event, f.now)
+			}
+			if date := areaAttr(attrs, "last_activity_date"); date != nil {
+				last, err := time.Parse(time.DateOnly, date.GetStringValue())
+				if err != nil || last.After(sourceTime) {
+					t.Fatalf("%s at %s: invalid last activity date for D7 source report: %s", event, f.now, date)
+				}
+			}
+		}
 		seen[id] = true
+	}
+}
+
+func (f *areaTenantFrame) wantPhoneSnapshotIDs(t *testing.T, used map[string]bool) {
+	t.Helper()
+	const completion = "m365.teams.phone_inventory_snapshot"
+	events := map[string]string{"teams.phone_numbers": "m365.teams.phone_number", "teams.user_configuration": "m365.teams.user_configuration"}
+	markers := f.logs[completion]
+	if len(markers) != len(events) {
+		t.Errorf("Teams Phone at %s: got %d completed walk markers, want %d", f.now, len(markers), len(events))
+	}
+	seen := make(map[string]bool)
+	for _, marker := range markers {
+		attrs := marker.GetAttributes()
+		collector := areaAttr(attrs, "collector").GetStringValue()
+		id := areaAttr(attrs, "snapshot_id").GetStringValue()
+		event := events[collector]
+		if event == "" || seen[collector] || id == "" || used[id] || marker.GetTimeUnixNano() != 0 || areaAttr(attrs, "ingest_transport").GetStringValue() != "graph" {
+			t.Fatalf("Teams Phone at %s: invalid or replayed completion marker for %q", f.now, collector)
+		}
+		seen[collector], used[id] = true, true
+		rows := f.logs[event]
+		if areaAttr(attrs, "entity_count").GetStringValue() != fmt.Sprint(len(rows)) {
+			t.Errorf("Teams Phone at %s: %s completion did not describe its entire walk", f.now, collector)
+		}
+		for _, row := range rows {
+			if areaAttr(row.GetAttributes(), "snapshot_id").GetStringValue() != id {
+				t.Errorf("Teams Phone at %s: %s twin did not join its own walk", f.now, event)
+			}
+		}
+	}
+}
+
+func (f *areaTenantFrame) wantTeamsHealth(t *testing.T, prior *areaTenantFrame, area string, census, report, edge bool, start, lastCensus, lastReport time.Time) {
+	t.Helper()
+	outcomes := f.metrics["graph2otel.scrape.outcomes"].GetSum()
+	if !outcomes.GetIsMonotonic() || outcomes.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
+		t.Fatal("missing native cumulative collector outcomes")
+	}
+	last := f.metrics["graph2otel.scrape.last_timestamp"].GetGauge().GetDataPoints()
+	value := func(points []*metricspb.NumberDataPoint, collector string) float64 {
+		for _, p := range points {
+			if areaAttr(p.GetAttributes(), "collector").GetStringValue() == collector {
+				return p.GetAsDouble()
+			}
+		}
+		return 0
+	}
+	health := func(collectors map[string]string, exemplar string, due, freshWalkAllowed bool, finished time.Time) {
+		var runs, previousFinished float64
+		if prior != nil {
+			runs = value(prior.metrics["graph2otel.scrape.outcomes"].GetSum().GetDataPoints(), exemplar)
+			previousFinished = value(prior.metrics["graph2otel.scrape.last_timestamp"].GetGauge().GetDataPoints(), exemplar)
+		}
+		if due || freshWalkAllowed && value(outcomes.GetDataPoints(), exemplar) == runs+1 {
+			// Census re-observation may account one real extra walk. Never
+			// charge a hidden completion or claim an extra report poll.
+			runs++
+			finished = f.now
+		}
+		f.wantTeamsCollectorPoints(t, collectors, outcomes.GetDataPoints(), runs, start)
+		f.wantTeamsCollectorPoints(t, collectors, last, max(float64(finished.Unix()), previousFinished), time.Time{})
+	}
+	if area == "teams-phone" {
+		health(map[string]string{"teams.phone_numbers": "success", "teams.user_configuration": "success", "teams.sip_devices": "empty"}, "teams.phone_numbers", census, edge, lastCensus)
+	} else {
+		health(map[string]string{"m365.teams": "success"}, "m365.teams", census, edge, lastCensus)
+		health(map[string]string{"m365.teams_usage": "success"}, "m365.teams_usage", report, false, lastReport)
 	}
 }
 
@@ -595,7 +895,7 @@ func (f *areaTenantFrame) wantTeamsCollectorPoints(t *testing.T, collectors map[
 		}
 		if seen[name] || p.GetAsDouble() != value || p.GetTimeUnixNano() != uint64(f.now.UnixNano()) || areaAttr(attrs, "tenant_id").GetStringValue() != f.id ||
 			(!start.IsZero() && (areaAttr(attrs, "result").GetStringValue() != result || p.GetStartTimeUnixNano() != uint64(start.UnixNano()))) {
-			t.Fatalf("%s at %s: wrong completion for %s (want %g, result %s): %v", f.id, f.now, name, value, result, p)
+			t.Errorf("%s at %s: wrong completion for %s (want %g, result %s): %v", f.id, f.now, name, value, result, p)
 		}
 		seen[name] = true
 	}
@@ -837,7 +1137,7 @@ func (f *areaTenantFrame) wantEntra(t *testing.T, before *areaTenantFrame, windo
 	}
 	sum, count, duration := f.entraTotals(t, before)
 	var signins, calls uint64
-	var ms float64
+	var ms, bytes float64
 	for _, log := range f.logs["entra.signin"] {
 		if areaAttr(log.GetAttributes(), "ingest_transport").GetStringValue() == "blob" && log.GetTimeUnixNano() >= uint64(f.now.Add(-20*time.Minute).UnixNano()) {
 			signins++
@@ -850,6 +1150,7 @@ func (f *areaTenantFrame) wantEntra(t *testing.T, before *areaTenantFrame, windo
 		}
 		calls++
 		ms += float64(areaAttr(log.GetAttributes(), "duration_ms").GetIntValue())
+		bytes += float64(areaAttr(log.GetAttributes(), "response_size_bytes").GetIntValue())
 	}
 	if (!window && len(f.logs["entra.signin"]) != 0) || (calls > 0) != window || (signins > 0) != window {
 		t.Fatalf("Entra at %s, want new window=%t: %d recent blob sign-ins, %d Graph requests", f.now, window, signins, calls)
@@ -857,6 +1158,278 @@ func (f *areaTenantFrame) wantEntra(t *testing.T, before *areaTenantFrame, windo
 	if sum != oldSum+signins || count != oldCount+calls || duration != oldDuration+ms {
 		t.Fatalf("Entra at %s, cumulative update does not reconcile with new wire logs: sign-ins %d -> %d (+%d), requests %d -> %d (+%d), duration %g -> %g (+%g)",
 			f.now, oldSum, sum, signins, oldCount, count, calls, oldDuration, duration, ms)
+	}
+	for _, instrument := range []string{"entra.graph_activity.requests", "entra.graph_activity.endpoint_requests", "entra.graph_activity.response.size"} {
+		total := func(frame *areaTenantFrame) (uint64, float64) {
+			var n uint64
+			var size float64
+			if frame != nil {
+				m := frame.metrics[instrument]
+				for _, p := range m.GetSum().GetDataPoints() {
+					n += uint64(p.GetAsDouble())
+				}
+				for _, p := range m.GetExponentialHistogram().GetDataPoints() {
+					n += p.GetCount()
+					size += p.GetSum()
+				}
+			}
+			return n, size
+		}
+		n, size := total(f)
+		oldN, oldSize := total(before)
+		wantSize := oldSize
+		if instrument == "entra.graph_activity.response.size" {
+			wantSize += bytes
+		}
+		if n != oldN+calls || size != wantSize {
+			t.Errorf("Entra at %s: %s does not reconcile with newly eligible wire logs: got (%d, %g), want (%d, %g)", f.now, instrument, n, size, oldN+calls, wantSize)
+		}
+	}
+}
+
+// Keep only active decoded rows in the metric oracle. A separate, always-on
+// runner with the same binding witnesses the ordinary rows even during mute.
+// Its GUIDs are independently minted, so compare ordinary source facts as a
+// multiset and check the selected binding's actual wire GUIDs separately.
+type entraWireOracle struct {
+	ids, drawn map[string]bool
+	active     []*logspb.LogRecord
+}
+
+func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFrame, edge bool) {
+	t.Helper()
+	fact := func(row *logspb.LogRecord) string {
+		copy := proto.CloneOf(row)
+		copy.ObservedTimeUnixNano = 0
+		copy.Attributes = slices.DeleteFunc(copy.Attributes, func(kv *commonpb.KeyValue) bool {
+			return slices.Contains([]string{"id", "correlation_id", "request_id", "operation_id", "client_request_id", "sign_in_activity_id"}, kv.GetKey())
+		})
+		return fmt.Sprintf("%x", b1PayloadDigest(t, copy))
+	}
+	remaining := make(map[string]int)
+	if ordinary != nil {
+		for event, rows := range ordinary.logs {
+			if strings.HasPrefix(event, "entra.") {
+				for _, row := range rows {
+					key := fact(row)
+					o.drawn[key] = true
+					if ordinary.now.Equal(f.now) {
+						remaining[key]++
+					}
+				}
+			}
+		}
+	}
+	want := map[string]int{"graph-activity": 1, "interactiveUser": 1, "nonInteractiveUser": 1, "managedIdentity": 1, "servicePrincipal": 2}
+	fresh, principals := make(map[string]int), make(map[string]bool)
+	for event, logs := range f.logs {
+		if !strings.HasPrefix(event, "entra.") {
+			continue
+		}
+		for _, row := range logs {
+			attrs := row.GetAttributes()
+			idKey := "id"
+			if event == "entra.graph_activity" {
+				idKey = "request_id"
+			}
+			for _, key := range []string{idKey, "correlation_id"} {
+				id := areaAttr(attrs, key).GetStringValue()
+				if id == "" || o.ids[id] {
+					t.Fatalf("Entra at %s: missing or repeated %s on %s", f.now, key, event)
+				}
+				o.ids[id] = true
+			}
+			o.active = append(o.active, row)
+			key := fact(row)
+			if remaining[key] > 0 {
+				remaining[key]--
+				continue
+			}
+			if before == nil { // The first ordinary observation establishes the active baseline.
+				o.drawn[key] = true
+				continue
+			}
+			if !edge || o.drawn[key] {
+				t.Fatalf("Entra at %s: unexpected or redrawn ordinary/muted %s fact", f.now, event)
+			}
+			o.drawn[key] = true
+			kind, transport, lag := "graph-activity", "blob", 5*time.Minute
+			if event == "entra.signin" {
+				kind, lag = areaAttr(attrs, "sign_in_event_types").GetStringValue(), 10*time.Minute
+				if kind == "interactiveUser" {
+					transport, lag = "graph", 15*time.Minute
+				}
+				if kind == "servicePrincipal" {
+					id := areaAttr(attrs, "service_principal_id").GetStringValue()
+					if id == "" || principals[id] {
+						t.Fatal("Entra edge did not sample two distinct service principal streams")
+					}
+					principals[id] = true
+				}
+			} else if event != "entra.graph_activity" {
+				t.Fatalf("unrelated Entra edge event %s", event)
+			}
+			end := f.now.Truncate(5 * time.Minute).Add(-lag)
+			at := time.Unix(0, int64(row.GetTimeUnixNano()))
+			inWindow := func(end time.Time) bool { return at.After(end.Add(-5*time.Minute)) && !at.After(end) }
+			slowBlob := event == "entra.signin" && transport == "blob" && inWindow(end.Add(-8*time.Minute))
+			if areaAttr(attrs, "ingest_transport").GetStringValue() != transport || !inWindow(end) && !slowBlob {
+				t.Errorf("Entra edge at %s: wrong %s transport or lagged source time %s (window end %s)", f.now, kind, at, end)
+			}
+			fresh[kind]++
+		}
+	}
+	for _, n := range remaining {
+		if n != 0 {
+			t.Errorf("Entra at %s: missing ordinary source facts at their unchanged cadence", f.now)
+			break
+		}
+	}
+	if edge && !maps.Equal(fresh, want) {
+		t.Errorf("Entra at %s: got fresh edge streams %v, want %v", f.now, fresh, want)
+	}
+	o.wantMetrics(t, f, before)
+}
+
+func (o *entraWireOracle) wantMetrics(t *testing.T, f, before *areaTenantFrame) {
+	t.Helper()
+	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	const requests, endpoints, sizes = "entra.graph_activity.requests", "entra.graph_activity.endpoint_requests", "entra.graph_activity.response.size"
+	dimensions := map[string][]string{
+		areaSum:   {"result", "conditional_access_status", "risk_level_during_sign_in", "client_app_used"},
+		requests:  {"request_method", "response_status_code", "identity_type", "is_replay"},
+		endpoints: {"normalized_path", "request_method", "response_status_class"},
+	}
+	str := func(s string) *commonpb.AnyValue {
+		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: s}}
+	}
+	keys := func(values ...*commonpb.AnyValue) string {
+		var b strings.Builder
+		for _, v := range values {
+			fmt.Fprintf(&b, "%q", v.String())
+		}
+		return b.String()
+	}
+	counts := map[string]map[string]float64{areaSum: {}, requests: {}, endpoints: {}}
+	duration, size := make(map[string][]int64), make(map[string][]int64)
+	for _, row := range o.active {
+		at := time.Unix(0, int64(row.GetTimeUnixNano()))
+		observed := time.Unix(0, int64(row.GetObservedTimeUnixNano()))
+		if observed.Sub(at) > 20*time.Minute || areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() != "blob" {
+			continue // Interactive Graph and stale blob rows are log-only.
+		}
+		a := func(key string) *commonpb.AnyValue { return areaAttr(row.GetAttributes(), key) }
+		if row.GetEventName() == "entra.signin" {
+			result := "success"
+			if a("status_error_code").GetIntValue() != 0 {
+				result = "failure"
+			}
+			counts[areaSum][keys(str(result), a("conditional_access_status"), a("risk_level_during_sign_in"), a("client_app_used"))]++
+			continue
+		}
+		method, status := a("request_method"), a("response_status_code")
+		counts[requests][keys(method, status, a("identity_type"), a("is_replay"))]++
+		_, hostPath, _ := strings.Cut(a("request_uri").GetStringValue(), "://")
+		_, path, ok := strings.Cut(hostPath, "/")
+		if !ok || method.GetStringValue() == "" || status.GetIntValue() < 200 || status.GetIntValue() >= 600 {
+			t.Fatal("invalid native Graph activity request facts")
+		}
+		if id := a("user_id").GetStringValue(); id != "" {
+			path = strings.Replace(path, id, "{id}", 1)
+		}
+		class := fmt.Sprintf("%dxx", status.GetIntValue()/100)
+		counts[endpoints][keys(str("/"+path), method, str(class))]++
+		ms, okMS := a("duration_ms").GetValue().(*commonpb.AnyValue_IntValue)
+		bytes, okBytes := a("response_size_bytes").GetValue().(*commonpb.AnyValue_IntValue)
+		if !okMS || !okBytes || ms.IntValue <= 0 || bytes.IntValue <= 0 {
+			t.Fatal("Graph activity did not supply positive typed duration and response size")
+		}
+		key := method.GetStringValue()
+		duration[key], size[key] = append(duration[key], ms.IntValue), append(size[key], bytes.IntValue)
+	}
+	clock := func(attrs []*commonpb.KeyValue, n int, start, end, prior uint64) bool {
+		return len(attrs) == n+1 && areaAttr(attrs, "tenant_id").GetStringValue() == f.id && end == uint64(f.now.UnixNano()) &&
+			start > 0 && (prior == 0 || start == prior)
+	}
+	for name, dims := range dimensions {
+		s := f.metrics[name].GetSum()
+		if !s.GetIsMonotonic() || s.GetAggregationTemporality() != cumulative {
+			t.Fatalf("%s is not a native monotonic cumulative sum", name)
+		}
+		want := counts[name]
+		for _, p := range s.GetDataPoints() {
+			var prior uint64
+			if before != nil {
+				for _, old := range before.metrics[name].GetSum().GetDataPoints() {
+					if sameAreaAttrs(old.GetAttributes(), p.GetAttributes()) {
+						prior = old.GetStartTimeUnixNano()
+					}
+				}
+			}
+			var attrs []*commonpb.AnyValue
+			for _, dim := range dims {
+				attrs = append(attrs, areaAttr(p.GetAttributes(), dim))
+			}
+			key := keys(attrs...)
+			if n := want[key]; n == 0 || p.GetAsDouble() != n || !clock(p.GetAttributes(), len(dims), p.GetStartTimeUnixNano(), p.GetTimeUnixNano(), prior) {
+				t.Errorf("Entra at %s: %s did not count exactly the active facts for %s (got %g want %g, or wrong clock)", f.now, name, key, p.GetAsDouble(), n)
+			}
+			delete(want, key)
+		}
+		if len(want) != 0 {
+			t.Errorf("Entra at %s: %s missing %d active sum series", f.now, name, len(want))
+		}
+	}
+	for _, spec := range []struct {
+		name, unit string
+		values     map[string][]int64
+	}{{areaHist, "ms", duration}, {sizes, "By", size}} {
+		m := f.metrics[spec.name]
+		h := m.GetExponentialHistogram()
+		if h.GetAggregationTemporality() != cumulative || m.GetUnit() != spec.unit {
+			t.Fatalf("%s is not a native cumulative exponential histogram in %s", spec.name, spec.unit)
+		}
+		for _, p := range h.GetDataPoints() {
+			method := areaAttr(p.GetAttributes(), "request_method").GetStringValue()
+			values := spec.values[method]
+			if len(values) == 0 {
+				t.Fatalf("Entra at %s: unexpected or repeated %s series for %s", f.now, spec.name, method)
+			}
+			delete(spec.values, method)
+			var prior uint64
+			if before != nil {
+				for _, old := range before.metrics[spec.name].GetExponentialHistogram().GetDataPoints() {
+					if sameAreaAttrs(old.GetAttributes(), p.GetAttributes()) {
+						prior = old.GetStartTimeUnixNano()
+					}
+				}
+			}
+			// Directly bin all visible values at the highest permitted scale
+			// that fits the entire range, rather than using the producer's
+			// incremental downscaling or trusting its reported scale.
+			lo, hi := slices.Min(values), slices.Max(values)
+			index := func(v int64, scale int) int32 { return int32(math.Ceil(math.Ldexp(math.Log2(float64(v)), scale))) - 1 }
+			scale := 20
+			for index(hi, scale)-index(lo, scale)+1 > 160 {
+				scale--
+			}
+			offset := index(lo, scale)
+			buckets := make([]uint64, index(hi, scale)-offset+1)
+			var sum int64
+			for _, v := range values {
+				buckets[index(v, scale)-offset]++
+				sum += v
+			}
+			if !clock(p.GetAttributes(), 1, p.GetStartTimeUnixNano(), p.GetTimeUnixNano(), prior) || p.GetScale() != int32(scale) ||
+				p.GetCount() != uint64(len(values)) || p.GetSum() != float64(sum) || p.Min == nil || p.GetMin() != float64(lo) || p.Max == nil || p.GetMax() != float64(hi) ||
+				p.GetZeroCount() != 0 || p.GetZeroThreshold() != 0 || len(p.GetNegative().GetBucketCounts()) != 0 ||
+				p.GetPositive().GetOffset() != offset || !slices.Equal(p.GetPositive().GetBucketCounts(), buckets) {
+				t.Errorf("Entra at %s: %s for %s does not match the active-only clock or distribution (want count %d, sum %d, range %d..%d, scale %d, offset %d)", f.now, spec.name, method, len(values), sum, lo, hi, scale, offset)
+			}
+		}
+		if len(spec.values) != 0 {
+			t.Errorf("Entra at %s: %s missing %d active histogram series", f.now, spec.name, len(spec.values))
+		}
 	}
 }
 
@@ -929,6 +1502,20 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 		areaAttr(points[0].GetAttributes(), "recipient_type_details").GetStringValue() != "UserMailbox" || areaAttr(points[0].GetAttributes(), "tenant_id").GetStringValue() != f.id {
 		t.Fatalf("Exchange at %s: missing current standing gauge for %d user mailboxes", f.now, areaUsers)
 	}
+	if baseline != nil {
+		for name, metric := range baseline.metrics {
+			if !strings.HasPrefix(name, "m365.exchange.") {
+				continue
+			}
+			want := proto.CloneOf(metric)
+			for _, p := range want.GetGauge().GetDataPoints() {
+				p.TimeUnixNano = uint64(f.now.UnixNano())
+			}
+			if !slices.Equal(teamsMetricPoints(t, f.metrics[name], ""), teamsMetricPoints(t, want, "")) {
+				t.Errorf("Exchange at %s: current %s gauge differs from the standing configuration", f.now, name)
+			}
+		}
+	}
 	if !snapshot {
 		for name := range f.logs {
 			if strings.HasPrefix(name, "m365.exchange_") {
@@ -937,10 +1524,22 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 		}
 		return
 	}
+	if baseline != nil {
+		events := []string{
+			"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config",
+			"m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox",
+		}
+		for name := range f.logs {
+			if strings.HasPrefix(name, "m365.exchange_") && !slices.Contains(events, name) {
+				t.Errorf("Exchange at %s: current census included unexpected event %s", f.now, name)
+			}
+		}
+		f.wantCurrentInventory(t, baseline, "exchange-config", events, "exchange_online")
+	}
 	const event = "m365.exchange_mailbox"
 	logs := f.logs[event]
 	if len(logs) != areaUsers {
-		t.Fatalf("Exchange at %s: got %d mailbox twins, want one snapshot of %d", f.now, len(logs), areaUsers)
+		t.Errorf("Exchange at %s: got %d mailbox twins, want one current observation of %d", f.now, len(logs), areaUsers)
 	}
 	prior := make(map[string]*logspb.LogRecord)
 	if baseline != nil {

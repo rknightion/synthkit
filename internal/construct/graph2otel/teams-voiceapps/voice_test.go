@@ -30,7 +30,7 @@ func TestVoiceReportUsesEachLegEndAndDoesNotReplay(t *testing.T) {
 	var polls []common.CompletedPoll
 	p := voicePoll{}
 	step := func(now time.Time, legs ...voiceLeg) {
-		p.poll(now, "test-tenant", legs, func(name string, log otlp.LogRecord) {
+		p.poll(now, common.AreaNormal, "test-tenant", voiceInput{ordinary: legs}, func(name string, log otlp.LogRecord) {
 			got = append(got, observation{name, log})
 		}, func(otlp.Metric) {}, func(poll common.CompletedPoll) { polls = append(polls, poll) })
 	}
@@ -76,7 +76,7 @@ func TestVoiceBatchUsesOnlyKnownResultDenominatorAndKeepsMeasuredZero(t *testing
 	batches := make(map[string]map[string]any)
 	var twins int
 	p := voicePoll{}
-	p.poll(at.Add(15*time.Minute), "test-tenant", legs, func(event string, log otlp.LogRecord) {
+	p.poll(at.Add(15*time.Minute), common.AreaNormal, "test-tenant", voiceInput{ordinary: legs}, func(event string, log otlp.LogRecord) {
 		if event == cqBatch {
 			batches[log.Attrs["queue"].(string)] = log.Attrs
 		} else {

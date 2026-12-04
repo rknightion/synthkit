@@ -194,10 +194,11 @@ func Graph2otelAuthoringSummary(err error) string {
 }
 
 const (
-	graphAreaEntraSignin    common.Area = "entra-signin"
-	graphAreaExchangeConfig common.Area = "exchange-config"
-	graphAreaM365Teams      common.Area = "m365-teams"
-	graphAreaTeamsPhone     common.Area = "teams-phone"
+	graphAreaEntraSignin     common.Area = "entra-signin"
+	graphAreaExchangeConfig  common.Area = "exchange-config"
+	graphAreaM365Teams       common.Area = "m365-teams"
+	graphAreaTeamsCallsVoice common.Area = "teams-calls-voice"
+	graphAreaTeamsPhone      common.Area = "teams-phone"
 )
 
 func bindGraph2otelRuntimeArea(area common.Area, build func() (common.Family, error)) (common.Family, error) {

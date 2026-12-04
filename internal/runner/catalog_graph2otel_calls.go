@@ -29,18 +29,26 @@ func buildGraph2otelCalls(c *graph2otelConfig, world *common.World, voice *voice
 		}
 		families = append(families, family)
 	}
-	if !c.TeamsCalls.Enabled && !c.TeamsCallMetrics.Enabled && !c.TeamsPstn.Enabled && !c.TeamsVoiceapps.Enabled {
+	// Match the business projectors installed below, not the interval gauges
+	// or the signal classes they add to the grouped family.
+	demand := teamscalls.EdgeDemand{
+		Records:   c.TeamsCalls.Enabled || c.TeamsCallMetrics.Enabled,
+		PSTN:      c.TeamsPstn.Enabled,
+		VoiceApps: c.TeamsVoiceapps.Enabled,
+	}
+	if !demand.Records && !demand.PSTN && !demand.VoiceApps {
 		return families, nil, nil
 	}
-	source, err := teamscalls.NewPreparationForWorld(world, voice, profile)
+	source, err := teamscalls.NewPreparationForWorldWithEdge(world, voice, profile, graphAreaTeamsCallsVoice, demand)
 	if err != nil {
 		return nil, nil, graph2otelAuthoringError("graph2otel teams_call_workload: " + err.Error())
 	}
 	bridge := common.NewPrepared(source)
+	var projections []common.Family
 	if c.TeamsCalls.Enabled {
 		family, project := teamscalls.NewProjection()
 		family.Emit = bridge.Project(project)
-		families = append(families, withCallCollectorIntervals(family))
+		projections = append(projections, withCallCollectorIntervals(family))
 	}
 	if c.TeamsCallMetrics.Enabled {
 		family, err := c.TeamsCallMetrics.Build()
@@ -48,19 +56,57 @@ func buildGraph2otelCalls(c *graph2otelConfig, world *common.World, voice *voice
 			return nil, nil, fmt.Errorf("graph2otel teams-call-metrics: %w", err)
 		}
 		family.Emit = bridge.Project(teamscallmetrics.NewProjector())
-		families = append(families, withCallCollectorIntervals(family))
+		projections = append(projections, withCallCollectorIntervals(family))
 	}
-	if c.TeamsPstn.Enabled {
+	if demand.PSTN {
 		family, project := teamspstn.NewReportFamily()
 		family.Emit = bridge.Project(project)
-		families = append(families, family)
+		projections = append(projections, family)
 	}
-	if c.TeamsVoiceapps.Enabled {
+	if demand.VoiceApps {
 		family, project := teamsvoiceapps.NewProjection(voice, nil, nil)
 		family.Emit = bridge.Project(project)
-		families = append(families, withCallCollectorIntervals(family))
+		projections = append(projections, withCallCollectorIntervals(family))
 	}
-	return families, bridge.Prepare, nil
+	group, err := groupGraph2otelCalls(projections)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(families, group), bridge.Prepare, nil
+}
+
+// The prepared batch is shared, but only enabled projections contribute
+// output metadata. In particular call metrics can stand alone without logs.
+func groupGraph2otelCalls(projections []common.Family) (common.Family, error) {
+	group := common.Family{Area: graphAreaTeamsCallsVoice, RuntimeObservable: true}
+	for _, f := range projections {
+		if f.Emit == nil || f.Area != "" || !f.NativeLogSchedule.IsZero() || f.AccountPolls != nil || f.AfterPolls != nil {
+			return common.Family{}, fmt.Errorf("graph2otel %s: expected an unassigned emitting projection", group.Area)
+		}
+		for _, collector := range f.Collectors {
+			// Keep conflicting descriptors visible to BuildWithWorld's validation.
+			if !slices.Contains(group.Collectors, collector) {
+				group.Collectors = append(group.Collectors, collector)
+			}
+		}
+		for _, signal := range f.Signals {
+			if !slices.Contains(group.Signals, signal) {
+				group.Signals = append(group.Signals, signal)
+			}
+		}
+	}
+	group.Emit = func(ctx context.Context, tick *common.Tick) error {
+		for _, f := range projections {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := f.Emit(ctx, tick); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return group, nil
 }
 
 // Preserve the configuration gauge the stubs supplied. The emitter deduplicates

@@ -26,15 +26,19 @@ type capturedLog struct {
 
 type capture struct {
 	common.Emitter
-	logs      []capturedLog
-	metrics   map[string]otlp.Metric
-	intervals int
+	logs        []capturedLog
+	metrics     map[string]otlp.Metric
+	metricCalls int
+	intervals   int
 }
 
 func (c *capture) Log(source common.Transport, rec otlp.LogRecord) {
 	c.logs = append(c.logs, capturedLog{source, rec})
 }
-func (c *capture) Metric(m otlp.Metric)               { c.metrics[m.Name] = m }
+func (c *capture) Metric(m otlp.Metric) {
+	c.metricCalls++
+	c.metrics[m.Name] = m
+}
 func (c *capture) CollectorInterval(common.Collector) { c.intervals++ }
 
 func TestProjectionTenantFence(t *testing.T) {
@@ -349,6 +353,166 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 		}
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("%s changed cumulative series values or start times", tc.name)
+		}
+	}
+}
+
+func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
+	world, err := common.NewWorld("entra-test", common.TenantConfig{UserCount: new(2000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC)
+	dispatch := func(f common.Family, minute int, mode common.AreaMode, volume float64) *capture {
+		t.Helper()
+		engine := &shape.Engine{}
+		engine.SetVolumeMultiplier(volume)
+		out := &capture{metrics: make(map[string]otlp.Metric)}
+		// This tap stands in for the discard emitter while muted so we can see
+		// what the real source consumed, not just the absence of sent records.
+		if err := f.Emit(t.Context(), &common.Tick{World: world, Shape: engine, Now: base.Add(time.Duration(minute) * time.Minute), Emitter: out, AreaMode: mode}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	selected, alwaysOn := entrasignin.NewProjection(), entrasignin.NewProjection()
+	// Start with a narrow distribution, then exercise downscale using the
+	// wider window. Only the active ordinary and edge facts enter the oracle.
+	const baselineVolume = .01
+	baseline := dispatch(selected, 0, common.AreaNormal, baselineVolume)
+	dispatch(alwaysOn, 0, common.AreaNormal, baselineVolume)
+	if len(baseline.metrics) != 5 || len(baseline.logs) == 0 {
+		t.Fatalf("fixture needs all five standing instruments, got %d metrics and %d events", len(baseline.metrics), len(baseline.logs))
+	}
+
+	if out := dispatch(selected, 1, common.AreaMuted, 1); len(out.logs) != 0 {
+		t.Fatalf("muted off-grid tick collected %d events", len(out.logs))
+	}
+	hidden := dispatch(selected, 5, common.AreaMuted, 1)
+	ordinary := dispatch(alwaysOn, 5, common.AreaNormal, 1)
+	assertSameEntraFacts(t, hidden.logs, ordinary.logs)
+	// Interactive and non-interactive share an app; platform and ordinary
+	// service principals share a type. Together these labels identify all six.
+	kinds := map[string]bool{}
+	for _, log := range hidden.logs {
+		kinds[entraStreamKey(log)] = true
+	}
+	if len(kinds) != 6 {
+		t.Fatalf("muted due window did not consume all six sources: %v", kinds)
+	}
+
+	resumed := dispatch(selected, 6, common.AreaResumed, 1)
+	assertEntraEdge(t, resumed.logs, base.Add(6*time.Minute), hidden.logs, kinds)
+	if resumed.intervals != 6 {
+		t.Fatalf("off-grid resume: %d intervals, want six", resumed.intervals)
+	}
+	assertEntraActiveFacts(t, resumed, base, map[int]*capture{0: baseline, 6: resumed})
+	for _, minute := range []int{6, 5} {
+		if out := dispatch(selected, minute, common.AreaResumed, 1); len(out.logs)+len(out.metrics)+out.intervals != 0 {
+			t.Errorf("duplicate or older resume at minute %d produced output", minute)
+		}
+	}
+	if out := dispatch(selected, 7, common.AreaNormal, 1); len(out.logs) != 0 {
+		t.Fatalf("ordinary off-grid tick collected %d events", len(out.logs))
+	} else {
+		assertEntraCumulative(t, out.metrics, resumed.metrics, base.Add(7*time.Minute))
+	}
+
+	active := dispatch(selected, 10, common.AreaNormal, 1)
+	want := dispatch(alwaysOn, 10, common.AreaNormal, 1)
+	if len(want.logs) == 0 {
+		t.Fatal("fixture needs active observations after resume")
+	}
+	assertSameEntraFacts(t, active.logs, want.logs)
+	assertEntraActiveFacts(t, active, base, map[int]*capture{0: baseline, 6: resumed, 10: active})
+	ids := map[string]bool{}
+	for _, log := range hidden.logs {
+		ids[entraEventID(log)] = true
+	}
+	for _, log := range active.logs {
+		if ids[entraEventID(log)] {
+			t.Fatalf("active window reused a discarded %s event", log.EventName)
+		}
+	}
+	for name, prior := range baseline.metrics {
+		for _, p := range prior.ExpHistograms {
+			var downscaled bool
+			for _, next := range active.metrics[name].ExpHistograms {
+				if reflect.DeepEqual(p.Attrs, next.Attrs) && next.Scale < p.Scale && next.Count > p.Count && next.Start.Equal(p.Start) {
+					downscaled = true
+				}
+			}
+			if !downscaled {
+				t.Errorf("fixture did not add active mass and downscale %s %v while retaining start", name, p.Attrs)
+			}
+		}
+	}
+
+	cold := entrasignin.NewProjection()
+	assertSameEntraFacts(t, dispatch(cold, 5, common.AreaMuted, 1).logs, hidden.logs)
+	coldResume := dispatch(cold, 6, common.AreaResumed, 1)
+	assertEntraEdge(t, coldResume.logs, base.Add(6*time.Minute), hidden.logs, kinds)
+	assertSameEntraFacts(t, coldResume.logs, resumed.logs)
+	assertEntraActiveFacts(t, coldResume, base, map[int]*capture{6: coldResume})
+
+	if out := dispatch(selected, 11, common.AreaMuted, 1); len(out.logs)+len(out.metrics) != 0 {
+		t.Fatal("off-grid mute produced logs or business metrics")
+	}
+	collision := dispatch(selected, 15, common.AreaResumed, 1)
+	ordinary = dispatch(alwaysOn, 15, common.AreaNormal, 1)
+	if len(collision.logs) != len(ordinary.logs)+6 || collision.intervals != 6 {
+		t.Fatalf("due resume: %d events and %d intervals; want %d events and six intervals", len(collision.logs), collision.intervals, len(ordinary.logs)+6)
+	}
+	assertSameEntraFacts(t, collision.logs[:len(ordinary.logs)], ordinary.logs)
+	assertEntraEdge(t, collision.logs[len(ordinary.logs):], base.Add(15*time.Minute), collision.logs[:len(ordinary.logs)], kinds)
+	assertEntraActiveFacts(t, collision, base, map[int]*capture{0: baseline, 6: resumed, 10: active, 15: collision})
+}
+
+func entraEventID(log capturedLog) string {
+	if log.EventName == "entra.signin" {
+		return log.Attrs["id"].(string)
+	}
+	return log.Attrs["request_id"].(string)
+}
+
+func assertSameEntraFacts(t *testing.T, got, want []capturedLog) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("collected %d events, want %d", len(got), len(want))
+	}
+	withoutIDs := func(log capturedLog) capturedLog {
+		log.Attrs = maps.Clone(log.Attrs)
+		for _, key := range []string{"id", "request_id", "operation_id", "client_request_id", "correlation_id", "sign_in_activity_id"} {
+			delete(log.Attrs, key)
+		}
+		return log
+	}
+	for i := range want {
+		if !reflect.DeepEqual(withoutIDs(got[i]), withoutIDs(want[i])) {
+			t.Fatalf("source fact %d changed (event %s, time %v; want %s, %v)", i, got[i].EventName, got[i].Time, want[i].EventName, want[i].Time)
+		}
+	}
+}
+
+func assertEntraCumulative(t *testing.T, got, want map[string]otlp.Metric, now time.Time) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Errorf("at %v got %d instruments, want %d", now, len(got), len(want))
+	}
+	for name, expected := range want {
+		// Only export timestamps move. All starts, dimensions, values, min/max,
+		// zero counts, offsets, scales and dense bucket counts must match.
+		expected.Numbers = slices.Clone(expected.Numbers)
+		expected.ExpHistograms = slices.Clone(expected.ExpHistograms)
+		for i := range expected.Numbers {
+			expected.Numbers[i].Time = now
+		}
+		for i := range expected.ExpHistograms {
+			expected.ExpHistograms[i].Time = now
+		}
+		if actual := got[name]; !reflect.DeepEqual(actual, expected) {
+			t.Errorf("at %v %s differs from visible-only cumulative points (got %d sum / %d histogram series, want %d / %d)", now, name, len(actual.Numbers), len(actual.ExpHistograms), len(expected.Numbers), len(expected.ExpHistograms))
 		}
 	}
 }

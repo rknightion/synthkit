@@ -25,7 +25,7 @@ func (s *scheduler) drawEmployee(siteIndex int, start time.Time, env environment
 	if number, assigned := site.outboundNumbers[user.ID]; assigned && s.rng.Float64() < s.p.employeeOutboundShare {
 		c.Phone = s.drawPhone(site, number, user, false, start, env)
 	}
-	return s.fillCall(c, member{user, siteIndex}, userIndex, env)
+	return s.fillCall(c, member{user, siteIndex}, userIndex, env, maxCallSeconds)
 }
 
 func (s *scheduler) drawInbound(siteIndex int, start time.Time, env environment, toService bool) *callfacts.Call {
@@ -34,25 +34,38 @@ func (s *scheduler) drawInbound(siteIndex int, start time.Time, env environment,
 	var local callfacts.Identity
 	if toService {
 		ingress := site.services[s.rng.IntN(len(site.services))]
-		local = callfacts.Identity{ID: ingress.Account.ID, DisplayName: ingress.Account.DisplayName, UPN: ingress.Account.UPN, Kind: "app"}
-		c.Phone = s.drawPhone(site, ingress.Number, local, true, start, env)
-		if c.Phone.RoutingResult == nil || c.Phone.RoutingResult.Successful {
-			route := ingress.Routes[s.rng.IntN(len(ingress.Routes))]
-			c.Phone.VoiceApp = s.drawVoiceApp(route)
-		}
+		local = s.connectService(c, site, ingress, -1, env)
 	} else {
 		pair := site.subscribers[s.rng.IntN(len(site.subscribers))]
 		local = userIdentity(pair.User)
 		c.Phone = s.drawPhone(site, pair.Number, local, true, start, env)
 	}
-	return s.fillCall(c, member{local, siteIndex}, -1, env)
+	return s.fillCall(c, member{local, siteIndex}, -1, env, maxCallSeconds)
+}
+
+func (s *scheduler) connectService(c *callfacts.Call, site sitePopulation, ingress voicefacts.ServiceNumber, routeIndex int, env environment) callfacts.Identity {
+	local := callfacts.Identity{ID: ingress.Account.ID, DisplayName: ingress.Account.DisplayName, UPN: ingress.Account.UPN, Kind: "app"}
+	c.Phone = s.drawPhone(site, ingress.Number, local, true, c.Start, env)
+	if connected(c) {
+		if routeIndex < 0 {
+			routeIndex = s.rng.IntN(len(ingress.Routes))
+		}
+		c.Phone.VoiceApp = s.drawVoiceApp(ingress.Routes[routeIndex])
+	}
+	return local
+}
+
+func connected(c *callfacts.Call) bool {
+	return c.Phone == nil || c.Phone.RoutingResult == nil || c.Phone.RoutingResult.Successful
 }
 
 func (s *scheduler) newCall(siteID string, start time.Time) *callfacts.Call {
 	return &callfacts.Call{ID: s.mint(), SiteID: siteID, Type: "groupCall", Start: start, Modalities: []string{"audio"}}
 }
 
-func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env environment) *callfacts.Call {
+const maxCallSeconds = 3600
+
+func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env environment, maxSeconds float64) *callfacts.Call {
 	r := s.rng
 	members := []member{local}
 	if c.Phone != nil {
@@ -116,7 +129,7 @@ func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env
 		p50, p90 = 115, 380
 	}
 	seconds := math.Round(p50 * math.Exp(r.NormFloat64()*math.Log(p90/p50)/1.282))
-	c.End = c.Start.Add(time.Duration(max(5, min(seconds, 3600))) * time.Second)
+	c.End = c.Start.Add(time.Duration(max(5, min(seconds, maxSeconds))) * time.Second)
 	if c.Phone != nil && c.Phone.VoiceApp != nil {
 		c.Phone.VoiceApp.Start, c.Phone.VoiceApp.End = c.Start, c.End
 	}

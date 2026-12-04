@@ -29,13 +29,17 @@ type poller struct {
 	next time.Time
 }
 
-func (p *poller) collect(now time.Time, inv inventory) (phonePoll, bool) {
+func (p *poller) advanceIfDue(now time.Time) bool {
 	if !p.next.IsZero() && now.Before(p.next) {
-		return phonePoll{}, false
+		return false
 	}
-	// A snapshot observes current inventory. After a missed poll there is
-	// nothing to backfill; the next full interval starts at this observation.
+	// After a missed regular poll there is nothing to backfill; the next
+	// full interval starts at this observation.
 	p.next = now.Add(pollInterval)
+	return true
+}
+
+func collectInventory(now time.Time, inv inventory) phonePoll {
 	// Each source walk has a logical list operation, even when empty. SIP also
 	// reads health sequentially for each modelled device. No HTTP pages or retries
 	// are modelled separately.
@@ -47,7 +51,7 @@ func (p *poller) collect(now time.Time, inv inventory) (phonePoll, bool) {
 	})
 	deviceDuration := time.Duration(1+len(inv.devices)) * snapshotOperationDuration
 	devices, devicePoll := runSnapshot(now, devicesCollector, deviceDuration, inv.devices, projectDevices)
-	return phonePoll{numbers, users, devices, [3]common.CompletedPoll{numberPoll, userPoll, devicePoll}}, true
+	return phonePoll{numbers, users, devices, [3]common.CompletedPoll{numberPoll, userPoll, devicePoll}}
 }
 
 func runSnapshot[Row, Projection any](now time.Time, collector string, duration time.Duration, rows []Row, project func([]Row) Projection) (Projection, common.CompletedPoll) {

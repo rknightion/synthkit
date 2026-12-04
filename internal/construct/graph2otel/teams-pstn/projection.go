@@ -30,6 +30,7 @@ type Projection struct {
 	routing map[routingDimensions]float64
 	seconds float64
 	latest  map[string]effectiveness
+	edge    map[string]effectiveness
 }
 
 // NewProjection sets the cumulative start before any report is accepted.
@@ -40,22 +41,44 @@ func NewProjection(start time.Time) *Projection {
 // AcceptPSTN projects newly accepted PSTN usage rows, exactly once per row as
 // selected by the caller. Direct Routing rows cannot enter these counters.
 func (p *Projection) AcceptPSTN(rows []PSTNRecord, emitter common.Emitter) {
+	p.acceptPSTN(rows, emitter, true)
+}
+
+func (p *Projection) acceptPSTN(rows []PSTNRecord, emitter common.Emitter, count bool) {
 	for _, row := range rows {
 		emitter.Log(common.TransportGraph, row.log)
-		p.usage[row.dims]++
-		p.seconds += row.secs
+		if count {
+			p.usage[row.dims]++
+			p.seconds += row.secs
+		}
 	}
 }
 
 // AcceptDirectRouting projects the newly accepted attempts from one completed
 // window. An empty window clears the snapshot without publishing a zero ratio.
 func (p *Projection) AcceptDirectRouting(finished time.Time, rows []DirectRoutingRecord, emitter common.Emitter) {
-	p.latest = make(map[string]effectiveness)
+	summarizeDirectRouting(finished, p.refreshDirectRouting(rows, emitter, true), emitter)
+}
+
+func (p *Projection) refreshDirectRouting(rows []DirectRoutingRecord, emitter common.Emitter, count bool) map[string]effectiveness {
+	// A real refresh replaces both snapshots, even when muted or empty.
+	p.edge = nil
+	p.latest = p.acceptRoutingAttempts(rows, emitter, count)
+	return p.latest
+}
+
+func (p *Projection) acceptRoutingAttempts(rows []DirectRoutingRecord, emitter common.Emitter, count bool) map[string]effectiveness {
+	if len(rows) == 0 {
+		return nil
+	}
+	ratios := make(map[string]effectiveness)
 	for _, row := range rows {
 		emitter.Log(common.TransportGraph, row.log)
 		key := row.dims
-		p.routing[key]++
-		ratio := p.latest[key.trunk]
+		if count {
+			p.routing[key]++
+		}
+		ratio := ratios[key.trunk]
 		ratio.attempts++
 		if key.outcome == "answered" || key.outcome == "busy" {
 			ratio.effective++
@@ -63,10 +86,43 @@ func (p *Projection) AcceptDirectRouting(finished time.Time, rows []DirectRoutin
 		if key.outcome == "answered" && key.sipClass == "4xx" {
 			ratio.sourceSuccess4xx++
 		}
-		p.latest[key.trunk] = ratio
+		ratios[key.trunk] = ratio
 	}
-	for _, trunk := range slices.Sorted(maps.Keys(p.latest)) {
-		ratio := p.latest[trunk]
+	return ratios
+}
+
+func (p *Projection) acceptEdgeRouting(rows []DirectRoutingRecord, completePoll map[string]effectiveness, emitter common.Emitter) {
+	if len(rows) == 0 {
+		return
+	}
+	p.edge = p.acceptRoutingAttempts(rows, emitter, true)
+	// Only observations from a complete poll at this collection time may
+	// enter the edge denominator. Never add a standing or partial snapshot.
+	for trunk, edge := range p.edge {
+		poll := completePoll[trunk]
+		p.edge[trunk] = effectiveness{
+			attempts:         poll.attempts + edge.attempts,
+			effective:        poll.effective + edge.effective,
+			sourceSuccess4xx: poll.sourceSuccess4xx + edge.sourceSuccess4xx,
+		}
+	}
+}
+
+func withEdge(normal, edge map[string]effectiveness) map[string]effectiveness {
+	if len(edge) == 0 {
+		return normal
+	}
+	if len(normal) == 0 {
+		return edge
+	}
+	current := maps.Clone(normal)
+	maps.Copy(current, edge)
+	return current
+}
+
+func summarizeDirectRouting(finished time.Time, ratios map[string]effectiveness, emitter common.Emitter) {
+	for _, trunk := range slices.Sorted(maps.Keys(ratios)) {
+		ratio := ratios[trunk]
 		// Equal times and bodies may coalesce in Loki. Disambiguate the poll
 		// body without moving the trunk identity out of metadata.
 		body := fmt.Sprintf("Teams Direct Routing poll effectiveness (%x)", sha256.Sum256([]byte(trunk)))
@@ -106,8 +162,9 @@ func (p *Projection) Export(now time.Time, emitter common.Emitter) {
 	}
 	gauge := otlp.Metric{Name: "teams.direct_routing.network_effectiveness_ratio", Unit: "1", Kind: otlp.MetricGauge,
 		Description: "Fraction of new Teams Direct Routing attempts that answered or reached a busy user, in the latest successful poll"}
-	for _, trunk := range slices.Sorted(maps.Keys(p.latest)) {
-		ratio := p.latest[trunk]
+	ratioSnapshot := withEdge(p.latest, p.edge)
+	for _, trunk := range slices.Sorted(maps.Keys(ratioSnapshot)) {
+		ratio := ratioSnapshot[trunk]
 		gauge.Numbers = append(gauge.Numbers, otlp.NumberPoint{Time: now, Value: float64(ratio.effective) / float64(ratio.attempts), Attrs: map[string]any{"trunk_fqdn": trunk}})
 	}
 	if len(gauge.Numbers) != 0 {

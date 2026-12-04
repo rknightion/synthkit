@@ -296,12 +296,22 @@ type Version struct {
 	Record      Record
 }
 
+// Cohort is the ready, read-only call evidence for a single resume edge.
+// It does not describe coverage of the ordinary source window.
+type Cohort struct {
+	Calls    []*Call
+	Versions []Version
+}
+
 // Batch contains newly generated calls (ordered by Start) and newly collectible
 // versions. Consumers share each batch without additional source draws.
 type Batch struct {
 	Calls    []*Call
 	Versions []Version
 	Source   SourceBatch
+	// Edge is optional caller-provided evidence for the current prepared tick only.
+	// Eligible projectors may consume it once, without carrying it forward or changing Source.
+	Edge *Cohort
 }
 
 // SourceBatch records which source minutes this batch transfers, even when no

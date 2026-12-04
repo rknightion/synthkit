@@ -25,7 +25,7 @@ func TestCollectorHealthProjection(t *testing.T) {
 	observe := func(poll common.CompletedPoll) {
 		t.Helper()
 		poll.Collector = window
-		if err := p.observePoll(at, poll); err != nil {
+		if err := p.observePoll(at, poll, true); err != nil {
 			t.Fatal(err)
 		}
 	}

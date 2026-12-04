@@ -42,7 +42,7 @@ func TestVoiceRatesReplaceOnlyOnPublishedBatch(t *testing.T) {
 		got := map[string]float64{}
 		var batches []otlp.LogRecord
 		var completions []common.CompletedPoll
-		poll.poll(now, "test-tenant", step.legs, func(name string, r otlp.LogRecord) {
+		poll.poll(now, common.AreaNormal, "test-tenant", voiceInput{ordinary: step.legs}, func(name string, r otlp.LogRecord) {
 			if name == cqBatch {
 				batches = append(batches, r)
 			}

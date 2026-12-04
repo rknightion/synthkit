@@ -91,14 +91,14 @@ func TestRuntimeAreasSelectFamiliesOncePerTick(t *testing.T) {
 	logs := &areaLogCapture{}
 	world := &core.World{OTLPLogs: logs}
 	now := time.Unix(0, 0)
-	if err := x.TickWithAreas(t.Context(), now, world, paused); err != nil {
+	if err := x.TickWithAreas(t.Context(), now, world, common.AreaSelection{Muted: paused}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(active, []string{"shared", "stub-shared"}) || !slices.Equal(logs.names, []string{"graph2otel.startup", "teams.second"}) {
 		t.Fatalf("first paused: collectors %v, logs %v", active, logs.names)
 	}
 	logs.names, logs.rendered = nil, nil
-	if err := x.TickWithAreas(t.Context(), now.Add(time.Minute), world, []common.Area{first, second}); err != nil {
+	if err := x.TickWithAreas(t.Context(), now.Add(time.Minute), world, common.AreaSelection{Muted: []common.Area{first, second}}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(active, []string{"stub-shared"}) || len(logs.names) != 0 {
@@ -108,7 +108,7 @@ func TestRuntimeAreasSelectFamiliesOncePerTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	if prepared != 3 || !slices.Equal(active, []string{"first", "shared", "stub-shared"}) ||
-		!slices.Equal(logs.names, []string{"teams.first", "teams.second"}) || !slices.Equal(logs.rendered, []int{1, 2}) {
+		!slices.Equal(logs.names, []string{"teams.first", "teams.second"}) || !slices.Equal(logs.rendered, []int{3, 3}) {
 		t.Fatalf("unmasked tick after pause: preparations %d, collectors %v, logs %v, renders %v", prepared, active, logs.names, logs.rendered)
 	}
 }

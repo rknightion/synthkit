@@ -34,14 +34,14 @@ func TestCollectorHealthRejectsPollWithoutChangingProjection(t *testing.T) {
 			})
 			if err := p.observePoll(now, common.CompletedPoll{
 				Collector: collector, Finished: finished, Duration: time.Second, Result: common.PollSuccess, Watermark: &cursor,
-			}); err != nil {
+			}, true); err != nil {
 				t.Fatal(err)
 			}
 			before := p.metrics(now, nil)
 			clearCursor := time.Time{}
 			err := p.observePoll(now, common.CompletedPoll{
 				Collector: tc.collector, Finished: tc.finished, Result: tc.result, Watermark: &clearCursor,
-			})
+			}, true)
 			if err == nil {
 				t.Error("accepted a poll that should have been rejected")
 			}

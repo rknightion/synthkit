@@ -26,7 +26,7 @@ const (
 	maxMetricCalls = 250_000
 )
 
-// An empty health marks an accepted version that has not yet been counted.
+// An empty health marks a call whose first complete version has not been consumed.
 type accepted struct {
 	start  time.Time
 	number int64
@@ -49,11 +49,25 @@ func (p *projection) project(ctx context.Context, tick *common.Tick, batch *call
 		p.start = tick.Now
 	}
 	p.expire(tick.Now.Add(-callRetention).Truncate(time.Second))
+	countMetrics := tick.AreaMode != common.AreaMuted
 	for _, v := range batch.Versions {
-		p.accept(v, tick.Now)
+		p.accept(v, tick.Now, countMetrics)
 	}
-	p.totals.emit(tick, p.start)
-	p.clients.emit(tick, len(batch.Versions) > 0)
+	collected := len(batch.Versions) > 0
+	if tick.AreaMode == common.AreaResumed && batch.Edge != nil {
+		// Ordinary versions take priority in the shared acceptance state.
+		for _, v := range batch.Edge.Versions {
+			if v.AvailableAt.After(tick.Now) {
+				continue
+			}
+			p.accept(v, tick.Now, true)
+			collected = true
+		}
+	}
+	if countMetrics {
+		p.totals.emit(tick, p.start)
+	}
+	p.clients.emit(tick, collected)
 	return nil
 }
 
@@ -81,7 +95,7 @@ func (p *projection) trackOldest(start time.Time) {
 	}
 }
 
-func (p *projection) accept(v callfacts.Version, now time.Time) {
+func (p *projection) accept(v callfacts.Version, now time.Time, countMetrics bool) {
 	call := v.Call
 	if call == nil || call.Start.IsZero() || call.Start.Before(p.floor) || call.Start.After(now) {
 		return
@@ -91,10 +105,14 @@ func (p *projection) accept(v callfacts.Version, now time.Time) {
 	case seen && v.Number <= prev.number:
 		return
 	case seen && !call.Start.Equal(prev.start):
-		p.totals.inc(skipped, labels{"source_time_changed"})
+		if countMetrics {
+			p.totals.inc(skipped, labels{"source_time_changed"})
+		}
 		return
 	case !seen && len(p.calls) == maxMetricCalls:
-		p.totals.inc(skipped, labels{"capacity"})
+		if countMetrics {
+			p.totals.inc(skipped, labels{"capacity"})
+		}
 		return
 	}
 	next := accepted{start: call.Start, number: v.Number, health: prev.health}
@@ -109,42 +127,27 @@ func (p *projection) accept(v callfacts.Version, now time.Time) {
 	p.calls[call.ID] = next
 	switch prev.health {
 	case "":
-		p.first(call, v.Record)
+		p.first(call, v.Record, countMetrics)
 		p.clients.add(call.End, now, v.Record.Clients)
 	case "good", "poor", "unclassified":
-		if next.health != prev.health {
+		if countMetrics && next.health != prev.health {
 			p.totals.inc(transitions, labels{prev.health, next.health})
 		}
 	}
 }
 
-func (p *projection) first(call *callfacts.Call, r callfacts.Record) {
-	known := len(call.Modalities) > 0
-	var video, sharing bool
-	pstn := r.Counts.PSTN > 0
-	for _, modality := range call.Modalities {
-		switch strings.ToLower(modality) {
-		case "audio", "data":
-		case "video":
-			video = true
-		case "videobasedscreensharing", "screensharing":
-			sharing = true
-		default:
-			known = false
-		}
+func (p *projection) first(call *callfacts.Call, r callfacts.Record, countMetrics bool) {
+	if countMetrics {
+		p.totals.inc(calls, callLabels(call, r))
 	}
-	for _, s := range r.Streams {
-		video = video || s.Media == "video"
-		sharing = sharing || s.Media == "sharing"
-		pstn = pstn || s.Caller.Identity.Kind == "pstn" || s.Callee.Identity.Kind == "pstn"
-	}
-	p.totals.inc(calls, labels{callType(call.Type), r.Rollup.Health, presence(video, known), presence(sharing, known),
-		presence(pstn, r.Counts.Total > 0 && r.Counts.Unknown == 0)})
-
 	seenFeedback := make(map[feedbackKey]bool)
 	for s := range r.DatedStreams() {
 		sender, _ := s.Sender()
+		// Site slots belong to the warm model, even if no series is observed.
 		site := p.metricSite(sender.Site.Name)
+		if !countMetrics {
+			continue
+		}
 		dir := direction(s.Direction)
 		conn := enum(sender.Network.ConnectionType, "wired", "wifi", "mobile", "tunnel")
 		protocol := enum(sender.Network.Transport, "tcp", "udp")
@@ -167,6 +170,9 @@ func (p *projection) first(call *callfacts.Call, r callfacts.Record) {
 		p.addFeedback(seenFeedback, feedbackKey{s.SessionID, media, false}, s.Callee.Feedback)
 	}
 
+	if !countMetrics {
+		return
+	}
 	seenFailures := make(map[labels]bool)
 	for _, f := range r.Failures {
 		if f.Stage == "" && f.Reason == "" {
@@ -182,6 +188,30 @@ func (p *projection) first(call *callfacts.Call, r callfacts.Record) {
 			p.totals.inc(failures, key)
 		}
 	}
+}
+
+func callLabels(call *callfacts.Call, r callfacts.Record) labels {
+	known := len(call.Modalities) > 0
+	var video, sharing bool
+	pstn := r.Counts.PSTN > 0
+	for _, modality := range call.Modalities {
+		switch strings.ToLower(modality) {
+		case "audio", "data":
+		case "video":
+			video = true
+		case "videobasedscreensharing", "screensharing":
+			sharing = true
+		default:
+			known = false
+		}
+	}
+	for _, s := range r.Streams {
+		video = video || s.Media == "video"
+		sharing = sharing || s.Media == "sharing"
+		pstn = pstn || s.Caller.Identity.Kind == "pstn" || s.Callee.Identity.Kind == "pstn"
+	}
+	return labels{callType(call.Type), r.Rollup.Health, presence(video, known), presence(sharing, known),
+		presence(pstn, r.Counts.Total > 0 && r.Counts.Unknown == 0)}
 }
 
 type feedbackKey struct {

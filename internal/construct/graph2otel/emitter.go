@@ -19,6 +19,17 @@ import (
 
 const scopeName = "github.com/rknightion/graph2otel"
 
+// discardEmitter lets a muted family advance source state without staging any
+// output. It also discards scheduled logs via the ordinary Log fallback.
+type discardEmitter struct{}
+
+func (discardEmitter) Log(common.Transport, otlp.LogRecord) {}
+func (discardEmitter) StartupLog(otlp.LogRecord)            {}
+func (discardEmitter) Metric(otlp.Metric)                   {}
+func (discardEmitter) ProcessMetric(otlp.Metric)            {}
+func (discardEmitter) CollectorInterval(common.Collector)   {}
+func (discardEmitter) SeriesTotal()                         {}
+
 // emitter builds this tick's native OTLP batch. Families supply only sourced
 // event names, instrument descriptors, and attributes, not resource identity.
 type emitter struct {

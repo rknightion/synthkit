@@ -150,9 +150,9 @@ func (x *exporter) Signals() []core.SignalClass { return slices.Clone(x.signals)
 // RuntimeAreas returns the selectable areas of this built exporter.
 func (x *exporter) RuntimeAreas() []common.Area { return slices.Clone(x.areas) }
 
-// pausedAreas snapshots only this exporter's built capabilities. Unassigned
-// families are never paused, and an unknown area has no effect at this seam.
-func (x *exporter) pausedAreas(requested []common.Area) []common.Area {
+// builtAreas snapshots only this exporter's built capabilities. Unassigned
+// families and unknown areas cannot be selected.
+func (x *exporter) builtAreas(requested []common.Area) []common.Area {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -168,7 +168,7 @@ func (x *exporter) pausedAreas(requested []common.Area) []common.Area {
 // EffectiveSignals reports output eligibility from build metadata, not from
 // samples or source state. With no actual pause, keep the declared union.
 func (x *exporter) EffectiveSignals(paused []common.Area) []core.SignalClass {
-	paused = x.pausedAreas(paused)
+	paused = x.builtAreas(paused)
 	if len(paused) == 0 {
 		return x.Signals()
 	}
@@ -215,20 +215,24 @@ func (x *exporter) NativeLogSchedule() core.NativeLogSchedule { return x.logSche
 func (x *exporter) observesPolls() bool { return len(x.accountPolls) != 0 || len(x.afterPolls) != 0 }
 
 func (x *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error {
-	return x.TickWithAreas(ctx, now, w, nil)
+	return x.TickWithAreas(ctx, now, w, common.AreaSelection{})
 }
 
-// TickWithAreas skips selected projections before they can advance their state.
-func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.World, paused []common.Area) error {
+// TickWithAreas runs the normal collection path with per-family output modes.
+func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.World, selection common.AreaSelection) error {
 	if len(x.families) == 0 {
 		return nil
 	}
 	e := newEmitter(x.world.TenantID, now, &x.startupOffered)
 	e.scheduleKey = x.logSchedule.Key
-	paused = x.pausedAreas(paused)
+	muted, resumed := x.builtAreas(selection.Muted), x.builtAreas(selection.Resumed)
+	freshArea := func(area common.Area) bool {
+		return slices.Contains(resumed, area) && !slices.Contains(muted, area)
+	}
 	tick := &common.Tick{
 		World: x.world, Now: now, Shape: w.Shape, Emitter: e,
-		Collectors: slices.Clone(x.collectors), CollectorPaused: x.pausedCollectorLookup(paused),
+		Collectors: slices.Clone(x.collectors), CollectorPaused: x.pausedCollectorLookup(muted),
+		FreshArea: freshArea,
 	}
 	if x.observesPolls() {
 		if x.process.Started.IsZero() {
@@ -247,13 +251,19 @@ func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.Wor
 	}
 	var tickErr error
 	for _, f := range x.families {
-		if f.emit == nil || slices.Contains(paused, f.area) {
+		if f.emit == nil {
 			continue
 		}
 		if tickErr = ctx.Err(); tickErr != nil {
 			break
 		}
-		if tickErr = f.emit(ctx, tick); tickErr != nil {
+		mode := common.AreaNormal
+		if slices.Contains(muted, f.area) {
+			mode = common.AreaMuted
+		} else if freshArea(f.area) {
+			mode = common.AreaResumed
+		}
+		if tickErr = f.project(ctx, tick, e, mode); tickErr != nil {
 			break
 		}
 	}
@@ -279,4 +289,13 @@ func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.Wor
 		return err
 	}
 	return e.flush(ctx, w)
+}
+
+func (f familyProjection) project(ctx context.Context, tick *common.Tick, real *emitter, mode common.AreaMode) error {
+	tick.AreaMode, tick.Emitter = mode, real
+	if mode == common.AreaMuted {
+		tick.Emitter = discardEmitter{}
+	}
+	defer func() { tick.AreaMode, tick.Emitter = common.AreaNormal, real }()
+	return f.emit(ctx, tick)
 }
