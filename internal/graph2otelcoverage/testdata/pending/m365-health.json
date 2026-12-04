@@ -2,7 +2,6 @@
   "catalogue/log/m365.service_health_post",
   "dashboard/main/panel-379/A/metric/m365.service_health.issues.total",
   "dashboard/main/panel-380/A/metric/m365.service_health.services.total",
-  "dashboard/main/panel-381/A/metric/m365.service_health.status",
   "dashboard/main/panel-382/A/metric/m365.service_messages.total",
   "dashboard/main/panel-384/A/metric/m365.collaboration_activity.users",
   "dashboard/main/panel-385/A/metric/m365.collaboration_activity.actions",

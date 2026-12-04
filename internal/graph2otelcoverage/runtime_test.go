@@ -72,11 +72,13 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	pending := os.DirFS("testdata/pending")
 	// Each requirement's entire expression must be witnessed within the
 	// capture for its family. Never pool rows (or their keys) across tenants.
-	// The first standing export after the cold census poll is independent of
-	// the unrelated health and Entra removals below.
+	// The first standing export after the cold census poll and the dedicated
+	// service-health capture stay intact during unrelated removal controls.
 	census := captureMainCensus(t, metricFrames, start.Add(5*time.Minute))
+	serviceHealth := captureMainServiceHealth(t, raw, start)
 	healthWitnessFor := func(c capture) inputWitness {
-		return census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
+		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
+		return serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -145,6 +147,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
 	checkMainQueueRemovals(t, catalogue, pending, reqs, witness, queueInputs)
 	checkMainCensusRemovals(t, catalogue, pending, reqs, witness, census, queueInputs)
+	checkMainServiceHealthRemovals(t, catalogue, pending, reqs, witness, serviceHealth, queueInputs)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
 		const metric = "graph2otel.collector.expected_interval"
