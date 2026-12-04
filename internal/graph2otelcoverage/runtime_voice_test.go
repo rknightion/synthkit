@@ -60,7 +60,7 @@ var voiceCatalogueGaps = map[string][]string{
 }
 
 func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource, baseline capture,
-	pending fs.FS, reqs []requirement, healthWitness inputWitness, callID string) {
+	pending fs.FS, reqs []requirement, healthWitness inputWitness, voiceWitnessFor func([]otlp.LogResource, capture) inputWitness) {
 	t.Helper()
 	for _, tc := range []struct {
 		name    string
@@ -93,8 +93,7 @@ func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResour
 			} else {
 				without.reuseMetricWitness(baseline)
 			}
-			voiceWitness := withTeamsCallRoster(cat, rosterLogs, voiceTenant, callID, without.witness)
-			problems := checkPending(pending, reqs, jointWitness(healthWitness, voiceWitness))
+			problems := checkPending(pending, reqs, jointWitness(healthWitness, voiceWitnessFor(rosterLogs, without)))
 			if len(problems) != tc.count {
 				t.Fatalf("removed %s: want %d missing inputs, got %v", tc.name, tc.count, problems)
 			}
@@ -168,7 +167,7 @@ func checkActualVoiceClockErrors(t *testing.T, cat catalogue, logs []otlp.LogRes
 
 func runVoiceInputFixture(t *testing.T, start time.Time) ([]otlp.MetricResource, []otlp.LogResource) {
 	t.Helper()
-	raw, err := os.ReadFile("../../e2e/fixtures/graph2otel-voice-coverage.yaml")
+	raw, err := os.ReadFile(voiceFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
