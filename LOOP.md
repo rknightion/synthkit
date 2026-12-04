@@ -78,13 +78,14 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 ## Lane brief
 
-- Before pushing, run cheap, Docker-free local formatting, light lint and typecheck (`just fmt` /
-  `just fmt-check`, `just lint`, `just typecheck`, or `just vet-packages <pkg>` on changed packages,
-  with stdin from `/dev/null`). Keep the heavy/full and Docker gates (`just check`, `go-race` shards,
-  SPDX sweep, forbidden-words guard, `just e2e`, `just ui-check`, `just helm-test`, `just lab` and
-  `just secret-scan`) in hosted CI (`ci-success`) once per head.
-- Do not wait on draft pull requests for red proof, do not wait for `main` runs between landings
-  (verify `ci-required` once on final `main` after all merges), and do not re-sync branches on
-  unrelated `main` moves unless there is a conflict or changed files overlap.
+- Before pushing, run changed-file formatting and light lint only (`gofmt -s -w <files>`,
+  `uv run --locked ruff format <files>`, `uv run --locked ruff check <files>`, plus `just --fmt` if
+  `justfile` changed), with no tests, no compiles, no `go vet` or typecheck, no full-repo lint, and
+  no local-load or concurrency caps. Keep the heavy/full and Docker gates (`just check`, `go-race`
+  shards, SPDX sweep, forbidden-words guard, `just e2e`, `just ui-check`, `just helm-test`,
+  `just lab` and `just secret-scan`) in hosted CI (`ci-success`) once per head.
+- Do not wait on draft pull requests for red proof (run red proof in parallel), do not wait for
+  `main` runs between landings (verify `ci-required` once on final `main` after all merges), and do
+  not re-sync branches on unrelated `main` moves unless there is a conflict or changed files overlap.
 - One construct kind per lane under `internal/construct/<kind>/` and one workload kind per lane under
   `internal/workload/<kind>/` are disjoint by the isolation rule.
