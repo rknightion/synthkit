@@ -1,5 +1,4 @@
 [
-  "catalogue/metric/graph2otel.collector.watermark_timestamp",
   "catalogue/metric/graph2otel.scrape.errors",
   "dashboard/main/annotation/0/log/graph2otel.startup",
   "dashboard/main/panel-131/A/metric/graph2otel.collector.availability",
