@@ -19,7 +19,7 @@ const (
 	reportFinishedMetric  = "graph2otel.scrape.last_timestamp"
 )
 
-func captureReportWatermarks(t *testing.T) []otlp.MetricResource {
+func captureReportSourceGap(t *testing.T) []otlp.MetricResource {
 	t.Helper()
 	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	jump := start.Add(2 * time.Hour)
@@ -27,14 +27,23 @@ func captureReportWatermarks(t *testing.T) []otlp.MetricResource {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	var evidence []otlp.MetricResource
+	var lastFinished time.Time
+	var completions, incomplete int
 	check := func(at, finished, wantWatermark time.Time) {
 		t.Helper()
 		frames := poll(ctx, at)
+		if finished.After(lastFinished) {
+			lastFinished = finished
+			completions++
+			if wantWatermark.IsZero() {
+				incomplete++
+			}
+		}
 		for _, collector := range []string{"teams.pstn_calls", "teams.direct_routing_calls"} {
-			if p, ok := findReportGauge(t, frames, reportFinishedMetric, collector, at); !ok || p.Value != float64(finished.Unix()) {
+			if p, ok := findReportGauge(t, frames, reportFinishedMetric, collector, at, "s"); !ok || p.Value != float64(finished.Unix()) {
 				t.Fatalf("%s at %s: no completion at %s", collector, at, finished)
 			}
-			p, present := findReportGauge(t, frames, reportWatermarkMetric, collector, at)
+			p, present := findReportGauge(t, frames, reportWatermarkMetric, collector, at, "s")
 			if wantWatermark.IsZero() {
 				if present {
 					t.Fatalf("%s at %s: source-gap overlap must omit the watermark, got %g", collector, at, p.Value)
@@ -45,10 +54,11 @@ func captureReportWatermarks(t *testing.T) []otlp.MetricResource {
 				}
 				t.Logf("%s: captured watermark=%s at %s", collector, time.Unix(int64(p.Value), 0).UTC(), p.Time)
 			}
+			checkReportGapErrors(t, frames, collector, start, at, !wantWatermark.IsZero(), at.Equal(jump), completions, incomplete)
 		}
 		for _, frame := range frames {
 			for _, m := range frame.Metrics {
-				if m.Name == reportWatermarkMetric && len(m.Numbers) != 0 {
+				if (m.Name == reportWatermarkMetric || m.Name == reportErrorMetric) && len(m.Numbers) != 0 {
 					frame.Metrics = []otlp.Metric{m}
 					evidence = append(evidence, frame)
 				}
@@ -79,7 +89,7 @@ func captureReportWatermarks(t *testing.T) []otlp.MetricResource {
 		start.Add(-15*time.Minute), lastOverlapping, recovered.Add(-15*time.Minute), recovered)
 
 	// With the same source configured but only the call-record consumer,
-	// no report collector may complete or publish a watermark.
+	// no report collector may complete or publish a watermark or error.
 	noReports := reportWatermarkRunner(t, "teams_calls")
 	for _, at := range []time.Time{start, jump} {
 		frames := noReports(ctx, at)
@@ -88,16 +98,19 @@ func captureReportWatermarks(t *testing.T) []otlp.MetricResource {
 		}
 		for _, collector := range []string{"teams.pstn_calls", "teams.direct_routing_calls"} {
 			for _, metric := range []string{reportFinishedMetric, reportWatermarkMetric} {
-				if _, present := findReportGauge(t, frames, metric, collector, at); present {
+				if _, present := findReportGauge(t, frames, metric, collector, at, "s"); present {
 					t.Fatalf("%s at %s: %s emitted without a report consumer", collector, at, metric)
 				}
+			}
+			if errs := reportCounters(t, frames, reportErrorMetric, "1", "error.type", collector, start, at, 3); len(errs) != 0 {
+				t.Fatalf("%s at %s: errors emitted without a report consumer: %v", collector, at, errs)
 			}
 		}
 	}
 	return evidence
 }
 
-func findReportGauge(t *testing.T, frames []otlp.MetricResource, metric, collector string, at time.Time) (otlp.NumberPoint, bool) {
+func findReportGauge(t *testing.T, frames []otlp.MetricResource, metric, collector string, at time.Time, unit string) (otlp.NumberPoint, bool) {
 	t.Helper()
 	var found otlp.NumberPoint
 	var present bool
@@ -111,7 +124,7 @@ func findReportGauge(t *testing.T, frames []otlp.MetricResource, metric, collect
 					continue
 				}
 				kind, err := metricKind(m)
-				if present || err != nil || kind != "gauge" || m.Unit != "s" || len(p.Attrs) != 2 || p.Attrs["tenant_id"] != fixtureTenant ||
+				if present || err != nil || kind != "gauge" || m.Unit != unit || len(p.Attrs) != 2 || p.Attrs["tenant_id"] != fixtureTenant ||
 					!p.Time.Equal(at) || !p.Start.IsZero() {
 					t.Fatalf("%s/%s at %s: wrong point kind, unit, labels or clock, or duplicate", metric, collector, at)
 				}
@@ -177,9 +190,9 @@ integrations:
 
 // Pass the actual frames to the normal catalogue oracle. Do not expose this
 // fixture to dashboard witnesses or mix it into another tenant's observations.
-func reportWatermarkWitness(i capture, fallback inputWitness) inputWitness {
+func reportGapCatalogueWitness(i capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
-		if r.id == reportWatermarkID {
+		if r.id == reportWatermarkID || r.id == reportErrorID {
 			return i.catalogue.catalogueWitness(r)
 		}
 		return fallback(r)
@@ -193,7 +206,7 @@ func checkReportWatermarkRemoval(t *testing.T, c catalogue, pending fs.FS, reqs 
 		if err != nil {
 			t.Fatal(err)
 		}
-		problems := checkPending(pending, reqs, reportWatermarkWitness(without, baseline))
+		problems := checkPending(pending, reqs, reportGapCatalogueWitness(without, baseline))
 		want := reportWatermarkID + ": uncovered and not pending in selfobs-collectors.json"
 		if len(problems) != 1 || problems[0].Error() != want {
 			t.Fatalf("want exactly %q, got %v", want, problems)
