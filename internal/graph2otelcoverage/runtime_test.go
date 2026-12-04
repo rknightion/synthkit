@@ -73,12 +73,18 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	// Each requirement's entire expression must be witnessed within the
 	// capture for its family. Never pool rows (or their keys) across tenants.
 	// The first standing export after the cold census poll and the dedicated
-	// service-health capture stay intact during unrelated removal controls.
+	// service-health and report-watermark captures stay intact during unrelated removal controls.
 	census := captureMainCensus(t, metricFrames, start.Add(5*time.Minute))
 	serviceHealth := captureMainServiceHealth(t, raw, start)
+	watermarkFrames := captureReportWatermarks(t)
+	watermark, err := observed(catalogue, fixtureTenant, watermarkFrames, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
-		return serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
+		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
+		return reportWatermarkWitness(watermark, existing)
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -148,6 +154,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkMainQueueRemovals(t, catalogue, pending, reqs, witness, queueInputs)
 	checkMainCensusRemovals(t, catalogue, pending, reqs, witness, census, queueInputs)
 	checkMainServiceHealthRemovals(t, catalogue, pending, reqs, witness, serviceHealth, queueInputs)
+	checkReportWatermarkRemoval(t, catalogue, pending, reqs, witness, watermarkFrames)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
 		const metric = "graph2otel.collector.expected_interval"
