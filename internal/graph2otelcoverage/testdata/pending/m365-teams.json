@@ -1,7 +1,6 @@
 [
   "catalogue/log/m365.teams_device_usage",
   "dashboard/main/panel-1020/A/metric/m365.teams_usage.report_refresh_timestamp",
-  "dashboard/main/panel-357/A/metric/m365.teams.total",
   "dashboard/main/panel-358/A/metric/m365.teams.channels.total",
   "dashboard/main/panel-359/A/metric/m365.teams.membership.total",
   "dashboard/main/panel-360/A/metric/m365.teams.installed_apps.total",
