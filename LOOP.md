@@ -2,6 +2,7 @@
 tier: guarded
 gate: just check
 ci-required: ci-success
+ci-budget: 40m
 release-on-push: yes
 deploy-on-push: no
 grafana-stack: none
@@ -84,8 +85,16 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   no local-load or concurrency caps. Keep the heavy/full and Docker gates (`just check`, `go-race`
   shards, SPDX sweep, forbidden-words guard, `just e2e`, `just ui-check`, `just helm-test`,
   `just lab` and `just secret-scan`) in hosted CI (`ci-success`) once per head.
-- Do not wait on draft pull requests for red proof (run red proof in parallel), do not wait for
-  `main` runs between landings (verify `ci-required` once on final `main` after all merges), and do
-  not re-sync branches on unrelated `main` moves unless there is a conflict or changed files overlap.
+- Arm auto-merge once the head is clear and move on; wait for CI only when the next step needs the
+  result (a red proof, an open stacked base, a repair log, a deploy proof). Red proof: push the red
+  commit as a scratch draft PR on `<lane branch>-red-never-merge` titled `[never merge]`, open the
+  real PR ready with `--no-auto`, arm it once the red run fails for the right reason, then close the
+  scratch PR and delete its branch; a local test run is not a red proof. Before each landing read
+  `main`'s latest `ci-success` state once, without waiting, and land only a fix while it is red;
+  never wait for `main`'s merge run. Re-sync per run.md, plus when a merged PR changed `go.mod`,
+  `go.sum`, a single-owner file under Mutexes or a generated file (`BLUEPRINT-SCHEMA.md`,
+  `fielddocs.json`). Committed generated files (`just gen`) may be produced locally in a bounded
+  batch even though generation compiles and this section otherwise forbids compiles; `gen-check`
+  stays in hosted CI. At stop, check `ci-required` once on final `main`.
 - One construct kind per lane under `internal/construct/<kind>/` and one workload kind per lane under
   `internal/workload/<kind>/` are disjoint by the isolation rule.
