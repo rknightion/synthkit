@@ -80,8 +80,10 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	}
 	callID := voiceText(roster.Records[0], "call_id")
 	siteInputs := captureTeamsSiteInputs(t, catalogue, voiceStart)
+	queueInputs := captureMainQueueInventory(t)
 	voiceWitnessFor := func(logs []otlp.LogResource, capture capture) inputWitness {
-		return withTeamsSitePickers(catalogue, siteInputs, withTeamsCallRoster(catalogue, logs, voiceTenant, callID, capture.witness))
+		existing := withTeamsSitePickers(catalogue, siteInputs, withTeamsCallRoster(catalogue, logs, voiceTenant, callID, capture.witness))
+		return queueInputs.witness(catalogue, voiceTenant, existing)
 	}
 	voiceWitness := memoWitness(voiceWitnessFor(voiceLogs, voice))
 	var covered []string
@@ -135,6 +137,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkTeamsSitePickerRemovals(t, catalogue, pending, reqs, witness, siteInputs)
 	checkTeamsCallRosterRemovals(t, catalogue, pending, reqs, witness, roster, callID)
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
+	checkMainQueueRemovals(t, catalogue, pending, reqs, witness, queueInputs)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
 		const metric = "graph2otel.collector.expected_interval"

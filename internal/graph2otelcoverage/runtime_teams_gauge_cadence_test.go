@@ -23,6 +23,7 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	metricdata "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -65,7 +66,7 @@ func TestRegisteredTeamsStandingGaugeUnevenDueTicks(t *testing.T) {
 	})
 }
 
-func checkRegisteredTeamsStandingGaugeCadence(t *testing.T, start time.Time, ticks []teamsCadenceTick) {
+func checkRegisteredTeamsStandingGaugeCadence(t *testing.T, start time.Time, ticks []teamsCadenceTick) []*metricdata.ResourceMetrics {
 	t.Helper()
 	var mu sync.Mutex
 	var metrics metricspb.ExportMetricsServiceRequest
@@ -154,6 +155,7 @@ integrations:
 	standing := map[string]map[series]float64{}
 	priorLogs := map[[2]string]int{}
 	pollIDs := map[string]bool{}
+	var finalMetrics []*metricdata.ResourceMetrics
 	for _, tick := range ticks {
 		at := start.Add(tick.after)
 		run.ApplyControl(control.State{VolumeMultiplier: 1, DisabledBlueprints: tick.disabled})
@@ -162,6 +164,7 @@ integrations:
 		}
 		mu.Lock()
 		metricFrames, logFrames, bytes := metrics.ResourceMetrics, logs.ResourceLogs, wireBytes
+		finalMetrics = metricFrames
 		metrics.Reset()
 		logs.Reset()
 		wireBytes = 0
@@ -290,6 +293,7 @@ integrations:
 		}
 		t.Logf("%s: phone=%d voice=%d inventory rows=%d compressed metrics bytes=%d", tick.after, len(points[fixtureTenant]), len(points[voiceTenant]), len(rows), bytes)
 	}
+	return finalMetrics
 }
 
 func teamsCadenceAttr(attrs []*commonpb.KeyValue, key string) string {
