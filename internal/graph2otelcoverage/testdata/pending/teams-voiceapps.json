@@ -8,7 +8,6 @@
   "dashboard/main/panel-372/B/metric/teams.call_queue.abandon_rate",
   "dashboard/main/panel-373/A/metric/teams.call_queue.wait_time",
   "dashboard/main/panel-374/A/metric/teams.auto_attendant.calls",
-  "dashboard/main/panel-375/A/metric/teams.call_queue.count",
   "dashboard/main/panel-418/A/log/teams.auto_attendant_call",
   "dashboard/main/panel-419/A/log/teams.call_queue_call",
   "dashboard/main/panel-420/A/log/teams.call_queue_batch",
