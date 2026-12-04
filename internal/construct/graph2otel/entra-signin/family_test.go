@@ -465,8 +465,22 @@ func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
 		t.Fatalf("due resume: %d events and %d intervals; want %d events and six intervals", len(collision.logs), collision.intervals, len(ordinary.logs)+6)
 	}
 	assertSameEntraFacts(t, collision.logs[:len(ordinary.logs)], ordinary.logs)
-	assertEntraEdge(t, collision.logs[len(ordinary.logs):], base.Add(15*time.Minute), collision.logs[:len(ordinary.logs)], kinds)
+	edge := collision.logs[len(ordinary.logs):]
+	assertEntraEdge(t, edge, base.Add(15*time.Minute), collision.logs[:len(ordinary.logs)], kinds)
 	assertEntraActiveFacts(t, collision, base, map[int]*capture{0: baseline, 6: resumed, 10: active, 15: collision})
+
+	// The recent request can count even when its predecessor token is
+	// older than the metric recency window. It is not a new sign-in.
+	var sawOldToken bool
+	for _, rec := range slices.Concat(resumed.logs, edge) {
+		if rec.EventName == "entra.graph_activity" {
+			issued, err := time.Parse(time.RFC3339Nano, fmt.Sprint(rec.Attrs["token_issued_at"]))
+			sawOldToken = sawOldToken || (err == nil && rec.Time.Sub(issued) > 20*time.Minute)
+		}
+	}
+	if !sawOldToken {
+		t.Error("fixture needs a recent Graph request with an older token")
+	}
 }
 
 func entraEventID(log capturedLog) string {

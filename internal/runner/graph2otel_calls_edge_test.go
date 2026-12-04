@@ -82,6 +82,7 @@ func TestGraph2otelCallsResumeEdgeNativeWire(t *testing.T) {
 			}
 		}
 		var batch []*logspb.LogRecord
+		var edgeCall *logspb.LogRecord
 		for _, records := range graph2otelWireLogs(t, take()) {
 			for _, row := range records {
 				name := row.GetEventName()
@@ -108,6 +109,9 @@ func TestGraph2otelCallsResumeEdgeNativeWire(t *testing.T) {
 					if name == "teams.call" {
 						target++
 						got = append(got, key(row))
+						if edge {
+							edgeCall = row
+						}
 					}
 					batch = append(batch, row)
 				default:
@@ -120,6 +124,14 @@ func TestGraph2otelCallsResumeEdgeNativeWire(t *testing.T) {
 			// record candidate, shared by its call, stream and roster rows.
 			if target != 1 || sibling != 0 || len(want) != 0 {
 				t.Fatalf("off-grid resume calls: target=%d peer=%d always-on=%d, want 1/0/0", target, sibling, len(want))
+			}
+			callAttrs := edgeCall.GetAttributes()
+			start, startErr := time.Parse(time.RFC3339Nano, graph2otelString(callAttrs, "start_time"))
+			end, endErr := time.Parse(time.RFC3339Nano, graph2otelString(callAttrs, "end_time"))
+			duration := end.Sub(start)
+			if startErr != nil || endErr != nil || start.Before(now.Add(-5*time.Minute)) || end.After(now) ||
+				duration < 5*time.Second || duration > 5*time.Minute || edgeCall.GetTimeUnixNano() != uint64(start.UnixNano()) {
+				t.Fatalf("edge has invalid recent source window: start=%s end=%s dispatch=%s", start, end, now)
 			}
 			var streams, participants int
 			for _, row := range batch {
@@ -135,18 +147,19 @@ func TestGraph2otelCallsResumeEdgeNativeWire(t *testing.T) {
 					t.Fatalf("edge %s is not a first version", row.GetEventName())
 				}
 				switch row.GetEventName() {
-				case "teams.call":
-					start, err := time.Parse(time.RFC3339Nano, graph2otelString(a, "start_time"))
-					end, endErr := time.Parse(time.RFC3339Nano, graph2otelString(a, "end_time"))
-					grid := now.Truncate(5 * time.Minute)
-					if err != nil || endErr != nil || start.Before(grid.Add(-42*time.Minute)) || start.After(grid.Add(-41*time.Minute)) ||
-						end.Sub(start) < 5*time.Second || end.Sub(start) > 5*time.Minute || row.GetTimeUnixNano() != uint64(start.UnixNano()) {
-						t.Fatalf("edge has invalid source window: start=%s end=%s collection=%s", start, end, now)
-					}
 				case "teams.call_stream":
 					streams++
+					mediaStart, startErr := time.Parse(time.RFC3339Nano, graph2otelString(a, "start_time"))
+					mediaEnd, endErr := time.Parse(time.RFC3339Nano, graph2otelString(a, "end_time"))
+					if startErr != nil || endErr != nil || mediaStart.Before(start) || !mediaEnd.After(mediaStart) ||
+						mediaEnd.After(end) || row.GetTimeUnixNano() != uint64(mediaStart.UnixNano()) {
+						t.Fatalf("edge media source window %s to %s or native stamp %d invalid for call %s to %s", mediaStart, mediaEnd, row.GetTimeUnixNano(), start, end)
+					}
 				case "teams.call_participant":
 					participants++
+					if row.GetTimeUnixNano() != uint64(start.UnixNano()) {
+						t.Fatalf("edge roster native stamp %d does not match call start %s", row.GetTimeUnixNano(), start)
+					}
 				}
 			}
 			if streams == 0 || participants < 2 {

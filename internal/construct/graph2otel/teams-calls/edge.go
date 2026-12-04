@@ -125,20 +125,20 @@ func (plan edgePlan) sample(source *scheduler, now time.Time, env environment) *
 	// streams, minute frontier, release heap or poll and revision cursors.
 	draw := scheduler{p: source.p, mint: source.mint, assess: source.assess,
 		rng: rand.New(rand.NewPCG(source.p.seed, 0x5445414d53454447^uint64(now.UnixNano())))}
-	grid := now.UTC().Truncate(pollInterval)
-	// Order the starts near G-41m, with distinct source times for separate
-	// calls and eligible dispatches in the same grid. The last slot still starts before
-	// G-41m, so even a five-minute call and maximum release lag fit by G.
-	withinSecond := now.Sub(grid) / time.Duration(pollInterval/time.Second)
-	first := grid.Add(-41*time.Minute - maxEdgeCalls*time.Second + withinSecond)
+	// Build just-completed demo activity relative to the applied dispatch,
+	// not the ordinary poll grid. Distinct starts identify slots within this cohort.
+	first := now.UTC().Add(-4 * time.Minute)
+	latestEnd := now.Add(-time.Second)
 	out := &callfacts.Cohort{}
 	var usage, direct, ingress bool
 	add := func(candidate edgeCandidate) {
-		if candidate.kind == edgeAbsent {
+		if candidate.kind == edgeAbsent || len(out.Calls) == maxEdgeCalls {
 			return
 		}
 		start := first.Add(time.Duration(len(out.Calls)) * time.Second)
-		c := draw.drawEdge(candidate, start, env)
+		// Every slot leaves more than enough room for a short failed setup.
+		maxSeconds := min(5*60, latestEnd.Sub(start)/time.Second)
+		c := draw.drawEdge(candidate, start, env, float64(maxSeconds))
 		if c == nil {
 			return
 		}
@@ -153,8 +153,10 @@ func (plan edgePlan) sample(source *scheduler, now time.Time, env environment) *
 			}
 		}
 		if connected(c) {
+			// Reserve the former release-jitter draw so it does not shift later candidates.
+			_ = draw.rng.IntN(18*60 + 1)
 			out.Versions = append(out.Versions, callfacts.Version{Call: c, Number: 1,
-				AvailableAt: firstRelease(c.End, draw.rng.IntN(18*60+1)), Record: draw.assess.Assess(c)})
+				AvailableAt: now, Record: draw.assess.Assess(c)})
 		}
 	}
 	if plan.both.kind != edgeAbsent {
@@ -182,7 +184,7 @@ func (plan edgePlan) sample(source *scheduler, now time.Time, env environment) *
 	return out
 }
 
-func (s *scheduler) drawEdge(candidate edgeCandidate, start time.Time, env environment) *callfacts.Call {
+func (s *scheduler) drawEdge(candidate edgeCandidate, start time.Time, env environment, maxSeconds float64) *callfacts.Call {
 	site := s.p.sites[candidate.site]
 	if rate := candidate.rate * env.factor(site.Site, start); !(rate > 0) || math.IsInf(rate, 0) {
 		return nil
@@ -204,5 +206,5 @@ func (s *scheduler) drawEdge(candidate edgeCandidate, start time.Time, env envir
 			c.Phone = s.drawPhone(site, site.outboundNumbers[local.ID], local, false, start, env)
 		}
 	}
-	return s.fillCall(c, member{local, candidate.site}, userIndex, env, 5*60)
+	return s.fillCall(c, member{local, candidate.site}, userIndex, env, maxSeconds)
 }

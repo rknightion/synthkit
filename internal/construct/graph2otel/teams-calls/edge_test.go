@@ -5,6 +5,7 @@ package teamscalls
 import (
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -106,46 +107,84 @@ func TestReadyEdgeSharesFreshCallsWithoutMovingOrdinarySource(t *testing.T) {
 		for _, id := range []string{p.RoutingCorrelationID, p.VoiceApp.ConferenceID, p.VoiceApp.DialogID, p.ReportID, usage.Phone.ReportID} {
 			newID(id)
 		}
-		g := now.UTC().Truncate(5 * time.Minute)
-		// Fixed seed and edge ticks: exact source duration and availability
-		// protect the short-call envelope and catch a restamp at collection.
-		type clocks struct{ start, duration, ready time.Duration }
-		want := [2]clocks{{-41*time.Minute - 4800*time.Millisecond, 86 * time.Second, -5 * time.Minute},
-			{-41*time.Minute - 3800*time.Millisecond, 5 * time.Minute, -15 * time.Minute}}
-		if now.Sub(g) == 3*time.Minute {
-			want = [2]clocks{{-41*time.Minute - 4400*time.Millisecond, 66 * time.Second, -10 * time.Minute},
-				{-41*time.Minute - 3400*time.Millisecond, 192 * time.Second, -10 * time.Minute}}
+		// Fixed seed and dispatches: the first usage draw hits the tighter
+		// source budget (238s, previously 300s); the shorter draws are unchanged.
+		wantSeconds := [2]int{86, 238}
+		if now.Sub(grid) == 3*time.Minute {
+			wantSeconds = [2]int{66, 192}
 		}
 		for i, call := range batch.Edge.Calls {
 			newID(call.ID)
+			wantStart := now.Add(-4*time.Minute + time.Duration(i)*time.Second)
+			wantEnd := wantStart.Add(time.Duration(wantSeconds[i]) * time.Second)
+			version := batch.Edge.Versions[i]
+			if !call.Start.Equal(wantStart) || !call.End.Equal(wantEnd) || !version.AvailableAt.Equal(now) {
+				t.Errorf("edge call clocks = %v to %v, ready %v; want %v to %v, ready %v",
+					call.Start, call.End, version.AvailableAt, wantStart, wantEnd, now)
+			}
+			if version.Call != call || version.Number != 1 || logs[call.ID] != 1 ||
+				call.Start.Before(now.Add(-5*time.Minute)) || !call.End.After(call.Start) || !call.End.Before(now) {
+				t.Errorf("edge did not publish a joined v1 for a completed recent interval: %v to %v", call.Start, call.End)
+			}
 			for _, participant := range call.Roster {
 				newID(participant.ID)
 			}
+			segments := map[string]callfacts.Segment{}
 			for _, session := range call.Sessions {
 				newID(session.ID)
+				next := call.Start
 				for _, segment := range session.Segments {
 					newID(segment.ID)
+					if !segment.Start.Equal(next) || !segment.End.After(segment.Start) || segment.End.After(call.End) {
+						t.Fatalf("segment interval %v to %v does not follow its call interval %v to %v", segment.Start, segment.End, call.Start, call.End)
+					}
+					next = segment.End
 					for _, m := range segment.Media {
 						for _, stream := range m.Streams {
 							newID(stream.ID)
+							segments[stream.ID] = segment
 						}
 					}
 				}
-			}
-			version := batch.Edge.Versions[i]
-			if got := (clocks{call.Start.Sub(g), call.End.Sub(call.Start), version.AvailableAt.Sub(g)}); got != want[i] {
-				t.Fatalf("edge call clocks = %+v, want %+v", got, want[i])
-			}
-			if version.Call != call || version.Number != 1 || logs[call.ID] != 1 || call.Start.Before(g.Add(-42*time.Minute)) || call.Start.After(g.Add(-41*time.Minute)) ||
-				call.End.Sub(call.Start) < 5*time.Second || call.End.Sub(call.Start) > 5*time.Minute || version.AvailableAt.After(g) ||
-				version.AvailableAt != version.AvailableAt.Truncate(5*time.Minute) || version.AvailableAt.Before(call.End.Add(17*time.Minute)) ||
-				!version.AvailableAt.Before(call.End.Add(40*time.Minute)) {
-				t.Fatalf("call did not have the bounded source times, release grid and joined v1 log: %v %v %v", call.Start, call.End, version.AvailableAt)
-			}
-			for _, log := range receiver.records {
-				if log.Attrs["call_id"] == call.ID && (log.Time.Before(call.Start) || log.Time.After(call.End)) {
-					t.Fatal("edge log substituted collection time for source time")
+				if !next.Equal(call.End) {
+					t.Fatal("session did not complete with the call")
 				}
+			}
+			streamCount := 0
+			for stream := range version.Record.DatedStreams() {
+				segment := segments[stream.ID]
+				if !stream.Start.Equal(segment.Start) || !stream.End.Equal(segment.End) {
+					t.Fatal("assessed stream lost its source segment interval")
+				}
+				streamCount++
+			}
+			if streamCount == 0 || streamCount != len(segments) {
+				t.Fatal("version did not assess the generated media")
+			}
+			var rosterLogs, streamLogs int
+			for _, log := range receiver.records {
+				if log.Attrs["call_id"] != call.ID {
+					continue
+				}
+				wantTime := call.Start
+				switch log.EventName {
+				case "teams.call":
+					if log.Attrs["duration_seconds"] != call.End.Sub(call.Start).Seconds() {
+						t.Fatal("call log lost the source duration")
+					}
+				case "teams.call_participant":
+					rosterLogs++
+				case "teams.call_stream":
+					streamLogs++
+					id, _ := log.Attrs["stream_id"].(string)
+					wantTime = segments[id].Start
+				}
+				if !log.Time.Equal(wantTime) {
+					t.Fatalf("edge %s log time = %v, want source time %v", log.EventName, log.Time, wantTime)
+				}
+			}
+			if rosterLogs == 0 || rosterLogs != len(call.Roster) || streamLogs != streamCount {
+				t.Fatal("edge logs did not project the source roster and streams")
 			}
 		}
 	}
@@ -172,8 +211,10 @@ func TestReadyEdgeFailedServiceOnlyReportsAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := shape.New("UTC", []string{failuremode.ModeTrunkSIPFailure + "@2026-12-08T09:18/2m@" + failuremode.TrunkScope(world.Trunks[0].FQDN)})
-	now := time.Date(2026, 12, 8, 10, 1, 0, 0, time.UTC)
+	// Only the generated start, not the old release-aligned start or the
+	// dispatch itself, lies inside the chosen trunk's failure window.
+	eng := shape.New("UTC", []string{failuremode.ModeTrunkSIPFailure + "@2026-12-08T09:57/1m@" + failuremode.TrunkScope(world.Trunks[0].FQDN)})
+	now := time.Date(2026, 12, 8, 10, 1, 23, 450000000, time.UTC)
 	tick := &common.Tick{World: world, Now: now, Shape: eng, FreshArea: func(a common.Area) bool { return a == area }}
 	batch, err := prepare(t.Context(), tick)
 	if err != nil {
@@ -186,7 +227,7 @@ func TestReadyEdgeFailedServiceOnlyReportsAttempt(t *testing.T) {
 	p := c.Phone
 	if p == nil || p.TrunkID != world.Trunks[0].ID || p.RoutingResult == nil || p.RoutingResult.SIPCode != 503 ||
 		p.RoutingResult.Successful || p.VoiceApp != nil || len(c.Roster)+len(c.Sessions) != 0 ||
-		c.End.Sub(c.Start) < 2*time.Second || c.End.Sub(c.Start) > 8*time.Second {
+		!c.Start.Equal(now.Add(-4*time.Minute)) || !c.End.Before(now) || c.End.Sub(c.Start) < 2*time.Second || c.End.Sub(c.Start) > 8*time.Second {
 		t.Fatalf("incident at source time did not yield only the assigned short failed setup: %+v, %+v", c, p)
 	}
 	eng.SetVolumeMultiplier(0)
@@ -194,6 +235,47 @@ func TestReadyEdgeFailedServiceOnlyReportsAttempt(t *testing.T) {
 	batch, err = prepare(t.Context(), tick)
 	if err != nil || batch.Edge != nil {
 		t.Fatalf("zero effective volume offered edge evidence: %+v, %v", batch, err)
+	}
+}
+
+func TestReadyEdgeMediaUsesScopedSourceTime(t *testing.T) {
+	world, inventory := workloadFixture(t, "ready-edge-source", true)
+	profile := &WorkloadProfile{OfferedInboundPerBusyHour: 48, ServiceInboundShare: 1}
+	const area common.Area = "teams_calls_voice"
+	now := time.Date(2026, 12, 8, 10, 1, 0, 0, time.UTC)
+	streams := func(eng *shape.Engine) []callfacts.StreamObservation {
+		t.Helper()
+		prepare, err := NewPreparationForWorldWithEdge(world, inventory, profile, area, EdgeDemand{Records: true, VoiceApps: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch, err := prepare(t.Context(), &common.Tick{World: world, Now: now, Shape: eng, FreshArea: func(a common.Area) bool { return a == area }})
+		if err != nil || batch.Edge == nil || len(batch.Edge.Versions) != 1 {
+			t.Fatalf("expected one assessed service call: %+v, %v", batch, err)
+		}
+		return batch.Edge.Versions[0].Record.Streams
+	}
+	site := failuremode.SiteScope(world.Sites[0].Name)
+	mode := failuremode.ModeSiteNetworkDegraded
+	control := streams(shape.New("UTC", []string{mode + "@2026-12-08T10:01/1m@" + site,
+		mode + "@2026-12-08T09:57/1m@" + failuremode.SiteScope("other-office")}))
+	degraded := streams(shape.New("UTC", []string{mode + "@2026-12-08T09:57/1m@" + site}))
+	if len(degraded) != len(control) || len(control) == 0 {
+		t.Fatal("network incident changed the generated segment structure")
+	}
+	var firstAudio bool
+	for i, s := range degraded {
+		if s.Media != "audio" || !s.Start.Equal(degraded[0].Start) {
+			continue
+		}
+		firstAudio = true
+		before, after := control[i].Measurements.AverageRTTMs, s.Measurements.AverageRTTMs
+		if before == nil || after == nil || math.Abs(*after-*before-190) > 1e-9 {
+			t.Fatal("first audio stream did not use the participant site's incident at its source start")
+		}
+	}
+	if !firstAudio {
+		t.Fatal("no audio stream in the first segment")
 	}
 }
 

@@ -177,7 +177,8 @@ func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, inp
 		seen := make(map[string]time.Time)
 		for _, leg := range input.edge {
 			key := leg.key()
-			if key == "" || leg.end.Before(oldest) || leg.end.After(through) {
+			// The demo cohort bypasses the ordinary upper cutoff, not its age limit.
+			if key == "" || leg.end.Before(oldest) || leg.end.After(now) {
 				continue
 			}
 			if _, duplicate := p.seen[key]; !duplicate {

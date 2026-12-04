@@ -780,7 +780,6 @@ func demoVoiceTime(t *testing.T, row *logspb.LogRecord, which string) time.Time 
 
 func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[string]bool) map[string]bool {
 	t.Helper()
-	_ = demoVoiceLogFacts(t, f, true) // Still validate the native event clocks.
 	for _, event := range demoVoiceActivity {
 		if len(f.logs[event]) == 0 {
 			t.Fatalf("first eligible on dispatch at %s has no fresh %s", f.now, event)
@@ -795,12 +794,18 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 	demoVoiceNoEdgeReplay(t, f, visible)
 	ids := map[string]bool{}
 	demoVoiceRememberIDs(f, ids)
-	// Off-grid, the unchanged oracle has no grouped events. Ordinary starts
-	// are scattered inside source minutes; the isolated cohort uses this
-	// source slot and must be completed before the latest permitted release.
-	grid := f.now.Truncate(5 * time.Minute)
-	slot, ready := grid.Add(-41*time.Minute), grid.Add(-36*time.Minute)
-	inSlot := func(at time.Time) bool { return !at.Before(slot.Add(-5*time.Second)) && !at.After(slot) }
+	// The unchanged oracle has no grouped events on this off-grid dispatch.
+	// New demo activity must already be complete in the five-minute window
+	// ending at the actual dispatch, not at the previous poll grid.
+	recent := func(row *logspb.LogRecord, begin, end, source time.Time) {
+		t.Helper()
+		if begin.Before(f.now.Add(-5*time.Minute)) || end.After(f.now) || end.Before(begin) {
+			t.Errorf("%s: %s interval [%s, %s] must be complete within five minutes of resume dispatch", f.now, row.GetEventName(), begin, end)
+		}
+		if stamp := row.GetTimeUnixNano(); stamp == 0 || stamp != uint64(source.UnixNano()) {
+			t.Errorf("%s: %s event time %d does not match its source clock %s", f.now, row.GetEventName(), stamp, source)
+		}
+	}
 	callRows := f.logs["teams.call"]
 	calls := map[string]*logspb.LogRecord{}
 	callAt := map[time.Time]*logspb.LogRecord{}
@@ -816,8 +821,9 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 		id := demoVoiceText(row, "call_id")
 		unique("call", id)
 		begin, end := demoVoiceTime(t, row, "start_time"), demoVoiceTime(t, row, "end_time")
-		if !inSlot(begin) || !end.After(begin) || end.Sub(begin) > 5*time.Minute || end.After(ready) || callAt[begin] != nil || areaAttr(row.GetAttributes(), "version").GetIntValue() != 1 {
-			t.Fatalf("edge call %s is not a new ready v1 in the source slot", id)
+		recent(row, begin, end, begin)
+		if !end.After(begin) || callAt[begin] != nil || areaAttr(row.GetAttributes(), "version").GetIntValue() != 1 {
+			t.Fatalf("edge call %s is not a distinct completed v1", id)
 		}
 		calls[id], callAt[begin] = row, row
 	}
@@ -832,6 +838,7 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 			case "teams.call_stream":
 				unique("stream", demoVoiceText(row, "stream_id"))
 				begin, end := demoVoiceTime(t, row, "start_time"), demoVoiceTime(t, row, "end_time")
+				recent(row, begin, end, begin)
 				if demoVoiceText(row, "session_id") == "" || demoVoiceText(row, "segment_id") == "" || begin.Before(demoVoiceTime(t, parent, "start_time")) || end.Before(begin) || end.After(demoVoiceTime(t, parent, "end_time")) || areaAttr(row.GetAttributes(), "version").GetIntValue() != 1 {
 					t.Fatalf("stream did not keep the ready v1 call interval for %s", id)
 				}
@@ -842,6 +849,8 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 			case "teams.pstn_call":
 				unique("report", demoVoiceText(row, "id"))
 				unique("usage call", id)
+				begin, end := demoVoiceTime(t, row, "start_time"), demoVoiceTime(t, row, "end_time")
+				recent(row, begin, end, begin)
 				if demoVoiceText(row, "start_time") != demoVoiceText(parent, "start_time") || demoVoiceText(row, "end_time") != demoVoiceText(parent, "end_time") {
 					t.Fatalf("PSTN usage did not keep its connected call interval for %s", id)
 				}
@@ -866,12 +875,16 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 		if !success {
 			failed++
 			begin, end = "invite_time", "failure_time"
-			if demoVoiceText(row, "start_time") != "" || demoVoiceText(row, "end_time") != "" {
+			if areaAttr(row.GetAttributes(), "start_time") != nil || areaAttr(row.GetAttributes(), "end_time") != nil {
 				t.Fatal("failed DR attempt acquired a connected interval")
+			}
+			if v, ok := areaAttr(row.GetAttributes(), "duration_seconds").GetValue().(*commonpb.AnyValue_DoubleValue); !ok || v.DoubleValue != 0 {
+				t.Fatal("failed DR attempt did not report zero connected seconds")
 			}
 		}
 		started, finished := demoVoiceTime(t, row, begin), demoVoiceTime(t, row, end)
-		if demoVoiceText(row, "trunk_fqdn") != trunk || !inSlot(started) || !finished.After(started) || finished.After(ready) || drAt[started] != nil || pstnAt[started] != nil {
+		recent(row, started, finished, started)
+		if demoVoiceText(row, "trunk_fqdn") != trunk || !finished.After(started) || drAt[started] != nil || pstnAt[started] != nil {
 			t.Fatal("DR row does not describe a distinct ready source attempt on the configured trunk")
 		}
 		drAt[started] = row
@@ -907,9 +920,7 @@ func demoVoiceFreshLogs(t *testing.T, f, due *areaTenantFrame, visible map[strin
 			conference := demoVoiceText(row, "conference_id")
 			unique(event, conference)
 			begin, end := demoVoiceTime(t, row, "start_date_time"), demoVoiceTime(t, row, "end_date_time")
-			if begin.Before(slot.Add(-5*time.Second)) || end.Before(begin) || end.After(ready) {
-				t.Fatalf("%s did not preserve a ready leg clock", event)
-			}
+			recent(row, begin, end, end)
 			result := demoVoiceText(row, "result")
 			if event == "teams.auto_attendant_call" {
 				parent := callAt[begin]

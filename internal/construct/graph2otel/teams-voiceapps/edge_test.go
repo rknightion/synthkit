@@ -41,20 +41,28 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 		return out, polls.Completed()
 	}
 	baseline, _ := step(0, common.AreaNormal, &callfacts.Batch{Calls: []*callfacts.Call{call("baseline", -50*time.Minute, time.Minute)}})
-	// Warm traffic has already advanced the round-robin cursor to the
-	// first opted-in agent again, but is occupying that agent at edge source time.
+	// Warm traffic rotates through both opted-in agents. Its later legs
+	// are still held behind the ordinary scan cutoff.
 	pending := call("pending", -4*time.Minute, time.Minute)
+	later := call("later", -2*time.Minute, time.Minute)
 	step(time.Minute, common.AreaMuted, &callfacts.Batch{Calls: []*callfacts.Call{
 		call("hidden-first", -40*time.Minute, time.Minute),
-		call("hidden-busy", -37*time.Minute, 3*time.Minute), pending,
+		call("hidden-busy", -37*time.Minute, 3*time.Minute), pending, later,
 	}})
 	step(5*time.Minute, common.AreaMuted, nil)
-	fresh := call("fresh", -36*time.Minute, time.Minute)
-	ignored := call("version-only", -36*time.Minute, time.Minute)
-	unassigned := call("unassigned", -36*time.Minute, time.Minute)
+	const resumedAt = 6*time.Minute + 59*time.Second
+	now := at.Add(resumedAt)
+	const recentStart = 5*time.Minute + 58*time.Second
+	fresh := call("fresh", recentStart, time.Minute)
+	ordinary := call("ordinary", recentStart, time.Minute)
+	ignored := call("version-only", recentStart, time.Minute)
+	unassigned := call("unassigned", recentStart, time.Minute)
 	unassigned.Phone.To = w.PhoneRanges[0].Numbers[1]
+	unfinished := call("unfinished", -11*time.Minute, time.Second)
+	unfinished.End = now.Add(time.Second) // The app itself terminated before the ordinary cutoff.
+	future := call("future", resumedAt-time.Second, time.Minute)
 	edge := &callfacts.Batch{Edge: &callfacts.Cohort{
-		Calls: []*callfacts.Call{fresh, unassigned}, Versions: []callfacts.Version{{Call: ignored}},
+		Calls: []*callfacts.Call{fresh, unassigned, unfinished, future}, Versions: []callfacts.Version{{Call: ignored}},
 	}}
 	// Presence of a cohort cannot activate it on normal or muted dispatch.
 	for offset, mode := range []common.AreaMode{common.AreaMuted, common.AreaNormal} {
@@ -63,10 +71,16 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 			t.Fatalf("non-resumed cohort produced logs or completions: %+v, %+v", out.logs, polls)
 		}
 	}
-	resumed, polls := step(6*time.Minute, common.AreaResumed, edge)
-	now := at.Add(6 * time.Minute)
+	shared := slices.Clone(edge.Edge.Calls)
+	resumed, polls := step(resumedAt, common.AreaResumed, &callfacts.Batch{Calls: []*callfacts.Call{ordinary}, Edge: edge.Edge})
+	if !slices.Equal(edge.Edge.Calls, shared) {
+		t.Fatal("projection changed the shared edge cohort")
+	}
 	if len(polls) != 0 || len(resumed.logs) != 5 {
-		t.Fatalf("want two Admin twins, two fresh legs and one batch, no poll: logs=%+v polls=%+v", resumed.logs, polls)
+		t.Errorf("want two Admin twins, two fresh legs and one batch, no poll: logs=%+v polls=%+v", resumed.logs, polls)
+	}
+	if leg := reportByKey(resumed.logs, aaCall, "conference_id", unfinished.Phone.VoiceApp.ConferenceID); !leg.Time.IsZero() {
+		t.Errorf("ended app leg leaked from unfinished parent: %+v", leg)
 	}
 	for _, name := range []string{aaConfig, cqConfig} {
 		before, after := voiceEvents(baseline, name), voiceEvents(resumed, name)
@@ -78,7 +92,9 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 	aa := reportByKey(resumed.logs, aaCall, "conference_id", "conference-fresh")
 	cq := reportByKey(resumed.logs, cqCall, "dialog_id", "dialog-fresh")
 	if !aa.Time.Equal(aaEnd) || aa.Attrs["auto_attendant"] != route.Attendant.ID || aa.Attrs["result"] != "transferred_to_cq" ||
-		!cq.Time.Equal(fresh.End) || cq.Attrs["start_date_time"] != aaEnd.Format(time.RFC3339Nano) || cq.Attrs["conference_id"] != aa.Attrs["conference_id"] ||
+		aa.Attrs["start_date_time"] != fresh.Start.Format(time.RFC3339Nano) || aa.Attrs["call_duration"] != float64(6) ||
+		!cq.Time.Equal(fresh.End) || cq.Attrs["start_date_time"] != aaEnd.Format(time.RFC3339Nano) || cq.Attrs["call_duration"] != float64(54) ||
+		cq.Attrs["conference_id"] != aa.Attrs["conference_id"] || cq.Attrs["first_is_caller"] != false ||
 		cq.Attrs["queue"] != route.Queue.ID || cq.Attrs["agent_name"] != w.Users[1].UPN || cq.Attrs["call_queue_agent_opt_in_count"] != int64(2) ||
 		cq.Attrs["result"] != "agent_joined_conference" || cq.Attrs["call_queue_duration_seconds"] != float64(2) {
 		t.Fatalf("wrong isolated raw legs: AA=%+v CQ=%+v", aa, cq)
@@ -93,11 +109,15 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 		!h[0].HasMinMax || h[0].Min != 2 || h[0].Max != 2 || !slices.Equal(h[0].BucketCounts, []uint64{0, 2, 0, 0, 0, 0, 0, 0, 0, 0}) || !h[0].Start.Equal(at) || !h[0].Time.Equal(now) {
 		t.Fatalf("lifetime included something other than the active baseline and fresh legs: %+v, %+v", s, h)
 	}
-	duplicate, polls := step(6*time.Minute, common.AreaResumed, edge)
+	duplicate, polls := step(resumedAt, common.AreaResumed, edge)
 	if len(duplicate.logs) != 0 || len(duplicate.metrics) != 0 || len(polls) != 0 {
 		t.Fatalf("repeated dispatch re-observed the cohort: %+v, %+v", duplicate, polls)
 	}
-	standing, polls := step(7*time.Minute, common.AreaNormal, nil)
+	// Both ordinary queue entries fall after the 10:06 source minute.
+	// Dropping the ordinary minute boundary would assign the later one
+	// first on resume, ahead of this earlier entry supplied on the next tick.
+	earlier := call("earlier", recentStart-time.Second, time.Minute)
+	standing, polls := step(7*time.Minute, common.AreaNormal, &callfacts.Batch{Calls: []*callfacts.Call{earlier}, Edge: edge.Edge})
 	assertAreaRates(t, standing, at.Add(7*time.Minute), route.Queue.ID, 1, 0)
 	if len(standing.logs) != 0 || len(polls) != 0 {
 		t.Fatalf("standing read replayed the edge: %+v, %+v", standing.logs, polls)
@@ -111,8 +131,7 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 			t.Fatalf("empty refresh retained a standing ratio: %+v", m)
 		}
 	}
-	later := call("later", -2*time.Minute, time.Minute)
-	next, polls := step(15*time.Minute, common.AreaNormal, &callfacts.Batch{Calls: []*callfacts.Call{later}})
+	next, polls := step(15*time.Minute, common.AreaNormal, nil)
 	if len(polls) != 1 || polls[0].Result != common.PollSuccess || len(next.logs) != 5 {
 		t.Fatalf("edge disturbed the warm pending state: %+v, %+v", next.logs, polls)
 	}
@@ -121,6 +140,20 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 		leg := reportByKey(next.logs, cqCall, "dialog_id", v.DialogID)
 		if !leg.Time.Equal(v.End) || leg.Attrs["call_queue_duration_seconds"] != float64(2) || leg.Attrs["agent_name"] != w.Users[2-i].UPN {
 			t.Fatalf("edge disturbed the warm round-robin assignment: %+v", leg)
+		}
+	}
+	held, polls := step(20*time.Minute, common.AreaNormal, nil)
+	if len(held.logs) != 0 || len(polls) != 1 || polls[0].Result != common.PollEmpty || polls[0].Watermark == nil || !polls[0].Watermark.Equal(at.Add(5*time.Minute)) {
+		t.Fatalf("same-period ordinary calls escaped the lag: %+v, %+v", held.logs, polls)
+	}
+	released, polls := step(25*time.Minute, common.AreaNormal, nil)
+	if len(released.logs) != 5 || len(polls) != 1 || polls[0].Result != common.PollSuccess || polls[0].Watermark == nil || !polls[0].Watermark.Equal(at.Add(10*time.Minute)) {
+		t.Fatalf("ordinary queue did not release on its own cadence: %+v, %+v", released.logs, polls)
+	}
+	for i, c := range []*callfacts.Call{earlier, ordinary} {
+		leg := reportByKey(released.logs, cqCall, "dialog_id", c.Phone.VoiceApp.DialogID)
+		if !leg.Time.Equal(c.End) || leg.Attrs["result"] != "agent_joined_conference" || leg.Attrs["call_queue_duration_seconds"] != float64(2) || leg.Attrs["agent_name"] != w.Users[2-i].UPN {
+			t.Fatalf("not assigned in ordinary source order: %+v", leg)
 		}
 	}
 }
@@ -266,13 +299,19 @@ func TestVoiceResumeZeroDenominatorMasksOnlyObservedQueue(t *testing.T) {
 				{queue: true, app: testCQ, dialog: "hidden", end: end, result: "agent_joined_conference"},
 				{queue: true, app: other, dialog: "other", end: end, result: "disconnected"},
 			}})
-			fresh := voiceLeg{queue: true, app: testCQ, dialog: "fresh", end: end, result: result, wait: new(float64)}
-			unkeyed := fresh
-			unkeyed.dialog = ""
-			outOfWindow := fresh
-			outOfWindow.dialog, outOfWindow.end = "future", at
 			now := at.Add(time.Minute)
-			out, polls := step(now, common.AreaResumed, voiceInput{edge: []voiceLeg{fresh, fresh, unkeyed, outOfWindow}})
+			fresh := voiceLeg{queue: true, app: testCQ, dialog: "fresh", start: now, end: now, result: result, wait: new(float64)}
+			unkeyed, future, aged, alreadySeen := fresh, fresh, fresh, fresh
+			unkeyed.dialog = ""
+			future.dialog, future.start, future.end = "future", now, now.Add(time.Nanosecond)
+			agedTime := end.Add(-voiceOverlap - time.Nanosecond)
+			aged.dialog, aged.start, aged.end = "aged", agedTime, agedTime
+			alreadySeen.dialog = "hidden"
+			seen, grid, watermark := maps.Clone(p.seen), p.last, p.watermark
+			out, polls := step(now, common.AreaResumed, voiceInput{edge: []voiceLeg{fresh, fresh, unkeyed, future, aged, alreadySeen}})
+			if !maps.Equal(p.seen, seen) || !p.last.Equal(grid) || !p.watermark.Equal(watermark) || len(p.pending) != 0 {
+				t.Fatal("edge changed the ordinary scan state")
+			}
 			b := map[string]any{"queue": testCQ, "known_result_legs": int64(0), "answered_legs": int64(0), "abandoned_legs": int64(0)}
 			wantAnswer, wantAbandon := map[string]float64{other: 0}, map[string]float64{other: 1}
 			if result != "" {
@@ -281,7 +320,7 @@ func TestVoiceResumeZeroDenominatorMasksOnlyObservedQueue(t *testing.T) {
 			}
 			assertVoiceBatch(t, out, now, b)
 			legs := voiceEvents(out, cqCall)
-			if len(legs) != 1 || legs[0].Attrs["dialog_id"] != fresh.dialog || len(polls) != 0 {
+			if len(legs) != 1 || !legs[0].Time.Equal(now) || legs[0].Attrs["dialog_id"] != fresh.dialog || legs[0].Attrs["call_duration"] != float64(0) || len(polls) != 0 {
 				t.Fatalf("duplicate, unkeyed or ineligible legs affected the edge: %+v, %+v", legs, polls)
 			}
 			h := areaMetric(t, out, "teams.call_queue.wait_time").Histograms

@@ -85,12 +85,12 @@ func (r *reportRuntime) project(ctx context.Context, tick *common.Tick, batch *c
 
 func selectReadyEdgeReports(now time.Time, edge *callfacts.Cohort) ReportRows {
 	rows := SelectReports(&callfacts.Batch{Calls: edge.Calls})
-	poll := now.UTC().Truncate(pollInterval)
-	oldest, cutoff := now.Add(-reportHorizon), poll.Add(-safetyLag)
-	// The cohort is already publishable. Keep the report age and time guards,
-	// but never enqueue or defer its rows to another window.
+	oldest := now.Add(-reportHorizon)
+	// This one-shot cohort bypasses the ordinary grid and lag, not the need
+	// for a complete source interval. Its rows never enter the poll window.
 	unready := func(row windowRow) bool {
-		return row.SourceTime().Before(oldest) || row.SourceTime().After(cutoff) || row.ReadyAt().After(poll)
+		start, end := row.SourceTime(), row.ReadyAt()
+		return start.Before(oldest) || end.IsZero() || !end.After(start) || end.After(now)
 	}
 	rows.PSTN = slices.DeleteFunc(rows.PSTN, func(row PSTNRecord) bool { return unready(row) })
 	rows.DirectRouting = slices.DeleteFunc(rows.DirectRouting, func(row DirectRoutingRecord) bool { return unready(row) })

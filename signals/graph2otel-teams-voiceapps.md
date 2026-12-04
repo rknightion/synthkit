@@ -10,8 +10,9 @@ Teams capture or readback from Grafana.
 
 ## Voice analytics
 
-`teams.voice_apps` reads both report streams over `vaac` on a five-minute collection grid with
-a 15-minute safety lag. `teams.auto_attendant_call` and `teams.call_queue_call` use their individual
+`teams.voice_apps` ordinarily reads both report streams over `vaac` on a five-minute collection grid
+with a 15-minute safety lag. See [source times on switch-on](../docs/control-plane.md#source-times-on-switch-on)
+for the demo exception. `teams.auto_attendant_call` and `teams.call_queue_call` use their individual
 leg ends, not the Graph call start, the Graph call-record publication time, or the poll time.
 `teams.call_queue_batch` instead uses the processing time. VAAC `conference_id` and `dialog_id`
 are source-specific keys, not aliases for Graph `call_id`. A queue leg without a dedupe key may
