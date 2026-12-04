@@ -1211,6 +1211,7 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 		for event, rows := range ordinary.logs {
 			if strings.HasPrefix(event, "entra.") {
 				for _, row := range rows {
+					wantEntraWireSource(t, row, ordinary.now, false)
 					key := fact(row)
 					o.drawn[key] = true
 					if ordinary.now.Equal(f.now) {
@@ -1246,6 +1247,7 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 				continue
 			}
 			if before == nil { // The first ordinary observation establishes the active baseline.
+				wantEntraWireSource(t, row, f.now, false)
 				o.drawn[key] = true
 				continue
 			}
@@ -1253,28 +1255,15 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 				t.Fatalf("Entra at %s: unexpected or redrawn ordinary/muted %s fact", f.now, event)
 			}
 			o.drawn[key] = true
-			kind, transport, lag := "graph-activity", "blob", 5*time.Minute
-			if event == "entra.signin" {
-				kind, lag = areaAttr(attrs, "sign_in_event_types").GetStringValue(), 10*time.Minute
-				if kind == "interactiveUser" {
-					transport, lag = "graph", 15*time.Minute
+			// Only unmatched, previously unseen facts can belong to the edge.
+			// Recency is checked after matching, never used to select edge rows.
+			kind := wantEntraWireSource(t, row, f.now, true)
+			if kind == "servicePrincipal" {
+				id := areaAttr(attrs, "service_principal_id").GetStringValue()
+				if id == "" || principals[id] {
+					t.Fatal("Entra edge did not sample two distinct service principal streams")
 				}
-				if kind == "servicePrincipal" {
-					id := areaAttr(attrs, "service_principal_id").GetStringValue()
-					if id == "" || principals[id] {
-						t.Fatal("Entra edge did not sample two distinct service principal streams")
-					}
-					principals[id] = true
-				}
-			} else if event != "entra.graph_activity" {
-				t.Fatalf("unrelated Entra edge event %s", event)
-			}
-			end := f.now.Truncate(5 * time.Minute).Add(-lag)
-			at := time.Unix(0, int64(row.GetTimeUnixNano()))
-			inWindow := func(end time.Time) bool { return at.After(end.Add(-5*time.Minute)) && !at.After(end) }
-			slowBlob := event == "entra.signin" && transport == "blob" && inWindow(end.Add(-8*time.Minute))
-			if areaAttr(attrs, "ingest_transport").GetStringValue() != transport || !inWindow(end) && !slowBlob {
-				t.Errorf("Entra edge at %s: wrong %s transport or lagged source time %s (window end %s)", f.now, kind, at, end)
+				principals[id] = true
 			}
 			fresh[kind]++
 		}
@@ -1289,6 +1278,49 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 		t.Errorf("Entra at %s: got fresh edge streams %v, want %v", f.now, fresh, want)
 	}
 	o.wantMetrics(t, f, before)
+}
+
+func wantEntraWireSource(t *testing.T, row *logspb.LogRecord, dispatch time.Time, edge bool) string {
+	t.Helper()
+	attrs := row.GetAttributes()
+	kind, transport, lag := "graph-activity", "blob", 5*time.Minute
+	switch row.GetEventName() {
+	case "entra.graph_activity":
+	case "entra.signin":
+		kind, lag = areaAttr(attrs, "sign_in_event_types").GetStringValue(), 10*time.Minute
+		switch kind {
+		case "interactiveUser":
+			transport, lag = "graph", 15*time.Minute
+		case "nonInteractiveUser", "managedIdentity", "servicePrincipal":
+		default:
+			t.Fatalf("unknown Entra sign-in stream %q", kind)
+		}
+	default:
+		t.Fatalf("unrelated Entra event %s", row.GetEventName())
+	}
+	if got := areaAttr(attrs, "ingest_transport").GetStringValue(); got != transport {
+		t.Errorf("Entra at %s: %s transport %q, want %q", dispatch, kind, got, transport)
+	}
+	at := time.Unix(0, int64(row.GetTimeUnixNano())).UTC()
+	if edge {
+		if at.Before(dispatch.Add(-5*time.Minute)) || !at.Before(dispatch) {
+			t.Errorf("Entra edge at %s: %s source time %s (age %s) is outside the recent five-minute window before dispatch", dispatch, kind, at, dispatch.Sub(at))
+		}
+	} else {
+		end := dispatch.Truncate(5 * time.Minute).Add(-lag)
+		inWindow := func(end time.Time) bool { return at.After(end.Add(-5*time.Minute)) && !at.After(end) }
+		slowBlob := row.GetEventName() == "entra.signin" && transport == "blob" && inWindow(end.Add(-8*time.Minute))
+		if !inWindow(end) && !slowBlob {
+			t.Errorf("ordinary Entra at %s: %s source time %s is outside its lagged window (end %s)", dispatch, kind, at, end)
+		}
+	}
+	if row.GetEventName() == "entra.graph_activity" {
+		issued, err := time.Parse(time.RFC3339Nano, areaAttr(attrs, "token_issued_at").GetStringValue())
+		if err != nil || !issued.Before(at) {
+			t.Errorf("Entra at %s: Graph activity token time %s must precede request time %s (parse error: %v)", dispatch, issued, at, err)
+		}
+	}
+	return kind
 }
 
 func (o *entraWireOracle) wantMetrics(t *testing.T, f, before *areaTenantFrame) {

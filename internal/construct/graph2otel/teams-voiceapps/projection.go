@@ -4,6 +4,7 @@ package teamsvoiceapps
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -100,11 +101,14 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 			input.source = batch.Source
 			input.ordinary = planCalls(&model, batch.Calls, allowed, appUPNs)
 			if tick.AreaMode == common.AreaResumed && tick.Now.After(voice.lastObservation) && batch.Edge != nil {
-				// The isolated queue starts with no earlier traffic. The warm
-				// model's busy-until times cannot describe historical occupancy.
+				// An ended app leg is not enough if its parent is unfinished.
+				// Filter a copy: the cohort is shared with other projectors.
+				ready := slices.DeleteFunc(slices.Clone(batch.Edge.Calls), func(c *callfacts.Call) bool {
+					return c == nil || c.Start.IsZero() || !c.End.After(c.Start) || c.End.After(tick.Now)
+				})
 				var isolated queueModel
-				input.edge = planCalls(&isolated, batch.Edge.Calls, allowed, appUPNs)
-				input.edge = append(input.edge, isolated.drain(tick.Now.UTC().Truncate(voiceInterval).Add(-voiceLag), queues)...)
+				input.edge = planCalls(&isolated, ready, allowed, appUPNs)
+				input.edge = append(input.edge, isolated.drain(tick.Now, queues)...)
 			}
 		}
 		// The scheduler announces completed source minutes. A menu may cross

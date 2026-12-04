@@ -362,7 +362,11 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 			run(start, common.AreaMuted)
 
 			now := start.Add(time.Duration(tc.minute) * time.Minute)
-			source := now.Truncate(5 * time.Minute).Add(-41 * time.Minute)
+			source := now.Add(-90 * time.Second) // completion exactly at T is ready
+			if tc.minute == 2 {
+				now = now.Add(17 * time.Second)
+				source = start.Add(20 * time.Second) // start and end after G, before actual dispatch T
+			}
 			usage := &callfacts.Call{ID: "fresh-call", Start: source, End: source.Add(90 * time.Second), Phone: &callfacts.PhoneCall{
 				Route: callfacts.CallingPlan, Inbound: true, ReportID: "fresh-usage",
 			}}
@@ -371,10 +375,30 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 				batch.Edge.Calls = append(batch.Edge.Calls, direct("fresh-attempt", " EDGE.example.test. ", source, false, 503))
 			}
 			if tc.minute == 2 {
+				// The same source intervals on ordinary input still wait for G-15m.
+				ordinaryUsage := *usage
+				ordinaryPhone := *usage.Phone
+				ordinaryUsage.ID, ordinaryPhone.ReportID = "ordinary-call", "ordinary-usage"
+				ordinaryUsage.Phone = &ordinaryPhone
+				batch.Calls = []*callfacts.Call{&ordinaryUsage, direct("ordinary-attempt", trunk, source, false, 503)}
+
 				unfinished := direct("unfinished", trunk, source, true, 200)
-				unfinished.End = start.Add(time.Minute)
-				batch.Edge.Calls = append(batch.Edge.Calls, unfinished,
-					direct("too-recent", trunk, start.Add(-14*time.Minute), true, 200),
+				unfinished.End = now.Add(time.Nanosecond)
+				missingStart := direct("missing-start", trunk, source, true, 200)
+				missingStart.Start = time.Time{}
+				missingEnd := direct("missing-end", trunk, source, false, 503)
+				missingEnd.End = time.Time{}
+				inverted := direct("inverted", trunk, source, true, 200)
+				inverted.End = source.Add(-time.Second)
+				zeroLength := direct("zero-length", trunk, source, false, 503)
+				zeroLength.End = source
+				invalidRoute := direct("invalid-route", trunk, source, true, 200)
+				invalidRoute.Phone.Route = callfacts.PhoneRoute("invalid")
+				missingResult := direct("missing-result", trunk, source, true, 200)
+				missingResult.Phone.RoutingResult = nil
+				batch.Edge.Calls = append(batch.Edge.Calls, unfinished, missingStart, missingEnd, inverted, zeroLength, invalidRoute, missingResult,
+					direct("", trunk, source, true, 200),
+					direct("future", trunk, now.Add(time.Second), false, 503),
 					direct("too-old", trunk, now.Add(-166*time.Hour), true, 200),
 				)
 			}
@@ -393,7 +417,7 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 						drResult = common.PollPartial
 					}
 				}
-				assertEdgeTestPolls(t, now, polls, tc.gap, drResult)
+				assertEdgeTestPolls(t, now, polls, tc.gap, common.PollEmpty, drResult)
 			}
 			var gotRows []string
 			summaries := map[string][3]int64{}
@@ -491,6 +515,8 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 			checkSums(capture, now)
 
 			// A repeated callback and normal ticks must not accept the cohort again.
+			// Leave only the Edge in the offered batch; ordinary input arrived once.
+			batch.Calls = nil
 			for _, tick := range []struct {
 				at   time.Time
 				mode common.AreaMode
@@ -515,7 +541,7 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 			if tc.gap {
 				nextResult = common.PollFailure
 			}
-			assertEdgeTestPolls(t, nextAt, completed, tc.gap, nextResult)
+			assertEdgeTestPolls(t, nextAt, completed, tc.gap, common.PollEmpty, nextResult)
 			assertEdgeTestRatios(t, next, nextAt, nextRatios)
 			if tc.minute == 2 {
 				var ids []string
@@ -524,9 +550,50 @@ func TestPreparedPhoneReportsAcceptReadyResumeCohort(t *testing.T) {
 						ids = append(ids, row.Attrs["id"].(string))
 					}
 				}
-				if !slices.Equal(ids, []string{"normal-success", "normal-busy", "normal-sibling"}) {
-					t.Fatalf("off-grid edge changed next scan's rows: %v", ids)
+				if !slices.Equal(ids, []string{"normal-success", "normal-busy", "normal-sibling"}) || len(next.logs) != 5 {
+					t.Fatalf("off-grid edge changed next scan's rows: %+v", next.logs)
 				}
+				wantCalls[[3]string{trunk, "answered", "4xx"}] = 1
+				wantCalls[[3]string{trunk, "busy", "4xx"}] = 1
+				wantCalls[[3]string{sibling, "answered", "2xx"}] = 1
+				for _, minute := range []int{10, 15} {
+					at := start.Add(time.Duration(minute) * time.Minute)
+					r, p := run(at, common.AreaNormal)
+					assertEdgeTestPolls(t, at, p, false, common.PollEmpty, common.PollEmpty)
+					assertEdgeTestRatios(t, r, at, nil)
+					if len(r.logs) != 0 {
+						t.Fatalf("ordinary input escaped its cutoff at %s: %+v", at, r.logs)
+					}
+					r.point(t, "teams.pstn.minutes", "min", 1.5, start, at, nil)
+					checkSums(r, at)
+				}
+				due := start.Add(20 * time.Minute)
+				r, p := run(due, common.AreaNormal)
+				assertEdgeTestPolls(t, due, p, false, common.PollSuccess, common.PollSuccess)
+				if len(r.logs) != 3 || r.logs[0].EventName != "teams.pstn_call" || !r.logs[0].Time.Equal(source) ||
+					r.logs[0].Attrs["id"] != "ordinary-usage" || r.logs[0].Attrs["call_id"] != "ordinary-call" ||
+					r.logs[1].EventName != "teams.direct_routing_call" || !r.logs[1].Time.Equal(source) ||
+					r.logs[1].Attrs["id"] != "ordinary-attempt" || r.logs[1].Attrs["correlation_id"] != "ordinary-attempt-correlation" ||
+					r.logs[2].EventName != "teams.direct_routing_poll" || !r.logs[2].Time.Equal(due) ||
+					r.logs[2].Attrs["poll_attempts"] != int64(1) || r.logs[2].Attrs["effective_attempts"] != int64(0) ||
+					r.logs[2].Attrs["source_success_sip_4xx"] != int64(0) {
+					t.Fatalf("ordinary cutoff did not release the original rows and only their summary: %+v", r.logs)
+				}
+				assertEdgeTestRatios(t, r, due, map[string]float64{trunk: 0})
+				wantCalls[[3]string{trunk, "failed", "5xx"}]++
+				r.point(t, "teams.pstn.calls", "{call}", 2, start, due, map[string]any{"call_type": "user_in", "connectivity_type": "calling_plan"})
+				r.point(t, "teams.pstn.minutes", "min", 3, start, due, nil)
+				checkSums(r, due)
+
+				batch.Edge = &callfacts.Cohort{}
+				emptyAt := due.Add(time.Minute)
+				empty, polls := run(emptyAt, common.AreaResumed)
+				if len(empty.logs) != 0 || len(polls) != 0 {
+					t.Fatalf("empty edge emitted logs or completed polls: %+v %+v", empty.logs, polls)
+				}
+				assertEdgeTestRatios(t, empty, emptyAt, map[string]float64{trunk: 0})
+				empty.point(t, "teams.pstn.minutes", "min", 3, start, emptyAt, nil)
+				checkSums(empty, emptyAt)
 			} else if len(next.logs) != 0 {
 				t.Fatalf("next poll replayed rows: %+v", next.logs)
 			}
@@ -557,12 +624,12 @@ func assertEdgeTestRatios(t *testing.T, r *reportCapture, at time.Time, want map
 	}
 }
 
-func assertEdgeTestPolls(t *testing.T, at time.Time, polls []common.CompletedPoll, gap bool, directResult common.PollResult) {
+func assertEdgeTestPolls(t *testing.T, at time.Time, polls []common.CompletedPoll, gap bool, usageResult, directResult common.PollResult) {
 	t.Helper()
 	if len(polls) != 2 {
 		t.Fatalf("expected exactly two normal completions at %s, got %+v", at, polls)
 	}
-	usageResult, cursor, cause := common.PollEmpty, at.Truncate(5*time.Minute).Add(-15*time.Minute), ""
+	cursor, cause := at.Truncate(5*time.Minute).Add(-15*time.Minute), ""
 	if gap {
 		usageResult, cursor, cause = common.PollFailure, time.Time{}, "accounting_mismatch"
 	}

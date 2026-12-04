@@ -10,9 +10,10 @@ provides the collector names and intervals. A registered interval does not prove
 The pinned [Graph sign-in mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/signins/signins.go),
 [Blob sign-in mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/signins/blob.go), and
 [Graph activity mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/graphactivity/graphactivity.go)
-use source event time. Synthkit keeps it separate from the observation tick. Interactive Graph
-sign-ins retain the 15-minute safety lag; the Blob lags and delayed sign-in cohort are simulation
-choices, not service freshness guarantees.
+use source event time. Synthkit keeps it separate from the observation tick. Ordinary interactive
+Graph sign-ins retain the 15-minute safety lag; the ordinary Blob lags and delayed sign-in cohort
+are simulation choices, not service freshness guarantees. See
+[source times on switch-on](../docs/control-plane.md#source-times-on-switch-on) for the demo exception.
 
 The pinned [log encoder](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/emitter.go)
 joins `sign_in_event_types`, `roles`, `scopes` and `wids` with commas in OTLP string values, not

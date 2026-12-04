@@ -92,6 +92,66 @@ func TestEntraResumeRespectsSourceLimits(t *testing.T) {
 	}
 }
 
+func TestEntraResumeWeightsOfficesAtEventTime(t *testing.T) {
+	world, err := common.NewWorld("entra-office-clock", common.TenantConfig{UserCount: new(2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.Sites = []common.Site{{ID: "office-a", Location: time.UTC}, {ID: "office-b", Location: time.UTC}}
+	for i := range world.Users {
+		world.Users[i].SiteID = world.Sites[i].ID
+	}
+	shifted := *world
+	shifted.Sites = slices.Clone(world.Sites)
+	// Only office B enters the weekend 30 seconds before UTC midnight.
+	shifted.Sites[1].Location = time.FixedZone("early-weekend", 30)
+	midnight := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC) // Saturday
+	interactiveAt := func(w *common.World, now time.Time) capturedLog {
+		t.Helper()
+		f := entrasignin.NewProjection()
+		engine := &shape.Engine{}
+		for _, step := range []struct {
+			at     time.Time
+			mode   common.AreaMode
+			volume float64
+		}{{midnight, common.AreaMuted, 0}, {now, common.AreaResumed, 1}} {
+			engine.SetVolumeMultiplier(step.volume)
+			out := &capture{metrics: make(map[string]otlp.Metric)}
+			if err := f.Emit(t.Context(), &common.Tick{World: w, Now: step.at, Shape: engine, AreaMode: step.mode, Emitter: out}); err != nil {
+				t.Fatal(err)
+			}
+			for _, rec := range out.logs {
+				if rec.Attrs["sign_in_event_types"] == "interactiveUser" {
+					return rec
+				}
+			}
+		}
+		t.Fatal("resume did not sample an eligible interactive user")
+		return capturedLog{}
+	}
+	var changed int
+	for i := range 96 {
+		// All dispatches have the same local day and poll grid in both
+		// arms, but their generated source times straddle the boundary.
+		now := midnight.Add(10*time.Second + time.Duration(i))
+		control, early := interactiveAt(world, now), interactiveAt(&shifted, now)
+		if !control.Time.Equal(early.Time) {
+			t.Fatal("changing an office's timezone changed the source slot")
+		}
+		if control.Attrs["user_id"] == early.Attrs["user_id"] {
+			continue
+		}
+		if early.Time.Before(midnight.Add(-30*time.Second)) || !early.Time.Before(midnight) ||
+			control.Attrs["user_id"] != world.Users[1].ID || early.Attrs["user_id"] != world.Users[0].ID {
+			t.Fatalf("office weight changed the actor outside its local weekend effect at %v", early.Time)
+		}
+		changed++
+	}
+	if changed == 0 {
+		t.Fatal("source-time weekend boundary did not change any interactive actor")
+	}
+}
+
 func entraStreamKey(rec capturedLog) string {
 	if rec.EventName == "entra.graph_activity" {
 		return rec.EventName
@@ -110,7 +170,7 @@ func assertEntraEdge(t *testing.T, logs []capturedLog, now time.Time, prior []ca
 		ids[entraEventID(rec)], times[rec.Time] = true, true
 	}
 	kinds := map[string]bool{}
-	grid := now.Truncate(5 * time.Minute)
+	serviceApps, servicePrincipals := map[string]bool{}, map[string]bool{}
 	for _, rec := range logs {
 		kind := entraStreamKey(rec)
 		if kinds[kind] || !wantKinds[kind] {
@@ -122,19 +182,29 @@ func assertEntraEdge(t *testing.T, logs []capturedLog, now time.Time, prior []ca
 			t.Fatalf("edge row is not a new complete source observation: %+v", rec)
 		}
 		ids[id] = true
-		lag := 10 * time.Minute
-		transport := common.TransportBlob
-		slowBlob := true
-		switch {
-		case rec.EventName == "entra.graph_activity":
-			lag, slowBlob = 5*time.Minute, false
-		case rec.Attrs["sign_in_event_types"] == "interactiveUser":
-			lag, slowBlob, transport = 15*time.Minute, false, common.TransportGraph
+		if age := now.Sub(rec.Time); age > time.Minute || age < time.Second {
+			t.Errorf("edge %s source age %v; want between 1s and 1m", kind, age)
 		}
-		to := grid.Add(-lag)
-		inWindow := func(to time.Time) bool { return rec.Time.After(to.Add(-5*time.Minute)) && !rec.Time.After(to) }
-		if rec.source != transport || (!inWindow(to) && !(slowBlob && inWindow(to.Add(-8*time.Minute)))) {
-			t.Fatalf("edge time %v or transport %s is outside the original %s model at %v", rec.Time, rec.source, kind, now)
+		transport := common.TransportBlob
+		switch rec.Attrs["sign_in_event_types"] {
+		case "interactiveUser":
+			transport = common.TransportGraph
+		case "servicePrincipal":
+			app, _ := rec.Attrs["app_id"].(string)
+			principal, _ := rec.Attrs["service_principal_id"].(string)
+			if app == "" || principal == "" || serviceApps[app] || servicePrincipals[principal] || rec.Attrs["user_id"] != nil {
+				t.Errorf("edge service-principal stream %s lacks its own app-only identity", kind)
+			}
+			serviceApps[app], servicePrincipals[principal] = true, true
+		}
+		if rec.source != transport {
+			t.Errorf("edge %s transport %s; want %s", kind, rec.source, transport)
+		}
+		if rec.EventName == "entra.graph_activity" {
+			issued, err := time.Parse(time.RFC3339Nano, fmt.Sprint(rec.Attrs["token_issued_at"]))
+			if age := rec.Time.Sub(issued); err != nil || age < time.Minute || age > 45*time.Minute || age%time.Minute != 0 {
+				t.Errorf("edge Graph request has invalid predecessor token time: elapsed %v, parse error %v", age, err)
+			}
 		}
 	}
 }

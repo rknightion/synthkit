@@ -409,17 +409,33 @@ response nor the console state confirms that a sink received data or a dashboard
   summaries use the rows actually accepted for them, not a stale ratio or an invented denominator.
   Cumulative counters and histograms retain their start times and increase only for observations
   accepted for publication while on, including eligible fresh rows.
-- **Events and reports:** The fresh set does not replay suppressed rows or complete a normal report
-  window. New queue rows describe a separate synthetic observation, not what happened in the
-  running queue at an earlier time. Ordinary records first eligible on that tick may also be
-  published. Regular poll schedules, source event times and object dates do not shift.
-  M365 Teams can publish a fresh census, but usage rows need a new report refresh date, even if
-  the same-date report was collected while off. A fresh observation is not necessarily a recent
-  event. Delivery and query windows still affect what appears, so no dashboard tile is guaranteed
-  to populate on that tick.
 
 The override is temporary. Restart, HA promotion or removal and re-add starts from the blueprint
 again. Change the blueprint declaration when the area must remain off across those boundaries.
+
+#### Source times on switch-on
+
+For demos, switching on the Teams calls and voice area or the Entra sign-in area can generate
+just-completed synthetic calls, voice activity, sign-ins or Graph activity. Their source event times
+fall within the five minutes before the model time of the exporter dispatch that applies the
+off-to-on change, not the time of the switch request. A call and its related streams, phone
+reports and voice legs keep consistent times and joins. New queue rows describe a separate observation, not activity replayed
+from the running queue. If no activity qualifies, there may be nothing new to show.
+
+Only this new activity bypasses the usual publication lag and poll timing rules. It does not
+complete an ordinary poll or change ordinary rates, schedules or which sources feed each metric.
+Ordinary rows that become due on the same tick can still be published with their original source
+times. Switching on does not replay or restamp old or suppressed rows. The five-minute window
+describes modelled event time, not observation time, ingestion latency or when a dashboard tile
+updates.
+
+Exchange configuration and Teams Phone inventory are current observations, not new source events.
+Their object dates are unchanged. M365 Teams can publish a current census, but usage rows still
+carry their
+[source report date](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-m365-teams.md#usage-report-clocks-and-gaps).
+If that date has already been collected, even while off, switching on does not send those rows
+again. A report with a new refresh date is still source-dated and can fall outside a recent
+dashboard window.
 
 ### Activate a scenario
 

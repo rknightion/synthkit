@@ -196,7 +196,12 @@ func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Tim
 		n := int(min(float64(remaining), math.Floor(rate*hours+rng.Float64())))
 		remaining -= n
 		for range n {
-			s.draw(tick, rng, src, office, business, rate, from, to)
+			at := from.Add(1 + time.Duration(rng.Int64N(int64(to.Sub(from)))))
+			if kind >= nonInteractive && kind <= platformPrincipal && rng.IntN(40) == 0 {
+				// A slower blob cohort can cross the 20m metric recency cut-off.
+				at = at.Add(-8 * time.Minute)
+			}
+			s.drawAt(tick, rng, src, office, business, rate, at)
 		}
 		if remaining == 0 {
 			break
@@ -210,18 +215,18 @@ func (s *streams) collectEdge(tick *common.Tick, src source) {
 	if volume <= 0 || math.IsNaN(volume) {
 		return
 	}
-	clock := common.Clock{Interval: src.Interval, PublicationLag: src.lag}
-	from, to := clock.EventWindow(tick.Now)
-	// Domain-separate the edge draws, including different admitted resumes
-	// within the same source window. Do not reopen or advance lastPoll.
+	// Domain-separate each admitted resume. Do not reopen or advance lastPoll.
 	const edgeDomain = 0x656e747261656467 // "entraedg"
 	rng := rand.New(rand.NewPCG(s.seed^uint64(src.kind+1)^edgeDomain, uint64(tick.Now.UnixNano())))
+	// The demo resume samples a new event in (T-1m, T-1s], not from a
+	// lagged poll window. Its source time also determines office demand.
+	at := tick.Now.Add(-time.Minute + 1 + time.Duration(rng.Int64N(int64(59*time.Second))))
 	// Sample one office in proportion to the existing rates. Office/user
 	// membership is indexed at init; there is no user or historical row scan.
 	selected := -1
 	var total, business, rate float64
 	for i, office := range s.offices {
-		b := float64(len(office.users)) * common.ArrivalFactor(tick.Shape, office.site, from.Add(src.Interval/2))
+		b := float64(len(office.users)) * common.ArrivalFactor(tick.Shape, office.site, at)
 		r := hourlyRate(src.kind, i, b, volume)
 		if r <= 0 {
 			continue
@@ -232,16 +237,11 @@ func (s *streams) collectEdge(tick *common.Tick, src source) {
 		}
 	}
 	if selected >= 0 {
-		s.draw(tick, rng, src, s.offices[selected], business, rate, from, to)
+		s.drawAt(tick, rng, src, s.offices[selected], business, rate, at)
 	}
 }
 
-func (s *streams) draw(tick *common.Tick, rng *rand.Rand, src source, office office, business, rate float64, from, to time.Time) {
-	at := from.Add(1 + time.Duration(rng.Int64N(int64(to.Sub(from)))))
-	if src.kind >= nonInteractive && src.kind <= platformPrincipal && rng.IntN(40) == 0 {
-		// A slower blob cohort can cross the 20m metric recency cut-off.
-		at = at.Add(-8 * time.Minute)
-	}
+func (s *streams) drawAt(tick *common.Tick, rng *rand.Rand, src source, office office, business, rate float64, at time.Time) {
 	person := common.User{}
 	if len(office.users) != 0 && (src.kind != graphActivity || rng.Float64()*rate < graphUserRate*business) {
 		person = office.users[rng.IntN(len(office.users))]
