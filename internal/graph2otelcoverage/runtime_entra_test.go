@@ -52,7 +52,7 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 }
 
 func checkEntraActivityRemovals(t *testing.T, catalogue catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource,
-	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness) {
+	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness, healthWitnessFor func(capture) inputWitness) {
 	t.Helper()
 	for _, tc := range []struct{ kind, name string }{
 		{"log", "entra.graph_activity"},
@@ -76,7 +76,7 @@ func checkEntraActivityRemovals(t *testing.T, catalogue catalogue, metrics []otl
 			if err != nil {
 				t.Fatal(err)
 			}
-			problems := checkPending(pending, reqs, jointWitness(without.fixtureWitness(catalogue, fixtureTenant), voiceWitness))
+			problems := checkPending(pending, reqs, jointWitness(healthWitnessFor(without), voiceWitness))
 			want := "catalogue/" + tc.kind + "/" + tc.name + ": uncovered and not pending in entra-signin.json"
 			if len(problems) != 1 || problems[0].Error() != want {
 				t.Fatalf("want exactly %q after removing the native item, got %v", want, problems)
