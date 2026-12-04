@@ -73,7 +73,13 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	// Each requirement's entire expression must be witnessed within the
 	// capture for its family. Never pool rows (or their keys) across tenants.
 	healthWitness := memoWitness(inventory.fixtureWitness(catalogue, fixtureTenant))
-	voiceWitness := memoWitness(voice.witness)
+	// Model an explicit Call ID text input from one captured original call.
+	roster := originalCallRoster(voiceLogs, voiceTenant, "")
+	if len(roster.Records) == 0 {
+		t.Fatal("no same-collection original Teams call, stream and user roster")
+	}
+	callID := voiceText(roster.Records[0], "call_id")
+	voiceWitness := memoWitness(withTeamsCallRoster(catalogue, voiceLogs, voiceTenant, callID, voice.witness))
 	var covered []string
 	witness := jointWitness(healthWitness, voiceWitness)
 	problems := checkPending(pending, reqs, func(r requirement) (bool, error) {
@@ -121,7 +127,8 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkVoiceInputJoins(t, voiceStart, voiceInputClocks(t, voiceStart, voiceLogs))
 	checkVoiceInputValues(t, voiceStart, voiceMetrics)
 	checkActualVoiceClockErrors(t, catalogue, voiceLogs)
-	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness)
+	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness, callID)
+	checkTeamsCallRosterRemovals(t, catalogue, pending, reqs, witness, roster, callID)
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
 
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
