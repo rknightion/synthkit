@@ -2,6 +2,25 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.8.0](https://github.com/rknightion/synthkit/compare/v1.7.0...v1.8.0) (2026-12-05)
+
+
+### Features
+
+* **graph2otel:** add next-tick demo pause and resume ([#1002](https://github.com/rknightion/synthkit/issues/1002)) ([7aa1133](https://github.com/rknightion/synthkit/commit/7aa11336173268bdf4040f2aebd3a6c7d329667c))
+
+
+### Bug Fixes
+
+* **deps:** update opentelemetry ([#1004](https://github.com/rknightion/synthkit/issues/1004)) ([7c22907](https://github.com/rknightion/synthkit/commit/7c229076ac923332dbd5a542f02b7d774ad73641))
+* **graph2otel:** publish recent activity when demo areas resume ([#1006](https://github.com/rknightion/synthkit/issues/1006)) ([170c218](https://github.com/rknightion/synthkit/commit/170c2186fe2f547e314f62f033bd55135c0cc8a5))
+
+
+### Documentation
+
+* **loop:** align LOOP.md landing rules and add ci-budget ([#1019](https://github.com/rknightion/synthkit/issues/1019)) ([3b1c7cb](https://github.com/rknightion/synthkit/commit/3b1c7cb2183762c348583fd4f847f2aca6a3461e))
+* **loop:** allow changed-file formatting/lint and align landing rules ([#1017](https://github.com/rknightion/synthkit/issues/1017)) ([96b56b2](https://github.com/rknightion/synthkit/commit/96b56b29418e04324ee9649b67d93e2b56808965))
+
 ## [1.7.0](https://github.com/rknightion/synthkit/compare/v1.6.4...v1.7.0) (2026-12-03)
 
 
