@@ -5,8 +5,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft
 syft_version := env('SYFT_VERSION', 'v1.57.2')
-# renovate: datasource=github-releases depName=gitleaks/gitleaks
-gitleaks_version := env('GITLEAKS_VERSION', 'v8.30.1')
+# renovate: datasource=github-releases depName=betterleaks/betterleaks
+betterleaks_version := env('BETTERLEAKS_VERSION', 'v2.0.0-rc.17')
 gcx_context := env('GCX_CONTEXT', 'default')
 # SKT-0043: keep the agent-observability blueprint out of unattended fidelity
 # runs until its rejected-payload defect is fixed. An intentional agent audit can
@@ -221,18 +221,34 @@ forbidden-words:
 [group('check')]
 hygiene: spdx-check forbidden-words
 
-# CI-only: requires a Docker daemon and a full-depth clone for the full-history scan
+# full-history secret scan via betterleaks (uses local betterleaks if installed, else Docker; needs a full-depth clone)
 [group('check')]
 [no-exit-message]
+[script('bash')]
 secret-scan:
-    docker run --rm -v "{{ justfile_directory() }}:/repo" ghcr.io/gitleaks/gitleaks:{{ gitleaks_version }} detect --source=/repo --redact --no-banner
+    set -euo pipefail
+    if [[ -n "${BETTERLEAKS_BIN:-}" ]]; then
+      "$BETTERLEAKS_BIN" git . --config .betterleaks.toml --include=merges,commit-messages --redact --no-banner
+    elif command -v betterleaks >/dev/null 2>&1; then
+      betterleaks git . --config .betterleaks.toml --include=merges,commit-messages --redact --no-banner
+    else
+      docker run --rm -v "{{ justfile_directory() }}:/repo" -w /repo ghcr.io/betterleaks/betterleaks:{{ betterleaks_version }} git . --config .betterleaks.toml --include=merges,commit-messages --redact --no-banner
+    fi
 
-# CI-only: requires a Docker daemon. Proves .gitleaks.toml narrows generic-api-key without
-# disabling it and without hiding an unrelated rule — every failure of that narrowing is silent.
+# validates .betterleaks.toml and proves its global filter narrows only exact false positives
+# without hiding real credentials or dedicated provider rules
 [group('check')]
 [no-exit-message]
+[script('bash')]
 secret-scan-config:
-    bash scripts/gitleaks-config-check.sh ghcr.io/gitleaks/gitleaks:{{ gitleaks_version }}
+    set -euo pipefail
+    if [[ -n "${BETTERLEAKS_BIN:-}" ]]; then
+      bash scripts/betterleaks-config-check.sh "$BETTERLEAKS_BIN"
+    elif command -v betterleaks >/dev/null 2>&1; then
+      bash scripts/betterleaks-config-check.sh "$(command -v betterleaks)"
+    else
+      bash scripts/betterleaks-config-check.sh ghcr.io/betterleaks/betterleaks:{{ betterleaks_version }}
+    fi
 
 # env-surface drift guard: every Go-read var is documented in .env.example and Compose
 [group('check')]

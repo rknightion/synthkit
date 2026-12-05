@@ -54,7 +54,7 @@ jobs:
   # OSS hygiene: SPDX header coverage + the forbidden-words content guard. Mirrors
   # .github/workflows/ci.yml. The deployment-term layer reads FORBIDDEN_WORDS_PATTERN (a repo
   # secret) when set; otherwise only the always-on credential-shape layer runs. (GitHub additionally
-  # runs a gitleaks `secret-scan` job — omitted here to keep bare-action parity.)
+  # runs a Betterleaks + TruffleHog `secret-scan` job — omitted here to keep bare-action parity.)
   hygiene:
     runs-on: ubuntu-latest
     steps:

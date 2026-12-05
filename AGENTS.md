@@ -324,7 +324,7 @@ version `1791408283-0027`; preserve its light/dark contract when adding consumer
 ## Python helpers
 
 Run repository Python helpers with `uv run --locked python` from the checkout. Directly executable
-Python utilities declare Python 3.15 in their script metadata. The provisioning, gitleaks config
+Python utilities declare Python 3.15 in their script metadata. The provisioning, betterleaks config
 and troubleshooting recipes are checkout tasks. Operational skills launched by a plugin and the
 privileged restore retry are host commands: invoke the standard-library deployment helper with a
 trusted absolute Python 3.15 interpreter and `-I`, never through uv or a project environment.
