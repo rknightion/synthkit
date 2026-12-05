@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Betterleaks v2 configuration for synthkit. The embedded default ruleset is
+# inherited in full via `[extend] useDefault = true`; this file only narrows
+# specific low-confidence generic heuristics (`generic-api-key`,
+# `generic-password`, `generic-credential-uri`) by exact value and context.
+#
+# Avoid path-only `prefilter` exclusions and avoid overriding default
+# `[[rules]]` blocks so upstream rule improvements stay active and dedicated
+# provider rules (such as `grafana-cloud-api-token`) always fire.
+
+title = "synthkit"
+
+filter = '''
+(
+  finding["rule_id"] == "generic-api-key"
+  && (
+    // Deliberate redaction canaries asserted absent by status/preflight tests:
+    // base64("raw-secret") and base64("self-secret").
+    matchesAny(finding["secret"], [
+      `^cmF3LXNlY3JldA==$`,
+      `^c2VsZi1zZWNyZXQ=$`,
+    ])
+    // OTel k8s.* semantic-convention attribute keys in reality-corpus JSON.
+    || (
+      containsAny(finding["line"], [`"key": "k8s.`])
+      && matchesAny(finding["secret"], [
+        `^k8s\.(?:[a-z][a-z0-9_]*\.){1,3}[a-z][a-z0-9_]*$`,
+      ])
+    )
+    // portkey_trace_id UUIDs in workload parity .json.gz testdata.
+    || (
+      containsAny(finding["line"], [`"portkey_trace_id":`])
+      && matchesAny(finding["secret"], [
+        `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+      ])
+    )
+    // Exact Prometheus label-name false match across line break in signals/otlp-metrics.md.
+    || (
+      finding["secret"] == "k8s_pod_name="
+      && containsAny(finding["match"], [`api-enriched"`])
+    )
+  )
+)
+|| (
+  finding["rule_id"] == "generic-password"
+  && (
+    // Helm env-var identity mappings and documentation placeholder.
+    intersects(finding["secret"], [
+      "GC_SELF_OTLP_PASSWORD",
+      "GC_PYROSCOPE_PASSWORD",
+      "GC_TOKEN",
+      "glc_...",
+    ])
+    // Exact synthetic test literals in Go unit tests (*_test.go only).
+    || (
+      matchesAny(attributes["path"] ?? "", [`_test\.go$`])
+      && intersects(finding["secret"], [
+        "secret",
+        "token",
+        "fixture",
+        "self-secret",
+        "profile-secret",
+        "SEC-SELF",
+        "SEC-PYRO",
+        "example-teams-area-test",
+      ])
+    )
+  )
+)
+|| (
+  finding["rule_id"] == "generic-credential-uri"
+  && matchesAny(attributes["path"] ?? "", [`_test\.go$`])
+  && intersects(finding["captures"]["username"] ?? "", ["user", "1234"])
+  && intersects(finding["secret"], ["pass", "pw", "token", "secret"])
+)
+'''
+
+[extend]
+useDefault = true
