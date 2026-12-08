@@ -42,7 +42,7 @@ use uv to run Python 3.15; no separate system Python is needed. `just build` com
 module and installs no binary; build a single command with `just build-packages ./cmd/<name>`, as
 [agent-observability provisioning](agent-observability-provisioning.md) does. That command's
 `TestPublic*` proofs need Linux, where `SSL_CERT_FILE` is honoured; on macOS they fail the TLS
-handshake. `just lint` runs Go vet and Ruff without fixing files; `just typecheck` runs ty on the
+handshake. `just lint` runs pinned `golangci-lint` (ratcheted against the base branch), `go vet`, and Ruff without fixing files; `just typecheck` runs ty on the
 Python helpers. The extensionless privacy sweep is hub-owned and remains a separate CI check.
 Run `just ui` before building a binary whose operator UI you will use. You do not need to configure
 a live `.env` to contribute. Preserve any existing `.env` and never commit credentials.

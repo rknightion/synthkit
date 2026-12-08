@@ -7,6 +7,9 @@ go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 syft_version := env('SYFT_VERSION', 'v1.57.2')
 # renovate: datasource=github-releases depName=betterleaks/betterleaks
 betterleaks_version := env('BETTERLEAKS_VERSION', 'v2.0.0-rc.18')
+# renovate: datasource=github-releases depName=golangci/golangci-lint
+golangci_lint_version := env('GOLANGCI_LINT_VERSION', 'v2.15.0')
+tools_dir := justfile_directory() / ".tools"
 gcx_context := env('GCX_CONTEXT', 'default')
 # SKT-0043: keep the agent-observability blueprint out of unattended fidelity
 # runs until its rejected-payload defect is fixed. An intentional agent audit can
@@ -19,8 +22,9 @@ dump_blueprints := env('DUMP_BLUEPRINTS', '*')
 default:
     @just --list
 
-# install Go modules, control-UI dependencies and Python contributor tools
+# install Go modules, control-UI dependencies, pinned Go lint tooling and Python contributor tools
 setup: _ui-install
+    just -f {{ quote(justfile()) }} _tool-golangci-lint >/dev/null
     go mod download
     uv sync --locked
 
@@ -47,6 +51,46 @@ _ui-embed: _ui-install _ui-build
 _selfobs-build:
     uv run --locked python build_selfobs_dashboard.py
 
+[private]
+_tool-golangci-lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version={{ quote(golangci_lint_version) }}
+    module="github.com/golangci/golangci-lint/v2"
+    package="$module/cmd/golangci-lint"
+    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+      printf 'Invalid golangci-lint release pin: %s\n' "$version" >&2
+      exit 1
+    }
+    go_version="$(go env GOVERSION)"
+    matches_pin() {
+      local bin="$1"
+      [[ -x "$bin" ]] || return 1
+      go version -m "$bin" 2>/dev/null | awk -v package="$package" -v module="$module" -v version="$version" -v go_version="$go_version" '
+        NR == 1 { header = $0; sub(/^.*: /, "", header); split(header, built, " "); g = (built[1] == go_version) }
+        $1 == "path" && $2 == package { p = 1 }
+        $1 == "mod" && $2 == module && $3 == version { m = 1 }
+        END { exit !(g && p && m) }
+      '
+    }
+    if path_bin="$(command -v golangci-lint 2>/dev/null)" && matches_pin "$path_bin"; then
+      printf '%s\n' "$path_bin"
+      exit 0
+    fi
+    dir={{ quote(tools_dir) }}
+    if matches_pin "$dir/golangci-lint"; then
+      printf '%s\n' "$dir/golangci-lint"
+      exit 0
+    fi
+    mkdir -p "$dir"
+    rm -f "$dir/golangci-lint"
+    GOBIN="$dir" GOTOOLCHAIN="$go_version" go install "$package@$version" >&2
+    matches_pin "$dir/golangci-lint" || {
+      printf 'Installed golangci-lint does not match %s@%s (%s)\n' "$module" "$version" "$go_version" >&2
+      exit 1
+    }
+    printf '%s\n' "$dir/golangci-lint"
+
 # format Go and Python sources and this justfile in place
 [group('check')]
 fmt:
@@ -64,10 +108,52 @@ fmt-check:
     just --fmt --check
     uv run --locked ruff format --check
 
-# static analysis (Go vet and Ruff, without fixes)
+# static analysis (golangci-lint PR ratchet, Go vet, and Ruff, without fixes)
 [group('check')]
 [no-exit-message]
 lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lint_bin="$(just -f {{ quote(justfile()) }} _tool-golangci-lint)"
+    "$lint_bin" --version
+    rev_flag=""
+    if [ -n "${GOLANGCI_LINT_NEW_FROM_REV:-}" ]; then
+      if ! git rev-parse --verify "${GOLANGCI_LINT_NEW_FROM_REV}^{commit}" >/dev/null 2>&1; then
+        echo "lint: GOLANGCI_LINT_NEW_FROM_REV=${GOLANGCI_LINT_NEW_FROM_REV} is not a valid commit; ensure full git history is fetched" >&2
+        exit 1
+      fi
+      rev_flag="--new-from-rev=${GOLANGCI_LINT_NEW_FROM_REV}"
+    elif [ -n "${GITHUB_BASE_REF:-}" ]; then
+      base_ref="origin/${GITHUB_BASE_REF}"
+      if ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+        echo "lint: base ref ${base_ref} not found; ensure full git history is fetched (fetch-depth: 0)" >&2
+        exit 1
+      fi
+      rev_flag="--new-from-merge-base=${base_ref}"
+    elif git rev-parse --verify "origin/main^{commit}" >/dev/null 2>&1; then
+      head_sha="$(git rev-parse HEAD)"
+      base_sha="$(git rev-parse "origin/main^{commit}")"
+      if [ "$head_sha" != "$base_sha" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+        rev_flag="--new-from-merge-base=origin/main"
+      elif git rev-parse --verify "HEAD^1^{commit}" >/dev/null 2>&1; then
+        rev_flag="--new-from-rev=HEAD^1"
+      fi
+    elif git rev-parse --verify "main^{commit}" >/dev/null 2>&1; then
+      head_sha="$(git rev-parse HEAD)"
+      base_sha="$(git rev-parse "main^{commit}")"
+      if [ "$head_sha" != "$base_sha" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+        rev_flag="--new-from-merge-base=main"
+      elif git rev-parse --verify "HEAD^1^{commit}" >/dev/null 2>&1; then
+        rev_flag="--new-from-rev=HEAD^1"
+      fi
+    elif git rev-parse --verify "HEAD^1^{commit}" >/dev/null 2>&1; then
+      rev_flag="--new-from-rev=HEAD^1"
+    fi
+    if [ -z "$rev_flag" ]; then
+      echo "lint: no base revision (origin/main, main, or HEAD^1) found for ratchet; fetch full history or set GOLANGCI_LINT_NEW_FROM_REV" >&2
+      exit 1
+    fi
+    "$lint_bin" run --allow-parallel-runners "$rev_flag" ./...
     go vet ./...
     uv run --locked ruff check
 
