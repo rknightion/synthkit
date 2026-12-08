@@ -25,12 +25,12 @@ RUN CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION} -X main.revision
     CGO_ENABLED=0 go build -o /out/synthkit-chat ./cmd/synthkit-chat
 
 # Debian security carries the patched trust store before the distroless rebuild.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS trust
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates=20250419~deb12u2 && \
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS trust
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates=20250419+deb13u1 && \
     dpkg-query -s ca-certificates > /ca-certificates.status && \
     mkdir /selected-certs && cp -L /etc/ssl/certs/*.pem /selected-certs/
 
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 # A fresh directory prevents COPY overlay from retaining distrusted base roots.
 COPY --from=trust /selected-certs/ /etc/ssl/certs-patched/
 COPY --from=trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs-patched/ca-certificates.crt

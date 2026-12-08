@@ -79,7 +79,7 @@ ghcr.io/rknightion/synthkit:<X.Y.Z>
 ghcr.io/rknightion/synthkit@sha256:<index-digest>
 ```
 
-The image is distroless (based on `gcr.io/distroless/static-debian12:nonroot`) and runs as **uid 65532 (nonroot)**. It has no shell, no package manager, and no writable filesystem except the `/data` volume.
+The image is distroless (based on `gcr.io/distroless/static-debian13:nonroot`) and runs as **uid 65532 (nonroot)**. It has no shell, no package manager, and no writable filesystem except the `/data` volume.
 
 ```bash
 # Dry run — prints the series inventory, pushes nothing
