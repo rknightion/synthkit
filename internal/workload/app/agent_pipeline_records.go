@@ -456,7 +456,7 @@ func (w *Workload) executePipeline(ctx context.Context, world *core.World, r *le
 					return err
 				}
 				carry = append(carry, sigil.Message{Role: sigil.RoleTool, Name: accepted.Name, Parts: []sigil.Part{{ProviderType: "tool_result", ToolResult: &accepted}}})
-				attrs := map[string]any{genai.AttrOperationName: sigil.OpExecuteTool, genai.AttrToolName: tool.Name, "gen_ai.tool.call.id": accepted.ToolCallID, genai.AttrAgentName: a.Name, genai.AttrConversationID: r.SessionID, sigil.AttrSDKName: a.SDK}
+				attrs := map[string]any{genai.AttrOperationName: sigil.OpExecuteTool, genai.AttrToolName: tool.Name, genai.AttrToolCallID: accepted.ToolCallID, genai.AttrAgentName: a.Name, genai.AttrConversationID: r.SessionID, sigil.AttrSDKName: a.SDK}
 				if a.CaptureMode == sigil.CaptureFull {
 					// Full includes the actual completed planner call's arguments,
 					// never a separately invented tool payload. Other modes have

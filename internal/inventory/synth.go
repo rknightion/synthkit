@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
@@ -63,7 +64,7 @@ func FromSinks(prom *promrw.Sink, lokiSink *loki.Sink, traceSink *otlp.Sink, met
 	if traceSink != nil {
 		for _, resource := range traceSink.Captured() {
 			attrs := stringify(resource.Attrs)
-			service := attrs["service.name"]
+			service := attrs[semconv.AttrServiceName]
 			for _, span := range resource.Spans {
 				keys := make([]string, 0, len(span.Attrs))
 				for key := range span.Attrs {

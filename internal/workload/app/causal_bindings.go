@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/rknightion/synthkit/internal/causal"
+	"github.com/rknightion/synthkit/internal/semconv"
 )
 
 var _ causal.BindingDeclarer = (*Config)(nil)
@@ -21,7 +22,7 @@ func (c *Config) ResourceBindings(ctx causal.BindContext) []causal.Binding {
 		for _, use := range sn.Uses {
 			id := map[string]string{"service": sn.Name}
 			if ctx.Env != "" {
-				id["deployment_environment_name"] = ctx.Env
+				id[semconv.LabelDeploymentEnvironmentName] = ctx.Env
 			}
 			out = append(out, causal.Binding{Resource: use, Service: sn.Name, Callers: callers[sn.Name], Identity: id})
 		}

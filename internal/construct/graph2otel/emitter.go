@@ -14,6 +14,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -249,7 +250,7 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 		resources := make([]otlp.LogResource, 0, len(e.logs))
 		for _, domain := range slices.Sorted(maps.Keys(e.logs)) {
 			resources = append(resources, otlp.LogResource{
-				Attrs:   map[string]any{"service.name": "graph2otel", "graph2otel.event_domain": domain},
+				Attrs:   map[string]any{semconv.AttrServiceName: "graph2otel", "graph2otel.event_domain": domain},
 				Scope:   otlp.Scope{Name: scopeName},
 				Records: e.logs[domain],
 			})
@@ -276,7 +277,7 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 			return errors.Join(logErr, err)
 		}
 		metricErr = w.OTLPMetrics.Write(ctx, []otlp.MetricResource{{
-			Attrs: map[string]any{"service.name": "graph2otel"}, Scope: otlp.Scope{Name: scopeName}, Metrics: metrics,
+			Attrs: map[string]any{semconv.AttrServiceName: "graph2otel"}, Scope: otlp.Scope{Name: scopeName}, Metrics: metrics,
 		}})
 	}
 	return errors.Join(logErr, metricErr)

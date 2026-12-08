@@ -10,6 +10,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
 	"github.com/rknightion/synthkit/internal/state"
@@ -136,7 +137,7 @@ func emitCollectorPromLogs(ctx context.Context, now time.Time, cl *fixture.Clust
 		if stream.Labels["job"] != "integrations/kubernetes/eventhandler" {
 			continue
 		}
-		attrs := map[string]any{"k8s.cluster.name": cl.Name, "service.name": "integrations/kubernetes/eventhandler"}
+		attrs := map[string]any{"k8s.cluster.name": cl.Name, semconv.AttrServiceName: "integrations/kubernetes/eventhandler"}
 		if ns := stream.Labels["namespace"]; ns != "" {
 			attrs["k8s.namespace.name"] = ns
 		}

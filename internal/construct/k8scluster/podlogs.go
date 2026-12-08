@@ -34,6 +34,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/k8saddon"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
@@ -236,23 +237,23 @@ func buildPodLogResources(now time.Time, cluster string, cl *fixture.Cluster) []
 	out := make([]otlp.LogResource, 0, len(entries))
 	for _, e := range entries {
 		attrs := map[string]any{
-			"cluster":             cluster,
-			"k8s.cluster.name":    cluster,
-			"k8s.namespace.name":  e.Namespace,
-			"k8s.pod.name":        e.Pod,
-			"k8s.container.name":  e.Container,
-			"service.instance.id": e.ServiceInstanceID,
-			"service.namespace":   e.Namespace,
+			"cluster":                    cluster,
+			"k8s.cluster.name":           cluster,
+			"k8s.namespace.name":         e.Namespace,
+			"k8s.pod.name":               e.Pod,
+			"k8s.container.name":         e.Container,
+			"service.instance.id":        e.ServiceInstanceID,
+			semconv.AttrServiceNamespace: e.Namespace,
 		}
 		// Absent dimensions are omitted, never "" (I17). The corpus carries a pod with no
 		// Deployment owner and no node attribute, so this asymmetry is real.
 		if e.Deployment != "" {
 			attrs["k8s.deployment.name"] = e.Deployment
 			attrs["app_kubernetes_io_name"] = e.Deployment
-			attrs["service.name"] = e.Deployment
+			attrs[semconv.AttrServiceName] = e.Deployment
 		} else if e.Container != "" {
 			// OTel k8s service-name resolution falls back to the container name.
-			attrs["service.name"] = e.Container
+			attrs[semconv.AttrServiceName] = e.Container
 		}
 		if e.Node != "" {
 			attrs["k8s.node.name"] = e.Node
@@ -302,9 +303,9 @@ func buildOTelCollectorPodLogResources(entries []podLogEntry, cluster string) []
 			"k8s.pod.start_time":          time.Unix(clusterCreatedUnix, 0).UTC().Format(time.RFC3339),
 			"k8s.pod.uid":                 resolvedPodUID(cluster, e.Namespace, e.Pod, e.Workload, e.Ordinal),
 			"service.instance.id":         e.ServiceInstanceID,
-			"service.name":                service,
-			"service.namespace":           e.Namespace,
-			"service.version":             "1.0.0",
+			semconv.AttrServiceName:       service,
+			semconv.AttrServiceNamespace:  e.Namespace,
+			semconv.AttrServiceVersion:    "1.0.0",
 		}
 		if e.Node != "" {
 			attrs["k8s.node.name"] = e.Node

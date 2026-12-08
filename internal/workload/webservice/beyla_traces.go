@@ -11,6 +11,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/ledger"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -133,13 +134,13 @@ func (w *Workload) projectBeylaTraces(r *ledger.Request) []otlp.Resource {
 // k8s.* identity for host.* attrs.
 func (w *Workload) beylaResourceAttrs() map[string]any {
 	a := map[string]any{
-		"service.name":             w.name,
-		"service.namespace":        w.namespace,
-		"service.version":          serviceVersion,
-		"telemetry.sdk.language":   backendSDKLanguage,
-		"telemetry.sdk.name":       beyla.SDKNameBeyla,
-		beyla.AttrDistroName:       beyla.DistroName,
-		"telemetry.distro.version": beyla.DistroVersionUnset,
+		semconv.AttrServiceName:      w.name,
+		semconv.AttrServiceNamespace: w.namespace,
+		semconv.AttrServiceVersion:   serviceVersion,
+		"telemetry.sdk.language":     backendSDKLanguage,
+		"telemetry.sdk.name":         beyla.SDKNameBeyla,
+		beyla.AttrDistroName:         beyla.DistroName,
+		"telemetry.distro.version":   beyla.DistroVersionUnset,
 	}
 	if w.cfg.beylaMode() == beyla.ModeStandalone {
 		a["host.name"] = w.name + "-host"
