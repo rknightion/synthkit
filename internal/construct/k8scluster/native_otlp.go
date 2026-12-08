@@ -11,6 +11,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -308,7 +309,7 @@ func clusterObjectResources(now time.Time, cl *fixture.Cluster, nodes []fixture.
 		attrs := cloneAny(base)
 		attrs["k8s.namespace.name"] = namespace
 		attrs["k8s.namespace.uid"] = podUID(cl.Name, "", namespace)
-		attrs["service.namespace"] = namespace
+		attrs[semconv.AttrServiceNamespace] = namespace
 		out = append(out, clusterResource(attrs, gauge("k8s.namespace.phase", "", now, 1, nil)))
 	}
 	for _, node := range nodes {
@@ -324,21 +325,21 @@ func clusterObjectResources(now time.Time, cl *fixture.Cluster, nodes []fixture.
 func nativePodAttrs(cluster string, pod nativePod, includeOS bool) map[string]any {
 	service := podServiceName(pod)
 	attrs := map[string]any{
-		"k8s.cluster.name":     cluster,
-		"k8s.cluster.uid":      podUID(cluster, "", cluster),
-		"k8s.namespace.name":   pod.namespace,
-		"k8s.node.name":        pod.node.Hostname,
-		"k8s.pod.name":         pod.name,
-		"k8s.pod.uid":          pod.uid,
-		"k8s.pod.start_time":   time.Unix(clusterCreatedUnix, 0).UTC().Format(time.RFC3339),
-		"k8s.container.name":   pod.container,
-		"container.image.name": imageRepo(service),
-		"container.image.tag":  "latest",
-		"service.name":         service,
-		"service.namespace":    pod.namespace,
-		"service.instance.id":  pod.name,
-		"service.version":      "1.0.0",
-		"host.name":            pod.node.Hostname,
+		"k8s.cluster.name":           cluster,
+		"k8s.cluster.uid":            podUID(cluster, "", cluster),
+		"k8s.namespace.name":         pod.namespace,
+		"k8s.node.name":              pod.node.Hostname,
+		"k8s.pod.name":               pod.name,
+		"k8s.pod.uid":                pod.uid,
+		"k8s.pod.start_time":         time.Unix(clusterCreatedUnix, 0).UTC().Format(time.RFC3339),
+		"k8s.container.name":         pod.container,
+		"container.image.name":       imageRepo(service),
+		"container.image.tag":        "latest",
+		semconv.AttrServiceName:      service,
+		semconv.AttrServiceNamespace: pod.namespace,
+		"service.instance.id":        pod.name,
+		semconv.AttrServiceVersion:   "1.0.0",
+		"host.name":                  pod.node.Hostname,
 	}
 	if includeOS {
 		osType := pod.node.OS
@@ -376,7 +377,7 @@ func objectAttrs(base map[string]any, namespace, prefix, name string) map[string
 	attrs[prefix+".name"] = name
 	attrs[prefix+".uid"] = podUID(fmt.Sprint(base["k8s.cluster.name"]), namespace, name)
 	attrs["k8s.namespace.name"] = namespace
-	attrs["service.namespace"] = namespace
+	attrs[semconv.AttrServiceNamespace] = namespace
 	return attrs
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/ledger"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/state"
 )
@@ -329,16 +330,16 @@ func (l *beylaLaneHelper) tickSpanMetrics(totalCalls int, routes []routeStat, sh
 func (l *beylaLaneHelper) spanMetricBase() map[string]string {
 	w := l.w
 	m := map[string]string{
-		"service_name":                w.name,
-		"service_namespace":           w.namespace,
-		"service_version":             serviceVersion,
-		"deployment_environment_name": w.env,
-		"instance":                    l.beylaInstance(),
-		"job":                         "integrations/beyla",
-		"source":                      beyla.SourceValue(),
-		"telemetry_sdk_language":      backendSDKLanguage,
-		"cloud_availability_zone":     l.beylaAZ(),
-		"cloud_region":                l.beylaRegion(),
+		"service_name":                         w.name,
+		"service_namespace":                    w.namespace,
+		"service_version":                      serviceVersion,
+		semconv.LabelDeploymentEnvironmentName: w.env,
+		"instance":                             l.beylaInstance(),
+		"job":                                  "integrations/beyla",
+		"source":                               beyla.SourceValue(),
+		"telemetry_sdk_language":               backendSDKLanguage,
+		"cloud_availability_zone":              l.beylaAZ(),
+		"cloud_region":                         l.beylaRegion(),
 	}
 	if l.mode == beyla.ModeStandalone {
 		return m // standalone: host/service identity only, no k8s_* (v:assumed)

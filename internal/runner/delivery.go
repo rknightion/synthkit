@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/ha"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sigil"
 	"github.com/rknightion/synthkit/internal/sink/faro"
 	"github.com/rknightion/synthkit/internal/sink/loki"
@@ -120,7 +121,7 @@ func roundRobin[T any]() func(T) uint64 {
 // OTLP cumulative metrics must not.
 func shardMetricResource(r otlp.MetricResource) uint64 {
 	h := fnv.New64a()
-	for _, k := range []string{"service.name", "service.namespace", "blueprint"} {
+	for _, k := range []string{semconv.AttrServiceName, semconv.AttrServiceNamespace, BlueprintLabel} {
 		if v, ok := r.Attrs[k].(string); ok {
 			_, _ = h.Write([]byte(v))
 		}

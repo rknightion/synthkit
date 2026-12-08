@@ -30,6 +30,7 @@ import (
 	"sync"
 
 	"github.com/rknightion/synthkit/internal/pushhook"
+	"github.com/rknightion/synthkit/internal/semconv"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -128,7 +129,7 @@ func (s *Sink) Write(ctx context.Context, resources []Resource) error {
 	if s.dryRun {
 		s.record(acceptedResources)
 		firstSvc := ""
-		if v, ok := resources[0].Attrs["service.name"]; ok {
+		if v, ok := resources[0].Attrs[semconv.AttrServiceName]; ok {
 			firstSvc = fmt.Sprint(v)
 		}
 		firstName := ""
@@ -200,7 +201,7 @@ func (s *Sink) record(resources []Resource) {
 	}
 	for _, r := range resources {
 		svc := ""
-		if v, ok := r.Attrs["service.name"]; ok {
+		if v, ok := r.Attrs[semconv.AttrServiceName]; ok {
 			svc = fmt.Sprint(v)
 		}
 		for k := range r.Attrs {

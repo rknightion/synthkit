@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/rknightion/synthkit/internal/pushhook"
+	"github.com/rknightion/synthkit/internal/semconv"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -77,7 +78,7 @@ func (s *LogsSink) Write(ctx context.Context, resources []LogResource) error {
 		s.record(resources)
 		if !s.Quiet {
 			firstSvc := ""
-			if v, ok := resources[0].Attrs["service.name"]; ok {
+			if v, ok := resources[0].Attrs[semconv.AttrServiceName]; ok {
 				firstSvc = fmt.Sprint(v)
 			}
 			log.Printf("[dry-run otlplogs] %d resource(s), %d record(s); first service.name=%q",
@@ -172,7 +173,7 @@ func (s *LogsSink) record(resources []LogResource) {
 	}
 	for _, r := range resources {
 		svc := ""
-		if v, ok := r.Attrs["service.name"]; ok {
+		if v, ok := r.Attrs[semconv.AttrServiceName]; ok {
 			svc = fmt.Sprint(v)
 		}
 		unnamed := len(r.Records) == 0

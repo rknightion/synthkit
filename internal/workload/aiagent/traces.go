@@ -8,6 +8,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/ledger"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sigil"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
@@ -338,10 +339,10 @@ func resourceAttrs(res ResourceID, agent AgentDecl, r *ledger.Request) map[strin
 	if svc == "" && sigil.IsCoding(agent.Archetype) {
 		svc = "agento11y"
 	}
-	put("service.name", svc)
-	put("service.namespace", res.ServiceNamespace)
-	put("service.version", res.ServiceVersion)
-	put("deployment.environment.name", coalesce(res.DeploymentEnvironment, r.Env))
+	put(semconv.AttrServiceName, svc)
+	put(semconv.AttrServiceNamespace, res.ServiceNamespace)
+	put(semconv.AttrServiceVersion, res.ServiceVersion)
+	put(semconv.AttrDeploymentEnvironmentName, coalesce(res.DeploymentEnvironment, r.Env))
 	put("k8s.cluster.name", coalesce(res.K8sCluster, r.Cluster))
 	put("k8s.namespace.name", res.K8sNamespace)
 	put("k8s.deployment.name", res.K8sDeployment)

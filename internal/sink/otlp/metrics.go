@@ -19,6 +19,7 @@ import (
 	"sync"
 
 	"github.com/rknightion/synthkit/internal/pushhook"
+	"github.com/rknightion/synthkit/internal/semconv"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -310,7 +311,7 @@ func (s *MetricsSink) record(resources []MetricResource) {
 	}
 	for _, r := range resources {
 		svc := ""
-		if v, ok := r.Attrs["service.name"]; ok {
+		if v, ok := r.Attrs[semconv.AttrServiceName]; ok {
 			svc = fmt.Sprint(v)
 		}
 		for k := range r.Attrs {

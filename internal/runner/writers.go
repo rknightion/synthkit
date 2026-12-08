@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
@@ -167,7 +168,7 @@ type stampedTraces struct {
 func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) error {
 	// Record inventory from the UNSTAMPED source before blueprint label is added.
 	for _, res := range resources {
-		svc, _ := res.Attrs["service.name"].(string) // "" if absent/non-string — safe
+		svc, _ := res.Attrs[semconv.AttrServiceName].(string) // "" if absent/non-string — safe
 		spanNames := make([]string, 0, len(res.Spans))
 		attrKeys := sortedAnyKeys(res.Attrs) // resource attr keys
 		seen := map[string]struct{}{}

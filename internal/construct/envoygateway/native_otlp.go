@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -86,7 +87,7 @@ func (s *nativeOTLPState) observe(key string, bounds []float64, value float64) n
 }
 
 var nativeControlResourceAttrs = map[string]any{
-	"service.name":           "unknown_service:envoy-gateway",
+	semconv.AttrServiceName:  "unknown_service:envoy-gateway",
 	"telemetry.sdk.language": "go",
 	"telemetry.sdk.name":     "opentelemetry",
 	"telemetry.sdk.version":  "1.45.0",

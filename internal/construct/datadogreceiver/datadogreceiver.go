@@ -14,6 +14,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -156,9 +157,9 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	}
 	resources := []otlp.MetricResource{{
 		Attrs: map[string]any{
-			"host.name":    c.hostName,
-			"service.name": c.serviceName,
-			"source":       c.source,
+			"host.name":             c.hostName,
+			semconv.AttrServiceName: c.serviceName,
+			"source":                c.source,
 		},
 		Scope: otlp.Scope{Name: translatorScope, Version: translatorVersion},
 		Metrics: []otlp.Metric{{
@@ -173,7 +174,7 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		}},
 	}}
 	if c.hostMode {
-		resources[0].Attrs["deployment.environment.name"] = c.deploymentEnvironment
+		resources[0].Attrs[semconv.AttrDeploymentEnvironmentName] = c.deploymentEnvironment
 		resources = append(resources, c.memoryBreadthFixtureResources(now, w)...)
 		resources = append(resources, c.storageFixtureResources(now, w)...)
 		resources = append(resources, c.fileHandleFixtureResources(now, w)...)

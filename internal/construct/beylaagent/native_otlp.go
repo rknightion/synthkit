@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
 	"github.com/rknightion/synthkit/internal/state"
@@ -148,7 +149,7 @@ func (c *Construct) writeOTLPMetrics(ctx context.Context, now time.Time, w *core
 
 func (c *Construct) nativeResourceAttrs() map[string]any {
 	attrs := map[string]any{
-		"service.name":             nativeServiceName,
+		semconv.AttrServiceName:    nativeServiceName,
 		"service.instance.id":      c.nativeServiceInstanceID(),
 		"telemetry.sdk.language":   nativeSDKLanguage,
 		"telemetry.sdk.name":       nativeSDKName,

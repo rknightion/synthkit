@@ -5,15 +5,20 @@
 package archtest
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/rknightion/synthkit/internal/genai"
+	"github.com/rknightion/synthkit/internal/semconv"
 )
 
 // TestHAStateClientIsolation includes tests: Kubernetes is confined to exact
@@ -479,4 +484,354 @@ func TestImportAllowedRejectsPrefixSharingSiblings(t *testing.T) {
 	if importAllowed("github.com/rknightion/synthkit/internal/runner", catalogAllowedImports) {
 		t.Error("runner must stay rejected")
 	}
+}
+
+// canonicalSemconvLiterals maps dotted OTel resource/semconv attribute keys and gen_ai
+// attribute keys to their single-source-of-truth constant in internal/semconv or internal/genai.
+// Populated from the exported constants so archtest itself carries no bare literals.
+var canonicalSemconvLiterals = map[string]string{
+	semconv.AttrDeploymentEnvironmentName:  "semconv.AttrDeploymentEnvironmentName",
+	semconv.AttrServiceName:                "semconv.AttrServiceName",
+	semconv.AttrServiceNamespace:           "semconv.AttrServiceNamespace",
+	semconv.AttrServiceVersion:             "semconv.AttrServiceVersion",
+	semconv.AttrCorrelationID:              "semconv.AttrCorrelationID",
+	semconv.LabelDeploymentEnvironmentName: "semconv.LabelDeploymentEnvironmentName",
+	genai.AttrOperationName:                "genai.AttrOperationName",
+	genai.AttrProviderName:                 "genai.AttrProviderName",
+	genai.AttrRequestModel:                 "genai.AttrRequestModel",
+	genai.AttrResponseModel:                "genai.AttrResponseModel",
+	genai.AttrInputTokens:                  "genai.AttrInputTokens",
+	genai.AttrOutputTokens:                 "genai.AttrOutputTokens",
+	genai.AttrCacheReadTokens:              "genai.AttrCacheReadTokens",
+	genai.AttrCacheCreationTokens:          "genai.AttrCacheCreationTokens",
+	genai.AttrReasoningOutputTokens:        "genai.AttrReasoningOutputTokens",
+	genai.AttrConversationID:               "genai.AttrConversationID",
+	genai.AttrAgentName:                    "genai.AttrAgentName",
+	genai.AttrToolName:                     "genai.AttrToolName",
+	genai.AttrToolCallID:                   "genai.AttrToolCallID",
+	genai.AttrToolType:                     "genai.AttrToolType",
+	genai.AttrWorkflowName:                 "genai.AttrWorkflowName",
+	genai.AttrDataSourceID:                 "genai.AttrDataSourceID",
+	genai.AttrOutputType:                   "genai.AttrOutputType",
+}
+
+func checkBareSemconvLiterals(fset *token.FileSet, file *ast.File, rel string) []string {
+	var violations []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.Field:
+			// Inspect field type/names, not struct tags.
+			if node.Type != nil {
+				ast.Inspect(node.Type, func(inner ast.Node) bool { return true })
+			}
+			return false
+		case *ast.BasicLit:
+			if node.Kind != token.STRING {
+				return false
+			}
+			val, err := strconv.Unquote(node.Value)
+			if err != nil {
+				return false
+			}
+			if want, ok := canonicalSemconvLiterals[val]; ok {
+				pos := fset.Position(node.Pos())
+				violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": bare semconv literal "+strconv.Quote(val)+" — use "+want)
+			}
+		}
+		return true
+	})
+	return violations
+}
+
+// TestSemconvNoBareLiterals enforces the single-source-of-truth contract for OTel resource
+// attributes and gen_ai attribute keys: production Go files outside the canonical vocabulary
+// packages must reference internal/semconv or internal/genai constants instead of bare strings.
+func TestSemconvNoBareLiterals(t *testing.T) {
+	root := repoRoot(t)
+	vocabOwners := []string{
+		"internal/semconv/",
+		"internal/genai/",
+		"internal/sigil/",
+		"internal/beyla/",
+	}
+	fset := token.NewFileSet()
+	for _, f := range goFilesUnder(t, filepath.Join(root, "cmd"), filepath.Join(root, "internal")) {
+		if strings.HasSuffix(f, "_test.go") || strings.HasSuffix(f, ".pb.go") {
+			continue
+		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		skip := false
+		for _, owner := range vocabOwners {
+			if strings.HasPrefix(rel, owner) {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, v := range checkBareSemconvLiterals(fset, parsed, rel) {
+			t.Error(v)
+		}
+	}
+}
+
+func checkNoInitDecls(fset *token.FileSet, file *ast.File, rel string) []string {
+	var violations []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Name.Name != "init" {
+			continue
+		}
+		pos := fset.Position(fn.Pos())
+		violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": forbidden func init() — catalog and runner must use explicit registration")
+	}
+	return violations
+}
+
+// TestNoCatalogOrRunnerInit enforces the composition-root contract: constructs, workloads,
+// and internal/runner must register explicitly with zero init() self-registration.
+func TestNoCatalogOrRunnerInit(t *testing.T) {
+	root := repoRoot(t)
+	dirs := append(catalogDirs(t), filepath.Join(root, "internal", "runner"))
+	fset := token.NewFileSet()
+	for _, f := range goFilesUnder(t, dirs...) {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		parsed, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, v := range checkNoInitDecls(fset, parsed, rel) {
+			t.Error(v)
+		}
+	}
+}
+
+// TestSelfObsIsSoleOTelSDKUser enforces that internal/selfobs is the sole OTel SDK user,
+// internal/profiling is the sole pyroscope-go user, and only cmd/synthkit wires them.
+func TestSelfObsIsSoleOTelSDKUser(t *testing.T) {
+	root := repoRoot(t)
+	const (
+		otelSDK    = "go.opentelemetry.io/otel"
+		pyroSDK    = "github.com/grafana/pyroscope-go"
+		selfobsPkg = "github.com/rknightion/synthkit/internal/selfobs"
+		profilePkg = "github.com/rknightion/synthkit/internal/profiling"
+		cmdMainDir = "cmd/synthkit/"
+		selfobsDir = "internal/selfobs/"
+		profileDir = "internal/profiling/"
+	)
+	matches := func(ip, pkg string) bool { return ip == pkg || strings.HasPrefix(ip, pkg+"/") }
+	fset := token.NewFileSet()
+	for _, f := range goFilesUnder(t, filepath.Join(root, "cmd"), filepath.Join(root, "internal")) {
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		parsed, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, imp := range parsed.Imports {
+			ip := strings.Trim(imp.Path.Value, `"`)
+			if matches(ip, otelSDK) && !strings.HasPrefix(rel, selfobsDir) {
+				t.Errorf("%s imports %q — internal/selfobs is the sole sanctioned OTel SDK user", rel, ip)
+			}
+			if matches(ip, pyroSDK) && !strings.HasPrefix(rel, profileDir) {
+				t.Errorf("%s imports %q — internal/profiling is the sole sanctioned pyroscope-go user", rel, ip)
+			}
+			if matches(ip, selfobsPkg) && !strings.HasPrefix(rel, cmdMainDir) && !strings.HasPrefix(rel, selfobsDir) {
+				t.Errorf("%s imports %q — only cmd/synthkit may wire internal/selfobs", rel, ip)
+			}
+			if matches(ip, profilePkg) && !strings.HasPrefix(rel, cmdMainDir) && !strings.HasPrefix(rel, profileDir) {
+				t.Errorf("%s imports %q — only cmd/synthkit may wire internal/profiling", rel, ip)
+			}
+		}
+	}
+}
+
+var allowedRandConstructors = map[string]bool{
+	"New":        true,
+	"NewSource":  true,
+	"NewPCG":     true,
+	"NewChaCha8": true,
+	"NewZipf":    true,
+}
+
+func checkCatalogDeterminism(fset *token.FileSet, file *ast.File, rel string) []string {
+	var violations []string
+	timeIdents := map[string]bool{}
+	randIdents := map[string]bool{}
+	for _, imp := range file.Imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		var local string
+		if imp.Name != nil {
+			local = imp.Name.Name
+		} else {
+			parts := strings.Split(path, "/")
+			local = parts[len(parts)-1]
+			if path == "math/rand/v2" {
+				local = "rand"
+			}
+		}
+		if local == "_" {
+			continue
+		}
+		switch path {
+		case "time":
+			if local == "." {
+				pos := fset.Position(imp.Pos())
+				violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": dot-import of \"time\" is forbidden in catalog")
+			} else {
+				timeIdents[local] = true
+			}
+		case "math/rand", "math/rand/v2":
+			if local == "." {
+				pos := fset.Position(imp.Pos())
+				violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": dot-import of "+strconv.Quote(path)+" is forbidden in catalog")
+			} else {
+				randIdents[local] = true
+			}
+		}
+	}
+	if len(timeIdents) == 0 && len(randIdents) == 0 {
+		return violations
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		ident, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if timeIdents[ident.Name] && sel.Sel.Name == "Now" {
+			pos := fset.Position(call.Pos())
+			violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": catalog calls "+ident.Name+".Now() — use the tick timestamp, never wall clock")
+		}
+		if randIdents[ident.Name] && !allowedRandConstructors[sel.Sel.Name] {
+			pos := fset.Position(call.Pos())
+			violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+": catalog calls global RNG "+ident.Name+"."+sel.Sel.Name+"() — use a seeded *rand.Rand or shape.Engine")
+		}
+		return true
+	})
+	return violations
+}
+
+// TestCatalogDeterminismGuards enforces that catalog constructs and workloads derive values
+// from tick timestamps and seed-derived RNGs, never time.Now() or the global math/rand RNG.
+func TestCatalogDeterminismGuards(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	for _, f := range goFilesUnder(t, catalogDirs(t)...) {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		parsed, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, v := range checkCatalogDeterminism(fset, parsed, rel) {
+			t.Error(v)
+		}
+	}
+}
+
+// TestASTGuardsCatchSyntheticViolations proves every new AST checker fails on deliberate
+// violations and stays clean on compliant code.
+func TestASTGuardsCatchSyntheticViolations(t *testing.T) {
+	parse := func(t *testing.T, src string) (*token.FileSet, *ast.File) {
+		t.Helper()
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "synthetic.go", src, 0)
+		if err != nil {
+			t.Fatalf("parse synthetic: %v", err)
+		}
+		return fset, f
+	}
+
+	t.Run("bare semconv and genai literals", func(t *testing.T) {
+		bad := `package p
+func f() map[string]any {
+	return map[string]any{
+		"service.name": "demo",
+		"gen_ai.tool.call.id": "123",
+	}
+}`
+		fset, f := parse(t, bad)
+		if got := checkBareSemconvLiterals(fset, f, "synthetic.go"); len(got) != 2 {
+			t.Fatalf("got %d violations %v, want 2", len(got), got)
+		}
+		good := `package p
+type S struct { Name string ` + "`json:\"service.name\"`" + ` }
+func f() map[string]any { return map[string]any{"custom.attr": "ok"} }`
+		fset, f = parse(t, good)
+		if got := checkBareSemconvLiterals(fset, f, "synthetic.go"); len(got) != 0 {
+			t.Fatalf("unexpected violations on clean source: %v", got)
+		}
+	})
+
+	t.Run("init self-registration", func(t *testing.T) {
+		fset, f := parse(t, "package p\nfunc init() {}\n")
+		if got := checkNoInitDecls(fset, f, "synthetic.go"); len(got) != 1 {
+			t.Fatalf("got %d violations %v, want 1", len(got), got)
+		}
+		fset, f = parse(t, "package p\ntype s struct{}\nfunc (s) init() {}\n")
+		if got := checkNoInitDecls(fset, f, "synthetic.go"); len(got) != 0 {
+			t.Fatalf("method named init should be allowed, got %v", got)
+		}
+	})
+
+	t.Run("wall clock and global RNG", func(t *testing.T) {
+		bad := `package p
+import (
+	"time"
+	randv2 "math/rand/v2"
+)
+func f() (time.Time, float64) { return time.Now(), randv2.Float64() }`
+		fset, f := parse(t, bad)
+		if got := checkCatalogDeterminism(fset, f, "synthetic.go"); len(got) != 2 {
+			t.Fatalf("got %d violations %v, want 2", len(got), got)
+		}
+		good := `package p
+import (
+	"time"
+	"math/rand/v2"
+)
+func f(now time.Time) (time.Time, float64) {
+	r := rand.New(rand.NewPCG(1, 2))
+	return now.Add(time.Second), r.Float64()
+}`
+		fset, f = parse(t, good)
+		if got := checkCatalogDeterminism(fset, f, "synthetic.go"); len(got) != 0 {
+			t.Fatalf("unexpected violations on seeded RNG / tick time: %v", got)
+		}
+	})
 }

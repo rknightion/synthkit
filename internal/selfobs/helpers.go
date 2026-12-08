@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/sdk/resource"
+
+	"github.com/rknightion/synthkit/internal/semconv"
 )
 
 func basicAuth(user, pass string) string {
@@ -36,8 +38,8 @@ func buildResource(opts Options) *resource.Resource {
 		runMode = "dry_run"
 	}
 	attrs := []attribute.KeyValue{
-		attribute.String("service.name", serviceName),
-		attribute.String("service.version", version),
+		attribute.String(semconv.AttrServiceName, serviceName),
+		attribute.String(semconv.AttrServiceVersion, version),
 		// host + pid: hostname alone is not unique when several synthkit processes share a host
 		// (containers/local dev), which collapsed their per-instance series. pid disambiguates.
 		attribute.String("service.instance.id", host+"-"+strconv.Itoa(os.Getpid())),

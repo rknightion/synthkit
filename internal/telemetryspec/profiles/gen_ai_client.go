@@ -21,7 +21,10 @@ package profiles
 // gen_ai.system (old spelling) is NOT emitted — current spelling is gen_ai.provider.name
 // (replaced pre-v1.37; see internal/genai AttrProviderName comment).
 
-import "github.com/rknightion/synthkit/internal/telemetryspec"
+import (
+	"github.com/rknightion/synthkit/internal/genai"
+	"github.com/rknightion/synthkit/internal/telemetryspec"
+)
 
 // genaiF64 is a file-local helper that returns a *float64.
 func genaiF64(f float64) *float64 { return &f }
@@ -236,38 +239,32 @@ func init() {
 					// "embeddings {chat-model}". Source: predecessor tracetree/genai.go — gateway CLIENT spans
 					// are always operation="chat"; embeddings is metric-only, never a span name.
 					// signals/genai.md [slug: genai-spans].
-					"gen_ai.operation.name": {ConstStr: gaiStr("chat")},
+					genai.AttrOperationName: {ConstStr: gaiStr("chat")},
 					// gen_ai.provider.name: the LLM provider (CURRENT spelling — replaced gen_ai.system).
 					// signals/genai.md [slug: genai-spans]: "gen_ai.provider.name (⚠ CURRENT spelling)".
-					// internal/genai: AttrProviderName = "gen_ai.provider.name".
-					"gen_ai.provider.name": {Ref: "provider"},
+					genai.AttrProviderName: {Ref: "provider"},
 
 					// gen_ai.request.model: the requested model identifier (bounded vocab, not high-card).
 					// signals/genai.md [slug: genai-spans]: gen_ai.request.model attr.
-					// internal/genai: AttrRequestModel = "gen_ai.request.model".
-					"gen_ai.request.model": {Ref: "model"},
+					genai.AttrRequestModel: {Ref: "model"},
 
 					// gen_ai.response.model: the model that actually responded (may differ from request).
 					// signals/genai.md [slug: genai-spans]: gen_ai.response.model attr.
-					// internal/genai: AttrResponseModel = "gen_ai.response.model".
-					"gen_ai.response.model": {Ref: "model"},
+					genai.AttrResponseModel: {Ref: "model"},
 
 					// gen_ai.usage.input_tokens: prompt/input token count.
 					// signals/genai.md [slug: genai-spans]: gen_ai.usage.input_tokens attr.
-					// internal/genai: AttrInputTokens = "gen_ai.usage.input_tokens".
-					"gen_ai.usage.input_tokens": {IntRange: &telemetryspec.IntRange{Min: 50, Max: 4000}},
+					genai.AttrInputTokens: {IntRange: &telemetryspec.IntRange{Min: 50, Max: 4000}},
 
 					// gen_ai.usage.output_tokens: completion/output token count.
 					// signals/genai.md [slug: genai-spans]: gen_ai.usage.output_tokens attr.
-					// internal/genai: AttrOutputTokens = "gen_ai.usage.output_tokens".
-					"gen_ai.usage.output_tokens": {IntRange: &telemetryspec.IntRange{Min: 20, Max: 800}},
+					genai.AttrOutputTokens: {IntRange: &telemetryspec.IntRange{Min: 20, Max: 800}},
 
 					// gen_ai.conversation.id: the conversation / thread ID (high-card ref).
 					// signals/genai.md [slug: genai-spans]: gen_ai.conversation.id attr.
-					// internal/genai: AttrConversationID = "gen_ai.conversation.id".
 					// Not in internal/highcard (not a synthkit canonical correlation field) — use Ref
 					// that maps to the session_id correlation slot (session == conversation).
-					"gen_ai.conversation.id": {Ref: "session_id"},
+					genai.AttrConversationID: {Ref: "session_id"},
 				},
 			},
 		},
