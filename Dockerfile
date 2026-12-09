@@ -1,5 +1,5 @@
 # --- control-UI build stage (Node, build-time only) ---
-FROM node:26.15.0-alpine@sha256:38eba8855d314daed6a3d27f7070df4e4f9c6e2762a7c625f9212da9fa342f3a AS ui
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS ui
 RUN apk add --no-cache ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0
 WORKDIR /ui
 COPY internal/control/ui/package*.json ./
