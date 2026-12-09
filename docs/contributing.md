@@ -19,7 +19,7 @@ compiler:
 | Git | Checkout and tracked-file checks; the supported clean-host baseline is 2.39+ |
 | Go 1.27+ | Match `go.mod`; compile, test, vet, and generate schemas |
 | A C compiler supported by Go | The race detector, even though the production binary is built without CGO |
-| Node.js 24 and npm | Match the CI UI toolchain; install the lockfile and build/test embedded UI assets |
+| Node.js and npm | Install the lockfile and build/test embedded UI assets; see the [source build prerequisites](installation.md#prerequisites) for the CI version |
 | Bash 5+ and `just` 1.58.0+ | Repository recipes and helper checks; ensure the intended Bash is on `PATH` |
 | uv | Install Python 3.15 and the exact helper-tool versions from the project lockfile |
 | Helm | Chart render checks; versions 3.19.0, 3.20.0, and 4.3.0 have been locally verified |

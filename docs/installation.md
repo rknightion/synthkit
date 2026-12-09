@@ -13,8 +13,8 @@ synthkit ships as a single self-contained binary. Build from source with Go, or 
 
     - **Go 1.27.0 or later** — synthkit's `go.mod` specifies `go 1.27.0`. Earlier toolchain versions will be rejected.
     - Git (to clone the repo).
-    - For the operator UI: Node.js **24** with npm, Bash **5+**, and `just` **1.58.0+**.
-      Build the UI before Go so the assets are embedded in the binary.
+    - For the operator UI: Node.js **26.15.0** with npm, Bash **5+**, and `just` **1.58.0+**.
+      This Node.js version is used for the container build and CI. Build the UI before Go so the assets are embedded in the binary.
 
     No CGO. The binary is fully static and cross-compiles cleanly.
 
