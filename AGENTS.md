@@ -178,6 +178,13 @@ generated `BLUEPRINT-SCHEMA.md` and `fielddocs.json`, `cantfind.md`, `.env`, `.e
 `internal/archtest/arch_test.go`. Live captures are read-only; Docker and live stacks are
 exclusive resources. The working tree is habitually dirty with unrelated in-flight work.
 
+## Task interface
+
+`just --list` is the authoritative recipe list. `just setup` installs the Go modules, control-UI
+dependencies, pinned lint tooling and Python tools. `just check` runs every CI validation that
+needs no Docker daemon; `just ci` adds the image, e2e, secret-scan and clean-container legs.
+`just gen` regenerates the blueprint schema and skills; `just gen-check` fails on drift.
+
 ## Runtime, security and tooling contracts
 
 - **Secrets and env surface**: secrets live only in ignored `.env`. Every `internal/config` read
