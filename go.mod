@@ -1,6 +1,6 @@
 module github.com/rknightion/synthkit
 
-go 1.27.4
+go 1.27.5
 
 // Dependencies are added by the build. Expected direct deps:
 //   google.golang.org/protobuf + github.com/golang/snappy — metrics remote_write v2 (vendored proto in internal/sink/promrw/writev2)
