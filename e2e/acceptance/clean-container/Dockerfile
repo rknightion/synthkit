@@ -2,7 +2,7 @@ FROM docker:29-cli@sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a52534191134
 
 FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 AS uv
 
-FROM golang:1.27.5@sha256:136941523eae697a27517a6ecc060bdb3638096779dc6159a0760eb4f784a0cd
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
