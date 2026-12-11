@@ -2,6 +2,42 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.8.0](https://github.com/rknightion/synthkit/compare/v1.7.0...v1.8.0) (2026-12-11)
+
+
+### Features
+
+* **graph2otel:** add next-tick demo pause and resume ([#1002](https://github.com/rknightion/synthkit/issues/1002)) ([7aa1133](https://github.com/rknightion/synthkit/commit/7aa11336173268bdf4040f2aebd3a6c7d329667c))
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 for GO-2026-7052/7051/7038 ([#1076](https://github.com/rknightion/synthkit/issues/1076)) ([64e2584](https://github.com/rknightion/synthkit/commit/64e258426ee79720d7efb5ecf4b7bd97115f665f))
+* **deps:** update kubernetes libraries to v0.37.4 ([#1050](https://github.com/rknightion/synthkit/issues/1050)) ([c86f962](https://github.com/rknightion/synthkit/commit/c86f9623afe5248d811b8d1e6d2491c1bb30b586))
+* **deps:** update module github.com/moby/moby/api to v1.57.1 ([#1067](https://github.com/rknightion/synthkit/issues/1067)) ([87f24ce](https://github.com/rknightion/synthkit/commit/87f24cedc8e102e47896f6ae9f8a0f90e8424aa5))
+* **deps:** update module go.opentelemetry.io/contrib/instrumentation/runtime to v0.73.0 ([#1031](https://github.com/rknightion/synthkit/issues/1031)) ([2ce5564](https://github.com/rknightion/synthkit/commit/2ce5564d02b7b3e09bad25614f16bc497e189f8c))
+* **deps:** update module go.opentelemetry.io/proto/otlp to v1.12.0 ([#1060](https://github.com/rknightion/synthkit/issues/1060)) ([ce491c9](https://github.com/rknightion/synthkit/commit/ce491c953e6f004c6a374a27c487611b271f52b1))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#1053](https://github.com/rknightion/synthkit/issues/1053)) ([035b7c8](https://github.com/rknightion/synthkit/commit/035b7c830bddbb0c7c983622be379e79b622a61f))
+* **deps:** update module golang.org/x/text to v0.45.0 ([#1055](https://github.com/rknightion/synthkit/issues/1055)) ([385fbb6](https://github.com/rknightion/synthkit/commit/385fbb6391be20189df762a9347fc22570da287d))
+* **deps:** update module k8s.io/client-go to v0.37.4 ([#1051](https://github.com/rknightion/synthkit/issues/1051)) ([72e71a6](https://github.com/rknightion/synthkit/commit/72e71a60cdcfed0f13fcce909b79a1f877dde572))
+* **deps:** update opentelemetry ([#1004](https://github.com/rknightion/synthkit/issues/1004)) ([7c22907](https://github.com/rknightion/synthkit/commit/7c229076ac923332dbd5a542f02b7d774ad73641))
+* **graph2otel:** publish recent activity when demo areas resume ([#1006](https://github.com/rknightion/synthkit/issues/1006)) ([170c218](https://github.com/rknightion/synthkit/commit/170c2186fe2f547e314f62f033bd55135c0cc8a5))
+
+
+### Documentation
+
+* add the Task interface heading to AGENTS.md ([#1066](https://github.com/rknightion/synthkit/issues/1066)) ([efbcd99](https://github.com/rknightion/synthkit/commit/efbcd999a7a539049bf9bb5be498742457291306))
+* **loop:** align LOOP.md landing rules and add ci-budget ([#1019](https://github.com/rknightion/synthkit/issues/1019)) ([3b1c7cb](https://github.com/rknightion/synthkit/commit/3b1c7cb2183762c348583fd4f847f2aca6a3461e))
+* **loop:** allow changed-file formatting/lint and align landing rules ([#1017](https://github.com/rknightion/synthkit/issues/1017)) ([96b56b2](https://github.com/rknightion/synthkit/commit/96b56b29418e04324ee9649b67d93e2b56808965))
+* refresh documentation for changes since v1.7.0 ([#1062](https://github.com/rknightion/synthkit/issues/1062)) ([e106353](https://github.com/rknightion/synthkit/commit/e106353243aeb67d20c46ad6e8de4589a0de7648))
+* remove extra.js that broke mermaid diagrams ([#1030](https://github.com/rknightion/synthkit/issues/1030)) ([6adf310](https://github.com/rknightion/synthkit/commit/6adf310a68bb3190361b9b6214794bd8549f5698))
+
+
+### Build & CI
+
+* migrate secret scanning from gitleaks to betterleaks and trufflehog ([#1028](https://github.com/rknightion/synthkit/issues/1028)) ([625c747](https://github.com/rknightion/synthkit/commit/625c747728d57df138379e77e48226081b789e2b))
+* wire golangci-lint v2.15.0 PR ratchet and upgrade runtime base to distroless debian13 ([#1047](https://github.com/rknightion/synthkit/issues/1047)) ([7810361](https://github.com/rknightion/synthkit/commit/7810361738b17fb9a511adfe120cb0a1643d3cb9))
+
 ## [1.7.0](https://github.com/rknightion/synthkit/compare/v1.6.4...v1.7.0) (2026-12-03)
 
 
