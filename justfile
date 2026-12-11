@@ -6,7 +6,7 @@ go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft
 syft_version := env('SYFT_VERSION', 'v1.57.2')
 # renovate: datasource=github-releases depName=betterleaks/betterleaks
-betterleaks_version := env('BETTERLEAKS_VERSION', 'v2.0.0-rc.19')
+betterleaks_version := env('BETTERLEAKS_VERSION', 'v2.0.0-rc.20')
 # renovate: datasource=github-releases depName=golangci/golangci-lint
 golangci_lint_version := env('GOLANGCI_LINT_VERSION', 'v2.16.0')
 tools_dir := justfile_directory() / ".tools"
