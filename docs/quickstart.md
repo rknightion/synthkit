@@ -283,8 +283,8 @@ without a path or trailing slash. Both IDs must match. No direct Loki or remote
 write endpoint is needed. Use a trusted laptop and keep the unauthenticated
 control port on loopback.
 
-The [published image](https://github.com/rknightion/synthkit/actions/runs/49160044700)
-is pinned to the multi-platform index built from commit `7a71f8786222a223ca6e0537b090d11f8d51d2e2`.
+The [published image](https://github.com/rknightion/synthkit/actions/runs/49163351943)
+is pinned to the multi-platform index built from commit `40e80bcb5d5edcd25766bf92e4e6c9ab3f32e148`.
 In a terminal in the private folder, run the following command. Keep it open.
 
 ```bash
@@ -294,7 +294,7 @@ docker run --rm -i --name grot-coding \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:fce149435cff50e670330c9c6765aa95f8dc4c8bf32149ad31ffe73dec1867a5 -agent-otlp -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:d59851f18f454b0b9c7cd3435873096091812702810b1324aa05718146eeffbc -agent-otlp -env /dev/stdin < grot.env
 ```
 
 **Stop traffic** from a second terminal with `docker stop grot-coding`.
@@ -328,7 +328,9 @@ before presenting. A successful push alone does not prove delivery.
    and team on a recent generation. Follow its trace link and confirm the same
    call in Tempo. Open Performance and filter by agent. Compare `cursor`,
    `cursor-no-tool-content` and `cursor-full` using the
-   [capture table](workloads.md#compare-coding-agent-capture).
+   [capture table](workloads.md#compare-coding-agent-capture). Inspect the
+   capture mode in generation metadata as well as the trace. A stack may
+   omit tool arguments and results from returned spans even in full mode.
 
 ### Run the incident and explain spend
 
