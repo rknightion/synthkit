@@ -839,3 +839,27 @@ func parseEnvFile(path string) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// ValidateAgentOTLP validates the explicitly selected single-process transport.
+// Native generation ingest and OTLP both use the destination stack ID.
+func (c *Config) ValidateAgentOTLP() error {
+	if c.HAMode == "lease" {
+		return fmt.Errorf("agent-otlp requires single-process mode")
+	}
+	if c.DryRun {
+		return nil
+	}
+	if !c.SigilEnabled() || c.Token == "" {
+		return fmt.Errorf("agent-otlp requires GC_TOKEN and the GC_SIGIL credential triplet")
+	}
+	if err := validatePositiveDecimal("GC_OTLP_USER", c.OTLPUser); err != nil {
+		return err
+	}
+	if c.SigilTenantID != c.OTLPUser {
+		return fmt.Errorf("agent-otlp requires matching GC_SIGIL_TENANT_ID and GC_OTLP_USER")
+	}
+	if err := validateHTTPSURL("GC_OTLP_ENDPOINT", c.OTLPEndpoint, "/otlp"); err != nil {
+		return err
+	}
+	return validateHTTPSURL("GC_SIGIL_ENDPOINT", c.SigilEndpoint, "")
+}

@@ -1,0 +1,297 @@
+{
+  "uid": "grot-coding",
+  "title": "Grot International | Coding pilot",
+  "schemaVersion": 39,
+  "tags": [
+    "synthkit",
+    "coding"
+  ],
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Backend spend over 15 minutes",
+      "description": "Use a dedicated demo stack. Spend includes all producers with matching agent names. Unpriced generations can be absent.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (gen_ai_agent_name) (increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~\"agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex\"}[15m]))",
+          "legendFormat": "{{gen_ai_agent_name}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Model calls over 15 minutes",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (agento11y_tag_team) (increase(gen_ai_client_operation_duration_seconds_count{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"generateText\"}[15m]))",
+          "legendFormat": "{{agento11y_tag_team}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Claude Code tokens over 15 minutes",
+      "description": "Native client counters include all Claude Code sessions on this stack.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (type) (increase(claude_code_token_usage_tokens_total[15m]))",
+          "legendFormat": "{{type}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Claude Code input served from cache",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum(increase(claude_code_token_usage_tokens_total{type=\"cacheRead\"}[15m])) / sum(increase(claude_code_token_usage_tokens_total{type=~\"input|cacheRead|cacheCreation\"}[15m]))",
+          "legendFormat": "Cache hits",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Claude Code tool results over 15 minutes",
+      "description": "User-configured MCP calls appear as mcp_tool by default.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "grafanacloud-logs"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "grafanacloud-logs"
+          },
+          "refId": "A",
+          "expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} |= \"claude_code.tool_result\" [15m]))",
+          "legendFormat": "{{tool_name}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Codex tool calls over 15 minutes",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (tool) (increase(codex_tool_call_total[15m]))",
+          "legendFormat": "{{tool}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Provider errors over 15 minutes",
+      "description": "Activate Terminal provider errors. A quiet pilot has no error series.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (gen_ai_agent_name) (increase(gen_ai_client_operation_duration_seconds_count{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"generateText\",error_type!=\"\"}[15m]))",
+          "legendFormat": "{{gen_ai_agent_name}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Output tokens over 15 minutes",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (agento11y_tag_repo) (increase(gen_ai_client_token_usage_sum{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"generateText\",gen_ai_token_type=\"output\"}[15m]))",
+          "legendFormat": "{{agento11y_tag_repo}}",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

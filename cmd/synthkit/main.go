@@ -89,6 +89,7 @@ func (f queueObserverFan) FlushObserved(ev queue.FlushEvent) {
 func main() {
 	fleetUnregister := flag.Bool("fleet-unregister", false, "unregister the selected Fleet Management collector roster and exit")
 	fleetUnregisterOwned := flag.Bool("fleet-unregister-owned", false, "permanently delete (irreversible) every collector the persisted Fleet ownership ledger records for the configured destination, print a receipt and exit")
+	agentOTLP := flag.Bool("agent-otlp", false, "require only OTLP and Agent Observability ingest for a single-process agent fleet")
 	once := flag.Bool("once", false, "run one full cycle and exit")
 	dump := flag.Bool("dump", false, "with -once: print the full series/label inventory (diff vs signals/)")
 	inventoryJSON := flag.Bool("inventory-json", false, "with -once in dry-run mode: write the canonical telemetry inventory as JSON")
@@ -100,6 +101,9 @@ func main() {
 	oneShotDeadline := flag.String("one-shot-deadline", "", "absolute RFC3339 deadline for -validate or -preflight")
 	envPath := flag.String("env", ".env", "path to .env file (optional)")
 	flag.Parse()
+	if *agentOTLP && (*preflightCheck || *fleetUnregister || *fleetUnregisterOwned || *validateCheck) {
+		log.Fatal("agent-otlp is an emission option only")
+	}
 	deadlinePresent := false
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "one-shot-deadline" {
@@ -208,7 +212,7 @@ func main() {
 	if *inventoryJSON && (!*once || *dump) {
 		log.Fatal("synthkit: -inventory-json requires -once and cannot be combined with -dump")
 	}
-	if err := runMode(*once, *dump, *inventoryJSON, *envPath); err != nil {
+	if err := runTransport(*once, *dump, *inventoryJSON, *envPath, *agentOTLP); err != nil {
 		log.Fatalf("synthkit: %v", err)
 	}
 }
@@ -438,11 +442,19 @@ func run(once, dump bool, envPath string) error {
 }
 
 func runMode(once, dump, inventoryJSON bool, envPath string) error {
+	return runTransport(once, dump, inventoryJSON, envPath, false)
+}
+
+func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool) error {
 	cfg, err := config.Load(envPath)
 	if err != nil {
 		return err
 	}
-	if err := cfg.ValidateLive(); err != nil {
+	validate := cfg.ValidateLive
+	if agentOTLP {
+		validate = cfg.ValidateAgentOTLP
+	}
+	if err := validate(); err != nil {
 		return err
 	}
 	if inventoryJSON && !cfg.DryRun {
@@ -511,6 +523,10 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 	otlpMetricsSink := otlp.NewMetrics(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	otlpLogsSink := otlp.NewLogs(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	sinks := runner.Sinks{Metrics: prom, Logs: lokiSink, Traces: otlpSink, OTLPMetrics: otlpMetricsSink, OTLPLogs: otlpLogsSink}
+	if agentOTLP {
+		sinks.Metrics = nil
+		sinks.Logs = nil
+	}
 	var faroSink *faro.Sink
 	if cfg.RUMEnabled() {
 		faroSink = faro.New(cfg.FaroCollector, cfg.FaroAppKey, cfg.DryRun)
@@ -670,6 +686,7 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 		return err
 	}
 	r := runner.New(sinks, reg, runner.Options{
+		AgentOTLP:       agentOTLP,
 		DryRun:          cfg.DryRun,
 		MasterTick:      cfg.MasterTick,
 		MaxDPMPerSeries: cfg.MaxDPMPerSeries,
@@ -685,6 +702,9 @@ func runMode(once, dump, inventoryJSON bool, envPath string) error {
 	loadedBlueprints := 0
 	for _, res := range accepted {
 		if err := r.AddBlueprint(res); err != nil {
+			if agentOTLP {
+				return err
+			}
 			log.Printf("ERROR skipping blueprint %q: %v", res.Name, err)
 			diag.Add("error", res.Name, "load", err.Error())
 			skippedBlueprints++

@@ -32,6 +32,8 @@ type Workload struct {
 	st            *state.State // cumulative metric state (Lane C) — flushed in Tick (R-M4)
 	evals         *evalEngine
 	otlpColdStart time.Time
+	client        *state.State
+	clientStart   time.Time
 }
 
 // Registration returns the core.WorkloadReg for the "ai_agent" kind. Call this from the composition
@@ -72,6 +74,15 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 		return nil, err
 	}
 	w := &Workload{cfg: *cfg, b: b, st: state.NewState()}
+	if cfg.OTel != nil && cfg.OTel.Only && (!cfg.OTel.Metrics || len(cfg.Rules) > 0 || len(cfg.Evaluators) > 0) {
+		return nil, fmt.Errorf("otel.only requires metrics and no legacy evaluation rules or evaluators")
+	}
+	if cfg.OTel != nil && cfg.OTel.CodingClients {
+		if !cfg.OTel.Metrics {
+			return nil, fmt.Errorf("coding_clients requires otel.metrics")
+		}
+		w.client = state.NewState()
+	}
 	w.resolveIdentity()
 	w.m = newMinter(w.b.Name, w.env, w.cluster, cfg.Agents)
 	w.evals = newEvalEngine(cfg.Evaluators, cfg.Rules)
@@ -96,9 +107,15 @@ func (w *Workload) Name() string { return w.b.Name }
 
 // Signals declares the classes this instance emits: native sigil ingest + OTLP traces + metrics.
 func (w *Workload) Signals() []core.SignalClass {
-	sigs := []core.SignalClass{core.Sigil, core.Traces, core.Metrics}
+	sigs := []core.SignalClass{core.Sigil, core.Traces}
+	if w.cfg.OTel == nil || !w.cfg.OTel.Only {
+		sigs = append(sigs, core.Metrics)
+	}
 	if w.cfg.otelMetricsEnabled() {
 		sigs = append(sigs, core.OTLPMetrics)
+	}
+	if w.client != nil {
+		sigs = append(sigs, core.OTLPLogs)
 	}
 	return sigs
 }
@@ -126,7 +143,7 @@ func (w *Workload) Tick(ctx context.Context, now time.Time, world *core.World) e
 	if world == nil || (world.Metrics == nil && (!w.cfg.otelMetricsEnabled() || world.OTLPMetrics == nil)) {
 		return nil
 	}
-	if world.Metrics != nil {
+	if world.Metrics != nil && (w.cfg.OTel == nil || !w.cfg.OTel.Only) {
 		if err := world.Metrics.Write(ctx, w.st.Collect(now)); err != nil {
 			return err
 		}
@@ -136,7 +153,7 @@ func (w *Workload) Tick(ctx context.Context, now time.Time, world *core.World) e
 			return err
 		}
 	}
-	return nil
+	return w.flushClients(ctx, now, world)
 }
 
 // ProjectBatch builds the three lanes for each minted conversation Request. It maps req.Route to the
@@ -148,6 +165,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		return nil
 	}
 	var exports []sigil.Export
+	var logs []otlp.LogResource
 	var resources []otlp.Resource
 
 	// Resolve the active failure intensities once for this batch instant + scope (UNION of scheduled
@@ -176,6 +194,12 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		// eval_quality_regression the scores are biased toward failing (passed=false rate rises).
 		scores := w.evals.scoreConversation(agent, gens, w.st, fc.evalRegress)
 
+		if w.client != nil && (agent.Archetype == archCodingClaudeCode || agent.Archetype == archCodingCodex) {
+			resource := w.codingEvents(agent, gens)
+			if len(resource.Records) > 0 {
+				logs = append(logs, resource)
+			}
+		}
 		for i := range gens {
 			if err := sigil.ApplyCapture(&gens[i], agent.CaptureMode); err != nil {
 				return err
@@ -198,6 +222,11 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		resources = append(resources, spans...)
 	}
 
+	if world.OTLPLogs != nil && len(logs) > 0 {
+		if err := world.OTLPLogs.Write(ctx, logs); err != nil {
+			return err
+		}
+	}
 	if world.Sigil != nil && len(exports) > 0 {
 		if err := world.Sigil.Write(ctx, exports); err != nil {
 			return err

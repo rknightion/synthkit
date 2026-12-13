@@ -113,6 +113,12 @@ generation delivery/readback nor durable custody.
 - **`ai_agent`** — correlated coding-agent sessions, turns, model calls and evaluations, with
   optional Sigil generation ingest. See [workloads](docs/workloads.md).
 
+The single-process `-agent-otlp` option accepts only OTLP metrics, logs, traces and
+native Agent Observability ingest. The runner checks declared signal classes on
+load. An `ai_agent` fleet with `otel.only` omits remote write and requires native
+metrics and no legacy evaluations. Optional client logs and counters use the same
+turns as the launcher, with separate cumulative client state.
+
 The `app` service-node + the custom-telemetry DSL are mechanic-lib seams (`internal/telemetryspec`,
 a peer of `internal/cw`/`internal/genai`; NO OTel SDK — metrics via promrw final names, spans via
 the hand-encoded OTLP seam):

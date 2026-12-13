@@ -24,6 +24,11 @@ type Config struct {
 // OTelObs is the per-workload native-OTLP metrics switch. Metrics gates emission;
 // false (the zero value) means no native metrics lane is declared.
 type OTelObs struct {
+	Only bool `yaml:"only,omitempty"` // Omit direct remote write. Requires metrics and a fleet without legacy evaluation rules.
+
+	CodingClients bool `yaml:"coding_clients,omitempty"` // Emit native Claude Code and Codex counters and events alongside SDK telemetry.
+	ToolDetails   bool `yaml:"tool_details,omitempty"`   // Include configured fictional MCP tool names in Claude Code events.
+
 	Metrics bool `yaml:"metrics"`
 }
 
@@ -48,7 +53,7 @@ type ResourceID struct {
 type AgentDecl struct {
 	Name        string            `yaml:"name"`
 	Archetype   string            `yaml:"archetype"`
-	SDK         string            `yaml:"sdk"`      // sdk-go | sdk-python
+	SDK         string            `yaml:"sdk"`      // sdk-go | sdk-python | sdk-js
 	Provider    string            `yaml:"provider"` // anthropic | openai | bedrock | gemini
 	Models      []string          `yaml:"models"`
 	Tools       []string          `yaml:"tools,omitempty"`

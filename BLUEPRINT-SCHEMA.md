@@ -1652,7 +1652,7 @@ ai_agent — agent CONVERSATIONS (coding + general archetypes); emits native sig
 | `agents[]` | object |  |  |
 | `agents[].name` | string |  |  |
 | `agents[].archetype` | string |  |  |
-| `agents[].sdk` | string |  | sdk-go \| sdk-python |
+| `agents[].sdk` | string |  | sdk-go \| sdk-python \| sdk-js |
 | `agents[].provider` | string |  | anthropic \| openai \| bedrock \| gemini |
 | `agents[].models[]` | string |  |  |
 | `agents[].tools[]` | string |  |  |
@@ -1682,6 +1682,9 @@ ai_agent — agent CONVERSATIONS (coding + general archetypes); emits native sig
 | `rules[].execution_mode` | string |  | parallel (default) \| sequential |
 | `rules[].filterable_tag_keys[]` | string |  | explicit bounded metric tag projection |
 | `otel` | object | yes | OTel enables the native OTLP metrics lane for the documented gen_ai client instruments. Absent (nil) or Metrics=false leaves the established promrw lane unchanged. |
+| `otel.only` | bool |  | Omit direct remote write. Requires metrics and a fleet without legacy evaluation rules. |
+| `otel.coding_clients` | bool |  | Emit native Claude Code and Codex counters and events alongside SDK telemetry. |
+| `otel.tool_details` | bool |  | Include configured fictional MCP tool names in Claude Code events. |
 | `otel.metrics` | bool |  |  |
 
 ## app workload config

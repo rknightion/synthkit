@@ -165,3 +165,13 @@ func TestDeliveryManifestDeclaredRUMWithoutSink(t *testing.T) {
 		t.Fatalf("faro lane = %+v, want unsupported", got)
 	}
 }
+
+func TestAgentOTLPRejectsDirectWriters(t *testing.T) {
+	r := New(Sinks{}, manifestRegistry(), Options{AgentOTLP: true})
+	if err := r.AddBlueprint(manifestBlueprint("direct", "metrics_logs")); err == nil {
+		t.Fatal("accepted a blueprint requiring direct Prometheus and Loki")
+	}
+	if err := r.AddBlueprint(manifestBlueprint("native", "traces_only")); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -219,6 +219,9 @@ still fail closed pending complete resource/enrichment verification. Native Summ
 payloads from a failed-delivery backup are confirmed, not successful collector/backend parity,
 invocation-log evidence or tag persistence.
 
+For a coding pilot, follow [native coding client signals](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md#native-coding-client-signals).
+Use one native producer per client. Keep MCP details disabled unless the names are fictional.
+
 For `ai_agent`, follow the current Agent Observability producer and tag/token
 contracts in `signals/sigil.md`. Real backend rules and legacy synthetic scoring
 must not score the same agents; backend-derived families are never blueprint

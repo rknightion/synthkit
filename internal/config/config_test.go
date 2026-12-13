@@ -625,3 +625,22 @@ func TestLoadRejectsInvalidReadinessBlueprintFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentOTLPValidation(t *testing.T) {
+	c := Config{Token: "test", OTLPUser: "12", OTLPEndpoint: "https://otel.example/otlp", SigilEndpoint: "https://agents.example", SigilTenantID: "12", SigilToken: "test"}
+	if err := c.ValidateLive(); err == nil {
+		t.Fatal("default path lost mandatory direct lanes")
+	}
+	if err := c.ValidateAgentOTLP(); err != nil {
+		t.Fatal(err)
+	}
+	c.SigilTenantID = "13"
+	if c.ValidateAgentOTLP() == nil {
+		t.Fatal("cross-stack credentials accepted")
+	}
+	c.SigilTenantID = "12"
+	c.SigilEndpoint = "http://agents.example"
+	if c.ValidateAgentOTLP() == nil {
+		t.Fatal("insecure generation endpoint accepted")
+	}
+}

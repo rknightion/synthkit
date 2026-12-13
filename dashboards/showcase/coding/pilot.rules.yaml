@@ -1,0 +1,13 @@
+groups:
+  - name: grot-coding
+    interval: 1m
+    rules:
+      - alert: GrotTerminalProviderErrors
+        expr: sum(increase(gen_ai_client_operation_duration_seconds_count{k8s_cluster_name="grot-pilot",gen_ai_agent_name=~"claude-code|codex",gen_ai_operation_name="generateText",error_type!=""}[15m])) > 0
+        annotations:
+          summary: Check terminal provider failures in the coding pilot
+      - alert: GrotTerminalSpend
+        # Fictional pilot budget of USD 25 per quarter hour. Use an isolated stack.
+        expr: sum(increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~"claude-code|codex"}[15m])) > 25
+        annotations:
+          summary: Terminal agents exceeded the pilot spend threshold
