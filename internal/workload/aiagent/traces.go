@@ -186,6 +186,9 @@ func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts) []otlp.
 		if !te.After(ts) {
 			te = ts.Add(time.Millisecond)
 		}
+		if agent.Archetype == sigil.ArchetypeCodingKiroCLI {
+			ts = te
+		}
 		attrs := map[string]any{
 			genai.AttrOperationName:  sigil.OpExecuteTool,
 			sigil.AttrSDKName:        agent.SDK,
@@ -367,6 +370,9 @@ func coalesce(a, b string) string {
 // UUID (the conversation id) for general agents (matching captured reality).
 func userID(agent AgentDecl, r *ledger.Request) string {
 	if sigil.IsCoding(agent.Archetype) {
+		if user := agent.Tags["user"]; user != "" {
+			return user
+		}
 		return "user-" + shortHash(r.SessionID) + "@example.com"
 	}
 	return r.SessionID

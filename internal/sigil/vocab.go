@@ -99,10 +99,26 @@ const (
 
 func AgentScope(archetype, sdk string) string {
 	switch archetype {
+	case ArchetypeCodingCopilotCLI:
+		return "agento11y.copilot"
+	case ArchetypeCodingOpenCode:
+		return "sigil-opencode"
+	case ArchetypeCodingPi:
+		return "sigil-pi"
+	case ArchetypeCodingVibe:
+		return "agento11y.vibe"
+	case ArchetypeCodingHermes:
+		return "github.com/grafana/sigil/sdks/python"
+	case ArchetypeCodingKiroCLI:
+		return "agento11y.kiro"
 	case ArchetypeCodingClaudeCode:
 		return ScopeClaudeCode
 	case ArchetypeCodingCodex:
 		return ScopeCodex
+	case ArchetypeCodingCursor:
+		return "agento11y.cursor"
+	case ArchetypeCodingAntigravity:
+		return "agento11y.agy"
 	}
 	if sdk == SDKPython {
 		return ScopePython

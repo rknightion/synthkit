@@ -1,0 +1,143 @@
+# A laptop pilot at Grot International. No cluster telemetry or evaluation rules.
+name: grot-coding
+label: grot-coding
+shape: business_hours_plateau
+timezone: Europe/London
+metadata:
+  description: "Grot International coding pilot"
+  owner: developer-experience
+  category: showcase
+  tags: [coding-agents, ai]
+environments:
+  - name: pilot
+    weight: 1
+    production: true
+    cloud:
+      provider: aws
+      account_id: "000000000000"
+      region: eu-west-1
+      vpc_id: vpc-00000000
+      cloudwatch: {albs: 0, s3_buckets: 0, firehose: false, nlb: false, ebs: false, nat_gateway: false, eks: false, private_link: false}
+    cluster:
+      name: grot-pilot
+      type: eks
+      emit: false
+      # One logical placement node only. No infrastructure is emitted.
+      node_groups: [{name: pilot, instance_type: m6i.large, desired: 1}]
+workloads:
+  - type: ai_agent
+    name: grot-editors
+    runs_on: grot-pilot
+    otel: {metrics: true}
+    agents:
+      # One active developer per editor. Use the stock coding capture range
+      # (one session per 2 to 10 minutes, tens of turns) as a pilot assumption.
+      - name: cursor
+        archetype: coding_cursor
+        sdk: sdk-go
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.0.1"
+        tools: [Read, Shell]
+        capture_mode: metadata_only
+        tags: {user: pilot-01, repo: grot-checkout, branch: fix/rounding, team: payments}
+        activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
+      - name: agy
+        archetype: coding_antigravity
+        sdk: sdk-go
+        provider: gemini
+        models: [gemini-2.5-pro]
+        tools: [read_file, run_command]
+        capture_mode: metadata_only
+        tags: {user: pilot-02, repo: grot-stock, branch: fix/reservations, team: fulfilment, entrypoint: agy}
+        activity: {sessions_per_min: 0.3, turns_p50: 24, turns_p95: 90}
+  # Optional comparison fleet. Only the embedded fictional exercises are used.
+  - type: ai_agent
+    name: grot-capture
+    runs_on: grot-pilot
+    otel: {metrics: true}
+    agents:
+      # Same pilot workload as Cursor above, with separate agent name overrides.
+      - name: cursor-no-tool-content
+        archetype: coding_cursor
+        sdk: sdk-go
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.0.1"
+        tools: [Read, Shell]
+        capture_mode: no_tool_content
+        tags: {user: pilot-03, repo: grot-checkout, branch: fix/rounding, team: payments}
+        activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
+      - name: cursor-full
+        archetype: coding_cursor
+        sdk: sdk-go
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.0.1"
+        tools: [Read, Shell]
+        capture_mode: full
+        tags: {user: pilot-04, repo: grot-checkout, branch: fix/rounding, team: payments}
+        activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
+  # CLI pilot. Session ranges use the same coding capture envelope as the editors.
+  - type: ai_agent
+    name: grot-cli
+    runs_on: grot-pilot
+    otel: {metrics: true}
+    agents:
+      - name: copilot
+        archetype: coding_copilot_cli
+        sdk: sdk-go
+        provider: openai
+        models: [gpt-5.4]
+        version: "1.0.49"
+        tools: [bash, skill]
+        capture_mode: metadata_only
+        tags: {user: pilot-05, repo: grot-basket, branch: fix/discounts, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 21, turns_p95: 80}
+      - name: opencode:build
+        archetype: coding_opencode
+        sdk: sdk-js
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.0.22"
+        tools: [read, bash]
+        capture_mode: metadata_only
+        tags: {user: pilot-06, repo: grot-stock, branch: fix/counts, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 22, turns_p95: 80}
+      - name: pi
+        archetype: coding_pi
+        sdk: sdk-js
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "0.82.1"
+        tools: [read, bash]
+        capture_mode: metadata_only
+        tags: {user: pilot-07, repo: grot-tax, branch: fix/totals, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 23, turns_p95: 80}
+      - name: mistral-vibe
+        archetype: coding_vibe
+        sdk: sdk-go
+        provider: mistral
+        models: [mistral-medium-3.5]
+        tools: [bash, shell]
+        capture_mode: metadata_only
+        tags: {user: pilot-08, repo: grot-delivery, branch: fix/fees, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 24, turns_p95: 80}
+      - name: hermes
+        archetype: coding_hermes
+        sdk: sdk-python
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        tools: [read_file, bash]
+        capture_mode: metadata_only
+        tags: {user: pilot-09, repo: grot-catalogue, branch: fix/prices, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 25, turns_p95: 80}
+      - name: kiro
+        archetype: coding_kiro_cli
+        sdk: sdk-go
+        provider: kiro
+        models: [unknown]
+        tools: [shell, bash]
+        capture_mode: metadata_only
+        tags: {user: pilot-10, repo: grot-order, branch: fix/returns, team: engineering}
+        activity: {sessions_per_min: 0.4, turns_p50: 26, turns_p95: 80}

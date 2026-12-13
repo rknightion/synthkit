@@ -3,7 +3,9 @@
 package aiagent
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/ledger"
@@ -200,7 +202,28 @@ func buildGeneration(agent AgentDecl, r *ledger.Request, at sigil.AssembledTurn,
 		Metadata:         baseMetadata(agent),
 	}
 
+	if sigil.IsCoding(agent.Archetype) && agent.Archetype != archCodingClaudeCode && agent.Archetype != archCodingCodex {
+		gen.EffectiveVersion = ""
+		if version := strings.TrimSpace(agent.Version); version != "" {
+			gen.EffectiveVersion = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(version)))
+		}
+	}
 	gen.Metadata[sigil.MetadataUserID] = userID(agent, r)
+	if agent.Archetype == sigil.ArchetypeCodingKiroCLI {
+		gen.Provider, gen.Model, gen.ResponseModel = "kiro", "unknown", ""
+		gen.SystemPrompt, gen.StopReason = "", ""
+		gen.Metadata["kiro.capture_source"] = "hooks"
+		gen.Metadata["kiro.assistant_text_available"] = false
+		gen.Metadata["kiro.usage_available"] = false
+		gen.Metadata["kiro.model_reported"] = false
+		gen.Metadata["kiro.tool_timing_available"] = false
+		calls := outputToolCalls(gen)
+		gen.Metadata["kiro.tool_count"] = len(calls)
+		gen.Output = nil
+		for _, call := range calls {
+			gen.Output = append(gen.Output, sigil.Message{Role: sigil.RoleAssistant, Parts: []sigil.Part{{ToolCall: call, ProviderType: "tool_call"}}})
+		}
+	}
 	// The Claude mapper declares thinking; the pinned Codex mapper does not.
 	if agent.Archetype == sigil.ArchetypeCodingClaudeCode {
 		te := true
@@ -240,12 +263,23 @@ func tokenLaw(agent AgentDecl, convID string, turnIdx, totalTurns int, at sigil.
 		if at.StopReason == "tool_use" || seedUnit(convID, fmt.Sprintf("reason-%d", turnIdx)) < 0.5 {
 			reasoning = int64(200 + int(seedUnit(convID, fmt.Sprintf("rt-%d", turnIdx))*2000))
 		}
+		switch agent.Archetype {
+		case sigil.ArchetypeCodingKiroCLI:
+			return sigil.Usage{}
+		case sigil.ArchetypeCodingVibe:
+			return sigil.Usage{Input: input + cacheRead, Output: output, Total: input + cacheRead + output}
+		case sigil.ArchetypeCodingPi:
+			return sigil.Usage{Input: input, Output: output + reasoning, Reasoning: reasoning, CacheRead: cacheRead, Total: input + cacheRead + output + reasoning}
+		case sigil.ArchetypeCodingCursor, sigil.ArchetypeCodingAntigravity:
+			reasoning = 0
+		}
 		// Input is inclusive; reasoning is an explanatory output subset, not an
 		// extra billable bucket. Both released coding mappers mark inclusive input.
 		input += cacheRead + cacheWrite
 		output += reasoning
 		semantics := ""
-		if agent.Archetype == sigil.ArchetypeCodingClaudeCode || agent.Archetype == sigil.ArchetypeCodingCodex {
+		switch agent.Archetype {
+		case sigil.ArchetypeCodingClaudeCode, sigil.ArchetypeCodingCodex, sigil.ArchetypeCodingAntigravity, sigil.ArchetypeCodingOpenCode:
 			semantics = sigil.InputSemanticsInclusive
 		}
 		total := input + output
@@ -304,6 +338,11 @@ func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op
 	}
 	// per-tool durations: split a slice of the op window across the tool calls.
 	o.toolDurations = toolDurations(gen, o.opDurationSec)
+	if agent.Archetype == sigil.ArchetypeCodingKiroCLI {
+		for i := range o.toolDurations {
+			o.toolDurations[i].sec = 0
+		}
+	}
 	return o
 }
 

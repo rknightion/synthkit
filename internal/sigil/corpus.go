@@ -15,8 +15,16 @@ import (
 
 // Archetype names — the corpus file keys AND the aiagent Config.Archetype values (frozen seam).
 const (
+	ArchetypeCodingCopilotCLI           = "coding_copilot_cli"
+	ArchetypeCodingOpenCode             = "coding_opencode"
+	ArchetypeCodingPi                   = "coding_pi"
+	ArchetypeCodingVibe                 = "coding_vibe"
+	ArchetypeCodingHermes               = "coding_hermes"
+	ArchetypeCodingKiroCLI              = "coding_kiro_cli"
 	ArchetypeCodingClaudeCode           = "coding_claude_code"
 	ArchetypeCodingCodex                = "coding_codex"
+	ArchetypeCodingCursor               = "coding_cursor"
+	ArchetypeCodingAntigravity          = "coding_antigravity"
 	ArchetypeGeneralOrchestration       = "general_orchestration"
 	ArchetypeGeneralAutonomousLoop      = "general_autonomous_loop"
 	ArchetypeGeneralMultiturn           = "general_multiturn"
@@ -26,7 +34,8 @@ const (
 
 // AllArchetypes is every modelled archetype (one corpus file each).
 var AllArchetypes = []string{
-	ArchetypeCodingClaudeCode, ArchetypeCodingCodex,
+	ArchetypeCodingCopilotCLI, ArchetypeCodingOpenCode, ArchetypeCodingPi, ArchetypeCodingVibe, ArchetypeCodingHermes, ArchetypeCodingKiroCLI,
+	ArchetypeCodingClaudeCode, ArchetypeCodingCodex, ArchetypeCodingCursor, ArchetypeCodingAntigravity,
 	ArchetypeGeneralOrchestration, ArchetypeGeneralAutonomousLoop,
 	ArchetypeGeneralMultiturn, ArchetypeGeneralSingleShot,
 	ArchetypeRegulatedDocumentAuthoring,
@@ -34,7 +43,12 @@ var AllArchetypes = []string{
 
 // IsCoding reports whether an archetype is a coding agent (sdk-go, fs/shell tools, heavy cache).
 func IsCoding(archetype string) bool {
-	return archetype == ArchetypeCodingClaudeCode || archetype == ArchetypeCodingCodex
+	switch archetype {
+	case ArchetypeCodingCopilotCLI, ArchetypeCodingOpenCode, ArchetypeCodingPi, ArchetypeCodingVibe, ArchetypeCodingHermes, ArchetypeCodingKiroCLI,
+		ArchetypeCodingClaudeCode, ArchetypeCodingCodex, ArchetypeCodingCursor, ArchetypeCodingAntigravity:
+		return true
+	}
+	return false
 }
 
 // CorpusRecord is one line of an embedded corpus .jsonl(.gz) file. It is the FROZEN schema the

@@ -24,9 +24,11 @@ func agentDeclarations(cfg any, _ core.Binding) ([]core.AgentDeclaration, error)
 		}
 		names[a.Name] = true
 		switch a.Archetype {
-		case archCodingClaudeCode, archCodingCodex, archGeneralOrchestration, archGeneralAutonomousLoop, archGeneralMultiturn, archGeneralSingleShot:
+		case archGeneralOrchestration, archGeneralAutonomousLoop, archGeneralMultiturn, archGeneralSingleShot:
 		default:
-			return nil, fmt.Errorf("ai_agent: unsupported declaration archetype")
+			if !sigil.IsCoding(a.Archetype) {
+				return nil, fmt.Errorf("ai_agent: unsupported declaration archetype")
+			}
 		}
 		service := c.Resource.ServiceName
 		// Match resourceAttrs: general agents have no service-name fallback.
