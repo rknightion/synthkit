@@ -255,6 +255,7 @@ test("an unscoped scalable target posts {targetId: clamped count} to scaling", a
   const { getByTestId } = renderGlobal(store);
   const row = getByTestId("global-scale-/orphan-pool");
   const range = row.querySelector("input[type=range]") as HTMLInputElement;
+  expect(range).toHaveAccessibleName(/orphan-pool/);
   // above max → clamp to 8; key is the qualified blueprint/name id ("/orphan-pool" here).
   fireEvent.change(range, { target: { value: "50" } });
   await flush();

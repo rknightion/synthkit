@@ -288,6 +288,7 @@ export function Blueprint(): JSX.Element {
                             </span>
                             <input
                               class="vrange"
+                              aria-label={`${t.name} ${sc.dimension}`}
                               type="range"
                               min={sc.min}
                               max={sc.max}

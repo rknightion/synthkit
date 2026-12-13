@@ -352,7 +352,7 @@ export function Global(): JSX.Element {
                         </span>
                         <input
                           class="vrange"
-                      aria-labelledby="volume-label"
+                          aria-label={`${t.name} ${sc.dimension}`}
                           type="range"
                           min={sc.min}
                           max={sc.max}
