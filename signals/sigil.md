@@ -9,6 +9,10 @@ substrate-scoped: no synthetic blueprint selector is added to these lanes.
 Global rules: [canonical signal rules](00-canon.md). Vocabulary and native seam types:
 [`internal/sigil`](../internal/sigil); shared gen_ai vocabulary: [`internal/genai`](../internal/genai).
 
+A restart creates fresh session, generation, trace and span IDs, even for the
+same blueprint at the same tick. Stable simulation draws preserve the scenario
+shape. Check new conversation timestamps after every restart.
+
 ## Native coding clients (2026-12-13)
 
 With `otel.metrics` and `otel.coding_clients` enabled, Claude Code and Codex

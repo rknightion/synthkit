@@ -7,11 +7,11 @@
       "gen_ai.client.token.usage": [8, "3bc1bb533df10dc1"]
     },
     "traces": {
-      "service.name=agento11y span=execute_tool bash": [3, "5500b25ff849bd5f"],
-      "service.name=agento11y span=execute_tool read": [3, "89109a3a938d275f"],
-      "service.name=agento11y span=execute_tool skill": [5, "3394bf815110ad63"],
-      "service.name=agento11y span=generateText claude-sonnet-4-6": [12, "d1b17bbec0e9d528"],
-      "service.name=agento11y span=generateText gpt-5.4": [10, "bb32176e38d9e6f4"]
+      "service.name=agento11y span=execute_tool bash": [3, "8ed81e09f4e782a2"],
+      "service.name=agento11y span=execute_tool read": [3, "a5a6a0c102db1c9e"],
+      "service.name=agento11y span=execute_tool skill": [5, "4d880fc3b6670881"],
+      "service.name=agento11y span=generateText claude-sonnet-4-6": [12, "b0e1e61b9a438dde"],
+      "service.name=agento11y span=generateText gpt-5.4": [10, "a26c9ba350ae5dc3"]
     }
   }
 }

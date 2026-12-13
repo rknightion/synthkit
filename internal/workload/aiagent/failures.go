@@ -70,18 +70,18 @@ func (w *Workload) resolveFailures(now time.Time, eng *shape.Engine) failCtx {
 // errors: sets Generation.CallError, sets the matching Lane-B root span status to ERROR, and stamps
 // error_type/error_category onto the matching Lane-C observation. gens[i] ↔ obs[i] by construction
 // (buildConversation appends each generation with its observation in the same order). Determinism:
-// the per-generation decision is seedUnit(gen.ID,…) — never wall-clock — so two -dump runs agree.
+// the per-generation decision is seedUnit(generationDraw(gen),…) — never wall-clock — so two -dump runs agree.
 func applyProviderErrors(fc failCtx, gens []sigil.Generation, resources []otlp.Resource, obs []metricObs) {
 	if fc.providerErr <= 0 {
 		return
 	}
 	errored := map[string]providerErrorClass{}
 	for i := range gens {
-		if seedUnit(gens[i].ID, "callerr") >= fc.providerErr {
+		if seedUnit(generationDraw(gens[i]), "callerr") >= fc.providerErr {
 			continue
 		}
 		gens[i].CallError = providerCallErrorMsg
-		ec := providerErrorClasses[seedHash(gens[i].ID, "errclass")%uint64(len(providerErrorClasses))]
+		ec := providerErrorClasses[seedHash(generationDraw(gens[i]), "errclass")%uint64(len(providerErrorClasses))]
 		if i < len(obs) {
 			obs[i].errorType = ec.typ
 			obs[i].errorCategory = ec.cat

@@ -65,12 +65,15 @@ func NewCorrelationFromSeed(seed string) Correlation {
 		TraceID:        hexNFromSeed(seed+"\x00trace", 16),
 		SpanID:         hexNFromSeed(seed+"\x00span", 8),
 		BrowserSpanID:  hexNFromSeed(seed+"\x00browser-span", 8),
-		SessionID:      uuidFromSeed(seed + "\x00session"),
+		SessionID:      SessionSeed(seed),
 		RequestID:      uuidFromSeed(seed + "\x00request"),
 		PortkeyTraceID: uuidFromSeed(seed + "\x00portkey-trace"),
 		RunID:          uuidFromSeed(seed + "\x00run"),
 	}
 }
+
+// SessionSeed preserves the historical session draw sequence independently of correlation.
+func SessionSeed(seed string) string { return uuidFromSeed(seed + "\x00session") }
 
 // CorrelationSpanIDFromSeed derives only the root SpanID of NewCorrelationFromSeed
 // using its exact seed frame. It does not mint the other correlation join keys.
@@ -166,6 +169,7 @@ type Fault struct {
 // across every reader.
 type Request struct {
 	Correlation
+	AgentShapeSeed string `json:"-"` // Stable workload draws only. Never an emitted join key.
 
 	// Identity dimensions — fixed at mint so every signal slices identically.
 	Workload string // workload instance name (e.g. "acme-api")

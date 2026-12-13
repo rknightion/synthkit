@@ -57,9 +57,9 @@ func applyCodex(gens []sigil.Generation) {
 			gens[i].Metadata = map[string]any{}
 		}
 		// Numeric codex.* metadata (sandbox/approval/effort levels are numeric in the codex SDK).
-		gens[i].Metadata["codex.sandbox_level"] = float64(seedHash(gens[i].ID, "codex-sandbox") % 3)
-		gens[i].Metadata["codex.approval_policy"] = float64(seedHash(gens[i].ID, "codex-approval") % 2)
-		gens[i].Metadata["codex.reasoning_effort"] = float64(seedHash(gens[i].ID, "codex-effort") % 3)
+		gens[i].Metadata["codex.sandbox_level"] = float64(seedHash(generationDraw(gens[i]), "codex-sandbox") % 3)
+		gens[i].Metadata["codex.approval_policy"] = float64(seedHash(generationDraw(gens[i]), "codex-approval") % 2)
+		gens[i].Metadata["codex.reasoning_effort"] = float64(seedHash(generationDraw(gens[i]), "codex-effort") % 3)
 	}
 }
 
@@ -105,7 +105,7 @@ func applyAutonomousLoop(agent AgentDecl, gens []sigil.Generation) {
 		gens[i].Output = stripVerdict(gens[i].Output)
 	}
 	last := &gens[len(gens)-1]
-	verdict := verdictValues[seedHash(last.ID, "verdict")%uint64(len(verdictValues))]
+	verdict := verdictValues[seedHash(generationDraw(*last), "verdict")%uint64(len(verdictValues))]
 	inputJSON := []byte(fmt.Sprintf(`{%q:%q}`, verdictArg, verdict))
 	callID := "call_" + uuidLikeShort(seedHash(last.ID, "verdict-id"))
 	tcPart := sigil.Part{

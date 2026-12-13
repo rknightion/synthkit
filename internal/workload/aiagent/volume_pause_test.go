@@ -193,6 +193,7 @@ func TestNonzeroVolumeDoesNotScaleAIAgent(t *testing.T) {
 	now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
 	mint := func(set func(*shape.Engine)) []ledger.Request {
 		m := newMinter("ai-fleet", "prod", "prod-use1", pauseFleetAgents())
+		m.runID = "fixed-volume" // Hold all inputs except the volume setting constant.
 		eng := shape.New("UTC", nil)
 		if set != nil {
 			set(eng)
