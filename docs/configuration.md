@@ -92,7 +92,7 @@ RUM is disabled when either variable is empty.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GC_FARO_COLLECTOR` | _(empty)_ | Faro collector URL including the app key path, e.g. `https://faro-collector-<region>.grafana.net/collect/<app-key>` |
+| `GC_FARO_COLLECTOR` | _(empty)_ | Faro collector URL without the final app key, e.g. `https://faro-collector-<region>.grafana.net/collect` |
 | `GC_FARO_APP_KEY` | _(empty)_ | Faro application key. Both must be set to enable RUM emission. |
 
 ---

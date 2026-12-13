@@ -356,6 +356,84 @@ Do not sum the Claude Code client estimate with backend charges. Spend groups
 by agent name, and native client panels include other producers on the stack.
 The pilot uses team and repository tags for the separate usage panels.
 
+## Grot International match desk
+
+Follow a reader from Frontend Observability to Application Observability.
+This companion adapts the [Touchline Times walkthrough](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/docs/demo-runbook.md)
+to a single question about a match preview, odds and offer terms. That combination
+selects all four specialists in the [original router](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/apps/agents/src/service.mjs).
+The container simulates browser sessions, HTTP requests, a Redis lookup and model
+calls. It runs no website, browser, cache or model. The model spans belong to the
+reader trace. They don't create native generations or link to developer sessions.
+
+### Add the match desk to the pilot
+
+Stop the coding container first. Keep its six settings in the private file.
+Add the [Remote Write and Loki settings](credentials.md) for the same stack
+(`GC_PROM_RW`, `GC_PROM_USER`, `GC_LOKI`, `GC_LOKI_USER`). Use the database
+tenant IDs for these two destinations. Check that `GC_TOKEN` can write metrics,
+logs and traces. Enable Application Observability on the stack.
+
+Register a dedicated Frontend Observability app called `grot-site-web`.
+Split its collector URL at the last slash. Put the part ending in `/collect`
+in `GC_FARO_COLLECTOR` and the final segment in `GC_FARO_APP_KEY`.
+Keep both private. Without the pair, browser delivery is disabled.
+
+Download [the match desk YAML](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-matchdesk.yaml)
+as `grot-matchdesk.yaml` beside `grot.env`. This mounts the companion into the
+[pinned coding image](#start-one-container). Use normal delivery mode because
+the coding-only switch excludes Faro, Remote Write and direct Loki.
+
+```bash
+docker run --rm -i --name grot-matchdesk \
+  --tmpfs /data:uid=65532,gid=65532,mode=0700 \
+  --mount type=bind,src="$PWD/grot-matchdesk.yaml",dst=/app/blueprints/grot-matchdesk.yaml,readonly \
+  -p 127.0.0.1:8088:8088 \
+  -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
+  -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
+  -e BLUEPRINT_NAMES=grot-coding,grot-matchdesk -e DRY_RUN=false -e SELFOBS_ENABLED=false \
+  ghcr.io/rknightion/synthkit@sha256:d59851f18f454b0b9c7cd3435873096091812702810b1324aa05718146eeffbc -env /dev/stdin < grot.env
+```
+
+### Follow a reader question
+
+1. In the [local console](http://127.0.0.1:8088/control/ui), check that both
+   blueprints loaded. Allow a few minutes for fresh sessions and metric samples.
+2. In Frontend Observability open the app's latest session. Find the fetch for
+   `POST /api/picks`. The earlier page views have no backend trace. Follow the
+   fetch trace ID in Tempo through `grot-site-api`, the cache call and
+   `grot-orchestrator` at `POST /v1/ask`. Look for four `POST /v1/agent`
+   server spans and the Sonnet and Haiku client spans.
+3. In Application Observability filter to namespace `grot`. Service discovery
+   and the map depend on span metrics and service graphs. On a dedicated stack
+   without a metrics generator, enable [local span metrics](control-plane.md)
+   for `grot-matchdesk` only. Avoid double counting on stacks already deriving them.
+   On this fresh container the following command replaces the local selection.
+   Allow another minute for the next metrics cycle.
+
+   ```bash
+   curl -fsS http://127.0.0.1:8088/control/spanmetrics \
+     -H 'Content-Type: application/json' \
+     -d '{"span_metrics_blueprints":["grot-matchdesk"]}'
+   ```
+
+4. In the console's Scenarios view activate `slow_browser`. Compare browser
+   vitals with the site API's HTTP duration. Clear it, then activate
+   `picks_outage`. Look for browser exceptions and failed requests. In Loki
+   Explore use `{service_name="grot-site-api",level="error"}` and open a
+   returned `trace_id` in Tempo. Check the failing service on the trace.
+5. Clear the outage and check for fresh successful requests. In Prometheus
+   Explore compare request rates by service and status over the same period.
+
+```promql
+sum by (service_name, http_response_status_code) (
+  rate(http_server_request_duration_seconds_count{blueprint="grot-matchdesk"}[5m])
+)
+```
+
+Stop both streams with `docker stop grot-matchdesk`. The registered app and
+previously ingested data remain on the stack.
+
 ## Optional source builds
 
 To change the generator or its bundled blueprints, follow the source-build path in

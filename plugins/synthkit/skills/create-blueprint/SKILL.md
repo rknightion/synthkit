@@ -34,6 +34,10 @@ For a coding pilot, start with `blueprints/grot-coding.yaml`. Review the
 [capture comparison](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md#compare-coding-agent-capture)
 and remove the two content-bearing examples for metadata-only operation.
 
+For a linked browser and HTTP service graph, start with `blueprints/grot-matchdesk.yaml`.
+Follow the [match desk walkthrough](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
+to verify the browser fetch, service trace and logs together in normal delivery mode.
+
 Use fields only where the schema lists them. For a catalog field's signal effect, use its matching
 signal catalogue; a plausible-looking name is not evidence. If the desired catalog signal is absent,
 stop and return the missing contract rather than adding a guessed field or name.

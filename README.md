@@ -42,7 +42,9 @@ cardinality per construct.
 
 For Agent Observability, [run the Grot International coding pilot](docs/quickstart.md#grot-international-coding-pilot)
 with one Docker container and no checkout. It includes synthetic coding sessions,
-a provider incident and a dashboard for usage and spend.
+a provider incident and a dashboard for usage and spend. Add the optional
+[match desk](docs/quickstart.md#grot-international-match-desk) to follow a reader
+question from browser vitals to backend traces and logs.
 
 For the general quick start, use Git, a running Docker Engine with Compose, a shell and a browser:
 

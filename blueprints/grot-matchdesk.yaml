@@ -1,0 +1,188 @@
+name: grot-matchdesk
+label: grot-matchdesk
+shape: business_hours_plateau
+timezone: Europe/London
+metadata:
+  description: "Grot International match desk"
+  owner: sports
+  category: showcase
+  tags: [sports, rum]
+environments:
+  - name: production
+    weight: 1
+    production: true
+    cloud:
+      cloudwatch_export: otlp
+      provider: aws
+      account_id: "000000000000"
+      region: eu-west-1
+      vpc_id: vpc-00000000
+      cloudwatch: {albs: 0, s3_buckets: 0, firehose: false, nlb: false, ebs: false, nat_gateway: false, eks: false, private_link: false}
+    cluster:
+      name: grot-sports
+      type: eks
+      emit: false
+      # One logical placement node only. No infrastructure is emitted.
+      node_groups: [{name: pilot, instance_type: m6i.large, desired: 1}]
+    resources:
+      # In-region cache lookup with a 5 ms budget and a tenfold slowdown
+      # under contention. This is a dependency in the trace, no cache server.
+      - {name: grot-odds-cache, kind: dependency, latency_ms: 5, slow_factor: 10}
+workloads:
+  # Touchline Times reader path at b36f0ea5. A preview with odds and offer
+  # terms selects all four specialists and looks up odds in Redis.
+  - type: app
+    name: grot-reader
+    runs_on: grot-sports
+    # Small sports desk assumption. Six complex previews a minute overnight
+    # and thirty at peak. Allow 9 s at p95 for specialist calls and synthesis,
+    # following the interactive assistant envelope in acme-ai-platform.
+    traffic: {shape: diurnal, off_peak_rps: 0.1, peak_rps: 0.5, request_latency_p95_ms: 9000}
+    services:
+      # One replica per role for a single small deployment.
+      - name: grot-site-web
+        type: frontend
+        runtime: node
+        namespace: grot
+        replicas: 1
+        entry: true
+        routes: [POST /api/picks]
+        profiles: [rum_faro]
+        calls: [grot-site-api]
+        pages:
+          - {path: /, name: Match desk, actions: ["read match news", "enter question"]}
+      - name: grot-redis
+        type: cache
+        runtime: node
+        external: true
+        uses: [grot-odds-cache]
+      - name: grot-site-api
+        type: web
+        runtime: node
+        namespace: grot
+        team: platform
+        replicas: 1
+        routes: [POST /api/picks]
+        # Standard HTTP server buckets from signals/otlp-metrics.md.
+        # Derive both timings and status from this hop of the reader request.
+        custom_metrics: &red
+          - name: http_server_request_duration_seconds
+            source: "OpenTelemetry http.server.request.duration in signals/otlp-metrics.md"
+            instrument: histogram
+            buckets: [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
+            labels:
+              http_request_method: {const_str: POST}
+              http_response_status_code: {enum: [{value: "200"}, {value: "500"}, {value: "502"}]}
+            value: {outcomes: {status_label: http_response_status_code, measure: latency}}
+        calls: [grot-redis, grot-orchestrator]
+        logs:
+          - source: app
+            body:
+              msg: {const_str: "site-api request completed"}
+              http_status: {ref: status}
+              trace_id: {ref: trace_id}
+      - name: grot-orchestrator
+        type: web
+        runtime: node
+        namespace: grot
+        team: platform
+        replicas: 1
+        routes: [POST /v1/ask]
+        custom_metrics: *red
+        spans:
+          - kind: client
+            name_template: "chat {{gen_ai.request.model}}"
+            attributes:
+              gen_ai.operation.name: {const_str: chat}
+              gen_ai.provider.name: {const_str: bedrock}
+              gen_ai.request.model: {const_str: claude-sonnet-4-6}
+              gen_ai.agent.name: {const_str: grot-orchestrator}
+        calls: [grot-odds, grot-news, grot-compliance, grot-editorial]
+        logs:
+          - source: app
+            body:
+              msg: {const_str: "orchestrator request completed"}
+              http_status: {ref: status}
+              trace_id: {ref: trace_id}
+      - name: grot-odds
+        type: web
+        runtime: node
+        namespace: grot
+        team: trading
+        replicas: 1
+        routes: [POST /v1/agent]
+        custom_metrics: *red
+        spans:
+          - kind: client
+            name_template: "chat {{gen_ai.request.model}}"
+            attributes:
+              gen_ai.operation.name: {const_str: chat}
+              gen_ai.provider.name: {const_str: bedrock}
+              gen_ai.request.model: {const_str: claude-haiku-4-5}
+              gen_ai.agent.name: {const_str: grot-odds}
+        logs:
+          - source: app
+            body:
+              msg: {const_str: "odds request completed"}
+              http_status: {ref: status}
+              trace_id: {ref: trace_id}
+      - name: grot-news
+        type: web
+        runtime: node
+        namespace: grot
+        team: newsroom
+        replicas: 1
+        routes: [POST /v1/agent]
+        custom_metrics: *red
+        spans:
+          - kind: client
+            name_template: "chat {{gen_ai.request.model}}"
+            attributes:
+              gen_ai.operation.name: {const_str: chat}
+              gen_ai.provider.name: {const_str: bedrock}
+              gen_ai.request.model: {const_str: claude-haiku-4-5}
+              gen_ai.agent.name: {const_str: grot-news}
+      - name: grot-compliance
+        type: web
+        runtime: node
+        namespace: grot
+        team: platform
+        replicas: 1
+        routes: [POST /v1/agent]
+        custom_metrics: *red
+        spans:
+          - kind: client
+            name_template: "chat {{gen_ai.request.model}}"
+            attributes:
+              gen_ai.operation.name: {const_str: chat}
+              gen_ai.provider.name: {const_str: bedrock}
+              gen_ai.request.model: {const_str: claude-haiku-4-5}
+              gen_ai.agent.name: {const_str: grot-compliance}
+      - name: grot-editorial
+        type: web
+        runtime: node
+        namespace: grot
+        team: newsroom
+        replicas: 1
+        routes: [POST /v1/agent]
+        custom_metrics: *red
+        spans:
+          - kind: client
+            name_template: "chat {{gen_ai.request.model}}"
+            attributes:
+              gen_ai.operation.name: {const_str: chat}
+              gen_ai.provider.name: {const_str: bedrock}
+              gen_ai.request.model: {const_str: claude-sonnet-4-6}
+              gen_ai.agent.name: {const_str: grot-editorial}
+scenarios:
+  - name: slow_browser
+    title: Match desk rendering slowdown
+    summary: Compare poor browser vitals with healthy site API requests.
+    effects:
+      - {mode: web_vitals_degraded, target: grot-site-web, intensity: 0.8}
+  - name: picks_outage
+    title: Reader questions fail
+    summary: Follow a failed browser action into the site API trace and its request log.
+    effects:
+      - {mode: error_spike, target: grot-site-api, intensity: 0.7}
+      - {mode: latency_storm, target: grot-site-api, intensity: 0.5}
