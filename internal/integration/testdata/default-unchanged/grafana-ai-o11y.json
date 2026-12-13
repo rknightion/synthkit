@@ -914,24 +914,24 @@
       "job=integrations/kubernetes/manifests": [12, "306994b5c1812317"]
     },
     "traces": {
-      "service.name=chatservice span=agent.db-travel-agent.chat": [3, "c687e18ac73a4755"],
-      "service.name=chatservice span=agent.general_agent.chat": [46, "cf24da863c455567"],
-      "service.name=chatservice span=agent.title_generator.chat": [5, "40aa7d1a40bdba17"],
-      "service.name=chatservice span=chat gpt-4.1-nano": [6, "dc8a7a77017110b6"],
-      "service.name=chatservice span=chat gpt-4o-mini": [45, "15c2dd126f0f6b81"],
-      "service.name=chatservice span=execute_tool add_to_cart": [5, "ce6707f419b76da7"],
-      "service.name=chatservice span=execute_tool call_cart_agent": [4, "ee74d1422854ee3f"],
-      "service.name=chatservice span=execute_tool call_product_agent": [15, "d5c1b3c2a0957768"],
-      "service.name=chatservice span=execute_tool find_train_connections": [2, "b71562ce397b29f7"],
-      "service.name=chatservice span=execute_tool get_cart": [2, "63ffb39f03942b6d"],
-      "service.name=chatservice span=execute_tool get_product_details": [6, "4690bf2dbc3d8923"],
-      "service.name=chatservice span=execute_tool list_categories": [1, "d2c2d61e753e8991"],
-      "service.name=chatservice span=execute_tool search_products": [11, "49edd237ac4d07f1"],
-      "service.name=chatservice span=generateText claude-sonnet-4-6": [3, "ef1259ab6a3b2080"],
-      "service.name=chatservice span=generateText gpt-4.1-nano": [3, "8c3e042eb06aa214"],
-      "service.name=chatservice span=generateText gpt-4o-mini": [25, "9133f0b50660cb66"],
-      "service.name=chatservice span=streamText gpt-4.1-nano": [6, "d77ca47d59e9f59d"],
-      "service.name=chatservice span=streamText gpt-4o-mini": [40, "a29c53f048e81956"]
+      "service.name=chatservice span=agent.db-travel-agent.chat": [3, "ce436bfa2cb20006"],
+      "service.name=chatservice span=agent.general_agent.chat": [46, "6d9729ca4773f6dc"],
+      "service.name=chatservice span=agent.title_generator.chat": [5, "66d74de25364863d"],
+      "service.name=chatservice span=chat gpt-4.1-nano": [6, "407cf0b44155e56a"],
+      "service.name=chatservice span=chat gpt-4o-mini": [45, "9e81281f687de406"],
+      "service.name=chatservice span=execute_tool add_to_cart": [5, "4d9c942d68dc6eda"],
+      "service.name=chatservice span=execute_tool call_cart_agent": [4, "712e61c6b8897b38"],
+      "service.name=chatservice span=execute_tool call_product_agent": [15, "0df7833079e57318"],
+      "service.name=chatservice span=execute_tool find_train_connections": [2, "177ebd0df84f15a4"],
+      "service.name=chatservice span=execute_tool get_cart": [2, "41188bd3ef0cda9e"],
+      "service.name=chatservice span=execute_tool get_product_details": [6, "240040e04af497c4"],
+      "service.name=chatservice span=execute_tool list_categories": [1, "b111f282e7d3338e"],
+      "service.name=chatservice span=execute_tool search_products": [11, "25e8264d113800a5"],
+      "service.name=chatservice span=generateText claude-sonnet-4-6": [3, "0a3023195eadf266"],
+      "service.name=chatservice span=generateText gpt-4.1-nano": [3, "354950f188072073"],
+      "service.name=chatservice span=generateText gpt-4o-mini": [25, "dee8eb74fce436ee"],
+      "service.name=chatservice span=streamText gpt-4.1-nano": [6, "ef99031753819055"],
+      "service.name=chatservice span=streamText gpt-4o-mini": [40, "aac4754c8f0b581b"]
     }
   }
 }

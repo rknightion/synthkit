@@ -190,6 +190,11 @@ plus identity dims (Workload/Env/Cluster/Route), timing (`Start` = windowing key
 completion so they END at ~Start ≈ now, matching real spans that export on completion), and facts
 (Outcome/StatusCode/Calls/BrowserOrigin). **Only the ledger mints request-scoped IDs.**
 
+Each `ai_agent` minter gets a fresh ledger run ID. It scopes request correlation
+so restarting a container cannot replay earlier conversations. Model selection,
+turn counts, token use, delegation, failure draws and evaluation sampling use
+the separate stable session and generation seeds. Neither seed is exported.
+
 `ledger.NewEventGUID()` is the sanctioned route for a construct that needs a fresh,
 GUID-shaped ID for a synthetic event. It returns a lowercase UUIDv4 without a workload,
 cluster, seed or `World.Ledger`. Mint once per logical ID when creating the event, then

@@ -85,10 +85,10 @@ func (e *evalEngine) scoreConversation(agent AgentDecl, gens []sigil.Generation,
 				if rule.ExecutionMode == "sequential" {
 					sampleKey = rule.Name
 				}
-				if !sampled(gen.ID, sampleKey, rule.SampleRate) {
+				if !sampled(generationDraw(gen), sampleKey, rule.SampleRate) {
 					continue
 				}
-				value, passed := scoreValue(gen.ID, ev, regress)
+				value, passed := scoreValue(generationDraw(gen), ev, regress)
 				emitted := buildScore(agent, ev, rule, gen, value, passed)
 				out = append(out, emitted)
 				accumulateEval(st, gen, ev, rule, emitted.Passed)
@@ -295,7 +295,7 @@ func accumulateEval(st *state.State, gen sigil.Generation, ev EvalDecl, rule Rul
 			st.Add(metricEvalJudgeCostUSDTotal, costLabels, cost)
 		}
 		// judge_errors_total: rare (seeded ~2%); error_type=unknown (the only live value).
-		if seedUnit(gen.ID, "judge-err-"+ev.Name) < 0.02 {
+		if seedUnit(generationDraw(gen), "judge-err-"+ev.Name) < 0.02 {
 			je := cloneLabels(judge)
 			je[evalLabelErrorType] = "unknown"
 			st.Add(sigil.MetricEvalJudgeErrorsTotal, je, 1)

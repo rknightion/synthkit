@@ -27,6 +27,7 @@ const (
 // mints that many Requests stamped with that agent's identity. ProjectBatch recovers the agent from
 // Request.Route (= agent.Name; names are unique within a fleet).
 type minter struct {
+	runID        string      // Fresh ledger namespace for this minter, independent of the shape seed.
 	workloadName string      // the workload instance name (ledger dispatch key)
 	env          string      // environment binding (Request.Env)
 	cluster      string      // cluster binding (Request.Cluster)
@@ -35,7 +36,7 @@ type minter struct {
 }
 
 func newMinter(workloadName, env, cluster string, agents []AgentDecl) *minter {
-	return &minter{workloadName: workloadName, env: env, cluster: cluster, agents: agents}
+	return &minter{runID: ledger.NewCorrelation().RunID, workloadName: workloadName, env: env, cluster: cluster, agents: agents}
 }
 
 // Workload implements ledger.Minter — the dispatch key (the workload instance name). It MUST match
@@ -79,23 +80,24 @@ func (m *minter) Mint(now time.Time, tickSec float64, eng *shape.Engine) []*ledg
 // mintOne fabricates one conversation Request for agent a. The conversation_id is the
 // Correlation.SessionID; Route carries the agent name (the ProjectBatch recovery key); Model is a
 // weighted/seeded draw from the agent's models; Duration is a multi-turn session span derived from a
-// SessionID-seeded turn count so the last turn ends ≈ now after backdating.
+// shape-seeded turn count so the last turn ends ≈ now after backdating.
 func (m *minter) mintOne(a AgentDecl, now time.Time, tick uint64, agentIdx, requestIdx int) *ledger.Request {
 	seed := fmt.Sprintf("ai_agent\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d", m.workloadName, m.env, m.cluster, a.Name, tick, agentIdx, requestIdx)
-	c := ledger.NewCorrelationFromSeed(seed)
+	draw := ledger.SessionSeed(seed)
 	r := &ledger.Request{
-		Correlation: c,
-		Workload:    m.workloadName,
-		Env:         m.env,
-		Cluster:     m.cluster,
-		Route:       a.Name, // agent recovery key (unique within the fleet)
-		Model:       drawModel(a, c.SessionID),
-		Provider:    a.Provider,
-		Start:       now,
-		Outcome:     ledger.OutcomeSuccess,
-		StatusCode:  200,
+		Correlation:    ledger.NewCorrelationFromSeed(m.runID + "\x00" + seed),
+		AgentShapeSeed: draw,
+		Workload:       m.workloadName,
+		Env:            m.env,
+		Cluster:        m.cluster,
+		Route:          a.Name, // agent recovery key (unique within the fleet)
+		Model:          drawModel(a, draw),
+		Provider:       a.Provider,
+		Start:          now,
+		Outcome:        ledger.OutcomeSuccess,
+		StatusCode:     200,
 	}
-	r.Duration = sessionDuration(a, c.SessionID)
+	r.Duration = sessionDuration(a, draw)
 	return r
 }
 
