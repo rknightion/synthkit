@@ -230,14 +230,15 @@ func TestNoResourcesNoCausalPath(t *testing.T) {
 	}
 }
 
-// No shipped blueprint declares resources yet: each resolves with no resource target, so
-// the causal path is dead for all of them (the dump inventory diff proves the bytes).
-func TestShippedBlueprintsHaveNoResourceTargets(t *testing.T) {
+// Pin every resource target, including its owner. All other shipped blueprints
+// must still resolve without any resource targets.
+func TestShippedBlueprintResourceTargets(t *testing.T) {
 	files, err := filepath.Glob("../../blueprints/*.yaml")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("glob: %v %d", err, len(files))
 	}
 	reg := runner.Catalog()
+	var got []string
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -249,9 +250,13 @@ func TestShippedBlueprintsHaveNoResourceTargets(t *testing.T) {
 		}
 		for _, tg := range r.Targets {
 			if tg.Axis == causal.AxisResource {
-				t.Errorf("%s: unexpected resource target %q", f, tg.Name)
+				got = append(got, filepath.Base(f)+"/"+tg.Name)
 			}
 		}
+	}
+	want := []string{"grot-matchdesk.yaml/grot-odds-cache"}
+	if !slices.Equal(got, want) {
+		t.Errorf("shipped resource targets = %v, want %v", got, want)
 	}
 }
 

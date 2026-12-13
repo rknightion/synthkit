@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/core/coretest"
 	"github.com/rknightion/synthkit/internal/fixture"
@@ -110,6 +111,10 @@ var appParityGoldens = map[string]appParityGolden{
 	"4292cbaa24fb/workload-2": {
 		Traces: "f43fc7d250b910aa0cb0ab0c04405afa62fe3bc7b973af5f5c39e80d553bf3dc",
 		Counts: appParityCounts{MetricSeries: 192, LogStreams: 0, LogLines: 0, TraceBlocks: 3, Spans: 5},
+	},
+	"6051720f0d2a/workload-0": {
+		Traces: "b63d303ca39f84bf370d5562320156e317921556e233041b6385870c0b494dfa",
+		Counts: appParityCounts{MetricSeries: 588, LogStreams: 3, LogLines: 3, TraceBlocks: 7, Spans: 19},
 	},
 	"span-metrics-fixture": {
 		Traces: "be14e64f20501384895239c7af47eee9bb0beddc7fc5b15080ea917cba2e7804",
@@ -212,6 +217,7 @@ func paritySignalsConfig(t *testing.T, cfg *Config, mode string) *Config {
 	if err := dec.Decode(&clone); err != nil {
 		t.Fatalf("clone app config: %v", err)
 	}
+	clone.UseResources(cfg.resources)
 	for i := range clone.Services {
 		switch mode {
 		case "omitted":
@@ -258,7 +264,8 @@ func appParityDeclarations(t *testing.T) []appParityCase {
 			}
 			for declIndex, workload := range root.Content[i+1].Content {
 				var kind struct {
-					Type string `yaml:"type"`
+					Type   string `yaml:"type"`
+					RunsOn string `yaml:"runs_on"`
 				}
 				if err := workload.Decode(&kind); err != nil {
 					t.Fatalf("decode workload kind in %s: %v", path, err)
@@ -285,6 +292,32 @@ func appParityDeclarations(t *testing.T) []appParityCase {
 				dec.KnownFields(true)
 				if err := dec.Decode(&cfg); err != nil {
 					t.Fatalf("strict decode app config in catalog file: %v", err)
+				}
+				// Mirror the selected cluster's resources in the fixed parity environment.
+				var estate struct {
+					Environments []struct {
+						Cluster   struct{ Name string }
+						Resources []causal.Resource
+					}
+				}
+				if err := root.Decode(&estate); err != nil {
+					t.Fatal(err)
+				}
+				for _, env := range estate.Environments {
+					if len(env.Resources) == 0 || env.Cluster.Name != kind.RunsOn {
+						continue
+					}
+					fixed := coretest.Env()
+					set := causal.Set{Envs: []causal.Declaration{{Env: fixed.Name, Weight: fixed.Weight, Resources: env.Resources}}}
+					loads, err := cfg.CausalLoads(set, fixed.Name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					set.Loads = loads
+					if err := causal.Validate(set); err != nil {
+						t.Fatal(err)
+					}
+					cfg.UseResources(set)
 				}
 				fileKey := sha256.Sum256([]byte(filepath.Base(path)))
 				cases = append(cases, appParityCase{

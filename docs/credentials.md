@@ -46,8 +46,8 @@ Needed only for blueprints with `rum: true` on a workload, or `app` workload nod
 
 | Env var | Value |
 |---|---|
-| `GC_FARO_COLLECTOR` | Faro collector URL, e.g. `https://faro-collector-<region>.grafana.net/collect/<app-key>` |
-| `GC_FARO_APP_KEY` | Faro application key |
+| `GC_FARO_COLLECTOR` | Faro collector URL, e.g. `https://faro-collector-<region>.grafana.net/collect` |
+| `GC_FARO_APP_KEY` | Final path segment of the app URL. Synthkit appends it once. |
 
 ### Synthetic Monitoring (optional)
 
