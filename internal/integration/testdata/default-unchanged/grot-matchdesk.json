@@ -1,0 +1,55 @@
+{
+  "blueprint": "grot-matchdesk",
+  "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
+  "families": {
+    "metrics": {
+      "http_server_request_duration_seconds_bucket": [90, "355945b414b037d5"],
+      "http_server_request_duration_seconds_count": [6, "768cf115bf06cc37"],
+      "http_server_request_duration_seconds_sum": [6, "38a1bbf7f2c073b3"],
+      "target_info": [7, "0127de0f884f1ea9"],
+      "traces_service_graph_request_client_seconds": [7, "4c804ec84c242187"],
+      "traces_service_graph_request_client_seconds_bucket": [112, "a4b86587184cd510"],
+      "traces_service_graph_request_client_seconds_count": [7, "8047da243c94ad0a"],
+      "traces_service_graph_request_client_seconds_sum": [7, "a1d0681897735b63"],
+      "traces_service_graph_request_failed_total": [7, "a31f630048e13bef"],
+      "traces_service_graph_request_server_seconds": [7, "f896331ec490f962"],
+      "traces_service_graph_request_server_seconds_bucket": [112, "5878a23769990b34"],
+      "traces_service_graph_request_server_seconds_count": [7, "592525d58628be81"],
+      "traces_service_graph_request_server_seconds_sum": [7, "14891e8233f23ae9"],
+      "traces_service_graph_request_total": [7, "3b790b5315ccc516"],
+      "traces_spanmetrics_calls_total": [14, "3b5acfc2b9cb88f3"],
+      "traces_spanmetrics_latency": [14, "537ced8b179d2e0c"],
+      "traces_spanmetrics_latency_bucket": [224, "43df0ae66e4f0868"],
+      "traces_spanmetrics_latency_count": [14, "478fe368617f377f"],
+      "traces_spanmetrics_latency_sum": [14, "793be1696c6daf2f"],
+      "traces_spanmetrics_size_total": [14, "3f3c56ed2486fa98"],
+      "traces_target_info": [7, "6a603c5addac2dc8"]
+    },
+    "logs": {
+      "job=grot/grot-odds level=info": [17, "632a1cdc95591098"],
+      "job=grot/grot-orchestrator level=info": [17, "7d5430db937b58dd"],
+      "job=grot/grot-site-api level=info": [17, "3408513996fd378d"]
+    },
+    "traces": {
+      "service.name=grot-compliance span=POST /v1/agent": [17, "c45147b7d0619f8c"],
+      "service.name=grot-compliance span=chat claude-haiku-4-5": [17, "d940bfb75ed7db44"],
+      "service.name=grot-editorial span=POST /v1/agent": [17, "97cba206ddb5eb3c"],
+      "service.name=grot-editorial span=chat claude-sonnet-4-6": [17, "9fcf59da5ee03d7f"],
+      "service.name=grot-news span=POST /v1/agent": [17, "a41e19f64b60116e"],
+      "service.name=grot-news span=chat claude-haiku-4-5": [17, "6490613ffcfcd415"],
+      "service.name=grot-odds span=POST /v1/agent": [17, "a683b7def89df498"],
+      "service.name=grot-odds span=chat claude-haiku-4-5": [17, "818006eee96d892e"],
+      "service.name=grot-orchestrator span=POST /v1/ask": [17, "cc2eb9ce66bf97ee"],
+      "service.name=grot-orchestrator span=call grot-compliance": [17, "fbab7247cb7bba53"],
+      "service.name=grot-orchestrator span=call grot-editorial": [17, "997ef61a3848fc9a"],
+      "service.name=grot-orchestrator span=call grot-news": [17, "6344ca7fcd9b1bdf"],
+      "service.name=grot-orchestrator span=call grot-odds": [17, "5834f40304a8efed"],
+      "service.name=grot-orchestrator span=chat claude-sonnet-4-6": [17, "6866b324b545e1f9"],
+      "service.name=grot-site-api span=POST /api/picks": [17, "8bf0b34c77a3966c"],
+      "service.name=grot-site-api span=call grot-orchestrator": [17, "0e5346b22e128e47"],
+      "service.name=grot-site-api span=call grot-redis": [17, "1d148653fff68ce8"],
+      "service.name=grot-site-web span=POST": [17, "978deb785085d241"],
+      "service.name=grot-site-web span=call grot-site-api": [17, "ba6bb06953727ab7"]
+    }
+  }
+}
