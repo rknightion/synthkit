@@ -15,12 +15,12 @@ const plainCss = tokensCss.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g
 const iconRule = /(?:^|[}\s,])\.icon\s*\{([^}]*)\}/g;
 const iconBodies = (css: string) => [...css.matchAll(iconRule)].map((m) => m[1]).join(" ");
 
-// An SVG loaded through <img> is an isolated document: its fill="currentColor"
+// An SVG loaded as an image is an isolated document. Its fill="currentColor"
 // resolves to the SVG's own default (black), so it can never follow the console
 // theme. The glyph must instead be a CSS mask painted with currentColor, which
 // inherits the themed text colour set on the surrounding control.
 
-test("renders the glyph as a themed mask, not an <img>", () => {
+test("renders the glyph as a themed CSS mask", () => {
   const { container } = render(() => <Icon name="gear" class="nav-icon" />);
   expect(container.querySelector("img")).toBeNull();
   const el = container.querySelector(".icon");
@@ -61,4 +61,21 @@ test("forced-colors mode keeps masked glyphs visible", () => {
   expect(m).not.toBeNull();
   expect(m![1]).toMatch(/forced-color-adjust\s*:\s*none/);
   expect(m![1]).toMatch(/background-color\s*:\s*CanvasText/);
+});
+
+test("the console uses the shared Orbit palette and self-hosted Space Grotesk", () => {
+  const sheet = process.getBuiltinModule("node:fs").readFileSync(`${here}/../../design-tokens/tokens.css`, "utf8");
+  expect(tokensCss).toContain('@import "../../design-tokens/tokens.css"');
+  expect(sheet).toContain('--sk-sans: "Space Grotesk"');
+  expect(sheet).toContain('--sk-mono: "Space Grotesk"');
+  expect(sheet).toContain("--sk-nav: #003f40");
+  expect(sheet).toContain("--sk-nav: #002e32");
+  expect(sheet).toContain("--sk-action: #ffbf47");
+  expect(sheet).toContain("--sk-nav-selected: #8cebd2");
+  expect(sheet).toContain("@media (prefers-color-scheme: dark)");
+  expect(sheet).toContain(':root[data-theme="dark"]');
+  for (const subset of ["latin", "latin-ext", "vietnamese"]) {
+    expect(tokensCss).toContain(`../assets/fonts/space-grotesk-${subset}.woff2`);
+  }
+  expect(tokensCss).not.toMatch(/https?:\/\/|hanken|jetbrains/i);
 });

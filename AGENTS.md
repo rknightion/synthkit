@@ -199,8 +199,8 @@ needs no Docker daemon; `just ci` adds the image, e2e, secret-scan and clean-con
   binary/OCI/provenance version inputs distinct, and keep strict shell settings on publication
   verification ([`docs/deployment.md`](docs/deployment.md#container-image)).
 - **Console design tokens**: shared CSS values live in
-  `internal/control/ui/design-tokens/tokens.css` (design-board artifact `1791408283-0027`);
-  preserve its light/dark contract.
+  `internal/control/ui/design-tokens/tokens.css` (Orbit v3). Preserve its shared property names,
+  system colour scheme support and the console’s explicit theme preference.
 - **Python helpers**: run checkout helpers with `uv run --locked python`. Operational skills and
   privileged restore retries invoke the stdlib deployment helper with a trusted absolute Python
   3.15 interpreter and `-I` (root-owned for privileged retry), never `uv`. Keep `.github/privacy/sweep`

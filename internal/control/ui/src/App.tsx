@@ -33,17 +33,18 @@ export default function App() {
     store.start();
     onCleanup(() => store.stop());
   });
+  const base = runtimeRouterBase();
   const Shell = (props: ParentProps) => (
     <div class="app">
       <Rail />
-      <TopBar />
+      <TopBar base={base} />
       <main class="pane">{props.children}</main>
       <StatusBar />
     </div>
   );
   return (
     <StoreProvider store={store}>
-      <Router root={Shell} base={runtimeRouterBase()}>
+      <Router root={Shell} base={base}>
         <Route path="/" component={Overview} />
         <Route path="/config" component={Config} />
         <Route path="/health" component={Health} />

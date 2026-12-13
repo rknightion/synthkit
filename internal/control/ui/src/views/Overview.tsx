@@ -3,6 +3,8 @@ import { A } from "@solidjs/router";
 import { useStore } from "../store/store";
 import { postJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
+import { Icon, type IconName } from "../shell/Icon";
+import { StatusWord } from "../shell/StatusWord";
 import { ActionError } from "../shell/ActionError";
 import { fmtNum } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
@@ -159,7 +161,7 @@ export function Overview(): JSX.Element {
     if (rs.length === 0) return "green";
     return hadLoadError || rs.length > 2 ? "red" : "amber";
   };
-  const ICONS: Record<Verdict, string> = { green: "✓", amber: "⚠", red: "✕" };
+  const ICONS: Record<Verdict, IconName> = { green: "check-circle", amber: "warning", red: "warning-octagon" };
   const TITLES: Record<Verdict, string> = {
     green: "All systems healthy",
     amber: "Minor issues detected",
@@ -209,9 +211,7 @@ export function Overview(): JSX.Element {
       >
         {/* verdict banner */}
         <div class={`verdict ${level()}`}>
-          <span class="vicon" aria-hidden="true">
-            {ICONS[level()]}
-          </span>
+          <Icon class="vicon" name={ICONS[level()]} />
           <div class="vbody">
             <div class="vtitle">{TITLES[level()]}</div>
             <Show when={reasons().length > 0}>
@@ -352,7 +352,7 @@ export function Overview(): JSX.Element {
                           {bp}
                         </A>
                         <div class="bpc-headright">
-                          <span class={`bpc-dot ${isLive() ? "live" : "idle"}`} />
+                          <Show when={isLive()}><StatusWord status="OK" /></Show>
                           <ConfirmButton
                             class={`bpc-toggle${isLive() ? "" : " off"}`}
                             label={isLive() ? "On" : "Off"}
@@ -403,29 +403,27 @@ export function Overview(): JSX.Element {
   );
 }
 
-// View-scoped styles, ported from the legacy ui.html <style> block for the Overview
-// classes (.verdict / .sec / .bpgrid / .bpc / .empty) plus loading + diagnostics rows.
-// Kept in-component (the single global stylesheet src/theme/tokens.css carries only the
-// shell chrome). All colours read the polished design tokens so light/dark just work.
 const VIEW_CSS = `
-.verdict { display:flex; gap:12px; align-items:flex-start; border-radius:12px; padding:14px 18px;
-  font-size:13.5px; font-weight:600; margin:0 0 22px; }
-.verdict.green { background:var(--okbg); border:1px solid var(--okbd); color:var(--ok); }
-.verdict.amber { background:var(--warnbg); border:1px solid var(--warnbd); color:var(--warn); }
-.verdict.red   { background:var(--crit);   border:1px solid var(--critbd); color:var(--err); }
-.verdict .vicon { font-size:20px; flex:none; line-height:1; }
-.verdict .vbody { flex:1; }
-.verdict .vtitle { font-weight:800; font-size:15px; margin-bottom:4px; }
-.verdict .vreasons { font-weight:500; font-size:12.5px; margin-top:4px; list-style:none; padding:0; }
-.verdict .vreasons li::before { content:"• "; }
+.verdict {
+  display:flex; align-items:center; gap:8px; padding:10px 12px;
+  border-radius:var(--r-group); margin:0 0 8px;
+}
+.verdict.green { background:var(--okbg); color:var(--ok); }
+.verdict.amber { background:var(--warnbg); color:var(--warn); }
+.verdict.red { background:var(--crit); color:var(--err); }
+.verdict .vicon { width:20px; height:20px; }
+.verdict .vtitle { font-weight:700; font-size:var(--fs-lg); }
+.verdict .vreasons { font-size:var(--fs-sm); margin:4px 0 0; padding-left:16px; }
 
-.readiness-summary { margin:-10px 0 22px; padding:11px 14px; border:1px solid var(--bd); border-radius:10px;
-  background:var(--panel2); font-size:12px; }
-.readiness-summary.setup { border-color:var(--warnbd); background:var(--warnbg); }
-.readiness-summary-title { font:700 13px system-ui; color:var(--tx); }
-.readiness-summary-meta { margin-top:3px; color:var(--dim); }
-.readiness-summary-lanes { display:flex; flex-wrap:wrap; gap:6px 12px; margin-top:8px; font:11px var(--mono); }
-.readiness-summary-reasons { margin:8px 0 0; padding-left:16px; color:var(--err); }
+.readiness-summary {
+  display:flex; align-items:baseline; gap:4px 16px; flex-wrap:wrap;
+  padding:6px 0 12px; margin-bottom:12px; border-bottom:1px solid var(--bd); font-size:var(--fs-sm);
+}
+.readiness-summary.setup { padding:12px; background:var(--warnbg); border-radius:var(--r-group); }
+.readiness-summary-title { font-weight:700; }
+.readiness-summary-meta { color:var(--dim); }
+.readiness-summary-lanes { display:flex; flex-wrap:wrap; gap:6px 12px; margin-left:auto; }
+.readiness-summary-reasons { flex-basis:100%; margin:4px 0 0; padding-left:16px; color:var(--err); }
 .readiness-summary.setup .readiness-summary-reasons { color:var(--warn); }
 
 .selfobs-link { display:inline-flex; align-items:center; gap:6px; font:600 12px system-ui;
@@ -469,25 +467,52 @@ const VIEW_CSS = `
 .ov-diag-src { font:11.5px var(--mono); color:var(--dim); flex:none; }
 .ov-diag-msg { flex:1; color:var(--tx); font-weight:500; }
 
-.bpgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:14px; }
-.bpc { background:var(--card-grad); border:1px solid var(--bd); border-radius:12px; padding:14px 16px;
-  box-shadow:var(--card-shadow); transition:border-color .12s, box-shadow .12s; }
-.bpc:hover { border-color:var(--acc); box-shadow:0 3px 12px var(--shadow2); }
-.bpc .bpc-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
-.bpc .bpc-name { font-weight:700; font-size:13.5px; color:var(--tx); text-decoration:none;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.bpc .bpc-name:hover { color:var(--acc); text-decoration:underline; }
-.bpc .bpc-headright { display:flex; align-items:center; gap:8px; flex:none; }
-.bpc .bpc-dot { width:8px; height:8px; border-radius:50%; flex:none; }
-.bpc .bpc-dot.live { background:var(--ok); animation:pulse 1.3s infinite; }
-.bpc .bpc-dot.idle { background:var(--bd2); }
-.bpc .bpc-toggle { font:700 10px system-ui; text-transform:uppercase; letter-spacing:.4px;
-  border:1px solid var(--okbd); background:var(--okbg); color:var(--ok); border-radius:6px;
-  padding:3px 9px; cursor:pointer; transition:filter .12s; }
-.bpc .bpc-toggle.off { border-color:var(--bd); background:var(--panel2); color:var(--dim); }
-.bpc .bpc-toggle:hover { filter:brightness(1.08); }
-.bpc .bpc-stats { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin-bottom:8px; }
-.bpc .bpc-stat .bpc-val { font:700 18px system-ui; color:var(--acc); letter-spacing:-.5px; }
-.bpc .bpc-stat .bpc-lbl { font:11px system-ui; color:var(--dim); }
-.bpc .bpc-spark { color:var(--dim); }
+.bpgrid {
+  border:1px solid var(--bd);
+  border-radius:var(--r-group);
+  overflow:clip;
+  container-type:inline-size;
+}
+.bpc {
+  display:grid;
+  grid-template-columns:minmax(150px,1.6fr) minmax(0,4fr) 64px 122px;
+  align-items:center;
+  gap:12px;
+  padding:3px 12px;
+  min-height:var(--row);
+  border-bottom:1px solid var(--bd);
+}
+.bpc:last-child { border-bottom:0; }
+.bpc:hover { background:var(--hover); }
+.bpc .bpc-head { display:contents; }
+.bpc .bpc-name { grid-area:1 / 1; color:var(--acc); font-size:var(--fs-lg); font-weight:600; text-decoration:none; }
+.bpc .bpc-name:hover { text-decoration:underline; }
+.bpc .bpc-headright { grid-area:1 / 4; display:flex; align-items:center; justify-content:flex-end; gap:12px; }
+.bpc .bpc-toggle {
+  min-height:var(--sk-control-small-min-height);
+  min-width:46px;
+  font-size:var(--fs-sm);
+  font-weight:600;
+  color:var(--tx);
+  background:var(--panel2);
+  border:1px solid var(--bd);
+}
+.bpc .bpc-toggle.off { background:var(--sk-info-bg); color:var(--sk-info); }
+.bpc .bpc-toggle:hover { border-color:var(--acc); }
+.bpc .bpc-stats { grid-area:1 / 2; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px 8px; }
+.bpc .bpc-stat { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px; }
+.bpc .bpc-val { font-weight:600; }
+.bpc .bpc-lbl { color:var(--dim); font-size:var(--fs-sm); }
+.bpc .bpc-spark { grid-area:1 / 3; display:flex; color:var(--acc); }
+
+@container (max-width: 890px) {
+  .bpc { grid-template-columns:minmax(0,1fr) 60px auto; min-height:var(--row-narrow); padding-block:8px; gap:4px 8px; }
+  .bpc .bpc-stats { grid-area:2 / 1 / auto / -1; }
+  .bpc .bpc-headright { grid-column:3; gap:6px; }
+  .bpc .bpc-spark { grid-column:2; }
+}
+@container (max-width: 560px) {
+  .bpc .bpc-stats { grid-template-columns:1fr 1fr; grid-column:1 / 3; }
+  .bpc .bpc-spark { grid-area:2 / 3; justify-self:end; }
+}
 `;

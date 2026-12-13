@@ -57,6 +57,7 @@ test("prefixed deep links render and DOM navigation/assets/API stay under prefix
   window.history.replaceState({}, "", "/x/y/control/ui/config");
   const page = render(() => <App />);
   expect(await page.findByRole("heading", { name: "Config", level: 1 })).toBeInTheDocument();
+  expect(page.getByText("control / config")).toBeInTheDocument();
   const overview = page.getByRole("link", { name: /Overview/ });
   // Solid Router canonicalizes the root link without the trailing slash;
   // the server's tested redirect canonicalizes full-page navigation.

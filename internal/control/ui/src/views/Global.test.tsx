@@ -130,6 +130,8 @@ test("volume numeric input commits the CLAMPED value to load", async () => {
   const store = fakeStore({ loading: false, state: defaultState(), schema: schema() });
   const { getByTestId } = renderGlobal(store);
   const num = getByTestId("global-vol-num") as HTMLInputElement;
+  expect(num).toHaveAccessibleName("Volume multiplier");
+  expect(getByTestId("global-vol-range")).toHaveAccessibleName("Volume multiplier");
   // type above max (10) → must clamp to 10
   fireEvent.change(num, { target: { value: "99" } });
   await flush();

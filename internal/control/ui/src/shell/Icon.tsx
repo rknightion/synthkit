@@ -7,6 +7,10 @@ import bookOpen from "../assets/icons/book-open.svg";
 import chartLine from "../assets/icons/chart-line.svg";
 import checkCircle from "../assets/icons/check-circle.svg";
 import circleNotch from "../assets/icons/circle-notch.svg";
+import clock from "../assets/icons/clock.svg";
+import minusCircle from "../assets/icons/minus-circle.svg";
+import playCircle from "../assets/icons/play-circle.svg";
+import warningOctagon from "../assets/icons/warning-octagon.svg";
 import copy from "../assets/icons/copy.svg";
 import crosshair from "../assets/icons/crosshair.svg";
 import cube from "../assets/icons/cube.svg";
@@ -31,6 +35,10 @@ const icons = {
   "chart-line": chartLine,
   "check-circle": checkCircle,
   "circle-notch": circleNotch,
+  clock,
+  "minus-circle": minusCircle,
+  "play-circle": playCircle,
+  "warning-octagon": warningOctagon,
   copy,
   crosshair,
   cube,
@@ -51,7 +59,7 @@ const icons = {
 
 export type IconName = keyof typeof icons;
 
-// The glyphs are fill="currentColor" SVGs. Loaded through <img> they are an
+// The glyphs are fill="currentColor" SVGs. As external images they form an
 // isolated document, so currentColor falls back to black and ignores the theme.
 // Instead the file is a CSS mask (--icon-src, consumed by the .icon rule in
 // theme/tokens.css) over a currentColor background, so the glyph follows the

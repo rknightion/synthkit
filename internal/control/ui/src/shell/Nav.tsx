@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { useStore } from "../store/store";
+import { StatusWord } from "./StatusWord";
 import { Icon, type IconName } from "./Icon";
 
 interface NavItem {
@@ -78,7 +79,7 @@ export function Nav(): JSX.Element {
                     <Icon name={item.icon} class="nav-icon" /> {item.label}
                   </span>
                   <Show when={item.path === "/incidents" && anyLive()}>
-                    <span class="status-word live" aria-label="live incident">● LIVE</span>
+                    <span aria-label="live incident"><StatusWord status="LIVE" /></span>
                   </Show>
                 </A>
               )}
@@ -89,17 +90,19 @@ export function Nav(): JSX.Element {
 
       <Show when={blueprintNames().length}>
         <div class="navlbl">Blueprints</div>
-        <For each={blueprintNames()}>
-          {(bp) => (
-            <A
-              href={`/bp/${encodeURIComponent(bp)}`}
-              class={`navi${disabled().has(bp) ? " disabled" : ""}`}
-              activeClass="active"
-            >
-              <span class="nm">{bp}</span>
-            </A>
-          )}
-        </For>
+        <div class="nav-blueprints">
+          <For each={blueprintNames()}>
+            {(bp) => (
+              <A
+                href={`/bp/${encodeURIComponent(bp)}`}
+                class={`navi${disabled().has(bp) ? " disabled" : ""}`}
+                activeClass="active"
+              >
+                <span class="nm">{bp}</span>
+              </A>
+            )}
+          </For>
+        </div>
       </Show>
     </nav>
   );
