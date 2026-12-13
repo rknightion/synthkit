@@ -1,5 +1,7 @@
 # synthkit control UI on m7kni Design System v2 - implementation spec
 
+> [Archived v2 specification](README.md). The console now uses Orbit v3.
+
 Target: `internal/control/ui/` (SolidJS + Vite, embedded via `go:embed`).
 Source of truth for values: `packages/tokens/dist/tokens.css` in `m7kni/design-system`, vendored
 into this project at `_ds/m7kni-design-system-v2-.../tokens/tokens.css`.
