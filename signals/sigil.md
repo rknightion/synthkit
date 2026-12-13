@@ -480,7 +480,7 @@ agent version remains a separate field. Omit an unavailable version.
 | coding_opencode | opencode:build, sigil-opencode | plugins/opencode/v0.28.0 (bdd5f4c934a3766764255c34b89aa512890c3bad), src/hooks.ts, telemetry.ts and v2-mappers.ts. Mode suffix, inclusive input and reasoning within output. |
 | coding_pi | pi, sigil-pi | plugins/pi/v0.28.0 (10689e50ac691ecc5c997573fbe8c0e700624e8c), src/config.ts, telemetry.ts and mappers.ts. Total includes separate cache buckets. Both JS adapters use sdk-js. |
 | coding_vibe | mistral-vibe, agento11y.vibe | vibe/mapper reports input and output without separate cache or reasoning. |
-| coding_hermes | hermes, Python SDK scope | plugins/hermes/v0.11.0 (458eac2703c6c67eff366160f1ff7fe289d19b7a), _hooks.py and python/agento11y/client.py. Provider and model come from the hook. |
+| coding_hermes | hermes, Python SDK scope | plugins/hermes/v0.11.0 (458eac2703c6c67eff366160f1ff7fe289d19b7a), _hooks.py and python/agento11y/client.py. The hook builds TokenUsage directly with unspecified input semantics. It bypasses the Python provider normalisers. |
 | coding_kiro_cli | kiro, agento11y.kiro | kiro/export.go uses provider kiro, model unknown and point tool spans. Metadata records kiro.capture_source, kiro.assistant_text_available, kiro.usage_available, kiro.model_reported, kiro.tool_timing_available and kiro.tool_count. No assistant text or usage. |
 
 The fixtures model a coding pilot. Session rates and turn distributions are

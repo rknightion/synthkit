@@ -45,7 +45,7 @@ func ApplyCapture(out *Generation, mode string) error {
 					part.Thinking = ""
 				}
 				if part.Media != nil && out.Metadata[AttrSDKName] == SDKPython {
-					return errors.New("Python media parts not admitted by pipeline")
+					return errors.New("media parts not admitted by Python pipeline")
 				}
 				part.Text = ""
 				if part.ToolCall != nil {
