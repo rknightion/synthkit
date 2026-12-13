@@ -34,9 +34,14 @@ const agentsBaseScope = "agents.base"
 // The root generateText/streamText span uses each turn's artifact ids, which EQUAL the matching
 // Generation.TraceID/SpanID (one source per turn). NO message content lands on the generateText
 // span; tool args/result on execute_tool only under capture_mode=full. NO span Events.
-func buildTraceResources(res ResourceID, agent AgentDecl, r *ledger.Request, gens []sigil.Generation, arts []turnArtifacts, assembled []sigil.AssembledTurn) []otlp.Resource {
+func buildTraceResources(res ResourceID, agent AgentDecl, r *ledger.Request, gens []sigil.Generation, arts []turnArtifacts) []otlp.Resource {
 	if len(gens) == 0 {
 		return nil
+	}
+	// Assembly carries results into the next input. Only the last turn
+	// retains its own results. Match by call ID within that input.
+	resultInput := func(i int) []sigil.Message {
+		return gens[min(i+1, len(gens)-1)].Input
 	}
 	coding := sigil.IsCoding(agent.Archetype)
 
@@ -48,7 +53,7 @@ func buildTraceResources(res ResourceID, agent AgentDecl, r *ledger.Request, gen
 		scope := otlp.Scope{Name: sigil.AgentScope(agent.Archetype, agent.SDK)}
 		var spans []otlp.Span
 		for i := range gens {
-			spans = append(spans, codingTurnSpans(agent, r, gens[i], arts[i], assembled[i])...)
+			spans = append(spans, codingTurnSpans(agent, r, gens[i], arts[i], resultInput(i))...)
 		}
 		return []otlp.Resource{{Attrs: resAttrs, Scope: scope, Spans: spans}}
 	}
@@ -56,7 +61,7 @@ func buildTraceResources(res ResourceID, agent AgentDecl, r *ledger.Request, gen
 	// General: collect spans into three scope-keyed resources (same resource attrs).
 	var envelopeSpans, llmSpans, openaiSpans []otlp.Span
 	for i := range gens {
-		env, llm, oai := generalTurnSpans(agent, r, gens[i], arts[i], assembled[i])
+		env, llm, oai := generalTurnSpans(agent, r, gens[i], arts[i], resultInput(i))
 		envelopeSpans = append(envelopeSpans, env...)
 		llmSpans = append(llmSpans, llm...)
 		openaiSpans = append(openaiSpans, oai...)
@@ -74,7 +79,7 @@ func buildTraceResources(res ResourceID, agent AgentDecl, r *ledger.Request, gen
 // codingTurnSpans builds one turn's coding span subtree: a root generateText/streamText CLIENT span
 // (gen_ai identity/usage + sigil.* attrs; NO message content) and one execute_tool INTERNAL child
 // per tool_call in the generation output.
-func codingTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, art turnArtifacts, _ sigil.AssembledTurn) []otlp.Span {
+func codingTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, art turnArtifacts, results []sigil.Message) []otlp.Span {
 	root := otlp.Span{
 		Name:    spanName(gen.OperationName, gen.Model),
 		TraceID: art.traceID,
@@ -86,7 +91,7 @@ func codingTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, a
 		Attrs:   rootSpanAttrs(agent, r, gen),
 	}
 	spans := []otlp.Span{root}
-	spans = append(spans, toolSpans(agent, gen, art)...)
+	spans = append(spans, toolSpans(agent, gen, art, results)...)
 	return spans
 }
 
@@ -96,7 +101,7 @@ func codingTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, a
 //	sigil.<agent>     generateText <model>    CLIENT   (child of envelope)
 //	sigil.<agent>     execute_tool <tool>     INTERNAL (children of the LLM call)
 //	openai_v2         chat <model>            CLIENT   (openai only; child of the LLM call)
-func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, art turnArtifacts, _ sigil.AssembledTurn) (envelope, llm, openai []otlp.Span) {
+func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, art turnArtifacts, results []sigil.Message) (envelope, llm, openai []otlp.Span) {
 	envSpanID := art.envSpanID // pre-minted in slotTurns so fan-out sub-agent spans parent here (R-orch1)
 	envStart, envEnd := art.start, art.end
 
@@ -138,7 +143,7 @@ func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, 
 		Attrs:    rootSpanAttrs(agent, r, gen),
 	}
 	llm = []otlp.Span{root}
-	llm = append(llm, toolSpans(agent, gen, art)...)
+	llm = append(llm, toolSpans(agent, gen, art, results)...)
 
 	// openai provider → an openai_v2 chat <model> CLIENT child of the LLM call.
 	if r.Provider == providerOpenAI {
@@ -165,7 +170,7 @@ func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, 
 // toolSpans builds the execute_tool INTERNAL child spans for a generation's tool calls. Tool
 // args/result are stamped ONLY under capture_mode=full (the content-bearing path). Span ids are
 // minted from the ledger (I9); each is timed within the turn window.
-func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts) []otlp.Span {
+func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results []sigil.Message) []otlp.Span {
 	calls := outputToolCalls(gen)
 	if len(calls) == 0 {
 		return nil
@@ -221,7 +226,7 @@ func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts) []otlp.
 			if len(tc.InputJSON) > 0 {
 				attrs["gen_ai.tool.call.arguments"] = string(tc.InputJSON)
 			}
-			if res := toolResultFor(gen, tc.ID); res != "" { // I13: omit an absent result, never ""
+			if res := toolResultFor(results, tc.ID); res != "" { // I13: omit an absent result, never ""
 				attrs["gen_ai.tool.call.result"] = res
 			}
 		}
@@ -409,8 +414,8 @@ func outputToolCalls(gen sigil.Generation) []*sigil.ToolCall {
 
 // toolResultFor finds the tool_result content matching a tool call id within the generation's input
 // (the tool-result messages live on the following input). Returns "" if not found.
-func toolResultFor(gen sigil.Generation, callID string) string {
-	for _, msg := range gen.Input {
+func toolResultFor(results []sigil.Message, callID string) string {
+	for _, msg := range results {
 		for _, p := range msg.Parts {
 			if p.ToolResult != nil && p.ToolResult.ToolCallID == callID {
 				return p.ToolResult.Content

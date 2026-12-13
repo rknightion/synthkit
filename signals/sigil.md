@@ -357,7 +357,11 @@ Execute-tool spans use gen_ai.operation.name=execute_tool, gen_ai.tool.name/type
 optional gen_ai.tool.description, gen_ai.agent.name/version, conversation/provider/request-model
 identity, agento11y.sdk.name and configured client tags. `gen_ai.tool.call.arguments` and
 `gen_ai.tool.call.result` require full capture. Generation roots remain metadata-only in the
-existing synthetic trace path; native ingest is the sanctioned content-bearing exception.
+existing synthetic trace path. The full tool span joins the call ID to its
+result in the following input, or the final input for the last call. The
+[Go client](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/client.go#L1531-L1538)
+sets these attributes when content is enabled. Receiver-side retention can
+differ from the emitted OTLP payload.
 
 ### General framework envelopes [slug: sigil-spans-general-envelope]
 
