@@ -2,6 +2,20 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.9.0](https://github.com/rknightion/synthkit/compare/v1.8.0...v1.9.0) (2026-12-13)
+
+
+### Features
+
+* emit native coding client telemetry and run the Grot pilot over OTLP ([#1103](https://github.com/rknightion/synthkit/issues/1103)) ([0a33c43](https://github.com/rknightion/synthkit/commit/0a33c432941e4385eae2b3a3b331e121e02c6e6c))
+* model coding fleets and enforce native capture modes ([#1102](https://github.com/rknightion/synthkit/issues/1102)) ([c64c8dc](https://github.com/rknightion/synthkit/commit/c64c8dcd219201f21788b7d2981ae9a3d6b5b8a2))
+* **ui:** bring Orbit to the control console ([#1100](https://github.com/rknightion/synthkit/issues/1100)) ([fc3af8d](https://github.com/rknightion/synthkit/commit/fc3af8d11e98696f1320bf79ff75c1908105d829))
+
+
+### Bug Fixes
+
+* mark Codex cached input as inclusive in agent telemetry ([#1099](https://github.com/rknightion/synthkit/issues/1099)) ([13f0535](https://github.com/rknightion/synthkit/commit/13f053532ea90cf461156ba680e70597ee7ae9ae))
+
 ## [1.8.0](https://github.com/rknightion/synthkit/compare/v1.7.0...v1.8.0) (2026-12-11)
 
 
