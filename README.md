@@ -40,7 +40,11 @@ cardinality per construct.
 
 ## Start here
 
-Start with Git, a running Docker Engine with Compose, a shell and a browser:
+For Agent Observability, [run the Grot International coding pilot](docs/quickstart.md#grot-international-coding-pilot)
+with one Docker container and no checkout. It includes synthetic coding sessions,
+a provider incident and a dashboard for usage and spend.
+
+For the general quick start, use Git, a running Docker Engine with Compose, a shell and a browser:
 
 ```bash
 git clone https://github.com/rknightion/synthkit.git

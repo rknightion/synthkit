@@ -12,6 +12,11 @@ No Grafana query plugin or specialised documentation service is required. Stop b
 request when its destination or authorised browser/API access is absent; never solicit or print
 a token merely to verify.
 
+For the standalone [Grot coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-coding-pilot),
+check all four fresh signals using the guide. For strict identity verification,
+use the pilot container ID and the publication linked there in place of the
+Compose defaults. Keep the signature, provenance and running image checks below.
+
 ## Locate the synthkit checkout
 
 ```bash

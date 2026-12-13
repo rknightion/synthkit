@@ -5,6 +5,10 @@ description: Run one synthetic telemetry demo with Git and Docker, then verify f
 
 # Quick Start
 
+For a single-container Agent Observability demo, [run the Grot coding pilot](#grot-international-coding-pilot).
+It needs Docker, a browser and two sets of ingest credentials. The image includes
+the blueprint. No checkout, real agents or inference calls are required.
+
 Run the bundled `otlp-native` example without building synthkit. You need Git, a running Docker
 Engine with Docker Compose, a shell and a browser. The supported baseline is Docker Engine 24+
 and Compose 2.24.4+. Go, Node.js, `just`, `gcx` and an AI assistant are optional.
@@ -248,6 +252,107 @@ docker compose stop synthkit
 ```
 
 <a id="step-1-build"></a>
+
+## Grot International coding pilot
+
+Use a dedicated Grafana Cloud stack with Agent Observability enabled. The fictional
+pilot includes ten coding clients and two extra Cursor profiles for comparing
+capture policies. It sends synthetic content for those two comparison entries.
+The other entries use `metadata_only`. Keep real rules and live judges off this
+fleet. Check your stack's ingestion and retention settings before starting.
+
+### Start one container
+
+Create a private file called `grot.env` outside any checkout. Use a text editor,
+restrict access to the current user and replace all six values. Keep tokens out
+of command arguments, shell history and screenshots.
+
+```dotenv
+GC_OTLP_ENDPOINT=https://your-otlp-gateway.example/otlp
+GC_OTLP_USER=your-numeric-stack-id
+GC_TOKEN=your-otlp-write-token
+GC_SIGIL_ENDPOINT=https://your-generation-ingest.example
+GC_SIGIL_TENANT_ID=your-numeric-stack-id
+GC_SIGIL_TOKEN=your-generation-write-token
+```
+
+Copy the OTLP gateway and stack ID from your stack's connection details. The
+OTLP token needs metrics, logs and traces write access. Use the Agent Observability
+setup page for the generation endpoint, tenant and token. Use the HTTPS origin
+without a path or trailing slash. Both IDs must match. No direct Loki or remote
+write endpoint is needed. Use a trusted laptop and keep the unauthenticated
+control port on loopback.
+
+The [published image](https://github.com/rknightion/synthkit/actions/runs/49157197124)
+is pinned to the multi-platform index built from commit `fc3af8d11e98696f1320bf79ff75c1908105d829`.
+In a terminal in the private folder, run the following command. Keep it open.
+
+```bash
+docker run --rm -i --name grot-coding \
+  --tmpfs /data:uid=65532,gid=65532,mode=0700 \
+  -p 127.0.0.1:8088:8088 \
+  -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
+  -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
+  -e BLUEPRINT_NAMES=grot-coding -e DRY_RUN=false -e SELFOBS_ENABLED=false \
+  ghcr.io/rknightion/synthkit@sha256:81467f2021e3be7c4576f15026066becd69ae2a9a65a9547a6258c223a24b9b7 -agent-otlp -env /dev/stdin < grot.env
+```
+
+**Stop traffic** from a second terminal with `docker stop grot-coding`.
+The container and temporary control state disappear. The private file and data
+already sent to Grafana remain. Remove the file when you no longer need it.
+
+### Verify fresh data
+
+Note the start time. Open [the local console](http://127.0.0.1:8088/control/ui)
+and [delivery status](http://127.0.0.1:8088/control/status). Look for successful
+pushes on `otlp`, `otlpmetrics`, `otlplogs` and `sigil`. Sessions arrive at
+different times and can be sparse outside London working hours. Allow several
+minutes. The first tick can be empty. Readiness can return HTTP 503 until
+the first terminal session produces logs.
+
+Check the destination stack in a signed-in browser. Set the time range to start
+at launch and refresh. Require results newer than launch for all four checks.
+If one stays empty, check the relevant sink status, permissions and time range
+before presenting. A successful push alone does not prove delivery.
+
+1. In Explore with Prometheus, run
+   `sum by (gen_ai_agent_name) (gen_ai_client_operation_duration_seconds_count{k8s_cluster_name="grot-pilot"})`.
+   Look for more agents as sessions arrive. Check `claude_code_session_count_total`
+   for a native client counter.
+2. In Explore with Loki, run
+   `{service_name=~"claude-code|codex"} |~ "claude_code.tool_result|codex.sse_event|codex.tool_result"`.
+   Open a tool event. Claude Code masks project Model Context Protocol (MCP) tool names as `mcp_tool`.
+3. In Explore with Tempo, run `{ resource.k8s.cluster.name = "grot-pilot" }`.
+   Open a model call and note its trace ID.
+4. In Agent Observability, open Conversations. Check the pilot user, repo, branch
+   and team on a recent generation. Follow its trace link and confirm the same
+   call in Tempo. Open Performance and filter by agent. Compare `cursor`,
+   `cursor-no-tool-content` and `cursor-full` using the
+   [capture table](workloads.md#compare-coding-agent-capture).
+
+### Run the incident and explain spend
+
+In the local console, activate **Terminal provider errors**. The same effect
+is scheduled daily at 14:20 Europe/London for 15 minutes. Around one in four
+terminal calls now fails. Compare Claude Code and Codex to the editor fleet.
+Find a failed generation and its error trace. Ask which team and repository are
+affected. Stop the manual scenario in the console. The scheduled window can
+still be active. Historical errors remain visible until the query window moves on.
+
+Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashboards/showcase/coding/grot-coding.json)
+and import it in Grafana. It expects the standard `grafanacloud-prom` and `grafanacloud-logs`
+datasource UIDs. Adjust both panel and target references if yours differ.
+Allow at least two samples and another session for changes in cumulative counters.
+The [alert rules](https://github.com/rknightion/synthkit/blob/main/dashboards/showcase/coding/pilot.rules.yaml)
+give two example PromQL conditions to use in Grafana Alerting. One detects
+provider errors and one checks an example USD 25 terminal budget over 15 minutes.
+They are optional and the container installs neither alerts nor dashboards.
+
+Spend comes from backend pricing of recorded usage. Unpriced models can be absent.
+Kiro CLI has no reported token usage. Check model coverage if spend is empty.
+Do not sum the Claude Code client estimate with backend charges. Spend groups
+by agent name, and native client panels include other producers on the stack.
+The pilot uses team and repository tags for the separate usage panels.
 
 ## Optional source builds
 

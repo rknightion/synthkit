@@ -10,6 +10,11 @@ then verify its declared signals in Grafana. Use the bundled skills and the veri
 local docs; ordinary startup and browser readback require no specialised documentation or query
 tool. Credential reference: [references/credentials.md](references/credentials.md).
 
+For the standalone [Grot coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-coding-pilot),
+use its pinned Docker command and its two credential sets. The Compose workflow
+below applies to the general deployment. The pilot reads private settings on
+stdin and uses temporary state. Confirm the target and permission to emit first.
+
 ## Locate the synthkit checkout
 
 Plugin installation provides guidance and helpers only; it does not install synthkit or create a
