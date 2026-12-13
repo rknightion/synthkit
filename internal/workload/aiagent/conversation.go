@@ -241,12 +241,11 @@ func tokenLaw(agent AgentDecl, convID string, turnIdx, totalTurns int, at sigil.
 			reasoning = int64(200 + int(seedUnit(convID, fmt.Sprintf("rt-%d", turnIdx))*2000))
 		}
 		// Input is inclusive; reasoning is an explanatory output subset, not an
-		// extra billable bucket. The Claude adapter positively marks inclusive;
-		// the pinned Codex mapper leaves the marker unspecified.
+		// extra billable bucket. Both released coding mappers mark inclusive input.
 		input += cacheRead + cacheWrite
 		output += reasoning
 		semantics := ""
-		if agent.Archetype == sigil.ArchetypeCodingClaudeCode {
+		if agent.Archetype == sigil.ArchetypeCodingClaudeCode || agent.Archetype == sigil.ArchetypeCodingCodex {
 			semantics = sigil.InputSemanticsInclusive
 		}
 		total := input + output

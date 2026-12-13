@@ -138,8 +138,8 @@ func TestCurrentConversationContract(t *testing.T) {
 		t.Errorf("Codex plugin scope=%s", codexSpans[0].Scope.Name)
 	}
 	for _, g := range codexGens {
-		if g.Usage.InputSemantics != "" || g.Usage.CacheWrite != 0 || g.ThinkingEnabled != nil {
-			t.Errorf("Codex mapper fields fabricated: %+v / %v", g.Usage, g.ThinkingEnabled)
+		if g.Usage.InputSemantics != sigil.InputSemanticsInclusive || g.Usage.Input < g.Usage.CacheRead || g.Usage.CacheWrite != 0 || g.ThinkingEnabled != nil {
+			t.Errorf("Codex mapper usage mismatch: %+v / %v", g.Usage, g.ThinkingEnabled)
 		}
 	}
 }

@@ -9,9 +9,38 @@ substrate-scoped: no synthetic blueprint selector is added to these lanes.
 Global rules: [canonical signal rules](00-canon.md). Vocabulary and native seam types:
 [`internal/sigil`](../internal/sigil); shared gen_ai vocabulary: [`internal/genai`](../internal/genai).
 
-## Source and producer contract (2026-10-21)
+## Source and producer contract (2026-12-13)
 
-Authoritative current sources, inspected at immutable revisions:
+Compared the October baseline below with these revisions. Source revisions describe
+capabilities. The demo uses native generation ingest and separate OTLP spans.
+
+- [Coding plugin v0.58.0](https://github.com/grafana/agento11y/tree/54ecda932a93c6f553d25c890fff4fb77e5f7fe2/plugins/agento11y)
+  marks Codex input inclusive, matching Claude Code. Both mappers retain configurable
+  agent names. The instrumentation scope stays independent of the configured name.
+- [SDK and plugin main](https://github.com/grafana/agento11y/tree/32584d787569931eda181a9381da5016290ea1ba)
+  adds an independent OTLP generation exporter. Do not send the same generation over
+  both transports. The Claude Code and Codex launchers omit the built-in `cwd` tag in
+  metadata-only mode. The demo never reads a local directory or sets this tag.
+  Codex can carry `codex.originator` when known.
+- In Go, `client.go`, `decision.go` and `contentcapture/contentcapture.go` add
+  `agento11y.tool.execution.kind` on classified tool durations, tool span tags and
+  conditional `process.exit.code`. Metadata spans exclude `gen_ai.skill.description`,
+  `gen_ai.skill.source.uri` and `process.executable.path`. The new
+  `agento11y.decision.answers`, `agento11y.decision.answer.probability` and
+  `agento11y.decision.outcomes` require decision observations. Ordinary coding turns
+  supply none. The existing client duration and token instruments keep their names.
+- Backend **bc242d159c38cdd715e6f94bd318ef196e34106c** adds optional generation
+  fields `agent_id`, `deployment_environment` and `service_name` (31 to 33).
+  The evaluation ingest schema is unchanged. Ingest prices persisted usage by model
+  and provider. Use the backend's `agento11y_generation_cost_usd_total` for spend.
+  Its breakdowns include agent and context tier. Arbitrary pilot tags need a different
+  query. Check model coverage before adding a tenant rate.
+- GET-only baseline on 2026-12-13 (app and datasource 1.38.0) found no series over
+  seven days for `gen_ai_client_token_usage_count`, `gen_ai_client_operation_duration_seconds_count`,
+  `agento11y_generation_cost_usd_total` or `agento11y_eval_judge_tokens_total`.
+  An empty baseline cannot establish label shape or delivery.
+
+October comparison points:
 
 - SDK `grafana/agento11y` **75a1c548**: Go `go/agento11y/client.go`, `exporter.go`,
   `contentcapture/contentcapture.go`; Python `python/agento11y/client.py`, `usage.py`;
@@ -190,8 +219,8 @@ For `TOKEN_INPUT_SEMANTICS_INCLUSIVE`, input **includes** both cache buckets; ou
 reasoning; derived total is **input + output**. Fresh input is input minus cache-read minus
 cache-write. Do not add reasoning or cache buckets again in dashboards or cost calculations.
 
-The Claude plugin mapper positively marks inclusive semantics; the pinned Codex mapper leaves
-its marker unspecified and reports neither a cache-write bucket nor a thinking-enabled flag. The modeled Python provider adapters normalize to inclusive. Synthkit
+The Claude Code and Codex plugin mappers both mark inclusive semantics. Codex reports
+neither a cache-write bucket nor a thinking-enabled flag. The modeled Python provider adapters normalize to inclusive. Synthkit
 mirrors those markers rather than guessing semantics from a provider name. Coding input now
 reports the whole prompt; its fresh portion remains the captured tiny 1–6 token shape. Reasoning
 is an output sub-bucket, not extra tokens. Existing total/input/output and cost dashboards must
