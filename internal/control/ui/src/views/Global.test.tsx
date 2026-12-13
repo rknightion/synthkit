@@ -130,6 +130,8 @@ test("volume numeric input commits the CLAMPED value to load", async () => {
   const store = fakeStore({ loading: false, state: defaultState(), schema: schema() });
   const { getByTestId } = renderGlobal(store);
   const num = getByTestId("global-vol-num") as HTMLInputElement;
+  expect(num).toHaveAccessibleName("Volume multiplier");
+  expect(getByTestId("global-vol-range")).toHaveAccessibleName("Volume multiplier");
   // type above max (10) → must clamp to 10
   fireEvent.change(num, { target: { value: "99" } });
   await flush();
@@ -253,6 +255,7 @@ test("an unscoped scalable target posts {targetId: clamped count} to scaling", a
   const { getByTestId } = renderGlobal(store);
   const row = getByTestId("global-scale-/orphan-pool");
   const range = row.querySelector("input[type=range]") as HTMLInputElement;
+  expect(range).toHaveAccessibleName(/orphan-pool/);
   // above max → clamp to 8; key is the qualified blueprint/name id ("/orphan-pool" here).
   fireEvent.change(range, { target: { value: "50" } });
   await flush();

@@ -151,12 +151,13 @@ export function Global(): JSX.Element {
               <section class="sec">
                 <div class="sec-label">Master volume</div>
                 <div class="panel">
-                  <h3>Volume multiplier</h3>
+                  <h3 id="volume-label">Volume multiplier</h3>
                   <p class="gh">{d().help}</p>
                   <div class="vrow">
                     <span class="vbig" data-testid="global-vol-shown">{fmtMult(volShown())}</span>
                     <input
                       class="vrange"
+                      aria-labelledby="volume-label"
                       type="range"
                       min={d().min}
                       max={d().max}
@@ -168,6 +169,7 @@ export function Global(): JSX.Element {
                     />
                     <input
                       class="vnum"
+                      aria-labelledby="volume-label"
                       type="number"
                       min={d().min}
                       max={d().max}
@@ -350,6 +352,7 @@ export function Global(): JSX.Element {
                         </span>
                         <input
                           class="vrange"
+                          aria-label={`${t.name} ${sc.dimension}`}
                           type="range"
                           min={sc.min}
                           max={sc.max}

@@ -5,11 +5,12 @@ import { ConfirmButton } from "./ConfirmDialog";
 
 test("fires onConfirm only after confirming", async () => {
   const onConfirm = vi.fn();
-  const { getByText, queryByText } = render(() => (
+  const { getByText, queryByText, getByRole } = render(() => (
     <ConfirmButton label="Disable" message="Disable blueprint X?" onConfirm={onConfirm} />
   ));
   await userEvent.click(getByText("Disable"));
   expect(getByText("Disable blueprint X?")).toBeInTheDocument();
+  expect(getByRole("dialog")).toHaveAccessibleName("Disable blueprint X?");
   await userEvent.click(getByText("Confirm"));
   expect(onConfirm).toHaveBeenCalledOnce();
   expect(queryByText("Disable blueprint X?")).not.toBeInTheDocument();

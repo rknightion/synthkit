@@ -19,6 +19,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
         class="cfm-backdrop"
         role="dialog"
         aria-modal="true"
+        aria-label={props.message}
         onClick={(e) => {
           if (e.target === e.currentTarget) props.onCancel();
         }}

@@ -26,25 +26,26 @@ function routeTitle(path: string): string {
   return ({ "/": "Overview", "/config": "Config", "/health": "Health", "/xray": "X-ray", "/global": "Global controls", "/incidents": "Incidents", "/schema": "Blueprint schema", "/blueprints": "Custom blueprints" } as Record<string, string>)[path] ?? "Control";
 }
 
-export function TopBar(): JSX.Element {
+export function TopBar(props: { base?: string }): JSX.Element {
   const store = useStore();
   const location = useLocation();
   const [resetErr, setResetErr] = createSignal<string>();
-  const title = () => routeTitle(location.pathname);
+  const pagePath = () => location.pathname.slice(props.base?.length ?? 0) || "/";
+  const title = () => routeTitle(pagePath());
   const resetMsg = () => {
     const count = deviationCount(store.state.state);
     return count ? `Reset ALL ${count} active deviation${count === 1 ? "" : "s"} back to defaults?` : "Everything is already at defaults. Reset anyway?";
   };
   const reset = () => void postJSON("reset", null).then(() => store.refresh()).catch((e: unknown) => setResetErr(e instanceof ApiError ? e.message : String(e)));
   return <header class="topbar">
-    <span class="crumb">control / {location.pathname === "/" ? "overview" : location.pathname.slice(1)}</span>
-    <div class={`topbar-title${location.pathname.startsWith("/bp/") ? " mono" : ""}`}>{title()}</div>
+    <span class="crumb">control / {pagePath() === "/" ? "overview" : pagePath().slice(1)}</span>
+    <div class={`topbar-title${pagePath().startsWith("/bp/") ? " mono" : ""}`}>{title()}</div>
     <div class="top-actions">
       <span class="polled">polled {store.state.loading ? "now" : "recently"}</span>
       <button class="icon-btn" type="button" aria-label="Refresh control state" onClick={() => void store.refresh()}><Icon name="arrows-clockwise" /></button>
       <ThemeToggle />
       <ConfirmButton disabled={!!managedReason("reset")} class="destructive" testid="rail-reset" label="Reset all" confirmLabel="Reset all" message={resetMsg()} onConfirm={reset} />
-      <button class="primary-action" type="button" onClick={() => window.dispatchEvent(new Event("synthkit:open-search"))}>Search</button>
+      <button class="primary-action" type="button" onClick={() => window.dispatchEvent(new Event("synthkit:open-search"))}><Icon name="magnifying-glass" /> Search</button>
     </div>
     {managedReason("reset") && <span role="note">{managedReason("reset")}</span>}
     {resetErr() && <span class="topbar-error" data-testid="rail-reset-err" role="alert">Reset failed: {resetErr()}</span>}

@@ -209,7 +209,7 @@ export function Health(): JSX.Element {
                   {blueprints().length} blueprint{blueprints().length === 1 ? "" : "s"}
                 </span>
               </div>
-              <div class="panel">
+              <div class="panel" tabIndex={0}>
                 <table class="htable">
                   <thead>
                     <tr>
@@ -283,7 +283,7 @@ export function Health(): JSX.Element {
                 </Show>
               </div>
 
-              <div class="panel">
+              <div class="panel" tabIndex={0}>
                 <table class="htable">
                   <thead>
                     <tr>

@@ -395,6 +395,7 @@ test("a scaling change posts {blueprint/target: clamped count} to scaling", asyn
   const { getByTestId } = renderBlueprint(store, "alpha");
   const row = getByTestId("bp-scale-alpha/web");
   const range = row.querySelector("input[type=range]") as HTMLInputElement;
+  expect(range).toHaveAccessibleName(/web/);
   // above max → clamp to 8; key is the qualified blueprint/name id.
   fireEvent.change(range, { target: { value: "50" } });
   await flush();
