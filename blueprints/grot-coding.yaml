@@ -13,6 +13,7 @@ environments:
     weight: 1
     production: true
     cloud:
+      cloudwatch_export: otlp
       provider: aws
       account_id: "000000000000"
       region: eu-west-1
@@ -28,7 +29,7 @@ workloads:
   - type: ai_agent
     name: grot-editors
     runs_on: grot-pilot
-    otel: {metrics: true}
+    otel: {only: true, metrics: true}
     agents:
       # One active developer per editor. Use the stock coding capture range
       # (one session per 2 to 10 minutes, tens of turns) as a pilot assumption.
@@ -55,7 +56,7 @@ workloads:
   - type: ai_agent
     name: grot-capture
     runs_on: grot-pilot
-    otel: {metrics: true}
+    otel: {only: true, metrics: true}
     agents:
       # Same pilot workload as Cursor above, with separate agent name overrides.
       - name: cursor-no-tool-content
@@ -82,7 +83,7 @@ workloads:
   - type: ai_agent
     name: grot-cli
     runs_on: grot-pilot
-    otel: {metrics: true}
+    otel: {only: true, metrics: true}
     agents:
       - name: copilot
         archetype: coding_copilot_cli
@@ -141,3 +142,40 @@ workloads:
         capture_mode: metadata_only
         tags: {user: pilot-10, repo: grot-order, branch: fix/returns, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 26, turns_p95: 80}
+  - type: ai_agent
+    name: grot-terminal
+    runs_on: grot-pilot
+    otel: {only: true, metrics: true, coding_clients: true}
+    agents:
+      # Two active terminal users. Turn quantiles follow the stock Claude Code
+      # and Codex captures. Assume a new task every two to three minutes.
+      - name: claude-code
+        archetype: coding_claude_code
+        sdk: sdk-go
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.1.195"
+        tools: [Read, Bash, Edit, mcp__fs__read]
+        capture_mode: metadata_only
+        tags: {user: pilot-11, repo: grot-checkout, branch: fix/rounding, team: payments}
+        activity: {sessions_per_min: 0.5, turns_p50: 41, turns_p95: 282}
+      - name: codex
+        archetype: coding_codex
+        sdk: sdk-go
+        provider: openai
+        models: [gpt-5.5]
+        tools: [Bash, apply_patch, spawn_agent]
+        capture_mode: metadata_only
+        tags: {user: pilot-12, repo: grot-stock, branch: fix/reservations, team: fulfilment}
+        activity: {sessions_per_min: 0.4, turns_p50: 20, turns_p95: 90}
+
+# A quarter of terminal generations fail during the pilot provider brownout.
+# This is an incident assumption. Session arrival rates remain unchanged.
+incidents:
+  - {kind: provider_call_error, target: grot-terminal, at: "14:20", for: 15m, intensity: 0.25}
+scenarios:
+  - name: terminal_provider_errors
+    title: Terminal provider errors
+    summary: Compare failing terminal calls with healthy editor sessions and follow an error trace.
+    effects:
+      - {mode: provider_call_error, target: grot-terminal, intensity: 0.25}

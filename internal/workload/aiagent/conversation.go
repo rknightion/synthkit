@@ -77,6 +77,7 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 	turns := TurnCount(agent, r.SessionID)
 	seed := seedHash(r.SessionID, "assemble")
 	assembled := sigil.AssembleConversation(seed, agent.Archetype, turns)
+	bindFileReader(agent, assembled)
 	if len(assembled) == 0 {
 		return nil, nil, nil, nil
 	}

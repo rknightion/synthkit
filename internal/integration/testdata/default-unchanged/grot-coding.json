@@ -2,25 +2,16 @@
   "blueprint": "grot-coding",
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
-    "metrics": {
-      "gen_ai_client_operation_duration_seconds_bucket": [45, "28d8c2b8d50dc498"],
-      "gen_ai_client_operation_duration_seconds_count": [3, "11dcd99e0da75629"],
-      "gen_ai_client_operation_duration_seconds_sum": [3, "0fca77ec820fa2de"],
-      "gen_ai_client_token_usage_bucket": [45, "f1b3ec40e98c9004"],
-      "gen_ai_client_token_usage_count": [3, "50f2de5eb3141efa"],
-      "gen_ai_client_token_usage_sum": [3, "e9d13729afdc4b96"],
-      "gen_ai_client_tool_calls_per_operation_count_bucket": [9, "8825f56a48df50ff"],
-      "gen_ai_client_tool_calls_per_operation_count_count": [1, "8f46c907438154c1"],
-      "gen_ai_client_tool_calls_per_operation_count_sum": [1, "805a13c29e9c9959"]
-    },
     "otlp_metrics": {
-      "gen_ai.client.operation.duration": [3, "273e29db14d7e97b"],
-      "gen_ai.client.token.usage": [3, "e0a4e2afd684a6c7"]
+      "gen_ai.client.operation.duration": [6, "7749ae209d370785"],
+      "gen_ai.client.token.usage": [8, "3bc1bb533df10dc1"]
     },
     "traces": {
-      "service.name=agento11y span=execute_tool Read": [3, "af56c8fb1752e2cb"],
-      "service.name=agento11y span=execute_tool Shell": [4, "f3a80fcb3c33623b"],
-      "service.name=agento11y span=generateText claude-sonnet-4-6": [8, "10115b61b6463efa"]
+      "service.name=agento11y span=execute_tool bash": [3, "5500b25ff849bd5f"],
+      "service.name=agento11y span=execute_tool read": [3, "89109a3a938d275f"],
+      "service.name=agento11y span=execute_tool skill": [5, "3394bf815110ad63"],
+      "service.name=agento11y span=generateText claude-sonnet-4-6": [12, "d1b17bbec0e9d528"],
+      "service.name=agento11y span=generateText gpt-5.4": [10, "bb32176e38d9e6f4"]
     }
   }
 }

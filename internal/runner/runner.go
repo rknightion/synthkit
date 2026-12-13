@@ -56,8 +56,20 @@ type Sinks struct {
 	Sigil core.SigilWriter
 }
 
+func agentSignals(signals []core.SignalClass) bool {
+	for _, signal := range signals {
+		switch signal {
+		case core.OTLPMetrics, core.OTLPLogs, core.Traces, core.Sigil:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Options tunes the scheduler.
 type Options struct {
+	AgentOTLP         bool
 	Gate              ha.LeaderGate
 	Delivery          ha.Bounded
 	DryRun            bool
@@ -561,6 +573,9 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 		if err != nil {
 			return nil, nil, fmt.Errorf("runner: blueprint %q construct %q (%s): %w", res.Name, ci.Name, ci.Kind, err)
 		}
+		if r.opts.AgentOTLP && !agentSignals(c.Signals()) {
+			return nil, nil, fmt.Errorf("agent-otlp: construct %q requires another transport", ci.Name)
+		}
 		// Fleet Management: derive the FM-registration roster from the same seed/cluster/perOS the
 		// fleetmgmt construct uses (fleetmgmt.Build), so the registered identities are byte-identical
 		// to the emitted collector_id/instance labels. The roster derivation is pure; the controller
@@ -657,6 +672,9 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 		w, err := wreg.Build(wi.Config, binding)
 		if err != nil {
 			return nil, nil, fmt.Errorf("runner: blueprint %q workload %q (%s): %w", res.Name, wi.Name, wi.Kind, err)
+		}
+		if r.opts.AgentOTLP && (wi.RUM || !agentSignals(w.Signals())) {
+			return nil, nil, fmt.Errorf("agent-otlp: workload %q requires another transport", wi.Name)
 		}
 		scaleTargets := map[string]int{wi.Name: wi.Replicas}
 		if sw, ok := w.(interface{ ScaleTargets() map[string]int }); ok {

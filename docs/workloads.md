@@ -20,6 +20,22 @@ Do not mix synthetic evaluation emission with real backend rules scoring the sam
 
 These kinds may coexist in one blueprint: model the core correlated flow as an `app`, and simpler peripheral services as standalone `web_service` workloads.
 
+## Native coding client signals
+
+The [Grot fleet](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-coding.yaml)
+enables `otel: {metrics: true, only: true, coding_clients: true}` on its terminal
+workload. Use `only` to omit direct remote write on fleets without legacy rules
+or evaluators. The `-agent-otlp` flag selects single-process emission using just
+the OTLP and Agent Observability credential sets. Both must target the same stack.
+It rejects workloads that need other transports.
+
+`coding_clients` adds cumulative counters and correlated log events for Claude
+Code and Codex. Leave `tool_details` off for redacted Claude Code MCP names.
+Enable it only for fictional tools. Keep one native producer for each client.
+Use the [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashboards/showcase/coding/grot-coding.json)
+on a dedicated stack. Spend comes from backend pricing. The client estimate
+covers only direct Sonnet 4.6 calls and is separate from spend.
+
 ## Compare coding agent capture
 
 Select `grot-coding` alone. In Agent Observability, open Conversations and compare

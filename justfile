@@ -256,7 +256,7 @@ dashboard-gen-check:
       fi
     }
     compare dashboards/internal/build_selfobs_dashboard.py dashboards/internal/synthkit-selfobs.json
-    for generator in dashboards/showcase/netobs/*.gen.py; do
+    for generator in dashboards/showcase/netobs/*.gen.py dashboards/showcase/coding/*.gen.py; do
       compare "$generator" "${generator%.gen.py}.json"
     done
 

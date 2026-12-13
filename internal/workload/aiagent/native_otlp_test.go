@@ -4,6 +4,7 @@ package aiagent
 
 import (
 	"context"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core/coretest"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
+	"github.com/rknightion/synthkit/internal/sigil"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
 	"github.com/rknightion/synthkit/internal/state"
@@ -288,3 +290,128 @@ func canonicalAISeries(in []promrw.Series) []promrw.Series {
 }
 
 var _ core.OTLPMetricWriter = (*aiNativeMetricCapture)(nil)
+
+type clientLogCapture struct{ records []otlp.LogRecord }
+
+func (c *clientLogCapture) Write(_ context.Context, rr []otlp.LogResource) error {
+	for _, r := range rr {
+		c.records = append(c.records, r.Records...)
+	}
+	return nil
+}
+
+func TestNativeClients(t *testing.T) {
+	for _, detail := range []bool{false, true} {
+		cfg := aiNativeConfig(true)
+		cfg.OTel.CodingClients = true
+		cfg.OTel.ToolDetails = detail
+		a := &cfg.Agents[0]
+		a.Tools = append(a.Tools, "mcp__fs__read")
+		a.Activity.TurnsP50, a.Activity.TurnsP95 = 41, 90
+		a.CaptureMode = "metadata_only"
+		codex := *a
+		codex.Name, codex.Archetype = "codex", "coding_codex"
+		cfg.Agents = append(cfg.Agents, codex)
+		w, err := Registration().Build(cfg, core.Binding{Name: "pilot"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs := &clientLogCapture{}
+		metrics := &aiNativeMetricCapture{}
+		world := &core.World{OTLPLogs: logs, OTLPMetrics: metrics, Shape: shape.New("", nil)}
+		ctx := context.Background()
+		r := fixedReq("editor", time.Minute)
+		c := fixedReq("codex", time.Minute)
+		c.Route = "codex"
+		for i := 1; i <= 2; i++ {
+			now := r.Start.Add(time.Duration(i) * time.Minute)
+			if err := w.ProjectBatch(ctx, now, world, []*ledger.Request{r, c}); err != nil {
+				t.Fatal(err)
+			}
+			metrics.resources = nil
+			if err := w.Tick(ctx, now, world); err != nil {
+				t.Fatal(err)
+			}
+			totals := map[string]float64{}
+			for _, res := range metrics.resources {
+				for _, m := range res.Metrics {
+					for _, p := range m.Numbers {
+						if !m.Monotonic || m.Temporality != otlp.TemporalityCumulative {
+							t.Fatal("expected cumulative counter")
+						}
+						totals[m.Name] += p.Value
+					}
+				}
+			}
+			if totals["claude_code.session.count"] != float64(i) || totals["claude_code.token.usage"] <= 0 || totals["claude_code.cost.usage"] <= 0 || totals["codex.tool.call"] <= 0 {
+				t.Fatalf("client counters %v", totals)
+			}
+		}
+		var mcp, completion bool
+		for _, rec := range logs.records {
+			if rec.EventName == "codex.sse_event" && rec.Attrs["event.kind"] == "response.completed" {
+				completion = true
+			}
+			if rec.Attrs["mcp_server_scope"] != nil {
+				mcp = true
+				want := "mcp_tool"
+				if detail {
+					want = "mcp__fs__read"
+				}
+				if rec.Attrs["tool_name"] != want || rec.TraceID == "" || rec.SpanID == "" {
+					t.Fatalf("wrong MCP event %+v", rec)
+				}
+			}
+		}
+		if !mcp || !completion {
+			t.Fatalf("mcp=%v completed=%v", mcp, completion)
+		}
+	}
+}
+
+func TestOnlyOTLPSuppressesDirectWriter(t *testing.T) {
+	w := buildAINative(t, true)
+	w.cfg.OTel.Only = true
+	populateAIMetrics(t, w)
+	direct, native := &coretest.MetricCapture{}, &aiNativeMetricCapture{}
+	if err := w.Tick(context.Background(), time.Now(), &core.World{Metrics: direct, OTLPMetrics: native}); err != nil {
+		t.Fatal(err)
+	}
+	if len(direct.All()) != 0 || len(native.resources) == 0 || slices.Contains(w.Signals(), core.Metrics) {
+		t.Fatal("otel.only must emit exclusively through the native metric writer")
+	}
+}
+
+func TestNativeClientAccounting(t *testing.T) {
+	w := buildAINative(t, true)
+	w.client = state.NewState()
+	a := w.cfg.Agents[0]
+	g := sigil.Generation{AgentName: a.Name, Provider: "anthropic", Model: "claude-sonnet-4-6",
+		Usage: sigil.Usage{Input: 100, Output: 10, CacheRead: 60, CacheWrite: 15, Total: 110}}
+	w.codingEvents(a, []sigil.Generation{g})
+	usage := map[string]float64{}
+	var cost float64
+	for _, s := range w.client.Collect(time.Now()) {
+		switch s.Name {
+		case "claude_code.token.usage":
+			usage[s.Labels["type"]] = s.Value
+		case "claude_code.cost.usage":
+			cost = s.Value
+		}
+	}
+	want := map[string]float64{"input": 25, "cacheRead": 60, "cacheCreation": 15, "output": 10}
+	if !reflect.DeepEqual(usage, want) || math.Abs(cost-0.00029925) > 1e-12 {
+		t.Fatalf("usage=%v client USD=%g", usage, cost)
+	}
+	a.Archetype = archCodingCodex
+	g.Output = []sigil.Message{{Parts: []sigil.Part{{ToolCall: &sigil.ToolCall{Name: "shell", ID: "tool-1"}}}}}
+	g.CallError = "provider error"
+	if got := w.codingEvents(a, []sigil.Generation{g}); len(got.Records) != 0 {
+		t.Fatal("failed generation emitted completion or tool success")
+	}
+	g.CallError = ""
+	got := w.codingEvents(a, []sigil.Generation{g})
+	if len(got.Records) != 2 || got.Records[0].Attrs["input_token_count"] != "100" || got.Records[0].Attrs["cached_token_count"] != int64(60) || got.Records[1].Attrs["call_id"] != "tool-1" {
+		t.Fatal("Codex completion or tool correlation lost")
+	}
+}

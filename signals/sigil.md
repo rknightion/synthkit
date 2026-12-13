@@ -9,6 +9,47 @@ substrate-scoped: no synthetic blueprint selector is added to these lanes.
 Global rules: [canonical signal rules](00-canon.md). Vocabulary and native seam types:
 [`internal/sigil`](../internal/sigil); shared gen_ai vocabulary: [`internal/genai`](../internal/genai).
 
+## Native coding clients (2026-12-13)
+
+With `otel.metrics` and `otel.coding_clients` enabled, Claude Code and Codex
+project the same conversations into cumulative OTLP sums and OTLP log records.
+This models selected client instruments alongside the launcher. The pilot assigns
+`service.name` values `claude-code` and `codex`. Use one producer per client
+on a dedicated stack. Concurrent producers with identical resources can collide.
+Trace and span IDs correlate records with the generating call. No log includes
+arguments, results, prompt text or a working directory.
+
+- [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage)
+  (read 2026-12-13) supplies `claude_code.session.count` once per session,
+  `claude_code.token.usage` (tokens, model and type) and `claude_code.cost.usage`
+  (USD, model). Split inclusive input into fresh `input`, `cacheRead` and
+  `cacheCreation`. Count `output` separately. Only direct Anthropic Sonnet 4.6
+  has a client estimate. [Standard pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+  (read 2026-12-13) in USD per million is 3 for fresh input, 0.30 for reads,
+  3.75 for five-minute writes and 15 for output. Never add this estimate to
+  backend spend or emit a backend cost series.
+- Claude Code emits `claude_code.tool_result` with `event.name=tool_result`,
+  `session.id`, `success` and `tool_name`. A declared project file reader
+  (`mcp__fs__read` in the plugin main fixtures pinned below) substitutes for
+  Read in both call and result. Its log carries `mcp_server_scope=project` and
+  `mcp_tool` unless `otel.tool_details` models `OTEL_LOG_TOOL_DETAILS=1`.
+  This switch concerns only the Claude Code log. Capture mode governs the launcher.
+- [Codex configuration](https://developers.openai.com/codex/config-advanced/)
+  and [Codex OTel source](https://github.com/openai/codex/tree/31cc1e26364623a7c47959bfba8cd4a03337f9f5/codex-rs/otel/src)
+  (`metrics/names.rs`, `metrics/client.rs`, `events/session_telemetry.rs`,
+  `tool_result.rs`) supply `codex.tool.call` (tool, success) and
+  `codex.tool_result` (tool_name, success, call_id). Model cumulative export.
+  For `codex.sse_event` with `event.kind=response.completed`, input_token_count,
+  output_token_count and tool_token_count (total) are strings. cached_token_count
+  and reasoning_token_count are integers. The pilot models successful tools only.
+  A provider error suppresses completion and tool events for that call.
+
+Grafana Cloud GET queries on 2026-12-13 returned `claude_code_session_count_total`,
+`claude_code_token_usage_tokens_total`, `claude_code_cost_usage_USD_total` and
+`codex_tool_call_total`. The dashboard groups Loki results by `tool_name` after
+selecting `service_name`. Only the backend produces `agento11y_generation_cost_usd_total`.
+The pilot dashboard uses its observed `gen_ai_agent_name` label for priced models.
+
 ## Source and producer contract (2026-12-13)
 
 Compared the October baseline below with these revisions. Source revisions describe
@@ -508,7 +549,7 @@ score-values family, for that incident. Real backend rules must own their own ou
 
 Conversation/generation/trace/span/tool-call/user identifiers are ingest fields or span attributes,
 never Mimir labels or Loki stream labels. Agent/model/evaluator/rule sets and all tag values must
-be bounded by declarations. No Loki lane is added.
+be bounded by declarations. Client events use OTLP logs with no direct Loki writer.
 
 ### Stage boundary
 
