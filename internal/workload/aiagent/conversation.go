@@ -112,7 +112,7 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 
 	// Lane B span tree for the orchestrator / normal turns — built from the same per-turn artifacts +
 	// generations (after the archetype layer so parent_generation_ids land on the spans too).
-	spans = buildTraceResources(res, agent, r, gens, arts, assembled)
+	spans = buildTraceResources(res, agent, r, gens, arts)
 
 	// True orchestration fan-out (general_orchestration): spawn sub-agent generations under distinct
 	// agent_names, parented to the orchestrator turn that delegates to them, with their own Lane B

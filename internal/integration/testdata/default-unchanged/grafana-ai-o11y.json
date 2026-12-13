@@ -922,7 +922,7 @@
       "service.name=chatservice span=execute_tool add_to_cart": [5, "4d9c942d68dc6eda"],
       "service.name=chatservice span=execute_tool call_cart_agent": [4, "712e61c6b8897b38"],
       "service.name=chatservice span=execute_tool call_product_agent": [15, "0df7833079e57318"],
-      "service.name=chatservice span=execute_tool find_train_connections": [2, "177ebd0df84f15a4"],
+      "service.name=chatservice span=execute_tool find_train_connections": [2, "b265a640538573f9"],
       "service.name=chatservice span=execute_tool get_cart": [2, "41188bd3ef0cda9e"],
       "service.name=chatservice span=execute_tool get_product_details": [6, "240040e04af497c4"],
       "service.name=chatservice span=execute_tool list_categories": [1, "b111f282e7d3338e"],

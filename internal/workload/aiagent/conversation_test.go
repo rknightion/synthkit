@@ -316,3 +316,46 @@ func TestBackdateLastTurnEndsAtStart(t *testing.T) {
 		}
 	}
 }
+
+func TestCursorToolSpanJoinsFollowingResult(t *testing.T) {
+	for _, mode := range []string{"metadata_only", "no_tool_content", "full"} {
+		a := codingAgent()
+		a.Name, a.Archetype, a.CaptureMode = "cursor", "coding_cursor", mode
+		a.Activity.TurnsP50, a.Activity.TurnsP95 = 30, 60
+		a.Subagents = nil
+		r := fixedReq("capture", time.Minute)
+		r.Route = a.Name
+		gens, _, resources, _ := buildConversation(ResourceID{}, a, r)
+		results := map[string]string{}
+		for _, g := range gens {
+			for _, m := range g.Input {
+				for _, p := range m.Parts {
+					if v := p.ToolResult; v != nil {
+						results[v.ToolCallID] = v.Content
+					}
+				}
+			}
+		}
+		seen := 0
+		for _, res := range resources {
+			for _, s := range res.Spans {
+				id, ok := s.Attrs["gen_ai.tool.call.id"].(string)
+				if !ok {
+					continue
+				}
+				seen++
+				args, result := s.Attrs["gen_ai.tool.call.arguments"], s.Attrs["gen_ai.tool.call.result"]
+				if mode == "full" {
+					if args == nil || results[id] == "" || result != results[id] {
+						t.Fatal("full span missing matching tool arguments or result")
+					}
+				} else if args != nil || result != nil {
+					t.Fatalf("%s exposed tool content", mode)
+				}
+			}
+		}
+		if seen < 2 || seen != len(results) {
+			t.Fatalf("matched %d spans for %d results", seen, len(results))
+		}
+	}
+}
