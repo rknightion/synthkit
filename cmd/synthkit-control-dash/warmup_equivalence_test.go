@@ -45,11 +45,22 @@ func requireShortWarmupMatchesFull(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	short, err := dashgen.DeriveWarm(path, impactWarmupCycles)
+	short, err := deriveForImpactTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(full.Metrics) == 0 {
+	if full.Blueprint == "grot-coding" {
+		// The pilot has no remote-write lane. Require both native launcher
+		// instruments and the same resource keys at each warmup length.
+		want := []dashboard.OTLPMetricSource{{
+			Service:      "agento11y",
+			MetricNames:  []string{"gen_ai.client.operation.duration", "gen_ai.client.token.usage"},
+			ResourceKeys: []string{"deployment.environment.name", "job", "k8s.cluster.name", "service.name"},
+		}}
+		if len(full.Metrics) != 0 || !reflect.DeepEqual(full.OTLPMetrics, want) || !reflect.DeepEqual(short.OTLPMetrics, want) {
+			t.Errorf("%s: unexpected pilot inventory: direct=%v native=%v short=%v", path, full.Metrics, full.OTLPMetrics, short.OTLPMetrics)
+		}
+	} else if len(full.Metrics) == 0 {
 		t.Fatalf("%s derived no metrics", path)
 	}
 	if !reflect.DeepEqual(full.Metrics, short.Metrics) {
