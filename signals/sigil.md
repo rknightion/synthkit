@@ -250,7 +250,7 @@ is sent. This is not a substitute for the server's complete score validation.
 
 ## Lane B — OTLP spans [slug: sigil-lane-b]
 
-Coding plugin scopes are **fixed**, including subagents: `agento11y.claude-code` and
+The original two coding plugin scopes are **fixed**, including subagents: `agento11y.claude-code` and
 `agento11y.codex`. They are not `agento11y.<display-agent-name>`. Default plugin resource
 `service.name=agento11y`, `job=agento11y`; explicit blueprint resource identity remains authoritative.
 SDK library scopes deliberately retain `github.com/grafana/sigil-sdk/go/sigil` and
@@ -291,7 +291,7 @@ span_attributes:
   gen_ai.usage.reasoning_tokens: <output subset>
   gen_ai.token.semantics: inclusive
   agento11y.generation.id: <generation id>
-  agento11y.sdk.name: sdk-go|sdk-python
+  agento11y.sdk.name: sdk-go|sdk-python|sdk-js
   agento11y.conversation.title: <optional title>
   agento11y.gen_ai.request.tool_choice: <optional choice>
   agento11y.gen_ai.request.thinking.enabled: <bool>
@@ -464,7 +464,30 @@ replacement token-count instruments.
 
 ## Archetypes, failures and boundaries [slug: sigil-archetypes]
 
-The admitted archetypes are coding_claude_code, coding_codex, general_orchestration,
+The coding fleet in [Grot International](../blueprints/grot-coding.yaml) uses the
+following default identities. The blueprint supplies the final name, including
+overrides. The scope follows the adapter even when an operator renames an agent.
+The Go paths below are under `plugins/agento11y/internal/agents` at v0.58.0
+unless specified. The SDK codec (`go/agento11y/codec/codec.go` at the December
+main pin) hashes a trimmed explicit effective version with SHA-256. The clear
+agent version remains a separate field. Omit an unavailable version.
+
+| Archetype | Name and scope | Source and limits |
+|---|---|---|
+| coding_cursor | cursor, agento11y.cursor | cursor/mapper and cursor/hook use the session version, Read and Shell. Main defaults to grok-build and accepts a cursor override. |
+| coding_antigravity | agy, agento11y.agy | December main only, agy/hook.go and transcript/step.go. Fresh plus cached input is inclusive. read_file and run_command are hook examples. |
+| coding_copilot_cli | copilot, agento11y.copilot | copilot/hook and mapper use the CLI session version, bash and skill. |
+| coding_opencode | opencode:build, sigil-opencode | plugins/opencode/v0.28.0 (bdd5f4c934a3766764255c34b89aa512890c3bad), src/hooks.ts, telemetry.ts and v2-mappers.ts. Mode suffix, inclusive input and reasoning within output. |
+| coding_pi | pi, sigil-pi | plugins/pi/v0.28.0 (10689e50ac691ecc5c997573fbe8c0e700624e8c), src/config.ts, telemetry.ts and mappers.ts. Total includes separate cache buckets. Both JS adapters use sdk-js. |
+| coding_vibe | mistral-vibe, agento11y.vibe | vibe/mapper reports input and output without separate cache or reasoning. |
+| coding_hermes | hermes, Python SDK scope | plugins/hermes/v0.11.0 (458eac2703c6c67eff366160f1ff7fe289d19b7a), _hooks.py and python/agento11y/client.py. The hook builds TokenUsage directly with unspecified input semantics. It bypasses the Python provider normalisers. |
+| coding_kiro_cli | kiro, agento11y.kiro | kiro/export.go uses provider kiro, model unknown and point tool spans. Metadata records kiro.capture_source, kiro.assistant_text_available, kiro.usage_available, kiro.model_reported, kiro.tool_timing_available and kiro.tool_count. No assistant text or usage. |
+
+The fixtures model a coding pilot. Session rates and turn distributions are
+assumptions based on the existing coding captures. Version examples are fixture
+values. No editor, inference service or local project is consulted.
+
+Other admitted archetypes include coding_claude_code, coding_codex, general_orchestration,
 general_autonomous_loop, general_multiturn, general_single_shot and regulated_document_authoring.
 The last key selects the embedded fictional regulated-document corpus; it adds no domain-specific
 catalog behavior. Coding uses large cached prompts; general agents have modest input/output.

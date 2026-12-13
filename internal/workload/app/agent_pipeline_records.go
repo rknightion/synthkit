@@ -84,69 +84,10 @@ func pipelineMessage(r sigil.CorpusRecord, role string) sigil.Message {
 	return m
 }
 
-// Source: SDK 75a1c548 Go content_capture.go/contentcapture.Strip and
-// Python client.py _strip_content. Native generation capture is distinct from
-// tool-span capture: default/no_tool_content/full_with_metadata_spans all keep
-// the full native export. There is no per-tool IncludeContent config here.
 func pipelineCaptureGeneration(g sigil.Generation, mode string) (sigil.Generation, error) {
 	out := pipelineClone(g)
-	if mode == "" || mode == "default" {
-		mode = sigil.CaptureNoToolContent
-	}
-	if out.Metadata == nil {
-		out.Metadata = map[string]any{}
-	}
-	out.Metadata["agento11y.sdk.content_capture_mode"] = mode
-	if mode != sigil.CaptureMetadataOnly {
-		return out, nil
-	}
-	out.SystemPrompt = ""
-	if out.CallError != "" {
-		category, _ := out.Metadata["error.category"].(string)
-		if category == "" {
-			category = "sdk_error"
-		}
-		out.CallError = category
-	}
-	delete(out.Metadata, "call_error")
-	delete(out.Metadata, sigil.AttrConversationTitle)
-	// The pinned Go policy also removes the legacy title mirror. The pinned
-	// Python policy removes the current title only, not arbitrary authored
-	// metadata (including an authored legacy key). Never promise blanket scrub.
-	if out.Metadata[sigil.AttrSDKName] == sigil.SDKGo {
-		delete(out.Metadata, "sigil.conversation.title")
-	}
-	for _, messages := range [][]sigil.Message{out.Input, out.Output} {
-		for _, message := range messages {
-			for i := range message.Parts {
-				part := &message.Parts[i]
-				// Metadata-only removes thinking content but keeps the part a
-				// thinking part: the explicit kind survives the now-empty
-				// content, which the encoder would otherwise emit as text.
-				if part.ToolCall == nil && part.ToolResult == nil && part.Media == nil && (part.Thinking != "" || part.ProviderType == "thinking") {
-					part.Kind = sigil.PartKindThinking
-					part.Thinking = ""
-				}
-				if part.Media != nil && out.Metadata[sigil.AttrSDKName] == sigil.SDKPython {
-					return sigil.Generation{}, pipelineError("Python media parts not admitted by pipeline")
-				}
-				part.Text = ""
-				if part.ToolCall != nil {
-					part.ToolCall.InputJSON = nil
-				}
-				if part.ToolResult != nil {
-					part.ToolResult.Content = ""
-					part.ToolResult.ContentJSON = nil
-				}
-				if part.Media != nil {
-					part.Media.URL = ""
-				}
-			}
-		}
-	}
-	for i := range out.Tools {
-		out.Tools[i].Description = ""
-		out.Tools[i].InputSchemaJSON = nil
+	if err := sigil.ApplyCapture(&out, mode); err != nil {
+		return sigil.Generation{}, pipelineError(err.Error())
 	}
 	return out, nil
 }

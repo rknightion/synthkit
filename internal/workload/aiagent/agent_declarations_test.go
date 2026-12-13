@@ -175,3 +175,58 @@ func TestAgentDeclarationsDefensiveAndInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetCaptureAtWriters(t *testing.T) {
+	for _, mode := range []string{"metadata_only", "no_tool_content", "full"} {
+		t.Run(mode, func(t *testing.T) {
+			a := codingAgent()
+			a.CaptureMode = mode
+			a.Subagents = nil
+			a.Tags = map[string]string{"team": "checkout"}
+			w, err := Registration().Build(&Config{Agents: []AgentDecl{a}}, core.Binding{Name: "fleet"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := fixedReq("capture", time.Minute)
+			r.Route = a.Name
+			native, traces := &declarationNativeCapture{}, &declarationTraceCapture{}
+			if err := w.ProjectBatch(context.Background(), r.Start, &core.World{Shape: shape.New("", nil), Sigil: native, Traces: traces}, []*ledger.Request{r}); err != nil {
+				t.Fatal(err)
+			}
+			var text, args, spanArgs, calls bool
+			for _, e := range native.exports {
+				for _, g := range e.Generations {
+					if g.Metadata["agento11y.sdk.content_capture_mode"] != mode || g.Tags["team"] != "checkout" || g.Usage.Input == 0 {
+						t.Error("missing capture mode, tags or usage")
+					}
+					text = text || g.SystemPrompt != ""
+					for _, messages := range [][]sigil.Message{g.Input, g.Output} {
+						for _, m := range messages {
+							for _, p := range m.Parts {
+								text = text || p.Text != "" || p.Thinking != ""
+								if c := p.ToolCall; c != nil {
+									calls = true
+									args = args || len(c.InputJSON) > 0
+									if c.Name == "" || c.ID == "" {
+										t.Fatal("tool identity lost")
+									}
+								}
+								if v := p.ToolResult; v != nil {
+									args = args || len(v.ContentJSON) > 0 || v.Content != ""
+								}
+							}
+						}
+					}
+				}
+			}
+			for _, res := range traces.resources {
+				for _, s := range res.Spans {
+					spanArgs = spanArgs || s.Attrs["gen_ai.tool.call.arguments"] != nil || s.Attrs["gen_ai.tool.call.result"] != nil
+				}
+			}
+			if !calls || text != (mode != "metadata_only") || args != (mode != "metadata_only") || spanArgs != (mode == "full") {
+				t.Fatalf("calls=%v text=%v native tool content=%v span tool content=%v", calls, text, args, spanArgs)
+			}
+		})
+	}
+}

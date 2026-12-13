@@ -302,3 +302,51 @@ func TestCurrentEvalProducerContract(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorConversations(t *testing.T) {
+	for _, tc := range []struct {
+		arch, name, scope, version, semantics string
+		tools                                 []string
+	}{
+		{"coding_copilot_cli", "copilot", "agento11y.copilot", "", "", []string{"bash", "skill"}},
+		{"coding_opencode", "opencode:build", "sigil-opencode", "", "TOKEN_INPUT_SEMANTICS_INCLUSIVE", []string{"read", "bash"}},
+		{"coding_pi", "pi", "sigil-pi", "", "", []string{"read", "bash"}},
+		{"coding_vibe", "mistral-vibe", "agento11y.vibe", "", "", []string{"bash", "shell"}},
+		{"coding_hermes", "hermes", "github.com/grafana/sigil/sdks/python", "", "", []string{"read_file", "bash"}},
+		{"coding_kiro_cli", "kiro", "agento11y.kiro", "", "", []string{"shell", "bash"}},
+		{"coding_cursor", "cursor", "agento11y.cursor", "2.0.1", "", []string{"Read", "Shell"}},
+		{"coding_antigravity", "agy", "agento11y.agy", "", "TOKEN_INPUT_SEMANTICS_INCLUSIVE", []string{"read_file", "run_command"}},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			a := codingAgent()
+			a.Archetype, a.Name, a.Version, a.Tools = tc.arch, tc.name, tc.version, tc.tools
+			a.Subagents = nil
+			gens, _, spans, obs := buildConversation(ResourceID{}, a, fixedReq("editor", time.Minute))
+			if len(gens) == 0 || len(obs) != len(gens) || spans[0].Scope.Name != tc.scope {
+				t.Fatalf("missing editor observations or wrong scope %v", spans[0].Scope)
+			}
+			seen := map[string]bool{}
+			wantDigest := ""
+			if tc.version == "2.0.1" {
+				wantDigest = "sha256:03467489b8fb6205988b0a529f9445b67a8cf51049beea3b2ae1ddc725b3d254"
+			}
+			for _, g := range gens {
+				if g.AgentName != tc.name || g.AgentVersion != tc.version || g.EffectiveVersion != wantDigest || g.Usage.InputSemantics != tc.semantics || ((tc.name == "cursor" || tc.name == "agy" || tc.name == "mistral-vibe") && g.Usage.Reasoning != 0) {
+					t.Fatalf("unexpected identity or usage %s %s %+v", g.AgentName, g.EffectiveVersion, g.Usage)
+				}
+				if tc.name == "kiro" && g.Usage != (sigil.Usage{}) {
+					t.Fatal("Kiro does not report tokens")
+				}
+				if tc.name == "pi" && g.Usage.Total != g.Usage.Input+g.Usage.Output+g.Usage.CacheRead+g.Usage.CacheWrite {
+					t.Fatal("Pi cache totals")
+				}
+				for _, call := range outputToolCalls(g) {
+					seen[call.Name] = true
+				}
+			}
+			if !seen[tc.tools[0]] || !seen[tc.tools[1]] || len(seen) != 2 {
+				t.Fatalf("wrong corpus tools %v", seen)
+			}
+		})
+	}
+}

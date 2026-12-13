@@ -20,6 +20,25 @@ Do not mix synthetic evaluation emission with real backend rules scoring the sam
 
 These kinds may coexist in one blueprint: model the core correlated flow as an `app`, and simpler peripheral services as standalone `web_service` workloads.
 
+## Compare coding agent capture
+
+Select `grot-coding` alone. In Agent Observability, open Conversations and compare
+the same task family under three Cursor names. The pilot uses `metadata_only`
+except for two deliberately labelled, fictional comparison entries.
+
+| Agent | Conversation | Tool span |
+|---|---|---|
+| cursor | Roles, tool names, IDs, usage and timing. No prompt, reply, arguments or result content. | No arguments or result |
+| cursor-no-tool-content | Full generation including tool content | No arguments or result |
+| cursor-full | Full generation | Arguments and available results |
+
+Follow a generation's trace link to inspect the tool spans. Sampled conversations
+differ. Allow several minutes for each agent. To keep all data metadata-only,
+remove the comparison workload in a local copy before starting. Tags and
+authored metadata survive filtering, so use fictional values even in this mode.
+See the [coding agent contract](https://github.com/rknightion/synthkit/blob/main/signals/sigil.md#archetypes-failures-and-boundaries)
+for agent names and version limits.
+
 ## web_service
 
 `web_service` models a single backend service. One minted request produces:

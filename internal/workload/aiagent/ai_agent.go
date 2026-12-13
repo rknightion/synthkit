@@ -4,6 +4,7 @@ package aiagent
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -56,6 +57,13 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 	cfg, _ := cfgAny.(*Config)
 	if cfg == nil {
 		cfg = &Config{}
+	}
+	for _, a := range cfg.Agents {
+		switch a.CaptureMode {
+		case "", "default", sigil.CaptureFull, sigil.CaptureFullWithMetadataSpans, sigil.CaptureNoToolContent, sigil.CaptureMetadataOnly:
+		default:
+			return nil, fmt.Errorf("ai_agent: invalid capture_mode")
+		}
 	}
 	if err := validateClientTags(cfg.Agents); err != nil {
 		return nil, err
@@ -168,6 +176,19 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		// eval_quality_regression the scores are biased toward failing (passed=false rate rises).
 		scores := w.evals.scoreConversation(agent, gens, w.st, fc.evalRegress)
 
+		for i := range gens {
+			if err := sigil.ApplyCapture(&gens[i], agent.CaptureMode); err != nil {
+				return err
+			}
+		}
+		if agent.CaptureMode == sigil.CaptureMetadataOnly {
+			for i := range steps {
+				steps[i].InputState, steps[i].OutputState = nil, nil
+				if steps[i].Error != "" {
+					steps[i].Error = "sdk_error"
+				}
+			}
+		}
 		exports = append(exports, sigil.Export{
 			Generations:   gens,
 			WorkflowSteps: steps,
