@@ -3,6 +3,7 @@
 package aiagent
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"strings"
@@ -63,8 +64,12 @@ type turnArtifacts struct {
 	start, end time.Time
 }
 
+// Explicit requests without a separate draw seed retain their fixed-input shape.
+func sessionDraw(r *ledger.Request) string     { return cmp.Or(r.AgentShapeSeed, r.SessionID) }
+func generationDraw(g sigil.Generation) string { return cmp.Or(g.ShapeSeed, g.ID) }
+
 // buildConversation builds all three lanes for one conversation Request. It is the per-conversation
-// fan-out core (R-B2): it derives the turn count deterministically from r.SessionID, assembles the
+// fan-out core (R-B2): it derives the turn count deterministically from the session draw, assembles the
 // content via sigil.AssembleConversation, mints a per-turn trace_id + root span_id from the ledger,
 // and slots per-turn timestamps within [r.RenderStart(), r.RenderStart()+r.Duration] so the LAST
 // turn ends ≈ r.Start (backdated). The returned Generations carry TraceID/SpanID EQUAL to that
@@ -74,8 +79,8 @@ type turnArtifacts struct {
 // The archetype layer (archetypes.go) post-processes the Generations/WorkflowSteps in place for
 // per-archetype behaviour (parent_generation_ids, codex metadata, terminal verdict, single-shot).
 func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens []sigil.Generation, steps []sigil.WorkflowStep, spans []otlp.Resource, obs []metricObs) {
-	turns := TurnCount(agent, r.SessionID)
-	seed := seedHash(r.SessionID, "assemble")
+	turns := TurnCount(agent, sessionDraw(r))
+	seed := seedHash(sessionDraw(r), "assemble")
 	assembled := sigil.AssembleConversation(seed, agent.Archetype, turns)
 	bindFileReader(agent, assembled)
 	if len(assembled) == 0 {
@@ -98,7 +103,7 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 		art := arts[i]
 		gen := buildGeneration(agent, r, at, art, op, mode, i, len(assembled))
 		gens = append(gens, gen)
-		allObs = append(allObs, observeForTurn(agent, gen, art, op))
+		allObs = append(allObs, observeForTurn(agent, gen, art, op, sessionDraw(r)))
 	}
 
 	// Per-archetype layer: stamp metadata, wire workflow steps, enforce single-shot / terminal-verdict
@@ -175,10 +180,11 @@ func slotTurns(r *ledger.Request, n int) []turnArtifacts {
 // (coding: monotonic-growing cache_read across turns + tiny fresh input; general: modest in/out).
 func buildGeneration(agent AgentDecl, r *ledger.Request, at sigil.AssembledTurn, art turnArtifacts, op, mode string, turnIdx, totalTurns int) sigil.Generation {
 	genID := uuidLike(r.SessionID, fmt.Sprintf("gen-%d", turnIdx))
-	usage := tokenLaw(agent, r.SessionID, turnIdx, totalTurns, at)
+	usage := tokenLaw(agent, sessionDraw(r), turnIdx, totalTurns, at)
 
 	gen := sigil.Generation{
 		ID:               genID,
+		ShapeSeed:        uuidLike(sessionDraw(r), fmt.Sprintf("gen-%d", turnIdx)),
 		ConversationID:   r.SessionID,
 		OperationName:    op,
 		Mode:             mode,
@@ -309,7 +315,7 @@ func tokenLaw(agent AgentDecl, convID string, turnIdx, totalTurns int, at sigil.
 }
 
 // observeForTurn builds the metric observation for one generation turn.
-func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op string) metricObs {
+func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op, draw string) metricObs {
 	o := metricObs{
 		agentName:       agent.Name,
 		agentVersion:    agent.Version,
@@ -332,7 +338,7 @@ func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op
 	}
 	if agent.Streaming {
 		// time-to-first-token: a fraction of the op duration.
-		o.ttfbSec = o.opDurationSec * (0.05 + seedUnit(gen.ConversationID, gen.ID)*0.2)
+		o.ttfbSec = o.opDurationSec * (0.05 + seedUnit(draw, generationDraw(gen))*0.2)
 		if o.ttfbSec <= 0 {
 			o.ttfbSec = 0.001
 		}
@@ -355,7 +361,7 @@ func toolDurations(gen sigil.Generation, opSec float64) []toolDur {
 	for _, msg := range gen.Output {
 		for _, p := range msg.Parts {
 			if p.ToolCall != nil {
-				frac := 0.05 + seedUnit(gen.ID, fmt.Sprintf("tool-%d", idx))*0.3
+				frac := 0.05 + seedUnit(generationDraw(gen), fmt.Sprintf("tool-%d", idx))*0.3
 				out = append(out, toolDur{name: p.ToolCall.Name, sec: opSec * frac})
 				idx++
 			}

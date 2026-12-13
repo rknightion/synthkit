@@ -126,6 +126,7 @@ func TestFixedTickMinterTraceLaneByteIdentical(t *testing.T) {
 
 	build := func() []otlp.Resource {
 		m := newMinter("ai-fleet", "prod", "prod-use1", []AgentDecl{agent})
+		m.runID = "fixed-tick" // Repeat the same run as well as the same clock.
 		batch := m.Mint(now, 1, shape.New("UTC", nil))
 		if len(batch) != 1 {
 			t.Fatalf("fixed tick minted %d requests, want 1", len(batch))

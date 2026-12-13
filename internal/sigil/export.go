@@ -19,6 +19,7 @@ type Export struct {
 // Generation mirrors sigilv1.Generation (generation_ingest.proto). Pointers mark proto `optional`
 // scalars (omitted when nil). Token counts are int64 (the proto wire is int64 → protojson string).
 type Generation struct {
+	ShapeSeed           string `json:"-"` // Local simulation draws only. Cleared before export.
 	ID                  string
 	ConversationID      string
 	OperationName       string // generateText | streamText (Op* constants)

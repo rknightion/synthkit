@@ -201,6 +201,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 			}
 		}
 		for i := range gens {
+			gens[i].ShapeSeed = ""
 			if err := sigil.ApplyCapture(&gens[i], agent.CaptureMode); err != nil {
 				return err
 			}

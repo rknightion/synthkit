@@ -48,9 +48,9 @@ func buildOrchestrationFanout(agent AgentDecl, r *ledger.Request, orchGens []sig
 			for pi, peer := range agent.Subagents {
 				out = append(out, makeSubAgent(agent, r, og, art, peer, art.envSpanID, fmt.Sprintf("sub-%d-%d", ti, pi)))
 			}
-		case seedUnit(og.ID, "delegate") < delegationProb:
+		case seedUnit(generationDraw(og), "delegate") < delegationProb:
 			// Subsequent delegation: one seeded peer.
-			peer := agent.Subagents[seedHash(og.ID, "subpick")%uint64(len(agent.Subagents))]
+			peer := agent.Subagents[seedHash(generationDraw(og), "subpick")%uint64(len(agent.Subagents))]
 			out = append(out, makeSubAgent(agent, r, og, art, peer, art.envSpanID, fmt.Sprintf("sub-%d", ti)))
 		}
 	}
@@ -81,9 +81,9 @@ func buildCodingSubagentFanout(agent AgentDecl, r *ledger.Request, gens []sigil.
 			for pi, peer := range agent.Subagents {
 				out = append(out, makeSubAgent(agent, r, og, art, agent.Name+"/"+peer, art.rootSpanID, fmt.Sprintf("csub-%d-%d", ti, pi)))
 			}
-		case seedUnit(og.ID, "codingDelegate") < delegationProb:
+		case seedUnit(generationDraw(og), "codingDelegate") < delegationProb:
 			// Subsequent delegation: one seeded subagent type.
-			peer := agent.Subagents[seedHash(og.ID, "codingSubpick")%uint64(len(agent.Subagents))]
+			peer := agent.Subagents[seedHash(generationDraw(og), "codingSubpick")%uint64(len(agent.Subagents))]
 			out = append(out, makeSubAgent(agent, r, og, art, agent.Name+"/"+peer, art.rootSpanID, fmt.Sprintf("csub-%d", ti)))
 		}
 	}
@@ -99,6 +99,7 @@ func buildCodingSubagentFanout(agent AgentDecl, r *ledger.Request, gens []sigil.
 // nests under (see subAgentGen). Token shape is the modest general form.
 func makeSubAgent(agent AgentDecl, r *ledger.Request, og sigil.Generation, art turnArtifacts, agentName, parentSpanID, salt string) subAgentGen {
 	sgID := uuidLike(og.ID, "subgen-"+salt)
+	draw := uuidLike(generationDraw(og), "subgen-"+salt)
 	spanID := ledger.SpanIDFromSeed(sgID, "root")
 
 	// Window: the delegated call occupies the middle of the orchestrator turn window.
@@ -109,12 +110,13 @@ func makeSubAgent(agent AgentDecl, r *ledger.Request, og sigil.Generation, art t
 		end = start.Add(time.Millisecond)
 	}
 
-	input := int64(200 + int(seedUnit(sgID, "gin")*1500))
-	output := int64(50 + int(seedUnit(sgID, "gout")*800))
+	input := int64(200 + int(seedUnit(draw, "gin")*1500))
+	output := int64(50 + int(seedUnit(draw, "gout")*800))
 	usage := sigil.Usage{Input: input, Output: output, Total: input + output, InputSemantics: og.Usage.InputSemantics}
 
 	gen := sigil.Generation{
 		ID:             sgID,
+		ShapeSeed:      draw,
 		ConversationID: r.SessionID,
 		OperationName:  sigil.OpGenerateText, // sub-agent calls are SYNC sub-invocations
 		Mode:           sigil.ModeSync,
