@@ -29,7 +29,7 @@ func checkGuardSchedule(t *testing.T, h *Handler, action, state string, pairs in
 	h.ServeHTTP(w, r)
 	var v struct {
 		Evaluation demosetup.EvaluationStatus
-		Schedule struct {
+		Schedule   struct {
 			State string
 			Pairs int
 		}
