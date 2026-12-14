@@ -47,6 +47,18 @@ func New(cfg *config.Config) (*Service, error) {
 	return &Service{guard: g, otlp: origin, faro: cfg.RUMEnabled()}, nil
 }
 
+func (s *Service) checkDestination(ctx context.Context) error {
+	settings, err := s.guard.admin.pluginSettings(ctx)
+	if err != nil {
+		return err
+	}
+	origin, err := httpsOrigin(settings.JSONData.OTLPURL)
+	if err != nil || !strings.EqualFold(origin, s.otlp) {
+		return errors.New("unexpected OTLP origin")
+	}
+	return settings.checkDestination(s.guard.tenant, s.guard.endpoint)
+}
+
 func (s *Service) Run(ctx context.Context, action, revision string) (Report, error) {
 	a := s.guard.admin
 	out := Report{
@@ -56,17 +68,7 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 		Mapping: "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
 		ServiceGraph: "Unchecked", Frontend: "Unchecked", Conversations: "Unchecked",
 	}
-	settings, err := a.pluginSettings(ctx)
-	if err == nil {
-		var origin string
-		origin, err = httpsOrigin(settings.JSONData.OTLPURL)
-		if err == nil && !strings.EqualFold(origin, s.otlp) {
-			err = errors.New("unexpected OTLP origin")
-		}
-	}
-	if err == nil {
-		err = settings.checkDestination(s.guard.tenant, s.guard.endpoint)
-	}
+	err := s.checkDestination(ctx)
 	if err != nil {
 		if action == "check" {
 			return out, nil

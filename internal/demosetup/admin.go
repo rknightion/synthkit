@@ -17,9 +17,10 @@ import (
 )
 
 type adminClient struct {
-	origin string
-	token  string
-	client *http.Client
+	ingestTenant string // Set only for the separate experiment ingest client.
+	origin       string
+	token        string
+	client       *http.Client
 }
 
 func httpsOrigin(raw string) (string, error) {
@@ -57,7 +58,13 @@ func (a *adminClient) do(ctx context.Context, method, path string, payload, resu
 	validPath := strings.HasPrefix(path, "/api/") ||
 		strings.HasPrefix(path, "/apis/metricsgenerator.ext.grafana.com/v1/namespaces/") ||
 		(path == "/ofrep/v1/evaluate/flags" && method == http.MethodPost)
-	if !validPath || (method != http.MethodGet && method != http.MethodPost && method != http.MethodPut) {
+	validMethod := method == http.MethodGet || method == http.MethodPost || method == http.MethodPut
+	if a.ingestTenant != "" {
+		validPath = (path == "/api/v1/generations:export" && method == http.MethodPost) ||
+			path == "/api/v1/experiment-runs:upsert" || strings.HasPrefix(path, "/api/v1/experiment-runs/")
+		validMethod = method == http.MethodGet || method == http.MethodPost || method == http.MethodPatch
+	}
+	if !validPath || !validMethod {
 		return 0, errors.New("invalid Grafana API request")
 	}
 	var body io.Reader
@@ -72,7 +79,12 @@ func (a *adminClient) do(ctx context.Context, method, path string, payload, resu
 	if err != nil {
 		return 0, errors.New("invalid Grafana request")
 	}
-	req.Header.Set("Authorization", "Bearer "+a.token)
+	if a.ingestTenant != "" {
+		req.SetBasicAuth(a.ingestTenant, a.token)
+		req.Header.Set("X-Scope-OrgID", a.ingestTenant)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
