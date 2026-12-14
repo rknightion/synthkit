@@ -1720,6 +1720,11 @@ app — blueprint-declared service GRAPH; each node emits custom (DSL) metrics/l
 | `agent_pipeline.escalated_outcome` | string |  |  |
 | `agent_pipeline.ratings` | object |  |  |
 | `agent_pipeline.ratings.sample_rate` | float |  |  |
+| `recorded_chats` | object | yes | RecordedChats shares fictional questions and capture mode across recorded_chat services. |
+| `recorded_chats.capture_mode` | string |  | CaptureMode defaults to metadata_only. Only full sends the fictional message text. |
+| `recorded_chats.turns[]` | object |  | Turns supplies 1 to 128 fictional exchanges, at most 1 MiB of text altogether. |
+| `recorded_chats.turns[].question` | string |  | Question is shared by all services in the trace. Maximum 4096 bytes. |
+| `recorded_chats.turns[].replies` | map[string]string |  | Replies maps each recorded service name to its assistant text. Maximum 4096 bytes each. |
 | `automation` | object | yes | Automation optionally emits a bounded sequential approval/task/HTTP-attempt recipe. |
 | `automation.name` | string |  |  |
 | `automation.steps[]` | object |  |  |
@@ -1735,6 +1740,9 @@ app — blueprint-declared service GRAPH; each node emits custom (DSL) metrics/l
 | `automation.steps[].http.failure_probability` | float |  |  |
 | `automation.steps[].http.retry_success_probability` | float |  |  |
 | `services[]` | object |  | Services are the graph's nodes (typed services + their call edges). |
+| `services[].recorded_chat` | object | yes | RecordedChat emits one Agent Observability model call inside this service's request span. |
+| `services[].recorded_chat.provider` | string |  |  |
+| `services[].recorded_chat.model` | string |  |  |
 | `services[].agent_observability` | object | yes |  |
 | `services[].agent_observability.name` | string |  |  |
 | `services[].agent_observability.version` | string |  |  |

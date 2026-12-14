@@ -396,6 +396,11 @@ func buildGraph(services []ServiceNode) (*graph, error) {
 		n.metrics = append(n.metrics, s.CustomMetrics...)
 		n.logs = append(n.logs, s.Logs...)
 		n.spans = append(n.spans, s.Spans...)
+		if s.RecordedChat != nil {
+			if err := checkRecordedChatOwnership(n); err != nil {
+				return nil, fmt.Errorf("app service %q: %w", s.Name, err)
+			}
+		}
 		// When this node runs an agentic flow, the agent-flow emitter owns the chat <model> span (as
 		// the LLM leaf under invoke_agent). Drop the gen_ai_client profile's flat chat SpanSpec so the
 		// chat span isn't emitted twice — its METRICS (gen_ai_client_token_usage/operation_duration,

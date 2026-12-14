@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/causal"
@@ -53,6 +54,8 @@ func versionOr(v string) string {
 // Unknown fields are rejected by strict yaml.v3 decoding at blueprint load.
 type Config struct {
 	AgentPipeline *AgentPipeline `yaml:"agent_pipeline"`
+	// RecordedChats shares fictional questions and capture mode across recorded_chat services.
+	RecordedChats *RecordedChats `yaml:"recorded_chats"`
 	// Automation optionally emits a bounded sequential approval/task/HTTP-attempt recipe.
 	Automation *AutomationFlow `yaml:"automation"`
 	// Services are the graph's nodes (typed services + their call edges).
@@ -169,6 +172,8 @@ type PageDecl struct {
 // edges. Node names are UNIQUE within the graph — the node identity is auto-stamped on every
 // emitted series/stream/span (so two nodes sharing a profile never collide; B3).
 type ServiceNode struct {
+	// RecordedChat emits one Agent Observability model call inside this service's request span.
+	RecordedChat       *RecordedChat `yaml:"recorded_chat"`
 	AgentObservability *AgentBinding `yaml:"agent_observability"`
 	Name               string        `yaml:"name"`    // unique graph identity (service / service_name label)
 	Type               string        `yaml:"type"`    // span semantics + profile fit (registry + default fallback)
@@ -370,9 +375,10 @@ func Registration() core.WorkloadReg {
 
 // Workload is one app instance: a resolved service graph bound to a cluster/env.
 type Workload struct {
-	cfg      Config
-	b        core.Binding
-	pipeline *pipelineRuntime
+	cfg              Config
+	b                core.Binding
+	pipeline         *pipelineRuntime
+	chatMetadataOnly atomic.Bool
 
 	// resolved identity, frozen at Build from the binding.
 	cluster string
@@ -424,6 +430,9 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 		cfg.Traffic.OffPeakRPS = 0
 	}
 	if err := validatePipeline(cfg); err != nil {
+		return nil, err
+	}
+	if _, err := recordedChatDeclarations(cfg); err != nil {
 		return nil, err
 	}
 	if cfg.AgentPipeline != nil {

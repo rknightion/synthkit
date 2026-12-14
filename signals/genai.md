@@ -30,7 +30,7 @@ values are semconv-verbatim (see `internal/genai`). Span name = `{operation} {su
   o1/o3/claude-reasoning models; 2026-06-23),
   `gen_ai.conversation.id`, `gen_ai.agent.name`, `gen_ai.tool.name`, `gen_ai.tool.call.id`,
   `gen_ai.tool.type`, `gen_ai.data_source.id`, `gen_ai.output.type`, `error.type`.
-- ⚠ **Content is NEVER emitted** — the strip-list (`internal/genai.ContentStripList`,
+- Generic emitters exclude content. See the [capture exceptions](00-canon.md#content-strip-rule--sentinel-i23-slug-content-strip). The strip-list (`internal/genai.ContentStripList`,
   `[slug: cardinality]`) bans `gen_ai.prompt`/`completion`/`input.messages`/`output.messages`/
   `system_instructions`/`tool.call.arguments`/`tool.call.result`/`tool.definitions`/
   `retrieval.documents`/`retrieval.query.text`/`input.value`/`output.value`.

@@ -360,11 +360,20 @@ The pilot uses team and repository tags for the separate usage panels.
 
 Follow a reader from Frontend Observability to Application Observability.
 This companion adapts the [Touchline Times walkthrough](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/docs/demo-runbook.md)
-to a single question about a match preview, odds and offer terms. That combination
-selects all four specialists in the [original router](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/apps/agents/src/service.mjs).
-The container simulates browser sessions, HTTP requests, a Redis lookup and model
-calls. It runs no website, browser, cache or model. The model spans belong to the
-reader trace. They don't create native generations or link to developer sessions.
+to 16 fictional reader questions. Follow the same request through the browser,
+site API, Redis lookup, orchestrator and four specialists. The container
+simulates the entire journey. It runs no website, cache, model or real agent.
+The five model calls form an Agent Observability conversation on the reader
+trace. The coding pilot has its own developer sessions.
+
+The [match desk blueprint](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-matchdesk.yaml)
+sets `recorded_chats.capture_mode: full` to show questions and answers.
+For a permanent opt-out, set it to `metadata_only` before you start. This is
+also the default if you omit the field. For a running demo, choose **Global
+controls > Recorded app chats > Metadata only**. This hides messages on future
+app batches. It cannot retract queued or stored content. Clear the switch to
+restore each blueprint's setting. The example uses a temporary control store,
+so a new container starts from its blueprint.
 
 ### Add the match desk to the pilot
 
@@ -379,20 +388,20 @@ Split its collector URL at the last slash. Put the part ending in `/collect`
 in `GC_FARO_COLLECTOR` and the final segment in `GC_FARO_APP_KEY`.
 Keep both private. Without the pair, browser delivery is disabled.
 
-Download [the match desk YAML](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-matchdesk.yaml)
-as `grot-matchdesk.yaml` beside `grot.env`. This mounts the companion into the
-[pinned coding image](#start-one-container). Use normal delivery mode because
-the coding-only switch excludes Faro, Remote Write and direct Loki.
+Use a build that includes recorded chats. The pinned coding image predates
+this option. From the repository root, build and start the combined demo.
+Use normal delivery mode because the coding-only switch excludes Faro,
+Remote Write and direct Loki.
 
 ```bash
+docker build -t synthkit:grot .
 docker run --rm -i --name grot-matchdesk \
   --tmpfs /data:uid=65532,gid=65532,mode=0700 \
-  --mount type=bind,src="$PWD/grot-matchdesk.yaml",dst=/app/blueprints/grot-matchdesk.yaml,readonly \
   -p 127.0.0.1:8088:8088 \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding,grot-matchdesk -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:d59851f18f454b0b9c7cd3435873096091812702810b1324aa05718146eeffbc -env /dev/stdin < grot.env
+  synthkit:grot -env /dev/stdin < grot.env
 ```
 
 ### Follow a reader question
@@ -417,12 +426,21 @@ docker run --rm -i --name grot-matchdesk \
      -d '{"span_metrics_blueprints":["grot-matchdesk"]}'
    ```
 
-4. In the console's Scenarios view activate `slow_browser`. Compare browser
+4. In Agent Observability, open **Conversations** and filter by
+   `grot-orchestrator`. Match the trace ID from the fetch. Compare the five
+   agents, their usage and replies. Check the message bodies here even if
+   Tempo shows only the record marker.
+5. In Knowledge Graph, check the `grot` namespace in `production`. With
+   Knowledge Graph onboarded and service calls mapped, look for
+   `grot-site-api` calling `grot-orchestrator` and the orchestrator calling
+   `grot-news`, `grot-odds`, `grot-compliance` and `grot-editorial`. The
+   browser is a Frontend entity. Use its fetch trace for the browser join.
+6. In the console's Scenarios view activate `slow_browser`. Compare browser
    vitals with the site API's HTTP duration. Clear it, then activate
    `picks_outage`. Look for browser exceptions and failed requests. In Loki
    Explore use `{service_name="grot-site-api",level="error"}` and open a
    returned `trace_id` in Tempo. Check the failing service on the trace.
-5. Clear the outage and check for fresh successful requests. In Prometheus
+7. Clear the outage and check for fresh successful requests. In Prometheus
    Explore compare request rates by service and status over the same period.
 
 ```promql

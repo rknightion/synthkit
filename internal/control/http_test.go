@@ -20,6 +20,52 @@ import (
 	"time"
 )
 
+func TestChatCaptureControl(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "control.json")
+	store := NewStore(file)
+	applied := 0
+	h := NewHandler(store, func(State) { applied++ }, "test-access")
+	request := func(method, route, body string, auth bool, want int) {
+		t.Helper()
+		req := httptest.NewRequest(method, route, strings.NewReader(body))
+		if auth {
+			req.SetBasicAuth("control", "test-access")
+		}
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: %d %s", method, route, res.Code, res.Body)
+		}
+	}
+	const route = "/control/chat-capture"
+	request("POST", route, `{"metadata_only":true}`, true, 200)
+	check := func(want bool) {
+		t.Helper()
+		snapshot, err := json.Marshal(NewStore(file).Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			MetadataOnly *bool `json:"chat_metadata_only"`
+		}
+		if err := json.Unmarshal(snapshot, &body); err != nil || body.MetadataOnly == nil || *body.MetadataOnly != want {
+			t.Fatalf("persisted override should be %v: %s", want, snapshot)
+		}
+	}
+	check(true)
+	request("POST", route, `{"metadata_only":false}`, false, 401)
+	for _, body := range []string{`{}`, `{"metadata_only":null}`, `{"metadata_only":"false"}`, `{"full":true}`} {
+		request("POST", route, body, true, 400)
+	}
+	if applied != 1 {
+		t.Fatalf("applied %d changes for one authorised request", applied)
+	}
+	request("POST", "/control/reset", "{}", true, 200)
+	check(true)
+	request("POST", route, `{"metadata_only":false}`, true, 200)
+	check(false)
+}
+
 func TestHASlowMutationBodyCannotCrashOrAcknowledgeSuccess(t *testing.T) {
 	gate := ha.NewGate()
 	store, err := NewHAStore(filepath.Join(t.TempDir(), "state.json"), gate)

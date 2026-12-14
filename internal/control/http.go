@@ -253,7 +253,7 @@ type StatusSources struct {
 // GET /control/blueprint · POST /control/load · POST /control/failures ·
 // POST /control/blueprints · POST /control/blueprints/{disable,enable} ·
 // POST /control/scenarios · POST /control/scenarios/{activate,deactivate} · POST /control/scaling ·
-// POST /control/constructs · POST /control/kinds · POST /control/reset.
+// POST /control/constructs · POST /control/kinds · POST /control/chat-capture · POST /control/reset.
 // GETs are strictly side-effect-free (I26).
 func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSource) *Handler {
 	h := &Handler{store: store, gate: ha.AlwaysLeader{}, serial: make(chan struct{}, 1)}
@@ -449,6 +449,26 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 		}
 		writeJSON(w, h.diag.Snapshot())
 	})
+
+	// Only an explicit false may lift the override. Never upgrade the blueprint's capture level.
+	mux.HandleFunc("POST /control/chat-capture", guard(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MetadataOnly *bool `json:"metadata_only"`
+		}
+		if !decodeStrict(w, r, &body) {
+			return
+		}
+		if body.MetadataOnly == nil {
+			http.Error(w, "metadata_only must be a boolean", http.StatusBadRequest)
+			return
+		}
+		out, ok := update(w, r, func(s *State) { s.ChatMetadataOnly = *body.MetadataOnly })
+		if !ok {
+			return
+		}
+		apply(out)
+		writeJSON(w, out)
+	}))
 
 	// POST /control/load — {"volume_multiplier": N}
 	mux.HandleFunc("POST /control/load", guard(func(w http.ResponseWriter, r *http.Request) {

@@ -203,7 +203,10 @@ func agentDeclarations(cfg any, b core.Binding) ([]core.AgentDeclaration, error)
 	if err := validatePipeline(c); err != nil {
 		return nil, err
 	}
-	var out []core.AgentDeclaration
+	out, err := recordedChatDeclarations(c)
+	if err != nil {
+		return nil, err
+	}
 	for _, s := range c.Services {
 		a := s.AgentObservability
 		if a == nil {

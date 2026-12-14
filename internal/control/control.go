@@ -46,6 +46,7 @@ type RuntimeIncident struct {
 // State is the complete persisted knob state. NO omitempty — ever (I24).
 type State struct {
 	VolumeMultiplier         float64                   `json:"volume_multiplier"`
+	ChatMetadataOnly         bool                      `json:"chat_metadata_only"` // suppress new recorded app chat messages
 	DisabledBlueprints       []string                  `json:"disabled_blueprints"`
 	Failures                 map[string]FailureSetting `json:"failures"`
 	ActiveScenarios          []string                  `json:"active_scenarios"`        // "blueprint/name" ids
@@ -368,6 +369,7 @@ func (s *Store) persistWithContext(ctx context.Context, st State) error {
 func cloneState(s State) State {
 	out := State{
 		VolumeMultiplier:   s.VolumeMultiplier,
+		ChatMetadataOnly:   s.ChatMetadataOnly,
 		DisabledBlueprints: append([]string{}, s.DisabledBlueprints...),
 		Failures:           make(map[string]FailureSetting, len(s.Failures)),
 	}
@@ -452,6 +454,7 @@ type BlueprintSourcer interface {
 // Schema is the rich, blueprint-derived knob catalogue served at GET /control/schema.
 type Schema struct {
 	VolumeMultiplier Descriptor          `json:"volume_multiplier"`
+	RecordedChats    []RecordedChatInfo  `json:"recorded_chats,omitempty"`
 	Blueprints       []string            `json:"blueprints"`
 	BlueprintMeta    []BlueprintMetaInfo `json:"blueprint_meta,omitempty"` // optional human-facing annotation, parallel to Blueprints
 	Modes            []ModeInfo          `json:"modes"`
@@ -463,6 +466,13 @@ type Schema struct {
 	// it. Omitted when no loaded blueprint declares one, so the schema of a blueprint without
 	// resources is byte-for-byte what it was.
 	Resources []ResourceInfo `json:"resources,omitempty"`
+}
+
+// RecordedChatInfo identifies the workload and its effective capture level without any messages.
+type RecordedChatInfo struct {
+	Blueprint   string `json:"blueprint"`
+	Workload    string `json:"workload"`
+	CaptureMode string `json:"capture_mode"`
 }
 
 // MetaFields is the descriptive annotation payload shared by blueprint- and environment-level

@@ -176,6 +176,12 @@ type boundWorkload struct {
 	rumDeclared bool
 }
 
+// recordedChatControl is optional. Workloads retain their own capture defaults.
+type recordedChatControl interface {
+	ChatCaptureMode() string
+	SetChatMetadataOnly(bool)
+}
+
 // DeliveryReadinessLane is one sink lane an active blueprint intends to emit. EmissionInterval is
 // the slowest declared instance cadence feeding that lane and therefore the earliest safe stale
 // threshold before adding the queue delivery deadline. Freshness is the manifest lane's class: only
@@ -1394,6 +1400,15 @@ func (r *Runner) ControlSchema() control.Schema {
 	kindSeen := map[string]bool{}
 	for _, bp := range r.blueprintSet() {
 		sc.Blueprints = append(sc.Blueprints, bp.name)
+		for _, bw := range bp.workloads {
+			if cc, ok := bw.workload.(recordedChatControl); ok {
+				if mode := cc.ChatCaptureMode(); mode != "" {
+					sc.RecordedChats = append(sc.RecordedChats, control.RecordedChatInfo{
+						Blueprint: bp.name, Workload: bw.workload.Name(), CaptureMode: mode,
+					})
+				}
+			}
+		}
 		bmi := control.BlueprintMetaInfo{Name: bp.name, MetaFields: toMetaFields(bp.meta), CostProjection: bp.costProjection}
 		for _, em := range bp.envMeta {
 			bmi.Environments = append(bmi.Environments, control.EnvMetaInfo{Name: em.Name, MetaFields: toMetaFields(em.Metadata)})
@@ -1638,6 +1653,7 @@ func (r *Runner) ApplyControl(s control.State) {
 	r.bpMu.Unlock()
 	for _, bp := range set {
 		bp.eng.SetVolumeMultiplier(s.VolumeMultiplier)
+		applyChatControl(bp, s.ChatMetadataOnly)
 	}
 	for _, bp := range set {
 		bp.scale.Set(scalingFor(bp.name, s.Scaling))
@@ -1655,8 +1671,17 @@ func (r *Runner) ApplyControl(s control.State) {
 // applyControlTo applies one control snapshot's per-blueprint knobs to a newly committed bp.
 func (r *Runner) applyControlTo(bp *bpRuntime, s control.State) {
 	bp.eng.SetVolumeMultiplier(s.VolumeMultiplier)
+	applyChatControl(bp, s.ChatMetadataOnly)
 	bp.scale.Set(scalingFor(bp.name, s.Scaling))
 	bp.rtEng.Store(shape.New(bp.eng.Loc().String(), runtimeSpecsFor(bp.name, s.RuntimeIncidents)))
+}
+
+func applyChatControl(bp *bpRuntime, metadataOnly bool) {
+	for _, bw := range bp.workloads {
+		if cc, ok := bw.workload.(recordedChatControl); ok {
+			cc.SetChatMetadataOnly(metadataOnly)
+		}
+	}
 }
 
 // runtimeSpecsFor selects the runtime incidents owned by blueprint bp and formats each as a

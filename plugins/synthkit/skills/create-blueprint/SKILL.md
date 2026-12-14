@@ -236,6 +236,10 @@ Use `skill_loads: true` only with the supported tool on Claude Code, OpenCode
 or Pi. The [coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md)
 describes the fictional load and capture boundary.
 
+For ordinary app graphs, follow the [match desk](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
+for `recorded_chats`. Use fictional questions and one reply per recorded
+service. Omit `capture_mode` to send metadata only.
+
 For the bounded `app.agent_pipeline` component, read the
 [workload guide](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md#bound-agent-observability-executor-component-boundary)
 and [app-specific signal subset](https://github.com/rknightion/synthkit/blob/main/signals/sigil.md#bound-app-executor-subset-slug-sigil-app-pipeline).
