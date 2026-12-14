@@ -28,10 +28,10 @@ answers, including their text even if the running demo uses metadata only.
 Skip the command to keep content off. No production conversation is selected.
 No model writes the candidate answers.
 
-**Each invocation requests real inference.** Cloud runs one LLM judge per
-card and may charge for model calls. There is no schedule. The command
-submits at most two judge requests in total and three deterministic checks
-per card. Cloud controls retries within its own jobs.
+**Each new comparison requests real inference.** Cloud runs one LLM judge
+per card and may charge for model calls. By default the command runs once.
+Each comparison submits at most two judge requests in total and three
+deterministic checks per card. Cloud controls retries within its own jobs.
 
 In Agent Observability check which Bedrock judge models your stack offers.
 Choose an exact model ID from that catalogue. The example used Haiku 4.5 in
@@ -64,8 +64,25 @@ pass the length limit and still miss the question. Judge verdicts can vary.
 
 The command stops waiting after two minutes. A failure can leave evaluators,
 generations, a partial run or active Cloud jobs behind. Inspect the stack
-before repeating the command. Each invocation starts a new run. These
-objects are outside the blueprint provisioner's custody and teardown.
+before repeating the command. Each manual comparison starts a new run.
+These objects are outside the blueprint provisioner's custody and teardown.
+
+### Schedule one comparison a day
+
+Add `-schedule` to the command above to keep the comparison running in
+the foreground. The first attempt runs on startup. In the final two minutes
+of a UTC day it waits for midnight instead. Check the next UTC time in the
+terminal. To stop, terminate the experiment process or stop the demo
+container. Closing the setup page has no effect. The schedule stays off
+after a restart until you explicitly start the command again.
+
+Cloud reserves one `grot-card-daily-YYYY-MM-DD` experiment per destination
+tenant and UTC day. Only the process that creates the run submits the two
+cards. Other processes skip that day, even if the run is incomplete.
+**Keep the Cloud experiment for the whole day.** Deleting it removes the
+reservation. Manual runs and retries internal to Cloud are separate from
+this limit. A failed or unconfirmed request stops the schedule. Check the
+experiment report before restarting. A stop cannot cancel accepted jobs.
 
 ## Build and run
 
