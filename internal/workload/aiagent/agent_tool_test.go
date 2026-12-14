@@ -209,3 +209,24 @@ func TestAgentToolRequiresCompletedParent(t *testing.T) {
 		t.Fatal("a failed provider call cannot spawn a summary")
 	}
 }
+
+func TestAgentToolStableDrawAcrossRestarts(t *testing.T) {
+	cfg := delegationConfig(t)
+	summary := func(session string) sigil.Generation {
+		r := fixedReq(session, time.Minute)
+		r.AgentShapeSeed = "session-3"
+		gens, _, _, _ := buildConversation(cfg.Resource, cfg.Agents[0], r)
+		children := agentToolSummary(cfg.Agents[0], gens)
+		if len(children) != 1 {
+			t.Fatal("expected a delegation for the fixed simulation draw")
+		}
+		return children[0].gen
+	}
+	before, after := summary("original"), summary("restart")
+	if before.ID == after.ID || before.TraceID == after.TraceID || before.ParentGenerationIDs[0] == after.ParentGenerationIDs[0] {
+		t.Fatal("restart reused delegation identities")
+	}
+	if generationDraw(before) != generationDraw(after) {
+		t.Fatal("delegation evaluation draw changed across restarts")
+	}
+}

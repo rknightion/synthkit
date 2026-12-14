@@ -89,6 +89,7 @@ func agentToolSummary(a AgentDecl, gens []sigil.Generation) []subAgentGen {
 			tags["subagent"] = "true"
 			gen := sigil.Generation{
 				ID: id, ConversationID: p.ConversationID, ParentGenerationIDs: []string{p.ID},
+				ShapeSeed: uuidLike(generationDraw(p), "agent-summary:"+args.Peer),
 				AgentName: p.AgentName + "/" + args.Peer, AgentVersion: p.AgentVersion, EffectiveVersion: p.EffectiveVersion,
 				OperationName: sigil.OpGenerateText, Mode: sigil.ModeSync, StopReason: "end_turn",
 				Provider: p.Provider, Model: p.Model, Tags: tags, Metadata: maps.Clone(p.Metadata),
