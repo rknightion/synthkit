@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/runner"
 	"github.com/rknightion/synthkit/internal/shape"
+	"github.com/rknightion/synthkit/internal/sigil"
 	"github.com/rknightion/synthkit/internal/workload/aiagent"
 )
 
@@ -51,6 +53,17 @@ func TestGrotCodingDimensions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	grok, found := pilots["grok-build"]
+	if !found || grok.Archetype != "coding_cursor" || grok.SDK != "sdk-go" || grok.CaptureMode != "metadata_only" {
+		t.Fatal("Grok Build must use the Cursor hook with metadata-only capture")
+	}
+	dashboard, err := os.ReadFile("../../dashboards/showcase/coding/grot-coding.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dashboard), `agy|grok-build|cursor|`) {
+		t.Error("the spend dashboard must select Grok Build and retain Cursor")
+	}
 	if pilots["opencode"].Archetype != "coding_opencode" {
 		t.Error("the pilot must use the base OpenCode agent name")
 	}
@@ -58,6 +71,20 @@ func TestGrotCodingDimensions(t *testing.T) {
 	generations, roots, durations, tokens := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range native.exports {
 		for _, g := range e.Generations {
+			if g.AgentName == "grok-build" {
+				if g.Tags["entrypoint"] != "grok-build" || g.Metadata["agento11y.sdk.content_capture_mode"] != "metadata_only" || g.SystemPrompt != "" {
+					t.Fatal("Grok Build generation is not metadata only")
+				}
+				for _, messages := range [][]sigil.Message{g.Input, g.Output} {
+					for _, m := range messages {
+						for _, p := range m.Parts {
+							if p.Text != "" || p.Thinking != "" || (p.ToolCall != nil && len(p.ToolCall.InputJSON) != 0) || (p.ToolResult != nil && (p.ToolResult.Content != "" || len(p.ToolResult.ContentJSON) != 0)) {
+								t.Fatal("Grok Build generation exposed captured content")
+							}
+						}
+					}
+				}
+			}
 			tags := pilots[g.AgentName].Tags
 			if g.Metadata["agento11y.user.id"] != tags["user"] || g.Tags["git.branch"] == "" || g.Tags["branch"] != "" {
 				t.Errorf("%s lacks the canonical generation user or branch", g.AgentName)
@@ -85,6 +112,14 @@ func TestGrotCodingDimensions(t *testing.T) {
 	for _, r := range traces.Resources {
 		for _, span := range r.Spans {
 			name := checkTags(span.Attrs)
+			if name == "grok-build" {
+				if r.Scope.Name != "agento11y.cursor" {
+					t.Fatalf("Grok Build span scope = %q", r.Scope.Name)
+				}
+				if span.Attrs["gen_ai.tool.call.arguments"] != nil || span.Attrs["gen_ai.tool.call.result"] != nil {
+					t.Fatal("Grok Build span exposed tool content")
+				}
+			}
 			if span.Attrs["gen_ai.operation.name"] == "generateText" {
 				if span.Attrs["user.id"] != pilots[name].Tags["user"] {
 					t.Fatalf("%s session has the wrong span user", name)
