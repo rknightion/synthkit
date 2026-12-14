@@ -38,12 +38,19 @@ workloads:
     # and thirty at peak. Allow 9 s at p95 for specialist calls and synthesis,
     # following the interactive assistant envelope in acme-ai-platform.
     traffic: {shape: diurnal, off_peak_rps: 0.1, peak_rps: 0.5, request_latency_p95_ms: 9000}
-    # Fictional conversations shared across the five model calls. Change to
-    # metadata_only to keep questions and replies out of emitted telemetry.
+    # Fictional conversations shared across the five recorded services.
+    # Change to metadata_only to omit message and tool payloads.
+    # A quarter of the authored stories check an official update in the desk's
+    # local match bulletin before the news specialist replies.
     recorded_chats:
       capture_mode: full
       turns:
         - question: "Glassmere were 7/4 when I read the preview at lunch. Why does the match card say 6/4 now? Has their keeper passed the fitness test?"
+          tools:
+            grot-news:
+              name: lookup_match_bulletin
+              arguments: '{"fixture":"glassmere-cinder-quay","field":"team_sheet"}'
+              result: "14:00 signed team sheet. First-choice keeper starts. Deputy named on the bench. The club has issued no medical update."
           replies:
             grot-orchestrator: "Glassmere have named their first-choice keeper in the starting eleven against Cinder Quay. The team sheet came out at 14:00. Our lunchtime preview quoted 7/4 at 12:15 and the match card refreshed to 6/4 at 14:08. We can confirm the change in price. We can't say what caused it. Odds are for readers aged 18 and over."
             grot-odds: "The two snapshots cover a Glassmere win in normal time. In decimal terms that's a move from 2.75 to 2.50. Both entries have the same fixture and market."
@@ -92,6 +99,11 @@ workloads:
             grot-editorial: "Put 'Neutral venue' under the ground name. Calling Bellharrow the hosts in the headline would send readers to the wrong town."
 
         - question: "The alert said 2-1 to Copper Fen but the live blog's gone back to 1-1. Did I miss something?"
+          tools:
+            grot-news:
+              name: lookup_match_bulletin
+              arguments: '{"fixture":"copper-fen","field":"score_correction"}'
+              result: "68 minutes. Copper Fen's second goal ruled out for offside. Official score 1-1."
           replies:
             grot-orchestrator: "Copper Fen's second goal was ruled out for offside. The alert went out before the decision. It's 1-1 after 68 minutes and we've corrected the match card."
             grot-odds: "The live feed suspended prices during the review. The last quote belongs to an earlier score, so I've left it out."
@@ -124,6 +136,11 @@ workloads:
             grot-editorial: "Old Loom leave Hartswell with two bonus points after a three-point defeat. Mention the fourth try in the opening paragraph."
 
         - question: "Did the top seed really win 6-0, 6-0 in eleven minutes at the Windglass Open?"
+          tools:
+            grot-news:
+              name: lookup_match_bulletin
+              arguments: '{"fixture":"windglass-open-semifinal","field":"result"}'
+              result: "Withdrawal before warm-up. Draw sheet result is a walkover. Eleven minutes between withdrawal notice and update. No games recorded."
           replies:
             grot-orchestrator: "No games were played. The other semi-finalist withdrew before the warm-up. The top seed goes through on a walkover and we've removed the score."
             grot-odds: "The archive has no in-play prices or first-serve time."
@@ -164,6 +181,11 @@ workloads:
             grot-editorial: "Change the chart title from 'Our prediction' to 'Percentages implied by the prices'. A pie chart would hide the margin, so use the three values in a row."
 
         - question: "The short version, please. Did Driftglass get the point they needed to stay up?"
+          tools:
+            grot-news:
+              name: lookup_match_bulletin
+              arguments: '{"fixture":"millspoke-driftglass","field":"final_score"}'
+              result: "Official final score 0-0. Driftglass finish with 42 points. The highest relegated side finish with 41."
           replies:
             grot-orchestrator: "Yes. Driftglass drew 0-0 at Millspoke and stay up by a point."
             grot-odds: "Full time. The live panel is closed."
