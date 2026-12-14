@@ -38,6 +38,14 @@ arguments, results, prompt text or a working directory.
   Read in both call and result. Its log carries `mcp_server_scope=project` and
   `mcp_tool` unless `otel.tool_details` models `OTEL_LOG_TOOL_DETAILS=1`.
   This switch concerns only the Claude Code log. Capture mode governs the launcher.
+  With several declared MCP readers, each session selects one from its
+  shape seed. The [SDK fixture](https://github.com/grafana/agento11y/blob/04e91bc9655aaef9470eca450fd8556057823706/conformance/guards/coding-agent-packs.json)
+  uses `mcp__fs__read`. The pilot also models fictional `workspace` and
+  `archive` servers with the same operation. See [Claude Code MCP](https://code.claude.com/docs/en/mcp)
+  and monitoring (checked 2026-12-14). Cloud `e9f098a428dc8a96bae332b525ed59dd1476e33f`
+  recognises the `mcp__` prefix in `apps/plugin/src/coding-agents/aggregate.ts`.
+  Its `constants.ts` defines the user, client, branch and repository breakdowns.
+  They use the same bounded fictional tags across sessions.
 - [Codex configuration](https://developers.openai.com/codex/config-advanced/)
   and [Codex OTel source](https://github.com/openai/codex/tree/31cc1e26364623a7c47959bfba8cd4a03337f9f5/codex-rs/otel/src)
   (`metrics/names.rs`, `metrics/client.rs`, `events/session_telemetry.rs`,

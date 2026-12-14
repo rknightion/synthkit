@@ -72,6 +72,13 @@ The pilot writes `git.branch`, which appears as `agento11y_tag_git_branch`
 in Prometheus. If you have a saved query using `agento11y_tag_branch`,
 update it for new pilot data. Other blueprints keep their declared tags.
 
+Try `pilot-01` and compare checkout rounding in Cursor with basket
+discounts in Claude Code. `pilot-06` uses OpenCode and Pi. `pilot-12`
+uses Codex and Grok Build. Each person keeps one team across projects.
+For Claude Code, group tool calls by MCP server. Over several sessions
+look for `fs`, `workspace` and `archive`. Native logs group these calls as
+`mcp_tool` with the default settings.
+
 Grok Build uses the current name of the editor hook. The pilot also keeps
 `cursor` for the supported name override. Both use metadata-only capture.
 

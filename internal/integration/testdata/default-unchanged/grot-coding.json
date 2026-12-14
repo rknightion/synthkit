@@ -3,13 +3,13 @@
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
     "otlp_metrics": {
-      "gen_ai.client.operation.duration": [3, "87c85cd3bb579638"],
-      "gen_ai.client.token.usage": [3, "c1a2879a235b48f0"]
+      "gen_ai.client.operation.duration": [3, "563cd8c90e241697"],
+      "gen_ai.client.token.usage": [3, "1a3ab4fbb00031c5"]
     },
     "traces": {
-      "service.name=agento11y span=execute_tool Read": [28, "1db8ef2a9c017f67"],
-      "service.name=agento11y span=execute_tool Shell": [23, "2a2460bc5678ee2e"],
-      "service.name=agento11y span=generateText claude-sonnet-4-6": [86, "89336f00632f8a03"]
+      "service.name=agento11y span=execute_tool Read": [28, "8fee15da7386ae55"],
+      "service.name=agento11y span=execute_tool Shell": [23, "dfb8212ba2bcc92f"],
+      "service.name=agento11y span=generateText claude-sonnet-4-6": [86, "fc7404d1c3ba3ea7"]
     }
   }
 }

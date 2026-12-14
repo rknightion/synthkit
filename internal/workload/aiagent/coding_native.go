@@ -102,36 +102,40 @@ func (w *Workload) flushClients(ctx context.Context, now time.Time, world *core.
 	return world.OTLPMetrics.Write(ctx, resources)
 }
 
-// Use the declared MCP file reader for the corpus read operation. Match the
+// Choose a declared MCP file reader per session for the corpus read operation. Match the
 // following result by call ID so both transports retain the same tool identity.
-func bindFileReader(a AgentDecl, turns []sigil.AssembledTurn) {
+func bindFileReader(a AgentDecl, turns []sigil.AssembledTurn, draw string) {
 	if a.Archetype != archCodingClaudeCode {
 		return
 	}
+	var readers []string
 	for _, tool := range a.Tools {
-		if !strings.HasPrefix(tool, "mcp__") || !strings.HasSuffix(tool, "__read") {
-			continue
+		if strings.HasPrefix(tool, "mcp__") && strings.HasSuffix(tool, "__read") {
+			readers = append(readers, tool)
 		}
-		ids := map[string]bool{}
-		for _, turn := range turns {
-			for _, msg := range turn.Output {
-				for _, p := range msg.Parts {
-					if c := p.ToolCall; c != nil && c.Name == "Read" {
-						c.Name = tool
-						ids[c.ID] = true
-					}
-				}
-			}
-		}
-		for _, turn := range turns {
-			for _, msg := range turn.Input {
-				for _, p := range msg.Parts {
-					if r := p.ToolResult; r != nil && ids[r.ToolCallID] {
-						r.Name = tool
-					}
-				}
-			}
-		}
+	}
+	if len(readers) == 0 {
 		return
+	}
+	tool := readers[seedHash(draw, "mcp-reader")%uint64(len(readers))]
+	ids := map[string]bool{}
+	for _, turn := range turns {
+		for _, msg := range turn.Output {
+			for _, p := range msg.Parts {
+				if c := p.ToolCall; c != nil && c.Name == "Read" {
+					c.Name = tool
+					ids[c.ID] = true
+				}
+			}
+		}
+	}
+	for _, turn := range turns {
+		for _, msg := range turn.Input {
+			for _, p := range msg.Parts {
+				if r := p.ToolResult; r != nil && ids[r.ToolCallID] {
+					r.Name = tool
+				}
+			}
+		}
 	}
 }
