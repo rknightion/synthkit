@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { getJSON, postJSON } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 
-type Action = "check" | "guard" | "exercise" | "graph" | "generator";
+type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop";
 type SetupState = "missing" | "ready" | "conflict" | "unavailable";
 
 interface GeneratorStatus {
@@ -25,6 +25,7 @@ interface DemoReport {
   frontend: string;
   conversations: string;
   generator?: GeneratorStatus;
+  schedule?: { state: "off" | "running" | "stopped"; pairs: number };
 }
 
 function validReport(data: DemoReport): boolean {
@@ -34,6 +35,8 @@ function validReport(data: DemoReport): boolean {
     const target = new URL(data.destination);
     if (target.protocol !== "https:" || target.origin !== data.destination) return false;
   }
+  if (data.schedule && (!["off", "running", "stopped"].includes(data.schedule.state) ||
+    !Number.isSafeInteger(data.schedule.pairs) || data.schedule.pairs < 0)) return false;
   const states = ["missing", "ready", "conflict", "unavailable"];
   return [data.agent, data.knowledge_graph, data.span_metrics, data.service_graph, data.frontend, data.conversations]
     .every(value => typeof value === "string") && states.includes(data.mapping) &&
@@ -44,6 +47,8 @@ const failed: Record<Action, string> = {
   check: "Could not check demo setup. Check the server configuration and permissions.",
   guard: "Could not confirm guard creation. Check demo setup again before retrying.",
   exercise: "Could not confirm the guard decisions. Check demo setup again before retrying.",
+  start: "Could not confirm the schedule started. Check demo setup or stop the schedule.",
+  stop: "Could not confirm the schedule stopped. Try stopping it again.",
   graph: "Could not confirm the mapping. Check demo setup again before retrying.",
   generator: "Could not confirm the Cloud configuration. Check demo setup again or review Traces metrics generation in Grafana.",
 };
@@ -89,31 +94,37 @@ function GeneratorPreview(props: { status?: GeneratorStatus; destination?: strin
 
 export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
   const [report, setReport] = createSignal<DemoReport>();
-  const [pending, setPending] = createSignal<Action>();
+  const [pending, setPending] = createSignal<{ action: Action }>();
   const [error, setError] = createSignal<string>();
   const busy = () => pending() !== undefined;
+  const stopping = () => pending()?.action === "stop";
 
   // The server owns the destination, scope and payload. Refresh only on request.
   async function run(action: Action) {
-    if (busy()) return;
+    if (action === "stop" ? stopping() : busy()) return;
     const revision = report()?.generator?.revision;
     if (action === "generator" && !revision) return;
-    setPending(action);
+    const request = { action };
+    setPending(request);
     setError(undefined);
     try {
       const next = action === "check"
         ? await getJSON<DemoReport>("demo-setup")
         : await postJSON<DemoReport>("demo-setup/" + action, action === "generator" ? { revision } : {});
-      if (!validReport(next)) {
+      // A local stop can overtake a slow Cloud request. Ignore that older response.
+      if (pending() !== request) return;
+      if (!validReport(next) || (action === "start" && next.schedule?.state !== "running") ||
+        (action === "stop" && next.schedule?.state !== "off")) {
         throw new Error();
       }
       setReport(next);
     } catch {
+      if (pending() !== request) return;
       // A failed request can have reached Cloud. Discard stale actions until a new check.
       setReport(undefined);
       setError(failed[action]);
     } finally {
-      setPending(undefined);
+      if (pending() === request) setPending(undefined);
     }
   }
 
@@ -127,7 +138,12 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
             <h3>Check the demo stack</h3>
             <p>Read the guard, Knowledge Graph and telemetry status. Changes require a separate action.</p>
           </div>
-          <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("check")}>Check demo setup</button>
+          <div class="chips">
+            <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("check")}>Check demo setup</button>
+            <Show when={!report() || report()?.schedule?.state === "running"}>
+              <button type="button" class="bulkbtn" disabled={stopping()} onClick={() => run("stop")}>Stop guard schedule</button>
+            </Show>
+          </div>
         </div>
         <details open={report()?.enabled === false}>
           <summary>Server configuration</summary>
@@ -138,7 +154,10 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
             Observability credentials for that same stack.
           </p>
         </details>
-        <Show when={busy()}><p role="status">{pending() === "check" ? "Checking the stack…" : "Waiting for Grafana Cloud…"}</p></Show>
+        <Show when={busy()}>
+          <p role="status">{stopping() ? "Stopping the schedule…" :
+            pending()?.action === "check" ? "Checking the stack…" : "Waiting for Grafana Cloud…"}</p>
+        </Show>
         <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
         <Show when={report()} keyed>
           {(data) => (
@@ -161,6 +180,25 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
                   </Show>
                   <Show when={data.guard.read}><p>Read: {data.guard.read}</p></Show>
                   <Show when={data.guard.edit}><p>Edit: {data.guard.edit}</p></Show>
+                  <Show when={data.schedule}>
+                    {(schedule) => (
+                      <div class="demo-schedule">
+                        <p role="status">
+                          Schedule {schedule().state}.{" "}
+                          <Show when={schedule().state === "off" && data.guard.state === "unavailable"}>
+                            Check demo setup again to refresh Cloud status.{" "}
+                          </Show>
+                          Verified pairs: {schedule().pairs}
+                        </p>
+                        <p>Send the first pair after 10 minutes, then one Read and Edit pair every 10 minutes.
+                          The schedule lasts for this run only and stops if the policy changes or a response is uncertain.</p>
+                        <p>Use Check demo setup to refresh the count.</p>
+                        <Show when={schedule().state !== "running" && (data.guard.state === "ready" || data.guard.state === "verified")}>
+                          <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("start")}>Start guard schedule</button>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
                 </section>
                 <section>
                   <h3>Knowledge Graph <span class="demo-state">{data.mapping}</span></h3>
@@ -208,6 +246,7 @@ const CSS = `
   margin-top:12px; padding:14px 0; border-block:1px solid var(--bd); }
 .demo-setup .demo-grid section { min-width:0; }
 .demo-setup .demo-grid button, .demo-setup .demo-grid p + p { margin-top:8px; }
+.demo-setup .demo-schedule [role=status] { font-weight:600; color:var(--tx); }
 .demo-setup .demo-state { font:12px var(--mono); color:var(--dim); margin-left:6px; }
 .demo-setup .demo-conflict { color:var(--warn); }
 .demo-setup .demo-generator { border-top:1px solid var(--bd); padding-top:12px; margin-bottom:8px; }
