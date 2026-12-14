@@ -78,6 +78,21 @@ func TestSMProvisionKubernetesIdentityAndBudgets(t *testing.T) {
 	}
 }
 
+func TestDemoSetupCredentialsStayServerSide(t *testing.T) {
+	t.Setenv("GC_DEMO_GRAFANA_URL", "https://demo.example")
+	t.Setenv("GC_DEMO_GRAFANA_TOKEN", "private-demo-value")
+	cfg, err := Load(writeEnv(t, ""))
+	if err != nil || cfg.DemoGrafanaURL != "https://demo.example" || cfg.DemoGrafanaToken != "private-demo-value" {
+		t.Fatal("demo configuration not loaded")
+	}
+	for _, view := range []RedactedConfig{cfg.RedactedState(), cfg.RedactedHA()} {
+		emitted := strings.Join(emittedValues(view), "\x00")
+		if strings.Contains(emitted, cfg.DemoGrafanaToken) || strings.Contains(emitted, cfg.DemoGrafanaURL) {
+			t.Fatal("demo credentials exposed in control config")
+		}
+	}
+}
+
 func TestLoadDeclaredSourcesFile(t *testing.T) {
 	cfg, err := Load(writeEnv(t, "GIT_SOURCES_FILE=/mounted/sources.json\n"))
 	if err != nil {

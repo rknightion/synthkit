@@ -1,0 +1,219 @@
+import { createSignal, Show, type JSX } from "solid-js";
+import { getJSON, postJSON } from "../api/client";
+import { ConfirmButton } from "../shell/ConfirmDialog";
+
+type Action = "check" | "guard" | "exercise" | "graph" | "generator";
+type SetupState = "missing" | "ready" | "conflict" | "unavailable";
+
+interface GeneratorStatus {
+  state: "missing" | "ready" | "unavailable";
+  current?: string[];
+  add?: string[];
+  enable_collection?: boolean;
+  revision?: string;
+}
+
+interface DemoReport {
+  enabled: boolean;
+  destination?: string;
+  agent: string;
+  guard: { state: SetupState | "verified"; read?: string; edit?: string };
+  knowledge_graph: string;
+  mapping: SetupState;
+  span_metrics: string;
+  service_graph: string;
+  frontend: string;
+  conversations: string;
+  generator?: GeneratorStatus;
+}
+
+function validReport(data: DemoReport): boolean {
+  if (typeof data?.enabled !== "boolean") return false;
+  if (!data.enabled) return true;
+  if (data.destination) {
+    const target = new URL(data.destination);
+    if (target.protocol !== "https:" || target.origin !== data.destination) return false;
+  }
+  const states = ["missing", "ready", "conflict", "unavailable"];
+  return [data.agent, data.knowledge_graph, data.span_metrics, data.service_graph, data.frontend, data.conversations]
+    .every(value => typeof value === "string") && states.includes(data.mapping) &&
+    [...states, "verified"].includes(data.guard?.state);
+}
+
+const failed: Record<Action, string> = {
+  check: "Could not check demo setup. Check the server configuration and permissions.",
+  guard: "Could not confirm guard creation. Check demo setup again before retrying.",
+  exercise: "Could not confirm the guard decisions. Check demo setup again before retrying.",
+  graph: "Could not confirm the mapping. Check demo setup again before retrying.",
+  generator: "Could not confirm the Cloud configuration. Check demo setup again or review Traces metrics generation in Grafana.",
+};
+
+function GeneratorPreview(props: { status?: GeneratorStatus; destination?: string; busy: boolean; onApply: () => void }) {
+  const configured = () => props.status?.state === "ready" || props.status?.state === "missing";
+  const changes = () => {
+    const add = props.status?.add?.join(", ");
+    return (add ? "Add " + add + ". " : "") + (props.status?.enable_collection ? "Resume collection for all configured processors. " : "");
+  };
+  return (
+    <section class="demo-generator">
+      <h3>Cloud metrics generation</h3>
+      <Show when={configured()} fallback={<p>Check the processor settings in Grafana Cloud.</p>}>
+        <p>Configured processors <code>{props.status?.current?.join(", ") || "None"}</code></p>
+        <Show when={props.status?.add?.length}>
+          <p>Missing processors <code>{props.status?.add?.join(", ")}</code></p>
+        </Show>
+        <Show when={props.status?.enable_collection}>
+          <p>Resume collection to enable metrics for all configured processors.</p>
+        </Show>
+      </Show>
+      <p>These settings affect the whole stack. Enabling generation can increase usage and cost.</p>
+      <Show when={props.destination && props.status?.state === "missing" && props.status.revision && changes()}>
+        <p>Confirmation checks the active Grafana configuration API first. Stacks with multiple writers require manual setup.</p>
+        <ConfirmButton
+          class="bulkbtn"
+          label="Review Cloud changes"
+          confirmLabel="Enable Cloud metrics"
+          message={"This affects the whole stack at " + props.destination + ". " + changes() +
+            "I understand that generating metrics for all traces can increase usage and cost."}
+          disabled={props.busy}
+          onConfirm={props.onApply}
+        />
+      </Show>
+      <Show when={props.destination}>
+        {(origin) => <a target="_blank" rel="noopener noreferrer"
+          href={origin() + "/a/grafana-asserts-app/configuration/tempo-metrics"}>Open Traces metrics generation</a>}
+      </Show>
+    </section>
+  );
+}
+
+export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
+  const [report, setReport] = createSignal<DemoReport>();
+  const [pending, setPending] = createSignal<Action>();
+  const [error, setError] = createSignal<string>();
+  const busy = () => pending() !== undefined;
+
+  // The server owns the destination, scope and payload. Refresh only on request.
+  async function run(action: Action) {
+    if (busy()) return;
+    const revision = report()?.generator?.revision;
+    if (action === "generator" && !revision) return;
+    setPending(action);
+    setError(undefined);
+    try {
+      const next = action === "check"
+        ? await getJSON<DemoReport>("demo-setup")
+        : await postJSON<DemoReport>("demo-setup/" + action, action === "generator" ? { revision } : {});
+      if (!validReport(next)) {
+        throw new Error();
+      }
+      setReport(next);
+    } catch {
+      // A failed request can have reached Cloud. Discard stale actions until a new check.
+      setReport(undefined);
+      setError(failed[action]);
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  return (
+    <section class="sec demo-setup" aria-label="Grot demo setup">
+      <style>{CSS}</style>
+      <div class="sec-label">Grot demo setup<span class="meta">Grafana Cloud</span></div>
+      <div class="panel">
+        <div class="demo-head">
+          <div>
+            <h3>Check the demo stack</h3>
+            <p>Read the guard, Knowledge Graph and telemetry status. Changes require a separate action.</p>
+          </div>
+          <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("check")}>Check demo setup</button>
+        </div>
+        <details open={report()?.enabled === false}>
+          <summary>Server configuration</summary>
+          <p>
+            Set <code>GC_DEMO_GRAFANA_URL</code> to the stack’s HTTPS origin and
+            {" "}<code>GC_DEMO_GRAFANA_TOKEN</code> to its service account token.
+            Protect the console with <code>CONTROL_TOKEN</code>. Use live delivery with OTLP and Agent
+            Observability credentials for that same stack.
+          </p>
+        </details>
+        <Show when={busy()}><p role="status">{pending() === "check" ? "Checking the stack…" : "Waiting for Grafana Cloud…"}</p></Show>
+        <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
+        <Show when={report()} keyed>
+          {(data) => (
+            <Show when={data.enabled} fallback={<p role="status">Demo setup is disabled on this server.</p>}>
+              <Show when={data.destination}>
+                <p class="demo-target">Target stack <code>{data.destination}</code></p>
+              </Show>
+              <div class="demo-grid" aria-live="polite">
+                <section>
+                  <h3>Agent guard <span class="demo-state">{data.guard.state}</span></h3>
+                  <p>The rule blocks Edit for <code>grot-guard-demo</code> only. Exercising it sends two fictional proposals to Cloud. No tools or models run.</p>
+                  <Show when={data.guard.state === "missing"}>
+                    <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("guard")}>Create guard</button>
+                  </Show>
+                  <Show when={data.guard.state === "ready"}>
+                    <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("exercise")}>Exercise guard</button>
+                  </Show>
+                  <Show when={data.guard.state === "conflict"}>
+                    <p class="demo-conflict">Review overlapping rules in Grafana. Existing rules stay unchanged.</p>
+                  </Show>
+                  <Show when={data.guard.read}><p>Read: {data.guard.read}</p></Show>
+                  <Show when={data.guard.edit}><p>Edit: {data.guard.edit}</p></Show>
+                </section>
+                <section>
+                  <h3>Knowledge Graph <span class="demo-state">{data.mapping}</span></h3>
+                  <p>{data.knowledge_graph}</p>
+                  <p>The mapping covers the Grot match desk only. Connections depend on incoming telemetry.</p>
+                  <Show when={data.mapping === "missing"}>
+                    <button type="button" class="bulkbtn" disabled={busy()} onClick={() => run("graph")}>Apply mapping</button>
+                  </Show>
+                  <Show when={data.mapping === "conflict"}>
+                    <p class="demo-conflict">Review the mapping in Grafana. The existing mapping stays unchanged.</p>
+                  </Show>
+                </section>
+              </div>
+              <dl>
+                <dt>Agent Observability</dt><dd>{data.agent}</dd>
+                <dt>Span metrics</dt><dd>{data.span_metrics}</dd>
+                <dt>Service graph</dt><dd>{data.service_graph}</dd>
+                <dt>Frontend</dt><dd>{data.frontend}</dd>
+                <dt>Conversations</dt><dd>{data.conversations}</dd>
+              </dl>
+              <GeneratorPreview status={data.generator} destination={data.destination} busy={busy()} onApply={() => run("generator")} />
+              <p>
+                Local span metrics are {props.localSpanMetrics ? "on" : "off"} for <code>grot-matchdesk</code>.
+                The switch above controls Synthkit only. Leave it off if the Cloud metrics-generator already
+                produces these series to avoid double counting.
+              </p>
+            </Show>
+          )}
+        </Show>
+      </div>
+    </section>
+  );
+}
+
+const CSS = `
+.demo-setup .demo-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+.demo-setup .panel { font-size:12.5px; line-height:1.5; color:var(--dim); overflow-wrap:anywhere; }
+.demo-setup p { margin:0; }
+.demo-setup details, .demo-setup [role], .demo-setup .demo-target { margin-top:12px; }
+.demo-setup summary { cursor:pointer; color:var(--tx); width:fit-content; }
+.demo-setup details p { margin-top:6px; }
+.demo-setup code { color:var(--tx); font:12px var(--mono); }
+.demo-setup [role=alert] { color:var(--err); }
+.demo-setup .demo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr)); gap:18px;
+  margin-top:12px; padding:14px 0; border-block:1px solid var(--bd); }
+.demo-setup .demo-grid section { min-width:0; }
+.demo-setup .demo-grid button, .demo-setup .demo-grid p + p { margin-top:8px; }
+.demo-setup .demo-state { font:12px var(--mono); color:var(--dim); margin-left:6px; }
+.demo-setup .demo-conflict { color:var(--warn); }
+.demo-setup .demo-generator { border-top:1px solid var(--bd); padding-top:12px; margin-bottom:8px; }
+.demo-setup .demo-generator a { color:var(--acc); text-decoration:underline; }
+.demo-setup .demo-generator .bulkbtn { margin:8px 12px 0 0; }
+.demo-setup dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; }
+.demo-setup dt { font-weight:600; color:var(--tx); }
+.demo-setup dd { margin:0; }
+`;

@@ -1,0 +1,183 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { Global } from "./Global";
+import { StoreProvider, type ControlStore } from "../store/store";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const report = {
+  enabled: true,
+  agent: "Enabled and matched to the configured tenant and endpoints",
+  destination: "https://grafana.example.com",
+  guard: { state: "missing" },
+  mapping: "missing",
+  knowledge_graph: "Knowledge Graph available",
+  span_metrics: "Span series found",
+  service_graph: "Service edges found",
+  frontend: "Browser sessions found",
+  conversations: "Conversation records found",
+};
+
+function showGlobal(local = false) {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  const store: ControlStore = {
+    state: { loading: false, errors: {}, state: { span_metrics_blueprints: local ? ["grot-matchdesk"] : [] } } as ControlStore["state"],
+    refresh: vi.fn(), start: vi.fn(), stop: vi.fn(),
+  };
+  render(() => <StoreProvider store={store}><Global /></StoreProvider>);
+  return fetch;
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+const click = (name: string) => fireEvent.click(button(name));
+
+test("Global checks on request and submits only fixed empty actions with the control credentials", async () => {
+  const fetch = showGlobal(true);
+  const ready = { ...report, guard: { state: "ready" } };
+  const verified = { ...report, guard: { state: "verified", read: "allow", edit: "deny" } };
+  fetch.mockResolvedValueOnce(Response.json(report))
+    .mockResolvedValueOnce(Response.json(ready))
+    .mockResolvedValueOnce(Response.json(verified))
+    .mockResolvedValueOnce(Response.json({ ...ready, mapping: "ready" }));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Create guard" })).toBeNull();
+  click("Check demo setup");
+  await screen.findByText(report.destination);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith("/control/demo-setup", { credentials: "same-origin" });
+  for (const text of [report.agent, report.knowledge_graph, report.span_metrics, report.service_graph, report.frontend, report.conversations]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  expect(screen.getByText(/Local span metrics are on/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Exercise guard" })).toBeNull();
+  click("Create guard");
+  await screen.findByRole("button", { name: "Exercise guard" });
+  expect(screen.queryByRole("button", { name: "Create guard" })).toBeNull();
+  click("Exercise guard");
+  await screen.findByText("Read: allow");
+  expect(screen.getByText("Edit: deny")).toBeInTheDocument();
+  click("Apply mapping");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Apply mapping" })).toBeNull());
+  expect(fetch).toHaveBeenCalledTimes(4);
+  for (const [index, path] of ["guard", "exercise", "graph"].entries()) {
+    expect(fetch).toHaveBeenNthCalledWith(index + 2, "/control/demo-setup/" + path, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+  }
+});
+
+test.each(["conflict", "unavailable"])("a %s cannot be overwritten", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, guard: { state }, mapping: state }));
+  click("Check demo setup");
+  await screen.findByText(report.destination);
+  expect(screen.getByText(/Local span metrics are off/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Create guard|Exercise guard|Apply mapping/ })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("disabled setup explains server configuration without offering a write", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, enabled: false }));
+  click("Check demo setup");
+  await screen.findByText(/Demo setup is disabled/);
+  for (const key of ["GC_DEMO_GRAFANA_URL", "GC_DEMO_GRAFANA_TOKEN", "CONTROL_TOKEN"]) {
+    expect(screen.getByText(key)).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("button", { name: /Create guard|Exercise guard|Apply mapping/ })).toBeNull();
+});
+
+test("a failed action disables further writes until a fresh check and never echoes error bodies", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(report))
+    .mockResolvedValueOnce(new Response("sensitive response", { status: 403 }))
+    .mockRejectedValueOnce(new Error("sensitive response"))
+    .mockResolvedValueOnce(Response.json(report));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Create guard" });
+  click("Create guard");
+  expect(button("Check demo setup")).toBeDisabled();
+  expect(button("Apply mapping")).toBeDisabled();
+  click("Apply mapping");
+  await screen.findByRole("alert");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: /Create guard|Apply mapping/ })).toBeNull();
+  expect(screen.queryByText(/sensitive response/)).toBeNull();
+  click("Check demo setup");
+  await screen.findByText(/Could not check demo setup/);
+  expect(screen.queryByText(/sensitive response/)).toBeNull();
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Create guard" });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a guard conflict leaves an independent missing mapping available", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, guard: { state: "conflict" } }));
+  click("Check demo setup");
+  await screen.findByText(/Review overlapping rules/);
+  expect(button("Apply mapping")).toBeEnabled();
+  expect(screen.queryByRole("button", { name: /Create guard|Exercise guard/ })).toBeNull();
+});
+
+test("incomplete and unexpected reports do not expose actions or backend errors", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ enabled: true, guard: { state: "missing" } }))
+    .mockResolvedValueOnce(Response.json({ ...report, guard: { state: "sensitive response" } }));
+  for (let i = 0; i < 2; i++) {
+    click("Check demo setup");
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/sensitive response/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Create guard|Exercise guard|Apply mapping/ })).toBeNull();
+  }
+});
+
+test("previews stack-wide generation separately from observed metrics and opens trusted settings", async () => {
+  const fetch = showGlobal();
+  const generator = {state: "missing", current: ["span-metrics"], add: ["service-graphs-request"], enable_collection: true};
+  fetch.mockResolvedValueOnce(Response.json({ ...report, generator }));
+  click("Check demo setup");
+  await screen.findByText("span-metrics");
+  expect(screen.getByText("service-graphs-request")).toBeInTheDocument();
+  expect(screen.getByText(/Resume collection/)).toBeInTheDocument();
+  expect(screen.getByText("grot-guard-demo")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open Traces metrics generation" }))
+    .toHaveAttribute("href", report.destination + "/a/grafana-asserts-app/configuration/tempo-metrics");
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("missing Cloud configuration has no implied activation or unsafe settings link", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, destination: "javascript:void(0)", generator: { state: "unavailable" } }));
+  click("Check demo setup");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("link", { name: "Open Traces metrics generation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create guard|Apply mapping/ })).toBeNull();
+});
+
+test("Cloud processor changes require a second explicit confirmation tied to the preview", async () => {
+  const fetch = showGlobal(true);
+  const generator = { state: "missing", current: ["host-info"], add: ["span-metrics", "service-graphs-request"], enable_collection: true, revision: "a".repeat(64) };
+  fetch.mockResolvedValueOnce(Response.json({ ...report, generator }))
+    .mockResolvedValueOnce(Response.json({ ...report, generator: { state: "ready", current: ["host-info", ...generator.add] } }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review Cloud changes" });
+  click("Review Cloud changes");
+  const dialog = screen.getByRole("dialog");
+  for (const text of ["whole stack", report.destination, "span-metrics", "service-graphs-request", "Resume collection", "cost"]) {
+    expect(dialog).toHaveTextContent(text);
+  }
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  click("Review Cloud changes");
+  click("Enable Cloud metrics");
+  await screen.findByText("host-info, span-metrics, service-graphs-request");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenLastCalledWith("/control/demo-setup/generator", {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({revision: generator.revision}),
+  });
+  expect(screen.queryByRole("button", { name: "Review Cloud changes" })).toBeNull();
+  expect(screen.getByText(/Local span metrics are on/)).toBeInTheDocument();
+});

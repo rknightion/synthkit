@@ -62,6 +62,9 @@ func (c *Config) Redacted() RedactedConfig {
 			safe("GC_SIGIL_ENDPOINT", c.SigilEndpoint), safe("GC_SIGIL_TENANT_ID", c.SigilTenantID),
 			secret("GC_SIGIL_TOKEN", c.SigilToken),
 		}},
+		{Title: "Demo setup", Fields: []RedactedField{
+			secret("GC_DEMO_GRAFANA_URL", c.DemoGrafanaURL), secret("GC_DEMO_GRAFANA_TOKEN", c.DemoGrafanaToken),
+		}},
 		{Title: "Mode & cadence", Fields: []RedactedField{
 			safe("DRY_RUN", boolStr(c.DryRun)), safe("TICK_DEFAULT", c.MasterTick.String()),
 			safe("TICK_TIMEOUT", c.TickTimeout.String()), safe("SERIES_CAP", itoa(c.SeriesCap)),
