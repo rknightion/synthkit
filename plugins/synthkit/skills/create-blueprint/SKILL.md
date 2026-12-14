@@ -232,6 +232,9 @@ must not score the same agents; backend-derived families are never blueprint
 metric declarations. Use the generated schema for `execution_mode` and
 `filterable_tag_keys`, not an inferred evaluator-role label.
 
+Set `tool_error_rate` only on `coding_claude_code` with `sdk-go` for
+fictional tool failures. Leave the default zero for other fleets.
+
 Use `skill_loads: true` only with the supported tool on Claude Code, OpenCode
 or Pi. The [coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md)
 describes the fictional load and capture boundary.

@@ -36,6 +36,12 @@ Use the [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashb
 on a dedicated stack. Spend comes from backend pricing. The client estimate
 covers only direct Sonnet 4.6 calls and is separate from spend.
 
+To show tool failures, set `tool_error_rate` between 0 and 1 on a Claude
+Code agent with `sdk: sdk-go`. The default is 0. The pilot models one failed
+tool call in 25. Compare the tool error breakdown with Claude Code tool
+results in Logs. The failed tool can belong to a successful model call.
+A blocked guard proposal never runs a tool.
+
 Open **Agent Observability > Skills** and filter by `code-review`. The pilot
 adds one example to the first tool-using turn for Claude Code, OpenCode and
 Pi. Allow at least two metric samples for the count to increase. The

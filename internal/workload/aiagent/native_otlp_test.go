@@ -388,7 +388,7 @@ func TestNativeClientAccounting(t *testing.T) {
 	a := w.cfg.Agents[0]
 	g := sigil.Generation{AgentName: a.Name, Provider: "anthropic", Model: "claude-sonnet-4-6",
 		Usage: sigil.Usage{Input: 100, Output: 10, CacheRead: 60, CacheWrite: 15, Total: 110}}
-	w.codingEvents(a, []sigil.Generation{g})
+	w.codingEvents(a, []sigil.Generation{g}, nil)
 	usage := map[string]float64{}
 	var cost float64
 	for _, s := range w.client.Collect(time.Now()) {
@@ -406,11 +406,11 @@ func TestNativeClientAccounting(t *testing.T) {
 	a.Archetype = archCodingCodex
 	g.Output = []sigil.Message{{Parts: []sigil.Part{{ToolCall: &sigil.ToolCall{Name: "shell", ID: "tool-1"}}}}}
 	g.CallError = "provider error"
-	if got := w.codingEvents(a, []sigil.Generation{g}); len(got.Records) != 0 {
+	if got := w.codingEvents(a, []sigil.Generation{g}, nil); len(got.Records) != 0 {
 		t.Fatal("failed generation emitted completion or tool success")
 	}
 	g.CallError = ""
-	got := w.codingEvents(a, []sigil.Generation{g})
+	got := w.codingEvents(a, []sigil.Generation{g}, nil)
 	if len(got.Records) != 2 || got.Records[0].Attrs["input_token_count"] != "100" || got.Records[0].Attrs["cached_token_count"] != int64(60) || got.Records[1].Attrs["call_id"] != "tool-1" {
 		t.Fatal("Codex completion or tool correlation lost")
 	}

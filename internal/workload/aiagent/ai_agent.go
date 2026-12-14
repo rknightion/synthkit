@@ -5,6 +5,7 @@ package aiagent
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -61,6 +62,14 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 		cfg = &Config{}
 	}
 	for _, a := range cfg.Agents {
+		if rate := a.ToolErrorRate; rate != nil {
+			if a.Archetype != archCodingClaudeCode || a.SDK != sigil.SDKGo {
+				return nil, fmt.Errorf("ai_agent: tool_error_rate requires coding_claude_code with sdk-go")
+			}
+			if math.IsNaN(*rate) || *rate < 0 || *rate > 1 {
+				return nil, fmt.Errorf("ai_agent: tool_error_rate must be between 0 and 1")
+			}
+		}
 		if a.SkillLoads {
 			if err := validateSkillLoads(a); err != nil {
 				return nil, err
@@ -191,6 +200,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		// Failure mode: mark a deterministic fraction of generations as provider call errors (mutates
 		// gens/spans/obs in place) before the lanes are accumulated/exported.
 		applyProviderErrors(fc, gens, spans, obs)
+		failedTools := applyToolErrors(agent, gens, spans, obs)
 		// Lane C: accumulate per-turn observations into the workload state (flushed by Tick).
 		for _, o := range obs {
 			accumulate(w.st, o)
@@ -200,7 +210,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		scores := w.evals.scoreConversation(agent, gens, w.st, fc.evalRegress)
 
 		if w.client != nil && (agent.Archetype == archCodingClaudeCode || agent.Archetype == archCodingCodex) {
-			resource := w.codingEvents(agent, gens)
+			resource := w.codingEvents(agent, gens, failedTools)
 			if len(resource.Records) > 0 {
 				logs = append(logs, resource)
 			}
