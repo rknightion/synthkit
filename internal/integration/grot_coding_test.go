@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,17 @@ func TestGrotCodingDimensions(t *testing.T) {
 		if err := w.Tick(t.Context(), now.Add(time.Minute), world); err != nil {
 			t.Fatal(err)
 		}
+	}
+	grok, found := pilots["grok-build"]
+	if !found || grok.Archetype != "coding_cursor" || grok.SDK != "sdk-go" || grok.CaptureMode != "metadata_only" {
+		t.Fatal("Grok Build must use the Cursor hook with metadata-only capture")
+	}
+	dashboard, err := os.ReadFile("../../dashboards/showcase/coding/grot-coding.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dashboard), `agy|grok-build|cursor|`) {
+		t.Error("the spend dashboard must select Grok Build and retain Cursor")
 	}
 	if pilots["opencode"].Archetype != "coding_opencode" {
 		t.Error("the pilot must use the base OpenCode agent name")
