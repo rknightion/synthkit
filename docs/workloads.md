@@ -36,11 +36,18 @@ Use the [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashb
 on a dedicated stack. Spend comes from backend pricing. The client estimate
 covers only direct Sonnet 4.6 calls and is separate from spend.
 
-To show tool failures, set `tool_error_rate` between 0 and 1 on a Claude
-Code agent with `sdk: sdk-go`. The default is 0. The pilot models one failed
-tool call in 25. Compare the tool error breakdown with Claude Code tool
-results in Logs. The failed tool can belong to a successful model call.
-A blocked guard proposal never runs a tool.
+To show tool failures, set `tool_error_rate` between 0 and 1 on a
+`coding_claude_code` agent with `sdk: sdk-go`. The default is 0; other
+archetypes and SDKs reject the setting, including an explicit 0. The pilot
+uses a rate of 0.04. A failed tool can belong to a successful model call;
+a provider failure suppresses tool observations for that generation. A
+blocked guard proposal never runs a tool.
+
+Failed tool spans have error status, `error.type=tool_execution_error` and
+`error.category=sdk_error`. The `execute_tool` duration histogram carries
+the same error attributes, and the native `claude_code.tool_result` log has
+`success=false` when `coding_clients` is enabled. Capture mode controls the
+tool content and span status message.
 
 Open **Agent Observability > Skills** and filter by `code-review`. The pilot
 adds one example to the first tool-using turn for Claude Code, OpenCode and
@@ -154,6 +161,14 @@ When a blueprint wires an AI infrastructure construct (AgentCore, Bedrock) to th
 ## app
 
 `app` declares a **multi-service graph** where each node is a first-class service with its own telemetry. One request minted at the entry node propagates a single correlated trace across the whole graph: every node adds its own SERVER span (and optional CLIENT spans to its downstream calls), so the resulting trace shows the full request journey across all services.
+
+For locally generated service-graph counts and latency histograms, ordinary
+instrumented edges use the caller's `service`, `namespace`, `cluster`,
+`k8s_cluster_name` and `job`. Database and virtual edges use the server's
+identity. If your saved queries filter the unprefixed `service` or `namespace`
+for the destination of an ordinary edge, change them to `server` or
+`server_service_namespace`. Otherwise they select the caller and may return
+different results after an upgrade.
 
 ### Bound Agent Observability executor (component boundary)
 
