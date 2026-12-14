@@ -72,6 +72,7 @@ func TestDemoSetupAllowsOnlyTheFixedActions(t *testing.T) {
 		{"POST", "/prefix/control/demo-setup/guard", "{}", "guard "},
 		{"POST", "/control/demo-setup/exercise", "{ }", "exercise "},
 		{"POST", "/control/demo-setup/graph", "{}", "graph "},
+		{"POST", "/control/demo-setup/evaluation", "{}", "evaluation "},
 		{"POST", "/control/demo-setup/generator", `{"revision":"current-1"}`, "generator current-1"},
 	} {
 		r := demoRequest(tc.method, tc.path, tc.payload)
@@ -99,6 +100,7 @@ func TestDemoSetupRejectsSuppliedDestinationsAndInvalidConfirmation(t *testing.T
 		{"GET", "", "private", 400},
 		{"GET", "?stack=private", "", 400},
 		{"POST", "/guard?stack=private", "{}", 400},
+		{"POST", "/evaluation", `{"evaluator_id":"other"}`, 400},
 		{"POST", "/guard", `{"url":"https://private.example"}`, 400},
 		{"POST", "/exercise", `{"token":"private"}`, 400},
 		{"POST", "/exercise", `{"revision":"private"}`, 400},

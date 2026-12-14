@@ -181,7 +181,26 @@ after emission stops. Use the walkthrough to check a fresh conversation.
 | **Create guard** | Requires guard rule write access. Creates a postflight tool filter for `grot-guard-demo` only. Conflicting or overlapping policies block the action. |
 | **Exercise guard** | Sends a fictional Read and Edit proposal to Cloud. Expect Read allowed and Edit denied. Open the rule's denied decisions for the last 24 hours in Agent Observability. No file, tool or model runs. |
 | **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
+| **Review evaluation setup** | Check the destination and scope, then choose **Create evaluation**. Requires evaluator and rule write access. Creates only the missing parts of the match desk evaluation. |
 | Cloud metrics generation | Review the stack name, current processors, additions and any collection restart. Confirm only if you intend to change the entire stack. Collection can increase usage and charges across all services. |
+
+### Check answer length
+
+The fictional desk allows 220 characters on a reader card. Cloud checks
+every eligible user-visible chat answer from `grot-orchestrator` with the
+`grot_desk_brief` regular expression. No model runs. Keep fictional content
+enabled for this demo. Metadata alone cannot supply an answer to score.
+
+Leave other writers idle during creation. The evaluator and rule are separate
+writes. A partial setup can resume with a matching evaluator. A conflicting
+definition, another rule referencing that evaluator, or an incomplete inventory
+blocks creation. The check reads up to 500 evaluators and 500 rules.
+
+Choose **Check demo setup** after new traffic arrives. The counts cover
+up to 100 recent scores from this rule. An unavailable sample can mean
+missing read access. Open the rule in Agent Observability to inspect the
+answers. Both objects persist after shutdown. Disable the rule in Grafana
+to stop scoring.
 
 ### Keep guard decisions visible
 
@@ -211,8 +230,8 @@ review the scoped rule and mapping in Grafana and restore any processor
 changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
-`POST /control/demo-setup/{guard,exercise,start,stop,graph,generator}`. Send an empty
-JSON object for the first five actions. The generator action takes only
+`POST /control/demo-setup/{guard,exercise,start,stop,graph,evaluation,generator}`. Send an empty
+JSON object for the first six actions. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve
 the active writer before updating. No action accepts a destination or
