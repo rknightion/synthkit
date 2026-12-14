@@ -822,3 +822,28 @@ Observability `d33664cdf8432bc654648760a359e7821ec19d3b` (`OverridesService.ts`,
 A confirmed update requires the versioned writer alone, a matching revision
 and the activation permission. A Cloud readback found both parent processors
 enabled. The update path is covered by local HTTPS fixtures.
+
+### Grot view checks
+
+Cloud plugin and backend `b76004cd7667f10d181e811bd45b59a53a108d48`,
+checked on 2026-12-14 against Agent Observability 1.39.0.
+The ingest change since the experiment pin adds logging for unpriced models.
+A missing rate still leaves cost unavailable. The relevant view sources
+under `apps/plugin/src/` are unchanged.
+
+- `coding-agents/{constants,tabs}.ts` define the eleven launcher names
+  and the conditional Estimated spend tab. The pilot covers ten names.
+  `agy` remains outside this filter. The SDK at
+  `32584d787569931eda181a9381da5016290ea1ba` has no verified
+  `oh-my-pi` adapter. All thirteen pilot profiles appeared in the
+  general agent catalogue and a 24-hour Performance query.
+- `agents/api.ts` and `components/agents/QualityTab.tsx` consume
+  `query/agents/version-scores`. The match desk returned both pass and
+  fail counts for one orchestrator version. The separate experiment report
+  is the place to verify trial verdicts.
+- `humanReview/api.ts`, `pages/ReviewQueuesPage.tsx` and
+  `components/human-review/ReviewQueueFormModal.tsx` define the optional
+  human review workflow. GET requests to `eval/collections`,
+  `eval/human-evaluators` and `eval/review-queues` returned empty lists.
+  Creating a queue requires evaluation write permission. No human reviews
+  are generated.
