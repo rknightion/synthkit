@@ -289,6 +289,15 @@ metrics:
 
 ## `traces_service_graph_request_total` / `_failed_total` — Counters [slug: apm-service-graph]
 
+On a Cloud readback of the match desk on 2026-12-14, the request from
+`grot-site-api` to `grot-orchestrator` had `service="grot-site-api"`.
+The built-in Knowledge Graph mapping takes the unprefixed service as the
+caller. Using the server there produces a self-edge. For ordinary instrumented
+calls, local app projection uses the caller for `service`, `namespace`,
+`cluster`, `k8s_cluster_name` and `job`. For a destination filter use
+`server` and `server_service_namespace`. Existing database and virtual edges
+retain their server-side identity. This applies to counts and latency histograms.
+
 One series per directed service edge. Labels: `client`, `server`, `connection_type` ∈ {`""` (empty),
 `database`, `virtual_node`, `messaging_system`} (the full generator enum — grafana/tempo
 `modules/generator/processor/servicegraphs/store/edge.go`, read 2026-08-27; synthkit emits `""` and

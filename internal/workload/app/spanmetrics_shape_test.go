@@ -43,6 +43,65 @@ var spanDerivedFamilies = []string{
 	"traces_service_graph_request_client_seconds_bucket",
 }
 
+func TestAppServiceGraphCallerIdentity(t *testing.T) {
+	// A hidden entry leaves an unmatched server at the gateway. The gateway
+	// still calls an instrumented API, and the API still owns a database hop.
+	for _, hideEntry := range []bool{false, true} {
+		name := "instrumented"
+		if hideEntry {
+			name = "virtual entry"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := &Config{
+				Traffic: Traffic{OffPeakRPS: 2, PeakRPS: 2},
+				Services: []ServiceNode{
+					{Name: "browser", Namespace: "web", Type: "frontend", Entry: true, Calls: []string{"gateway"}, Signals: &NodeSignals{Traces: ptr(!hideEntry)}},
+					{Name: "gateway", Namespace: "edge", Type: "web", Calls: []string{"api"}},
+					{Name: "api", Namespace: "backend", Type: "web", Calls: []string{"store"}},
+					{Name: "store", Namespace: "data", Type: "db", DBInstance: "orders"},
+				},
+			}
+			w := buildAppEnv(t, cfg, "prod", envDB("orders", "prod"))
+			metrics := &coretest.MetricCapture{}
+			now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
+			if err := w.Tick(t.Context(), now, coretest.World(metrics, nil, nil)); err != nil {
+				t.Fatal(err)
+			}
+			type edge struct{ client, clientNS, serverNS, connection, service, namespace string }
+			want := map[string]edge{
+				"gateway": {"browser", "web", "edge", "", "browser", "web"},
+				"api":     {"gateway", "edge", "backend", "", "gateway", "edge"},
+				"store":   {"api", "backend", "data", "database", "store", "data"},
+			}
+			if hideEntry {
+				want["gateway"] = edge{"user", "", "edge", "virtual_node", "gateway", "edge"}
+			}
+			for _, family := range []string{"total", "client_seconds_count", "server_seconds_count"} {
+				seen := map[string]bool{}
+				for _, point := range metrics.Find("traces_service_graph_request_" + family) {
+					l := point.Labels
+					server := l["server"]
+					e, ok := want[server]
+					if !ok || seen[server] {
+						t.Fatalf("%s unexpected edge %v", family, l)
+					}
+					seen[server] = true
+					conn, present := l["connection_type"]
+					got := edge{l["client"], l["client_service_namespace"], l["server_service_namespace"], conn, l["service"], l["namespace"]}
+					if !present || got != e || l["job"] != e.namespace+"/"+e.service ||
+						l["cluster"] != "test-prod-use1" || l["k8s_cluster_name"] != "test-prod-use1" ||
+						l["client_k8s_namespace_name"] != e.clientNS || l["server_k8s_namespace_name"] != e.serverNS {
+						t.Errorf("%s -> %s: got %+v, job=%q, want %+v", family, server, got, l["job"], e)
+					}
+				}
+				if len(seen) != len(want) {
+					t.Fatalf("%s edges to %v, want %v", family, seen, want)
+				}
+			}
+		})
+	}
+}
+
 // TestSpanMetricsDefaultOffDefersToMetricsGenerator (SKT-0008 AC#4) pins the OUT-OF-THE-BOX
 // path: a World whose EmitSpanMetrics field was never set — the Go zero value, which is what
 // runner.spanMetricsEnabled produces with no control state loaded — must synthesize NONE of
