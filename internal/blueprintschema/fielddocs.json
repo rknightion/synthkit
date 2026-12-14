@@ -802,6 +802,7 @@
   "github.com/rknightion/synthkit/internal/telemetryspec.ValueModel.Resource": "Resource reads a field of a declared resource's model state (metric value only).",
   "github.com/rknightion/synthkit/internal/telemetryspec.ValueModel.Shape": "Shape is a base value scaled by the load curve and, when a mode is named, by an incident.",
   "github.com/rknightion/synthkit/internal/telemetryspec.ValueModel.SourceRead": "SourceRead is a collector's own read work, a counter increment that advances with reads and stops (or turns to failures) while its stall_mode incident is active (counter metric value only).",
+  "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.AgentToolSummaries": "Use occasional Agent tool results instead of fan-out for Claude Code subagents.",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.CaptureMode": "full | no_tool_content | metadata_only | full_with_metadata_spans",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.Provider": "anthropic | openai | bedrock | gemini",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.SDK": "sdk-go | sdk-python | sdk-js",

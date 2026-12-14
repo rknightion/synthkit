@@ -169,7 +169,7 @@ func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, 
 
 // toolSpans builds the execute_tool INTERNAL child spans for a generation's tool calls. Tool
 // args/result are stamped ONLY under capture_mode=full (the content-bearing path). Span ids are
-// minted from the ledger (I9); each is timed within the turn window.
+// minted from the ledger (I9). An Agent delegation runs after the spawning turn.
 func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results []sigil.Message) []otlp.Span {
 	calls := outputToolCalls(gen)
 	if len(calls) == 0 {
@@ -190,6 +190,9 @@ func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results
 		}
 		if !te.After(ts) {
 			te = ts.Add(time.Millisecond)
+		}
+		if tc.Name == "Agent" && !art.agentToolEnd.IsZero() {
+			ts, te = art.end, art.agentToolEnd
 		}
 		if agent.Archetype == sigil.ArchetypeCodingKiroCLI {
 			ts = te

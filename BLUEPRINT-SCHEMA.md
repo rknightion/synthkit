@@ -1661,6 +1661,7 @@ ai_agent — agent CONVERSATIONS (coding + general archetypes); emits native sig
 | `agents[].capture_mode` | string |  | full \| no_tool_content \| metadata_only \| full_with_metadata_spans |
 | `agents[].version` | string |  | declared agent version (empty ⇒ omitted, e.g. codex) |
 | `agents[].streaming` | bool |  | streamText + time_to_first_token |
+| `agents[].agent_tool_summaries` | bool |  | Use occasional Agent tool results instead of fan-out for Claude Code subagents. |
 | `agents[].subagents[]` | string |  | coding: spawns claude-code/<type> child conversations |
 | `agents[].tags` | map[string]string |  | configured client tags: generation tags + agento11y.tag.<k> span/metric dimensions |
 | `agents[].activity` | object |  |  |

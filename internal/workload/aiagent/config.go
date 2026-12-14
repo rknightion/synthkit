@@ -51,20 +51,21 @@ type ResourceID struct {
 // AgentDecl declares one agent in the fleet. Archetype selects the turn grammar + corpus
 // (sigil.Archetype* values); SDK/Provider/Models/Tools/CaptureMode shape the emitted identity.
 type AgentDecl struct {
-	Name          string            `yaml:"name"`
-	Archetype     string            `yaml:"archetype"`
-	SDK           string            `yaml:"sdk"`      // sdk-go | sdk-python | sdk-js
-	Provider      string            `yaml:"provider"` // anthropic | openai | bedrock | gemini
-	Models        []string          `yaml:"models"`
-	Tools         []string          `yaml:"tools,omitempty"`
-	SkillLoads    bool              `yaml:"skill_loads,omitempty"`     // add a fictional skill load for supported live coding tools
-	ToolErrorRate *float64          `yaml:"tool_error_rate,omitempty"` // Fraction of completed Claude Code tool calls that fail, from 0 to 1. Defaults to 0.
-	CaptureMode   string            `yaml:"capture_mode,omitempty"`    // full | no_tool_content | metadata_only | full_with_metadata_spans
-	Version       string            `yaml:"version,omitempty"`         // declared agent version (empty ⇒ omitted, e.g. codex)
-	Streaming     bool              `yaml:"streaming,omitempty"`       // streamText + time_to_first_token
-	Subagents     []string          `yaml:"subagents,omitempty"`       // coding: spawns claude-code/<type> child conversations
-	Tags          map[string]string `yaml:"tags,omitempty"`            // configured client tags: generation tags + agento11y.tag.<k> span/metric dimensions
-	Activity      Activity          `yaml:"activity"`
+	Name               string            `yaml:"name"`
+	Archetype          string            `yaml:"archetype"`
+	SDK                string            `yaml:"sdk"`      // sdk-go | sdk-python | sdk-js
+	Provider           string            `yaml:"provider"` // anthropic | openai | bedrock | gemini
+	Models             []string          `yaml:"models"`
+	Tools              []string          `yaml:"tools,omitempty"`
+	SkillLoads         bool              `yaml:"skill_loads,omitempty"`          // add a fictional skill load for supported live coding tools
+	ToolErrorRate      *float64          `yaml:"tool_error_rate,omitempty"`      // Fraction of completed Claude Code tool calls that fail, from 0 to 1. Defaults to 0.
+	CaptureMode        string            `yaml:"capture_mode,omitempty"`         // full | no_tool_content | metadata_only | full_with_metadata_spans
+	Version            string            `yaml:"version,omitempty"`              // declared agent version (empty ⇒ omitted, e.g. codex)
+	Streaming          bool              `yaml:"streaming,omitempty"`            // streamText + time_to_first_token
+	AgentToolSummaries bool              `yaml:"agent_tool_summaries,omitempty"` // Use occasional Agent tool results instead of fan-out for Claude Code subagents.
+	Subagents          []string          `yaml:"subagents,omitempty"`            // coding: spawns claude-code/<type> child conversations
+	Tags               map[string]string `yaml:"tags,omitempty"`                 // configured client tags: generation tags + agento11y.tag.<k> span/metric dimensions
+	Activity           Activity          `yaml:"activity"`
 }
 
 // Activity shapes how often an agent produces conversations and how long they run.

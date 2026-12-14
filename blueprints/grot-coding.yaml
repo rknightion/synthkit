@@ -160,7 +160,10 @@ workloads:
         provider: anthropic
         models: [claude-sonnet-4-6]
         version: "2.1.195"
-        tools: [Read, Bash, Edit, mcp__fs__read, Skill]
+        tools: [Read, Bash, Edit, mcp__fs__read, Skill, Agent]
+        # Assume one test search in a third of sessions with a non-final tool turn.
+        agent_tool_summaries: true
+        subagents: [explore]
         skill_loads: true
         capture_mode: metadata_only
         tags: {user: pilot-11, repo: grot-checkout, git.branch: fix/rounding, team: payments}
