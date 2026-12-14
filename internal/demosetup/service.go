@@ -29,6 +29,7 @@ type Report struct {
 	Destination    string           `json:"destination,omitempty"`
 	Agent          string           `json:"agent"`
 	Guard          GuardStatus      `json:"guard"`
+	Redaction      RedactionStatus  `json:"redaction"`
 	KnowledgeGraph string           `json:"knowledge_graph"`
 	Mapping        string           `json:"mapping"`
 	SpanMetrics    string           `json:"span_metrics"`
@@ -74,7 +75,8 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 		Evaluation: EvaluationStatus{State: "unavailable"},
 		Enabled:    true, Destination: a.origin, Agent: "Unable to verify the delivery destination",
 		Guard: GuardStatus{State: "unavailable"}, Generator: GeneratorStatus{State: "unavailable"},
-		Mapping: "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
+		Redaction: RedactionStatus{State: "unavailable", RuleID: redactionRuleID, AgentName: redactionAgent},
+		Mapping:   "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
 		ServiceGraph: "Unchecked", Frontend: "Unchecked", Conversations: "Unchecked",
 	}
 	err := s.checkDestination(ctx)
@@ -87,6 +89,10 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	out.Agent = "Enabled and matched to the configured tenant and endpoints"
 	out.KnowledgeGraph = a.graphStatus(ctx)
 	switch action {
+	case "redaction":
+		out.Redaction, err = s.guard.ApplyRedaction(ctx)
+	case "exercise-redaction":
+		out.Redaction, err = s.guard.ExerciseRedaction(ctx)
 	case "guard":
 		out.Guard, err = s.guard.Apply(ctx)
 	case "exercise":
@@ -114,6 +120,11 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	if action != "guard" && action != "exercise" {
 		if status, e := s.guard.Check(ctx); e == nil {
 			out.Guard = status
+		}
+	}
+	if action != "redaction" && action != "exercise-redaction" {
+		if status, e := s.guard.CheckRedaction(ctx); e == nil {
+			out.Redaction = status
 		}
 	}
 	if out.KnowledgeGraph == "Enabled" {

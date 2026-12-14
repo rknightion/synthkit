@@ -13,7 +13,85 @@ import (
 	"testing"
 
 	"github.com/rknightion/synthkit/internal/config"
+	sigilsink "github.com/rknightion/synthkit/internal/sink/sigil"
 )
+
+func TestServiceRedactionAction(t *testing.T) {
+	var creates, probes atomic.Int32
+	admin := testEvaluationAdmin(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == pluginPath+"/settings":
+			fmt.Fprint(w, `{"enabled":true,"jsonData":{"tenantId":"123","agento11yApiURL":"https://ingest.example","otlpGatewayUrl":"https://otlp.example"}}`)
+		case r.Method == http.MethodPost && r.URL.Path == guardRulesPath:
+			creates.Add(1)
+			fmt.Fprint(w, testRedactionStored)
+		case r.Method == http.MethodGet && r.URL.Path == guardRulesPath:
+			items := testStored
+			if creates.Load() > 0 {
+				items += "," + testRedactionStored
+			}
+			fmt.Fprint(w, guardInventory(items))
+		case r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected admin mutation %s %s", r.Method, r.URL)
+		}
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hooks:evaluate" {
+			t.Errorf("unexpected redaction delivery %s %s", r.Method, r.URL)
+		}
+		if probes.Add(1) > 1 {
+			fmt.Fprint(w, `{"action":"allow","reason":"private"}`)
+			return
+		}
+		var req struct{ Input json.RawMessage }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		transformed := strings.Replace(string(req.Input), "GROT-TICKET-593102", "[REDACTED]", 1)
+		fmt.Fprintf(w, `{"action":"allow","rule_id":"grot_redaction_demo","transformed_input":%s}`, transformed)
+	}))
+	defer server.Close()
+	hooks, err := sigilsink.NewHooks(server.URL, "123", "delivery-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{otlp: "https://otlp.example", guard: &Guard{admin: admin, tenant: "123", endpoint: "https://ingest.example", hooks: hooks}}
+	for _, step := range []struct {
+		action, state   string
+		creates, probes int32
+	}{
+		{"check", "missing", 0, 0},
+		{"redaction", "ready", 1, 0},
+		{"exercise-redaction", "verified", 1, 1},
+		{"check", "ready", 1, 1},
+	} {
+		report, err := s.Run(t.Context(), step.action, "")
+		raw, _ := json.Marshal(report)
+		var got struct{ Redaction map[string]string }
+		want := map[string]string{"state": step.state, "agent_name": "grot-redaction-demo", "rule_id": "grot_redaction_demo"}
+		if err != nil || json.Unmarshal(raw, &got) != nil || !reflect.DeepEqual(got.Redaction, want) ||
+			report.Guard.State != "ready" || creates.Load() != step.creates || probes.Load() != step.probes {
+			t.Fatalf("%s returned %s, %v, creates %d probes %d", step.action, raw, err, creates.Load(), probes.Load())
+		}
+		for _, secret := range []string{"GROT-TICKET", "REDACTED", "driftglass", "private"} {
+			if strings.Contains(string(raw), secret) {
+				t.Error("redaction proposal or response leaked into the report")
+			}
+		}
+	}
+	if _, err := s.Run(t.Context(), "exercise-redaction", ""); err == nil || strings.Contains(err.Error(), "private") || probes.Load() != 2 {
+		t.Errorf("unexpected outcome for a plain allow: %v", err)
+	}
+	s.otlp = "https://other.example"
+	for _, action := range []string{"redaction", "exercise-redaction"} {
+		if _, err := s.Run(t.Context(), action, ""); err == nil || creates.Load() != 1 || probes.Load() != 2 {
+			t.Errorf("accepted %s on a mismatched stack", action)
+		}
+	}
+}
 
 func TestCheckAndApplyScopedMapping(t *testing.T) {
 	var writes atomic.Int32

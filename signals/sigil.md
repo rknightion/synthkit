@@ -799,6 +799,24 @@ tenant and endpoints. An encrypted backend credential is opaque to the caller.
 Also check the returned rule tenant. The inventory check uses `query/agents`
 and reads only the orchestrator name and generation count into the report.
 
+### Match ticket redaction
+
+Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f` (2026-12-14)
+defines postflight redaction under `sigil/internal/eval/hooks`
+(`http.go`, `service.go`, `transform.go`), `eval/types.go` and
+`gen/sigil/v1/generation_ingest.pb.go`. The [SDK hook codec](https://github.com/grafana/agento11y/blob/04e91bc9655aaef9470eca450fd8556057823706/go/agento11y/hooks.go)
+sends raw JSON arguments. The response can encode them as base64.
+Check for `allow`, the exact matching rule and a single transformed
+tool call in `transformed_input.output`. Only the fictional ticket value
+may change. Never forward the proposal or supply a local fallback.
+
+In `apps/plugin/src`, `evaluation/guardTypes.ts`, `guardTemplates.ts`
+and `guardMetrics.ts` define the policy and Cloud counter
+`agento11y_hook_rule_redactions_total` by `rule_id`. Use the last sample
+for a new series and increase for an existing one. `constants.ts`,
+`pages/EvaluationPage.tsx` and `pages/GuardViewPage.tsx` define the rule
+detail link. Synthkit emits no guard counter.
+
 ### Match desk service mapping
 
 The [original demo](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/terraform/grafana-kg.tf),
