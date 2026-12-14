@@ -257,11 +257,11 @@ docker compose stop synthkit
 
 ## Grot International coding pilot
 
-Use a dedicated Grafana Cloud stack with Agent Observability enabled. The fictional
-pilot includes eleven coding client names and two extra Cursor profiles for comparing
-capture policies. It sends synthetic content for those two comparison entries.
-The other entries use `metadata_only`. Keep real rules and live judges off this
-fleet. Check your stack's ingestion and retention settings before starting.
+Use a dedicated Grafana Cloud stack with Agent Observability enabled.
+Ten fictional developers use eleven client names. Two extra Cursor profiles
+send fictional content so you can compare capture policies. The other
+entries use `metadata_only`. Keep real rules and live judges off this fleet.
+Check your stack's ingestion and retention settings before starting.
 
 ### Start one container
 
@@ -285,8 +285,8 @@ without a path or trailing slash. Both IDs must match. No direct Loki or remote
 write endpoint is needed. Use a trusted laptop and keep the unauthenticated
 control port on loopback.
 
-Both commands use the [published Linux image](https://github.com/rknightion/synthkit/actions/runs/49310433756)
-for amd64 and arm64, pinned to the index built from commit `a3eba4b99f81a1522ce8fb2a41792cceec3ebd83`.
+Both commands use the [published Linux image](https://github.com/rknightion/synthkit/actions/runs/49327316419)
+for amd64 and arm64, pinned to the index built from commit `fac6202c742d52f2bfe71d0be49a8f7040bca39b`.
 In a terminal in the private folder, run the following command. Keep it open.
 
 ```bash
@@ -296,7 +296,7 @@ docker run --rm -i --name grot-coding \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:375475a9030e539c8ecf058863c3443342f1e969105d050999e069c0ad7aa3cd -agent-otlp -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:f162ba44ddfaf7ad30c3d8165ecce39ca5c0ed7c9ad4c85a43132ebb46bb02d2 -agent-otlp -env /dev/stdin < grot.env
 ```
 
 **Stop traffic** from a second terminal with `docker stop grot-coding`.
@@ -343,6 +343,12 @@ The pilot covers ten of the eleven launcher names in the pinned coding
 filter. The pinned SDK has no verified `oh-my-pi` adapter. The `pi`
 profile represents Pi alone.
 
+In **Coding Agents**, select `pilot-01`. Break down activity by repository
+to see the same developer use Cursor on checkout and Claude Code on the
+basket. Look for the three [MCP readers](workloads.md#filter-the-coding-pilot)
+over several sessions. In **Conversations**, follow a `claude-code/explore`
+summary back to the parent Claude Code generation.
+
 The fictional repositories populate activity by user, repository and branch.
 **Outcomes** needs a GitHub data source, access to a real `owner/name`
 repository and pull requests that match the branch. The pilot leaves this
@@ -369,11 +375,11 @@ Find a failed generation and its error trace. Ask which team and repository are
 affected. Stop the manual scenario in the console. The scheduled window can
 still be active. Historical errors remain visible until the query window moves on.
 
-Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/dashboards/showcase/coding/grot-coding.json)
+Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/fac6202c742d52f2bfe71d0be49a8f7040bca39b/dashboards/showcase/coding/grot-coding.json)
 and import it in Grafana. It expects the standard `grafanacloud-prom` and `grafanacloud-logs`
 datasource UIDs. Adjust both panel and target references if yours differ.
 Allow at least two samples and another session for changes in cumulative counters.
-The [alert rules](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/dashboards/showcase/coding/pilot.rules.yaml)
+The [alert rules](https://github.com/rknightion/synthkit/blob/fac6202c742d52f2bfe71d0be49a8f7040bca39b/dashboards/showcase/coding/pilot.rules.yaml)
 give two example PromQL conditions to use in Grafana Alerting. One detects
 provider errors and one checks an example USD 25 terminal budget over 15 minutes.
 They are optional and the container installs neither alerts nor dashboards.
@@ -395,8 +401,9 @@ The five agents share a conversation on the reader trace. Four questions
 include a bulletin lookup that adds a sixth model call. The coding pilot
 has its own developer sessions.
 
-The [match desk blueprint](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/blueprints/grot-matchdesk.yaml)
-sets `recorded_chats.capture_mode: full` to show questions and answers.
+The [match desk blueprint](https://github.com/rknightion/synthkit/blob/fac6202c742d52f2bfe71d0be49a8f7040bca39b/blueprints/grot-matchdesk.yaml)
+sets `recorded_chats.capture_mode: full` to show fictional instructions,
+questions, tool exchanges and answers.
 For a permanent opt-out, save the linked file as `grot-matchdesk.yaml` in
 your private folder. Set `capture_mode: metadata_only` under `recorded_chats`.
 Insert this line before the image reference in the combined command.
@@ -440,7 +447,7 @@ docker run --rm -i --name grot-matchdesk \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding,grot-matchdesk -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:375475a9030e539c8ecf058863c3443342f1e969105d050999e069c0ad7aa3cd -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:f162ba44ddfaf7ad30c3d8165ecce39ca5c0ed7c9ad4c85a43132ebb46bb02d2 -env /dev/stdin < grot.env
 ```
 
 ### Check the stack and try a guard
@@ -458,13 +465,19 @@ browser events, generations and metrics, then check again.
 3. Use **Create guard** if needed, then **Exercise guard**. Cloud should allow
    Read and deny Edit for `grot-guard-demo`. No tool runs. In Agent Observability,
    open the guard's denied decisions for the last 24 hours.
+   To demonstrate [ticket redaction](control-plane.md#test-ticket-redaction),
+   confirm the separate scoped rule and send one ticket probe. In **Guards**,
+   check the redaction count for `grot_redaction_demo`.
 4. For an unattended demo, choose **Start guard schedule**. The first pair
    runs after ten minutes. [Stop the schedule](control-plane.md#keep-guard-decisions-visible)
    when you finish. Closing the browser leaves it running.
 5. For a deterministic quality check, choose **Review evaluation setup**,
    then **Create evaluation**. Keep fictional content enabled. Wait for
    new answers, then check the [reader card results](control-plane.md#check-answer-length).
-   Cloud checks the 220-character limit without calling a model.
+   Cloud checks the 220-character limit without calling a model. Compare
+   [the two orchestrator versions](workloads.md#compare-match-desk-answers)
+   in **Quality**. One favours longer explanations and the other fits
+   answers to the reader card.
 6. To demonstrate [reader feedback](control-plane.md#send-fictional-reader-feedback),
    check again after two full-content turns. Choose **Review reader feedback**
    and confirm **Send feedback**. In Conversations, find the two recent
@@ -477,6 +490,9 @@ For a separate [two-case experiment](agent-observability-provisioning.md#try-the
 you can compare the length check, a JSON schema, placeholder detection
 and an LLM judge. This optional command sends its own fictional text and
 requests real Cloud inference. Skip it for a metadata-only or model-free demo.
+For unattended comparisons, [enable the daily schedule](agent-observability-provisioning.md#schedule-one-comparison-a-day)
+in the experiment command. Keep the Cloud experiment for the day to preserve
+the limit of two scheduled judge requests per tenant.
 
 ### Compare a human review with the length check
 
