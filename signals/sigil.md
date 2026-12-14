@@ -843,7 +843,24 @@ under `apps/plugin/src/` are unchanged.
   is the place to verify trial verdicts.
 - `humanReview/api.ts`, `pages/ReviewQueuesPage.tsx` and
   `components/human-review/ReviewQueueFormModal.tsx` define the optional
-  human review workflow. GET requests to `eval/collections`,
-  `eval/human-evaluators` and `eval/review-queues` returned empty lists.
-  Creating a queue requires evaluation write permission. No human reviews
-  are generated.
+  human review workflow. No human reviews are generated.
+
+### Grot human review setup
+
+Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f` (2026-12-14)
+uses `apps/plugin/src/humanReview/{api,newQuestion,types,format}.ts`,
+`components/human-review/NewQuestionForm.tsx`, `evaluation/api.ts`,
+`constants.ts` and `pages/EvaluationPage.tsx` for the review queue
+route, a boolean question and saved telemetry conversations. Under
+`apps/plugin/pkg`, `rbac/rbac.go` and `plugin/resources.go` define the
+data read, conversation read and evaluation write permissions.
+
+Under `sigil/internal/eval/control`, `collection_service.go`,
+`saved_conversation_service.go`, `human_review_queues.go`, `service.go`
+and the collection, saved conversation and human review HTTP handlers
+define the setup contract. Check `eval/collections`, `eval/evaluators`,
+`eval/saved-conversations` and `eval/review-queues?view=configs`.
+The question version is fixed. The collection ID identifies the queue.
+Read back both distinct saved members, the rubric and the pending count
+via `eval/review-queues/{collection_id}`. Keep ratings separate from
+human scores. A setup action submits neither.

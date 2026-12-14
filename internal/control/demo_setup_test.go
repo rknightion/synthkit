@@ -103,6 +103,9 @@ func TestDemoSetupRejectsSuppliedDestinationsAndInvalidConfirmation(t *testing.T
 		{"POST", "/guard?stack=private", "{}", 400},
 		{"POST", "/evaluation", `{"evaluator_id":"other"}`, 400},
 		{"POST", "/feedback", `{"conversation_id":"private"}`, 400},
+		{"POST", "/review", `{"conversation_id":"private"}`, 400},
+		{"POST", "/review", `{"answers":[]}`, 400},
+		{"GET", "/review", "", 405},
 		{"POST", "/guard", `{"url":"https://private.example"}`, 400},
 		{"POST", "/exercise", `{"token":"private"}`, 400},
 		{"POST", "/exercise", `{"revision":"private"}`, 400},
@@ -128,6 +131,35 @@ func TestDemoSetupRejectsSuppliedDestinationsAndInvalidConfirmation(t *testing.T
 		if w.Code != tc.code || strings.Contains(w.Body.String(), "private") {
 			t.Errorf("%s %s %q = %d %s", tc.method, tc.path, tc.payload, w.Code, w.Body.String())
 		}
+	}
+}
+
+type demoDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeBy time.Time
+}
+
+func (w *demoDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.writeBy = deadline
+	return nil
+}
+
+func TestDemoSetupReviewDeadline(t *testing.T) {
+	w := &demoDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	service := setupFunc(func(ctx context.Context, action, revision string) (demosetup.Report, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) <= 15*time.Second || time.Until(deadline) > 60*time.Second || !w.writeBy.After(deadline) {
+			t.Errorf("review action has an insufficient or unbounded deadline")
+		}
+		if action != "review" || revision != "" {
+			t.Errorf("unexpected action %s %q", action, revision)
+		}
+		return demosetup.Report{Enabled: true}, nil
+	})
+	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, false)
+	h.ServeHTTP(w, demoRequest("POST", "/control/demo-setup/review", "{}"))
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || w.writeBy.IsZero() {
+		t.Errorf("review request: %d %s", w.Code, w.Body.String())
 	}
 }
 
