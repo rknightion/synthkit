@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { getJSON, postJSON } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 
-type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop" | "evaluation";
+type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop" | "evaluation" | "feedback";
 type SetupState = "missing" | "ready" | "conflict" | "unavailable";
 
 interface GeneratorStatus {
@@ -27,6 +27,7 @@ interface DemoReport {
   generator?: GeneratorStatus;
   schedule?: { state: "off" | "running" | "stopped"; pairs: number };
   evaluation?: { state: SetupState | "partial"; passed?: number; failed?: number; sampled?: boolean };
+  feedback?: { available: number; verified: boolean };
 }
 
 function validReport(data: DemoReport): boolean {
@@ -45,6 +46,9 @@ function validReport(data: DemoReport): boolean {
       [evaluation.passed, evaluation.failed].some(n => n !== undefined && (!Number.isSafeInteger(n) || n < 0)) ||
       (evaluation.sampled === true && (evaluation.passed === undefined || evaluation.failed === undefined))) return false;
   }
+  if (data.feedback !== undefined && (!data.feedback ||
+    !Number.isInteger(data.feedback.available) || data.feedback.available < 0 || data.feedback.available > 2 ||
+    typeof data.feedback.verified !== "boolean")) return false;
   const states = ["missing", "ready", "conflict", "unavailable"];
   return [data.agent, data.knowledge_graph, data.span_metrics, data.service_graph, data.frontend, data.conversations]
     .every(value => typeof value === "string") && states.includes(data.mapping) &&
@@ -60,6 +64,7 @@ const failed: Record<Action, string> = {
   graph: "Could not confirm the mapping. Check demo setup again before retrying.",
   generator: "Could not confirm the Cloud configuration. Check demo setup again or review Traces metrics generation in Grafana.",
   evaluation: "Could not confirm evaluation setup. Check demo setup again before retrying.",
+  feedback: "Could not verify the feedback pair. One rating may have landed. Check demo setup again before retrying.",
 };
 
 function GeneratorPreview(props: { status?: GeneratorStatus; destination?: string; busy: boolean; onApply: () => void }) {
@@ -123,7 +128,8 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
       // A local stop can overtake a slow Cloud request. Ignore that older response.
       if (pending() !== request) return;
       if (!validReport(next) || (action === "start" && next.schedule?.state !== "running") ||
-        (action === "stop" && next.schedule?.state !== "off")) {
+        (action === "stop" && next.schedule?.state !== "off") ||
+        (action === "feedback" && next.feedback?.verified !== true)) {
         throw new Error();
       }
       setReport(next);
@@ -238,6 +244,26 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
                       </Show>
                       <Show when={evaluation().state === "conflict"}>
                         <p class="demo-conflict">Review the existing evaluation in Grafana. The existing evaluation stays unchanged.</p>
+                      </Show>
+                    </section>
+                  )}
+                </Show>
+                <Show when={data.feedback}>
+                  {(feedback) => (
+                    <section>
+                      <h3>Reader feedback</h3>
+                      <p>Send one fictional thumbs up and thumbs down on separate recent match desk turns
+                        from this run. Both ratings persist. No inference or human review is involved.</p>
+                      <p>Full fictional content is needed for new candidates. Turning capture off stops
+                        new candidates, but previously captured turns can still be eligible.</p>
+                      <p>{feedback().available} of 2 eligible conversations available.</p>
+                      <Show when={feedback().verified}>
+                        <p>Both ratings were verified for this action.</p>
+                      </Show>
+                      <Show when={feedback().available === 2}>
+                        <ConfirmButton class="bulkbtn" label="Review reader feedback" confirmLabel="Send feedback"
+                          message="Send one fictional thumbs up and thumbs down on separate recent match desk turns from this run. Both ratings persist. No inference or human review is involved."
+                          disabled={busy()} onConfirm={() => run("feedback")} />
                       </Show>
                     </section>
                   )}
