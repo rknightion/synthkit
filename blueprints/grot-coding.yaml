@@ -175,6 +175,23 @@ workloads:
         tags: {user: pilot-12, repo: grot-stock, git.branch: fix/reservations, team: fulfilment}
         activity: {sessions_per_min: 0.4, turns_p50: 20, turns_p95: 90}
 
+  - type: ai_agent
+    name: grot-grok-build
+    runs_on: grot-pilot
+    otel: {only: true, metrics: true}
+    agents:
+      # One developer using the current name of the same editor hook.
+      - name: grok-build
+        archetype: coding_cursor
+        sdk: sdk-go
+        provider: anthropic
+        models: [claude-sonnet-4-6]
+        version: "2.0.1"
+        tools: [Read, Shell]
+        capture_mode: metadata_only
+        tags: {user: pilot-13, repo: grot-orders, git.branch: fix/refunds, team: fulfilment, entrypoint: grok-build}
+        activity: {sessions_per_min: 0.4, turns_p50: 20, turns_p95: 90}
+
 # A quarter of terminal generations fail during the pilot provider brownout.
 # This is an incident assumption. Session arrival rates remain unchanged.
 incidents:

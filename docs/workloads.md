@@ -72,6 +72,9 @@ The pilot writes `git.branch`, which appears as `agento11y_tag_git_branch`
 in Prometheus. If you have a saved query using `agento11y_tag_branch`,
 update it for new pilot data. Other blueprints keep their declared tags.
 
+Grok Build uses the current name of the editor hook. The pilot also keeps
+`cursor` for the supported name override. Both use metadata-only capture.
+
 OpenCode uses its launcher name without a mode. The bundled spend panel
 includes both `opencode` and the earlier `opencode:build`. Antigravity
 reports `agy`, which the Coding Agents filter excludes. Find it under

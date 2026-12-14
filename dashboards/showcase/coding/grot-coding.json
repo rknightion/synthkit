@@ -42,7 +42,7 @@
             "uid": "grafanacloud-prom"
           },
           "refId": "A",
-          "expr": "sum by (gen_ai_agent_name) (increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~\"agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex\"}[15m]))",
+          "expr": "sum by (gen_ai_agent_name) (increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~\"agy|grok-build|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex\"}[15m]))",
           "legendFormat": "{{gen_ai_agent_name}}",
           "range": true
         }
