@@ -38,10 +38,26 @@ covers only direct Sonnet 4.6 calls and is separate from spend.
 
 Open **Agent Observability > Skills** and filter by `code-review`. The pilot
 adds one example to the first tool-using turn for Claude Code, OpenCode and
-Pi. Allow at least two metric samples for the count to increase. Set
-`skill_loads: true` on an agent with the corresponding tool (`Skill`, `skill`
-or `read`). Tool-free conversations have no load. The fictional skill name
-remains visible in metadata-only mode. Arguments and results need full capture.
+Pi. Allow at least two metric samples for the count to increase. The
+[quickstart image](quickstart.md#start-one-container) needs a current source
+build for this view.
+
+For your own fleet, set `skill_loads: true` on `coding_claude_code`,
+`coding_opencode` or `coding_pi`, and include `Skill`, `skill` or `read`
+respectively in that agent's `tools`. The setting defaults to false. An
+unsupported archetype or missing tool is rejected. Each conversation with a
+tool call gets one fictional `code-review` load; no skill is read or executed.
+Tool-free conversations have no load, and ordinary tool calls are not marked
+as skill loads.
+
+The load's tool span carries `gen_ai.skill.name`. Its
+`gen_ai.client.operation.duration` histogram also carries that attribute and
+`agento11y.tool.execution.kind=load_skill`. In Prometheus these are
+`gen_ai_skill_name` and `agento11y_tool_execution_kind` on
+`gen_ai_client_operation_duration_seconds`.
+The fictional skill name remains visible in metadata-only mode. Tool span
+arguments and results require `full` capture; generation content is retained
+in every capture mode except `metadata_only`.
 
 ## Compare coding agent capture
 

@@ -285,6 +285,15 @@ control port on loopback.
 
 The [published image](https://github.com/rknightion/synthkit/actions/runs/49163351943)
 is pinned to the multi-platform index built from commit `40e80bcb5d5edcd25766bf92e4e6c9ab3f32e148`.
+It does not emit [skill loads](workloads.md#native-coding-client-signals). To
+use the Skills view, build an image from a current synthkit checkout:
+
+```sh
+docker build -t synthkit:skills .
+```
+
+Run that command from the checkout root, then replace the image reference in
+the command below with `synthkit:skills`.
 In a terminal in the private folder, run the following command. Keep it open.
 
 ```bash
