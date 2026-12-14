@@ -6,7 +6,7 @@ from pathlib import Path
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
 LOKI = {"type": "loki", "uid": "grafanacloud-logs"}
 PILOT = 'k8s_cluster_name="grot-pilot",gen_ai_operation_name="generateText"'
-NAMES = "agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex"
+NAMES = "agy|grok-build|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex"
 TOKENS = "claude_code_token_usage_tokens_total"
 panels = []
 
