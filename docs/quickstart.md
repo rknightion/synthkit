@@ -480,14 +480,12 @@ requests real Cloud inference. Skip it for a metadata-only or model-free demo.
 
 ### Compare a human review with the length check
 
-If your stack offers **Human review** and you have permission to write
-evaluations, save two fictional match desk conversations to a dedicated
-collection. Pick one short answer and one longer answer. Choose **New
-review queue**, select the collection and use **New question** to ask
-“Does the answer address the reader's question?” Choose **Start reviewing
-this collection**. Read each response and record your own judgement.
-Compare it with the length check. The collection, rubric and reviews persist
-in Grafana. Synthkit submits no human judgements.
+With full fictional content enabled, use [Prepare human review](control-plane.md#prepare-human-review)
+in Grot demo setup to create a collection with two reader conversations
+and one question. Open **Human review** in Agent Observability and choose
+**Grot match desk review**. Read each answer and compare your judgement
+with the automatic length check. The collection, question and any reviews
+you submit persist in Grafana. Synthkit leaves both reviews for you.
 
 ### Follow a reader question
 

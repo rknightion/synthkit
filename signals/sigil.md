@@ -13,6 +13,25 @@ A restart creates fresh session, generation, trace and span IDs, even for the
 same blueprint at the same tick. Stable simulation draws preserve the scenario
 shape. Check new conversation timestamps after every restart.
 
+## Claude Code delegation (2026-12-14)
+
+With `agent_tool_summaries`, the Go launcher model pairs a synchronous
+`Agent` call with the following tool result. It adds one summary generation
+for the named subagent. The summary shares the conversation, references
+the parent generation and has its own trace. It carries `subagent=true`
+only on the generation. The `execute_tool` span belongs to the parent.
+The summary covers the gap before the following turn. There is no second
+provider call or child token sample. The same capture policy applies to
+both generations.
+
+[Go launcher source](https://github.com/grafana/agento11y/tree/04e91bc9655aaef9470eca450fd8556057823706/plugins/agento11y/internal/agents/claudecode)
+at `04e91bc9655aaef9470eca450fd8556057823706` defines result matching,
+version and timing in `mapper/mapper.go`, execution spans in `tools.go`
+and independent roots in `hook.go` and `internal/emit/emit.go`.
+See also `go/agento11y/client.go` and `go/agento11y/codec/codec.go`
+for generation tags and empty usage. The pilot models an occasional
+summary, at most one per session. Its frequency is a scenario choice.
+
 ## Native coding clients (2026-12-13)
 
 With `otel.metrics` and `otel.coding_clients` enabled, Claude Code and Codex
@@ -321,7 +340,8 @@ No synthetic span events are added by this contract refresh.
 The [OpenTelemetry path](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/docs/concepts/otel-setup.md#L12-L25)
 at SDK `32584d787569931eda181a9381da5016290ea1ba` records an ordinary model
 span with `agento11y.record="true"`. Use the reader session as
-`gen_ai.conversation.id`, the service name and version as agent identity,
+`gen_ai.conversation.id`, the service name and the declared agent version (defaulting
+to the service version) as agent identity,
 and the request's trace and the client span's ID for the join. There is
 no second generation export. The native coding path stays separate.
 
@@ -336,6 +356,18 @@ supplies the inclusive token convention. Each side's count uses four
 UTF-8 bytes per token rounded up, a simulation assumption. The same
 counts and client durations feed the existing cumulative histograms
 via remote write in both modes. No scores, experiments or prices are emitted.
+
+For a version comparison, keep the selected `gen_ai.agent.version` on
+both chat and tool spans and `gen_ai_agent_version` on their histograms.
+Only full capture adds `gen_ai.system_instructions` as a JSON string
+containing an array of text parts. Include the instructions in the input
+estimate in both modes. The [SDK wire fixture](https://github.com/grafana/agento11y/blob/04e91bc9655aaef9470eca450fd8556057823706/go/agento11y/testdata/otlpwire/openai_sync.span.json)
+and Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f`
+(`sigil/internal/ingest/otlptrace/genai_attributes.go`, `genai_mapper.go`,
+`sigil/internal/agentmeta/agentmeta.go` and
+`apps/plugin/src/agents/performanceMetrics.ts`) define these fields.
+On 2026-12-14, Cloud generation detail returned distinct system prompts,
+and the version scores query and client histograms separated both versions.
 
 With a recorded tool, the first assistant output contains a `tool_call`
 and the next input includes its `tool_call_response`. One `execute_tool`
@@ -755,6 +787,16 @@ no evaluation scores or cost metrics.
 
 ### Manual reader card experiment
 
+The opt-in schedule uses Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f`.
+Under `sigil/internal`, `storage/mysql/models.go` and
+`storage/mysql/experiment.go` enforce a unique tenant and experiment ID.
+`eval/ingest/experiment_runs.go` returns `created` only to the creator.
+`eval/experiment.go` defines the run status and plan. Only a newly
+created running experiment with the selected tenant, daily ID, two planned
+trials and online evaluations off admits a scheduled pair.
+`eval/control/experiment_service.go` also supports deleting a run, which
+removes this reservation. The daily ID and cadence are local demo choices.
+
 The [SDK request fixtures](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/experiments/requests.json)
 and [Go trial checks](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/experiments/conformance_test.go)
 pin the experiment protocol. Cloud plugin and backend
@@ -851,7 +893,24 @@ under `apps/plugin/src/` are unchanged.
   is the place to verify trial verdicts.
 - `humanReview/api.ts`, `pages/ReviewQueuesPage.tsx` and
   `components/human-review/ReviewQueueFormModal.tsx` define the optional
-  human review workflow. GET requests to `eval/collections`,
-  `eval/human-evaluators` and `eval/review-queues` returned empty lists.
-  Creating a queue requires evaluation write permission. No human reviews
-  are generated.
+  human review workflow. No human reviews are generated.
+
+### Grot human review setup
+
+Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f` (2026-12-14)
+uses `apps/plugin/src/humanReview/{api,newQuestion,types,format}.ts`,
+`components/human-review/NewQuestionForm.tsx`, `evaluation/api.ts`,
+`constants.ts` and `pages/EvaluationPage.tsx` for the review queue
+route, a boolean question and saved telemetry conversations. Under
+`apps/plugin/pkg`, `rbac/rbac.go` and `plugin/resources.go` define the
+data read, conversation read and evaluation write permissions.
+
+Under `sigil/internal/eval/control`, `collection_service.go`,
+`saved_conversation_service.go`, `human_review_queues.go`, `service.go`
+and the collection, saved conversation and human review HTTP handlers
+define the setup contract. Check `eval/collections`, `eval/evaluators`,
+`eval/saved-conversations` and `eval/review-queues?view=configs`.
+The question version is fixed. The collection ID identifies the queue.
+Read back both distinct saved members, the rubric and the pending count
+via `eval/review-queues/{collection_id}`. Keep ratings separate from
+human scores. A setup action submits neither.

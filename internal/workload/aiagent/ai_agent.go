@@ -70,6 +70,11 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 				return nil, fmt.Errorf("ai_agent: tool_error_rate must be between 0 and 1")
 			}
 		}
+		if a.AgentToolSummaries {
+			if err := validateAgentTool(a); err != nil {
+				return nil, err
+			}
+		}
 		if a.SkillLoads {
 			if err := validateSkillLoads(a); err != nil {
 				return nil, err
@@ -201,6 +206,14 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		// gens/spans/obs in place) before the lanes are accumulated/exported.
 		applyProviderErrors(fc, gens, spans, obs)
 		failedTools := applyToolErrors(agent, gens, spans, obs)
+		if agent.AgentToolSummaries {
+			subs := agentToolSummary(agent, gens)
+			spans = append(spans, subAgentResources(w.cfg.Resource, agent, r, subs)...)
+			for _, sub := range subs {
+				gens = append(gens, sub.gen)
+				obs = append(obs, sub.obs)
+			}
+		}
 		// Lane C: accumulate per-turn observations into the workload state (flushed by Tick).
 		for _, o := range obs {
 			accumulate(w.st, o)

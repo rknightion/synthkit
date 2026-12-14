@@ -23,6 +23,7 @@ type Service struct {
 
 type Report struct {
 	Feedback       FeedbackStatus   `json:"feedback"`
+	Review         string           `json:"review"`
 	Evaluation     EvaluationStatus `json:"evaluation"`
 	Generator      GeneratorStatus  `json:"generator"`
 	Enabled        bool             `json:"enabled"`
@@ -72,6 +73,7 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	a := s.guard.admin
 	out := Report{
 		Evaluation: EvaluationStatus{State: "unavailable"},
+		Review:     "unavailable",
 		Enabled:    true, Destination: a.origin, Agent: "Unable to verify the delivery destination",
 		Guard: GuardStatus{State: "unavailable"}, Generator: GeneratorStatus{State: "unavailable"},
 		Mapping: "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
@@ -94,6 +96,11 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	case "feedback":
 		err = s.sendFeedback(ctx)
 		out.Feedback.Verified = err == nil
+	case "review":
+		err = s.prepareReview(ctx)
+		if err == nil {
+			out.Review = "ready"
+		}
 	case "evaluation":
 		out.Evaluation, err = a.evaluation(ctx, s.guard.tenant, true)
 	case "generator":
@@ -131,6 +138,9 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	}
 	if action != "evaluation" {
 		out.Evaluation, _ = a.evaluation(ctx, s.guard.tenant, false)
+	}
+	if action != "review" {
+		out.Review = s.reviewState(ctx)
 	}
 	if action == "check" && (out.Generator.State == "missing" || out.Guard.State == "missing" || out.Mapping == "missing") {
 		log.Printf("WARN demo setup: review the destination in Global controls (Cloud generator %s, guard %s, mapping %s)", out.Generator.State, out.Guard.State, out.Mapping)

@@ -36,6 +36,14 @@ Use the [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashb
 on a dedicated stack. Spend comes from backend pricing. The client estimate
 covers only direct Sonnet 4.6 calls and is separate from spend.
 
+To show delegation, open a Claude Code conversation with an `Agent`
+tool call. Look for `claude-code/explore` in the same conversation.
+The child summarises the tool result. Follow its parent generation to
+find the tool span. The summary contributes duration and no extra tokens.
+The pilot enables `agent_tool_summaries: true` with `sdk: sdk-go`,
+the `Agent` tool and `subagents: [explore]`. About one in three eligible
+sessions delegates. Allow several minutes for an example to arrive.
+
 To show tool failures, set `tool_error_rate` between 0 and 1 on a Claude
 Code agent with `sdk: sdk-go`. The default is 0. The pilot models one failed
 tool call in 25. Compare the tool error breakdown with Claude Code tool
@@ -166,6 +174,22 @@ When a blueprint wires an AI infrastructure construct (AgentCore, Bedrock) to th
 ## app
 
 `app` declares a **multi-service graph** where each node is a first-class service with its own telemetry. One request minted at the entry node propagates a single correlated trace across the whole graph: every node adds its own SERVER span (and optional CLIENT spans to its downstream calls), so the resulting trace shows the full request journey across all services.
+
+### Compare match desk answers
+
+In Agent Observability, open **Agents**, select `grot-orchestrator`
+and compare versions in **Quality**. With full capture and the reader
+card rule enabled, compare a long answer from 1.1.0 with a short one
+from 1.2.0. Check the instructions in each generation. The rule measures
+whether the answer fits a 220-character card. It cannot judge factual accuracy.
+
+To model a rollout, set `version` and `instructions` in a service's
+`recorded_chat`. Under `alternative`, supply a different version and
+instructions. Add that service to every turn's `alternative_replies`.
+Each request has an equal chance of either version and keeps that choice
+through its tool calls. Both versions use the same service and model.
+Metadata-only capture retains the version and omits all message text,
+instructions and tool payloads.
 
 ### Recorded chats with tools
 

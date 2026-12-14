@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/rknightion/synthkit/internal/config"
 	"github.com/rknightion/synthkit/internal/ledger"
@@ -17,8 +18,9 @@ type cardCase struct{ ID, Question, Answer string }
 
 // CardResult carries only the verified Cloud summary and the locally minted run ID.
 type CardResult struct {
-	RunID         string
-	Passed, Total int
+	RunID          string
+	Passed, Total  int
+	AlreadyClaimed bool
 }
 
 type cardEvaluator struct {
@@ -60,6 +62,23 @@ func cardEvaluators(model string) []cardEvaluator {
 // RunCardExperiment is the explicit CLI path only. Normal demo traffic never
 // submits an experiment or starts model inference.
 func RunCardExperiment(ctx context.Context, cfg *config.Config, model string) (CardResult, error) {
+	return runCardExperiment(ctx, cfg, model, "")
+}
+
+// RunDailyCardExperiment attempts the current UTC day's scheduled comparison.
+// Cloud keys experiments by tenant and ID, independent of model or process.
+func RunDailyCardExperiment(ctx context.Context, cfg *config.Config, model string) (CardResult, error) {
+	now := time.Now().UTC()
+	ctx, cancel := context.WithDeadline(ctx, now.Truncate(24*time.Hour).Add(24*time.Hour))
+	defer cancel()
+	return runCardExperiment(ctx, cfg, model, dailyCardID(now))
+}
+
+func dailyCardID(now time.Time) string {
+	return "grot-card-daily-" + now.UTC().Format(time.DateOnly)
+}
+
+func runCardExperiment(ctx context.Context, cfg *config.Config, model, dailyID string) (CardResult, error) {
 	var result CardResult
 	s, err := New(cfg)
 	if err != nil {
@@ -86,8 +105,15 @@ func RunCardExperiment(ctx context.Context, cfg *config.Config, model string) (C
 	for _, e := range defs {
 		ids = append(ids, e.id)
 	}
-	result.RunID = "grot-card-" + ledger.NewEventGUID()
+	result.RunID = dailyID
+	if dailyID == "" {
+		result.RunID = "grot-card-" + ledger.NewEventGUID()
+	}
 	if err = s.runCardTrials(ctx, result.RunID, ingest, cases, ids); err != nil {
+		if dailyID != "" && errors.Is(err, errCardRunExists) {
+			result.AlreadyClaimed = true
+			return result, nil
+		}
 		return result, err
 	}
 	err = s.guard.admin.readCardReport(ctx, s.guard.tenant, cases, defs, &result)

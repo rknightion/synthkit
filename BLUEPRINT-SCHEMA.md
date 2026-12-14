@@ -1661,6 +1661,7 @@ ai_agent — agent CONVERSATIONS (coding + general archetypes); emits native sig
 | `agents[].capture_mode` | string |  | full \| no_tool_content \| metadata_only \| full_with_metadata_spans |
 | `agents[].version` | string |  | declared agent version (empty ⇒ omitted, e.g. codex) |
 | `agents[].streaming` | bool |  | streamText + time_to_first_token |
+| `agents[].agent_tool_summaries` | bool |  | Use occasional Agent tool results instead of fan-out for Claude Code subagents. |
 | `agents[].subagents[]` | string |  | coding: spawns claude-code/<type> child conversations |
 | `agents[].tags` | map[string]string |  | configured client tags: generation tags + agento11y.tag.<k> span/metric dimensions |
 | `agents[].activity` | object |  |  |
@@ -1722,10 +1723,11 @@ app — blueprint-declared service GRAPH; each node emits custom (DSL) metrics/l
 | `agent_pipeline.ratings` | object |  |  |
 | `agent_pipeline.ratings.sample_rate` | float |  |  |
 | `recorded_chats` | object | yes | RecordedChats shares fictional questions and capture mode across recorded_chat services. |
-| `recorded_chats.capture_mode` | string |  | CaptureMode defaults to metadata_only. Only full sends the fictional message text. |
+| `recorded_chats.capture_mode` | string |  | CaptureMode defaults to metadata_only. Only full sends instructions, messages and tool payloads. |
 | `recorded_chats.turns[]` | object |  | Turns supplies 1 to 128 fictional exchanges, at most 1 MiB of text altogether. |
 | `recorded_chats.turns[].question` | string |  | Question is shared by all services in the trace. Maximum 4096 bytes. |
 | `recorded_chats.turns[].replies` | map[string]string |  | Replies maps each recorded service name to its assistant text. Maximum 4096 bytes each. |
+| `recorded_chats.turns[].alternative_replies` | map[string]string |  | AlternativeReplies supplies one answer per service with an alternative version. Maximum 4096 bytes each. |
 | `recorded_chats.turns[].tools` | map[string]RecordedTool |  | Tools optionally assigns one fictional tool exchange to each recorded service. |
 | `automation` | object | yes | Automation optionally emits a bounded sequential approval/task/HTTP-attempt recipe. |
 | `automation.name` | string |  |  |
@@ -1745,6 +1747,11 @@ app — blueprint-declared service GRAPH; each node emits custom (DSL) metrics/l
 | `services[].recorded_chat` | object | yes | RecordedChat emits one Agent Observability model call inside this service's request span. |
 | `services[].recorded_chat.provider` | string |  |  |
 | `services[].recorded_chat.model` | string |  |  |
+| `services[].recorded_chat.version` | string |  | Version identifies the agent and defaults to the service version. |
+| `services[].recorded_chat.instructions` | string |  | Instructions supplies the fictional system prompt. Required with alternative, maximum 4096 bytes. |
+| `services[].recorded_chat.alternative` | object | yes | Alternative assigns half the requests to a second agent version with its own instructions and replies. |
+| `services[].recorded_chat.alternative.version` | string |  | Version is a distinct agent version of 1 to 256 bytes. |
+| `services[].recorded_chat.alternative.instructions` | string |  | Instructions supplies a different fictional system prompt. Maximum 4096 bytes. |
 | `services[].agent_observability` | object | yes |  |
 | `services[].agent_observability.name` | string |  |  |
 | `services[].agent_observability.version` | string |  |  |

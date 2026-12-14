@@ -59,11 +59,12 @@ type toolDur struct {
 // the orchestration fan-out can parent sub-agent spans under the SAME envelope (R-orch1). Coding
 // turns ignore it.
 type turnArtifacts struct {
-	traceID     string
-	rootSpanID  string
-	envSpanID   string
-	skillCallID string
-	start, end  time.Time
+	traceID      string
+	rootSpanID   string
+	envSpanID    string
+	skillCallID  string
+	agentToolEnd time.Time
+	start, end   time.Time
 }
 
 // Explicit requests without a separate draw seed retain their fixed-input shape.
@@ -99,6 +100,10 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 	arts := slotTurns(r, len(assembled))
 	if agent.SkillLoads {
 		addSkillLoad(agent, r.SessionID, assembled, arts)
+	}
+
+	if agent.AgentToolSummaries {
+		addAgentTool(agent, r, assembled, arts)
 	}
 
 	gens = make([]sigil.Generation, 0, len(assembled))
@@ -367,7 +372,11 @@ func toolDurations(gen sigil.Generation, art turnArtifacts, opSec float64) []too
 		for _, p := range msg.Parts {
 			if p.ToolCall != nil {
 				frac := 0.05 + seedUnit(generationDraw(gen), fmt.Sprintf("tool-%d", idx))*0.3
-				out = append(out, toolDur{name: p.ToolCall.Name, skill: art.skillName(p.ToolCall), sec: opSec * frac})
+				sec := opSec * frac
+				if p.ToolCall.Name == "Agent" && !art.agentToolEnd.IsZero() {
+					sec = art.agentToolEnd.Sub(art.end).Seconds()
+				}
+				out = append(out, toolDur{name: p.ToolCall.Name, skill: art.skillName(p.ToolCall), sec: sec})
 				idx++
 			}
 		}
