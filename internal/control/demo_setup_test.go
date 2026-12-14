@@ -66,7 +66,7 @@ func TestDemoSetupAllowsOnlyTheFixedActions(t *testing.T) {
 		calls = append(calls, action+" "+revision)
 		return demosetup.Report{Enabled: true}, nil
 	})
-	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(service, true).SetBasePath("/prefix")
+	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, true).SetBasePath("/prefix")
 	for _, tc := range []struct{ method, path, payload, want string }{
 		{"GET", "/control/demo-setup", "", "check "},
 		{"POST", "/prefix/control/demo-setup/guard", "{}", "guard "},
@@ -91,7 +91,7 @@ func TestDemoSetupRejectsSuppliedDestinationsAndInvalidConfirmation(t *testing.T
 		t.Fatal("invalid request reached demo service")
 		return demosetup.Report{}, nil
 	})
-	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(service, false)
+	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, false)
 	for _, tc := range []struct {
 		method, path, payload string
 		code                  int
@@ -132,7 +132,7 @@ func TestDemoSetupRejectsInvalidAuthAndOrigin(t *testing.T) {
 		t.Fatal("unauthorised request reached demo service")
 		return demosetup.Report{}, nil
 	})
-	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(service, false)
+	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, false)
 	for _, tc := range []struct {
 		key, value string
 		code       int
@@ -151,9 +151,9 @@ func TestDemoSetupRejectsInvalidAuthAndOrigin(t *testing.T) {
 		}
 	}
 	for _, handler := range []*Handler{
-		NewHandler(NewStore(""), nil, "").SetDemoSetup(service, false),
-		NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(service, false).SetStatus(StatusSources{DryRun: true}),
-		NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(service, false).SetHA(ha.AlwaysLeader{}, ha.Bounded{}),
+		NewHandler(NewStore(""), nil, "").SetDemoSetup(t.Context(), service, false),
+		NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, false).SetStatus(StatusSources{DryRun: true}),
+		NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), service, false).SetHA(ha.AlwaysLeader{}, ha.Bounded{}),
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, demoRequest("POST", "/control/demo-setup/graph", "{}"))
@@ -165,7 +165,7 @@ func TestDemoSetupRejectsInvalidAuthAndOrigin(t *testing.T) {
 
 func TestDemoSetupConcurrentWritesAndServiceErrors(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(setupFunc(func(ctx context.Context, action, revision string) (demosetup.Report, error) {
+	h := NewHandler(NewStore(""), nil, "control-key").SetDemoSetup(t.Context(), setupFunc(func(ctx context.Context, action, revision string) (demosetup.Report, error) {
 		close(entered)
 		select {
 		case <-release:

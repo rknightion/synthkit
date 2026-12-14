@@ -181,3 +181,106 @@ test("Cloud processor changes require a second explicit confirmation tied to the
   expect(screen.queryByRole("button", { name: "Review Cloud changes" })).toBeNull();
   expect(screen.getByText(/Local span metrics are on/)).toBeInTheDocument();
 });
+
+const scheduled = (state: "off" | "running" | "stopped", pairs: number, guard: string) =>
+  Response.json({ ...report, guard: { state: guard }, schedule: { state, pairs } });
+
+test.each(["ready", "verified"])("schedules a delayed pair for a %s guard until a local stop", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(scheduled("off", 0, state))
+    .mockResolvedValueOnce(scheduled("running", 0, state))
+    .mockResolvedValueOnce(scheduled("running", 2, "conflict"))
+    .mockResolvedValueOnce(scheduled("off", 2, "unavailable"));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Start guard schedule" });
+  expect(screen.getByText(/first pair after 10 minutes/i)).toHaveTextContent(/every 10 minutes/i);
+  expect(screen.getByText(/this run only/i)).toHaveTextContent(/uncertain/i);
+  click("Start guard schedule");
+  await screen.findByRole("button", { name: "Stop guard schedule" });
+  expect(screen.getByText(/Verified pairs: 0/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start guard schedule" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  click("Check demo setup");
+  await screen.findByText(/Verified pairs: 2/);
+  expect(screen.getByText(/Review overlapping rules/)).toBeInTheDocument();
+  click("Stop guard schedule");
+  await screen.findByText(/Schedule off. Check demo setup again/);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  for (const [index, action] of [[2, "start"], [4, "stop"]] as const) {
+    expect(fetch).toHaveBeenNthCalledWith(index, "/control/demo-setup/" + action, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+  }
+});
+
+test("Stop works immediately on a fresh page and after uncertain starts, stops and failed checks", async () => {
+  const fetch = showGlobal();
+  fetch.mockRejectedValueOnce(new Error("private transport detail"))
+    .mockResolvedValueOnce(scheduled("off", 0, "ready"))
+    .mockRejectedValueOnce(new Error("private transport detail"))
+    .mockRejectedValueOnce(new Error("private transport detail"))
+    .mockResolvedValueOnce(scheduled("off", 0, "unavailable"));
+  expect(fetch).not.toHaveBeenCalled();
+  click("Stop guard schedule");
+  await screen.findByText(/Could not confirm the schedule stopped/);
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Start guard schedule" });
+  click("Start guard schedule");
+  await screen.findByText(/Could not confirm the schedule started/);
+  expect(button("Stop guard schedule")).toBeEnabled();
+  click("Check demo setup");
+  await screen.findByText(/Could not check demo setup/);
+  expect(screen.queryByText(/private transport detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start guard schedule" })).toBeNull();
+  click("Stop guard schedule");
+  await screen.findByText(/Schedule off. Check demo setup again/);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/control/demo-setup/stop", "/control/demo-setup", "/control/demo-setup/start",
+    "/control/demo-setup", "/control/demo-setup/stop",
+  ]);
+});
+
+test.each(["missing", "conflict", "unavailable"])("an automatically stopped schedule cannot restart with a %s guard", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(scheduled("stopped", 3, state));
+  click("Check demo setup");
+  await screen.findByText(/Verified pairs: 3/);
+  expect(screen.getByText(/Schedule stopped/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start guard schedule" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a delayed Cloud check cannot undo a local stop in the panel", async () => {
+  const fetch = showGlobal();
+  const check = Promise.withResolvers<Response>();
+  fetch.mockReturnValueOnce(check.promise)
+    .mockResolvedValueOnce(scheduled("off", 1, "unavailable"));
+  click("Check demo setup");
+  expect(button("Stop guard schedule")).toBeEnabled();
+  click("Stop guard schedule");
+  await screen.findByText(/Schedule off. Check demo setup again/);
+  const stale = scheduled("running", 1, "ready");
+  check.resolve(stale);
+  await waitFor(() => expect(stale.bodyUsed).toBe(true));
+  expect(screen.getByText(/Schedule off. Check demo setup again/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Stop guard schedule" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("a running schedule can stop while a manual exercise awaits Cloud", async () => {
+  const fetch = showGlobal();
+  const exercise = Promise.withResolvers<Response>();
+  fetch.mockResolvedValueOnce(scheduled("running", 2, "ready"))
+    .mockReturnValueOnce(exercise.promise)
+    .mockResolvedValueOnce(scheduled("off", 2, "unavailable"));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Exercise guard" });
+  click("Exercise guard");
+  expect(button("Stop guard schedule")).toBeEnabled();
+  click("Stop guard schedule");
+  await screen.findByText(/Schedule off. Check demo setup again/);
+  const stale = scheduled("running", 2, "verified");
+  exercise.resolve(stale);
+  await waitFor(() => expect(stale.bodyUsed).toBe(true));
+  expect(screen.getByText(/Schedule off. Check demo setup again/)).toBeInTheDocument();
+});

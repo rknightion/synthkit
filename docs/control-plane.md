@@ -183,6 +183,23 @@ after emission stops. Use the walkthrough to check a fresh conversation.
 | **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
 | Cloud metrics generation | Review the stack name, current processors, additions and any collection restart. Confirm only if you intend to change the entire stack. Collection can increase usage and charges across all services. |
 
+### Keep guard decisions visible
+
+For an unattended demo, check the stack, then choose **Start guard schedule**.
+The first pair runs after ten minutes. Each pair checks the destination and
+rule again before submitting the same fictional Read and Edit proposals.
+The next interval starts after the pair completes. A busy interval is skipped.
+Use **Check demo setup** to refresh the number of verified pairs. This count
+excludes manual exercises.
+
+A changed policy, timeout or unexpected decision stops the schedule. Check
+the rule before restarting. **Stop guard schedule** works even if the Cloud
+checks fail. It cancels an in-flight request but cannot retract a proposal
+already delivered. Closing the browser leaves the schedule running. Restarting
+the container turns it off. It is independent of the blueprint volume knob.
+
+### Review Cloud settings
+
 Prefer the [Cloud generator](https://grafana.com/docs/grafana-cloud/platform/knowledge-graph/configure/traces-metrics-generation/).
 Keep local span metrics off when Cloud produces them. After confirmation,
 synthkit checks the activation permission and writer flags, then updates
@@ -194,8 +211,8 @@ review the scoped rule and mapping in Grafana and restore any processor
 changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
-`POST /control/demo-setup/{guard,exercise,graph,generator}`. Send an empty
-JSON object for the first three actions. The generator action takes only
+`POST /control/demo-setup/{guard,exercise,start,stop,graph,generator}`. Send an empty
+JSON object for the first five actions. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve
 the active writer before updating. No action accepts a destination or

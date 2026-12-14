@@ -28,10 +28,12 @@ type demoSetupHandler struct {
 	service  DemoSetup
 	tlsProxy bool
 	writing  sync.Mutex
+	schedule guardSchedule
 }
 
 // SetDemoSetup installs the optional server-side client before serving.
-func (h *Handler) SetDemoSetup(service DemoSetup, tlsProxy bool) *Handler {
+func (h *Handler) SetDemoSetup(lifetime context.Context, service DemoSetup, tlsProxy bool) *Handler {
+	h.demo.schedule.lifetime = lifetime
 	h.demo.service = service
 	h.demo.tlsProxy = tlsProxy
 	return h
@@ -98,7 +100,8 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			writeJSON(w, map[string]bool{"enabled": false})
 			return
 		}
-	case demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator":
+	case demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
+		demoSetupPath + "/start", demoSetupPath + "/stop":
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
@@ -111,6 +114,12 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		var ok bool
 		if revision, ok = setupPayload(w, r, action); !ok {
 			http.Error(w, "invalid demo setup request", http.StatusBadRequest)
+			return
+		}
+		if action == "stop" {
+			// Always allow a local stop, even during a probe or a Cloud outage.
+			d.schedule.stop()
+			writeJSON(w, d.withSchedule(demosetup.Report{Enabled: true, Guard: demosetup.GuardStatus{State: "unavailable"}, Generator: demosetup.GeneratorStatus{State: "unavailable"}, Mapping: "unavailable", Agent: "Check again", KnowledgeGraph: "Check again", Frontend: "Check again", ServiceGraph: "Check again", SpanMetrics: "Check again", Conversations: "Check again"}))
 			return
 		}
 		if !d.writing.TryLock() {
@@ -126,6 +135,11 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		http.Error(w, "demo setup timed out", http.StatusGatewayTimeout)
 		return
 	}
+	starting := action == "start"
+	_, stops := d.schedule.snapshot()
+	if starting {
+		action = "check"
+	}
 	report, err := d.service.Run(ctx, action, revision)
 	if ctx.Err() != nil {
 		http.Error(w, "demo setup timed out", http.StatusGatewayTimeout)
@@ -135,7 +149,11 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		http.Error(w, "demo setup failed", http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, report)
+	if starting && (!report.Enabled || report.Guard.State != "ready" || !d.start(stops)) {
+		http.Error(w, "check the demo guard before starting", http.StatusConflict)
+		return
+	}
+	writeJSON(w, d.withSchedule(report))
 }
 
 // Only the stack-wide metrics generator action accepts a revision. Consume

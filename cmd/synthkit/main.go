@@ -917,8 +917,11 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 			so.EmitEvent("config_change", configChangeAttrs(s), configChangeBody(s))
 		})
 	applyReadinessBlueprintFlags(handler, cfg, r)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	if setup := configuredDemoSetup(cfg); setup != nil {
-		handler.SetDemoSetup(setup, cfg.ControlExposure == "tls-proxy")
+		handler.SetDemoSetup(ctx, setup, cfg.ControlExposure == "tls-proxy")
 	}
 	mountControlHandler(mux, cfg.ControlBasePath, handler)
 	mux.Handle("/", jsonHost(r, cfg.ControlToken))
@@ -946,9 +949,6 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 			}
 		}()
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	if cfg.GitSourcesFile != "" {
 		go mgr.WatchDeclared(ctx, cfg.GitSourcesFile, func(c context.Context, fn func(context.Context) error) error {
