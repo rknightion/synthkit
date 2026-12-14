@@ -129,9 +129,9 @@ Faro/RUM and app logs (§3, §4).
 The generic gen_ai path removes content-bearing attributes through its strip list. The explicit
 `ai_agent` exception in [Sigil](sigil.md) carries modeled prompt/completion parts and, for the
 configured capture mode, tool and agent content on traces. An ordinary app with
-`recorded_chats.capture_mode: full` can also emit the authored question and reply as
-[recorded messages](sigil.md#recorded-app-chats) on opted-in chat spans. Its metadata-only
-mode omits both. Use only fictional fixtures. Keep private prompts, credentials and customer
+`recorded_chats.capture_mode: full` can also emit fictional instructions, questions,
+replies and tool exchanges as [recorded chats](sigil.md#recorded-app-chats) on opted-in spans.
+Metadata-only mode omits these payloads. Use only fictional fixtures. Keep private prompts, credentials and customer
 payloads out of blueprints.
 
 The Alloy health construct emits two **modeled** sentinel signals:

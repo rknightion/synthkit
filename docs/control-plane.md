@@ -183,6 +183,7 @@ after emission stops. Use the walkthrough to check a fresh conversation.
 | **Review redaction rule** | [Create a scoped redaction rule](#test-ticket-redaction) to mask a fictional match ticket. |
 | **Test ticket redaction** | Submit one fictional lookup proposal. The probe checks the transformed arguments and never runs the tool. |
 | **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
+| **Prepare human review** | [Create a review queue](#prepare-human-review) for two fictional conversations. A presenter supplies the answers. |
 | **Review reader feedback** | Requires two recent full-content match desk conversations. [Send one pair](#send-fictional-reader-feedback) of persistent fictional ratings. |
 | **Review evaluation setup** | Check the destination and scope, then choose **Create evaluation**. Requires evaluator and rule write access. Creates only the missing parts of the match desk evaluation. |
 | Cloud metrics generation | Review the stack name, current processors, additions and any collection restart. Confirm only if you intend to change the entire stack. Collection can increase usage and charges across all services. |
@@ -210,6 +211,27 @@ existing feedback. A delay in Cloud indexing can prevent confirmation.
 It reads each rating back. An interrupted action can leave one or both
 ratings in Cloud. Check **Conversations** before trying again. The next
 action uses fresh candidates. Ratings persist after shutdown.
+
+### Prepare human review
+
+Enable full fictional content for the match desk. Wait until the setup
+check finds two recent reader conversations from this process. Select
+**Prepare human review**, check the destination and choose **Create review
+queue**. The Grafana account needs Agent Observability data and conversation
+read access and evaluation write access. Leave other setup writers idle.
+
+Synthkit verifies both orchestrator generations, creates the human question
+`grot_desk_review`, creates **Grot match desk review**, saves the two
+conversations and adds them to the collection. It links the question to
+that collection and checks for two pending reviews. Choose **Open human
+review** to inspect them. Only a person should answer the question.
+
+These resources persist. A later check recognises an existing queue,
+including after a presenter has reviewed an answer. An incomplete inventory,
+a conflicting name or an interrupted setup blocks creation. Check the
+question, collection, saved conversations and queue in Grafana before
+taking further action. Synthkit never resumes a partial setup or removes
+existing items.
 
 ### Check answer length
 
@@ -271,7 +293,7 @@ review the scoped rule and mapping in Grafana and restore any processor
 changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
-`POST /control/demo-setup/{guard,exercise,redaction,exercise-redaction,start,stop,graph,evaluation,feedback,generator}`. Send an empty
+`POST /control/demo-setup/{guard,exercise,redaction,exercise-redaction,start,stop,graph,evaluation,feedback,review,generator}`. Send an empty
 JSON object for the first seven actions. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve

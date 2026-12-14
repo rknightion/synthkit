@@ -480,3 +480,68 @@ test("does not claim success if feedback was not verified", async () => {
   await screen.findByText(/one rating may have landed/i);
   expect(screen.queryByText(/Both ratings were verified/i)).toBeNull();
 });
+
+const reviewSetup = { ...report, review: "missing", feedback: { available: 2, verified: false } };
+
+test("human review requires explicit confirmation before saving the two turns", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(reviewSetup))
+    .mockResolvedValueOnce(Response.json({ ...reviewSetup, review: "ready" }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Prepare human review" });
+  click("Prepare human review");
+  const dialog = screen.getByRole("dialog");
+  for (const text of [report.destination, "Grot match desk review", /two recent/i, /one question/i, /persist/i, /no reviews/i]) {
+    expect(dialog).toHaveTextContent(text);
+  }
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  click("Prepare human review");
+  click("Create review queue");
+  expect(button("Check demo setup")).toBeDisabled();
+  const link = await screen.findByRole("link", { name: "Open human review" });
+  expect(link).toHaveAttribute("href", report.destination + "/a/grafana-agento11y-app/evaluation/review-queues");
+  expect(screen.queryByRole("button", { name: "Prepare human review" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenLastCalledWith("/control/demo-setup/review", {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+});
+
+test.each([
+  { review: "conflict", message: /inspect the existing/i },
+  { review: "unavailable", message: /review permissions/i },
+  { review: "ready", message: /open human review/i },
+  { review: "missing", feedback: { available: 1, verified: false }, message: /wait for two/i },
+  { review: "missing", feedback: undefined, message: /wait for two/i },
+])("explains the review state and withholds unavailable writes", async ({ message, ...partial }) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...reviewSetup, ...partial }));
+  click("Check demo setup");
+  await screen.findByText(message);
+  expect(screen.queryByRole("button", { name: "Prepare human review" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a malformed review status never enables setup", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...reviewSetup, review: "private response" }));
+  click("Check demo setup");
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/private response/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create guard" })).toBeNull();
+});
+
+test.each(["missing", undefined])("an unverified review action clears stale controls until a fresh check", async (review) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(reviewSetup))
+    .mockResolvedValueOnce(Response.json({ ...reviewSetup, review }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Prepare human review" });
+  click("Prepare human review");
+  click("Create review queue");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/check demo setup again/i);
+  expect(screen.queryByRole("link", { name: "Open human review" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Prepare human review" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

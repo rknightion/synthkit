@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -83,8 +84,7 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		return
 	}
 	// Leave response time inside the control server's 15 second write budget.
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-	defer cancel()
+	deadline := time.Now().Add(12 * time.Second)
 	action, revision := "check", ""
 	switch r.URL.Path {
 	case demoSetupPath:
@@ -102,7 +102,8 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		}
 	case demoSetupPath + "/redaction", demoSetupPath + "/exercise-redaction",
 		demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
-		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation", demoSetupPath + "/feedback":
+		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation", demoSetupPath + "/feedback",
+		demoSetupPath + "/review":
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
@@ -121,7 +122,7 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			// Always allow a local stop, even during a probe or a Cloud outage.
 			d.schedule.stop()
 			writeJSON(w, d.withSchedule(demosetup.Report{
-				Enabled: true, Mapping: "unavailable",
+				Enabled: true, Mapping: "unavailable", Review: "unavailable",
 				Guard:      demosetup.GuardStatus{State: "unavailable"},
 				Redaction:  demosetup.RedactionStatus{State: "unavailable"},
 				Generator:  demosetup.GeneratorStatus{State: "unavailable"},
@@ -136,10 +137,24 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			return
 		}
 		defer d.writing.Unlock()
+		if action == "review" {
+			// The six creates each need a separate Cloud readback. Extend
+			// only this authenticated request, keeping time to send the reply.
+			extended := time.Now().Add(time.Minute)
+			err := http.NewResponseController(w).SetWriteDeadline(extended.Add(3 * time.Second))
+			if err == nil {
+				deadline = extended
+			} else if !errors.Is(err, http.ErrNotSupported) {
+				http.Error(w, "could not prepare demo setup request", http.StatusInternalServerError)
+				return
+			}
+		}
 	default:
 		http.NotFound(w, r)
 		return
 	}
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
+	defer cancel()
 	if ctx.Err() != nil {
 		http.Error(w, "demo setup timed out", http.StatusGatewayTimeout)
 		return

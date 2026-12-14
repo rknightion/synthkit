@@ -20,7 +20,7 @@ import (
 // RecordedChats describes compatible OpenTelemetry chat spans in an ordinary service graph.
 // A single request selects one turn across all services, with no agent or model execution.
 type RecordedChats struct {
-	// CaptureMode defaults to metadata_only. Only full sends the fictional message text.
+	// CaptureMode defaults to metadata_only. Only full sends instructions, messages and tool payloads.
 	CaptureMode string `yaml:"capture_mode"`
 	// Turns supplies 1 to 128 fictional exchanges, at most 1 MiB of text altogether.
 	Turns []RecordedTurn `yaml:"turns"`
@@ -32,6 +32,8 @@ type RecordedTurn struct {
 	Question string `yaml:"question"`
 	// Replies maps each recorded service name to its assistant text. Maximum 4096 bytes each.
 	Replies map[string]string `yaml:"replies"`
+	// AlternativeReplies supplies one answer per service with an alternative version. Maximum 4096 bytes each.
+	AlternativeReplies map[string]string `yaml:"alternative_replies"`
 	// Tools optionally assigns one fictional tool exchange to each recorded service.
 	Tools map[string]RecordedTool `yaml:"tools"`
 }
@@ -46,15 +48,40 @@ type RecordedTool struct {
 	Result string `yaml:"result"`
 }
 
-// RecordedChat binds a model call to the service's own name and version.
+// RecordedChat binds a model call to the service's own name.
 type RecordedChat struct {
 	Provider string `yaml:"provider"`
 	Model    string `yaml:"model"`
+	// Version identifies the agent and defaults to the service version.
+	Version string `yaml:"version"`
+	// Instructions supplies the fictional system prompt. Required with alternative, maximum 4096 bytes.
+	Instructions string `yaml:"instructions"`
+	// Alternative assigns half the requests to a second agent version with its own instructions and replies.
+	Alternative *RecordedChatVersion `yaml:"alternative"`
+}
+
+// RecordedChatVersion changes the agent on the same service and model.
+type RecordedChatVersion struct {
+	// Version is a distinct agent version of 1 to 256 bytes.
+	Version string `yaml:"version"`
+	// Instructions supplies a different fictional system prompt. Maximum 4096 bytes.
+	Instructions string `yaml:"instructions"`
+}
+
+func (c *RecordedChat) primary(serviceVersion string) RecordedChatVersion {
+	version := c.Version
+	if version == "" {
+		version = versionOr(serviceVersion)
+	}
+	return RecordedChatVersion{Version: version, Instructions: c.Instructions}
 }
 
 // Declaration discovery and Build validate the same static model bindings. These
 // span-only synthetic producers cannot claim real evaluation or hook ownership.
 func recordedChatDeclarations(cfg *Config) ([]core.AgentDeclaration, error) {
+	valid := func(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= 4096 }
+	total := 0
+	alternatives := make(map[string]bool)
 	var out []core.AgentDeclaration
 	for _, svc := range cfg.Services {
 		chat := svc.RecordedChat
@@ -67,10 +94,25 @@ func recordedChatDeclarations(cfg *Config) ([]core.AgentDeclaration, error) {
 		if !resolveNodeKind(svc.Type).serverSpan || svc.External || svc.AgenticFlow != nil {
 			return nil, fmt.Errorf("app: recorded_chat on %q requires a backend service without agentic_flow", svc.Name)
 		}
-		for _, name := range []string{svc.Name, versionOr(svc.Version), chat.Provider, chat.Model} {
+		primary := chat.primary(svc.Version)
+		for _, name := range []string{svc.Name, versionOr(svc.Version), primary.Version, chat.Provider, chat.Model} {
 			if !pipelineName(name) || len(name) > 256 {
 				return nil, fmt.Errorf("app: recorded_chat requires literal service, version, provider and model names of 1 to 256 bytes")
 			}
+		}
+		if (chat.Instructions != "" || chat.Alternative != nil) && !valid(chat.Instructions) {
+			return nil, fmt.Errorf("app: recorded_chat on %q requires nonblank instructions up to 4096 bytes", svc.Name)
+		}
+		total += len(chat.Instructions)
+		if alt := chat.Alternative; alt != nil {
+			if !pipelineName(alt.Version) || len(alt.Version) > 256 || alt.Version == primary.Version {
+				return nil, fmt.Errorf("app: recorded_chat on %q requires a distinct literal alternative version of 1 to 256 bytes", svc.Name)
+			}
+			if !valid(alt.Instructions) || strings.TrimSpace(alt.Instructions) == strings.TrimSpace(chat.Instructions) {
+				return nil, fmt.Errorf("app: recorded_chat on %q requires distinct nonblank alternative instructions up to 4096 bytes", svc.Name)
+			}
+			alternatives[svc.Name] = true
+			total += len(alt.Instructions)
 		}
 		ns := svc.Namespace
 		if ns == "" {
@@ -92,9 +134,10 @@ func recordedChatDeclarations(cfg *Config) ([]core.AgentDeclaration, error) {
 	if c.CaptureMode != "" && c.CaptureMode != sigil.CaptureFull && c.CaptureMode != sigil.CaptureMetadataOnly {
 		return nil, fmt.Errorf("app: recorded_chats.capture_mode must be full or metadata_only")
 	}
-	valid := func(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= 4096 }
-	total := 0
 	for i, turn := range c.Turns {
+		if len(turn.AlternativeReplies) != len(alternatives) {
+			return nil, fmt.Errorf("app: recorded_chats turn %d needs one alternative reply per service with an alternative version", i)
+		}
 		if !valid(turn.Question) || len(turn.Replies) != len(out) {
 			return nil, fmt.Errorf("app: recorded_chats turn %d needs a nonblank question up to 4096 bytes and one reply per recorded service", i)
 		}
@@ -106,6 +149,13 @@ func recordedChatDeclarations(cfg *Config) ([]core.AgentDeclaration, error) {
 				return nil, fmt.Errorf("app: recorded_chats turn %d requires a nonblank reply up to 4096 bytes for %q", i, d.Name)
 			}
 			total += len(text)
+			if alternatives[d.Name] {
+				reply := turn.AlternativeReplies[d.Name]
+				if !valid(reply) {
+					return nil, fmt.Errorf("app: recorded_chats turn %d requires a nonblank alternative reply up to 4096 bytes for %q", i, d.Name)
+				}
+				total += len(reply)
+			}
 			if tool, ok := turn.Tools[d.Name]; ok {
 				if !pipelineName(tool.Name) || len(tool.Name) > 256 {
 					return nil, fmt.Errorf("app: recorded_chats turn %d needs a literal tool name of 1 to 256 bytes for %q", i, d.Name)
@@ -164,14 +214,23 @@ func (w *Workload) ChatCaptureMode() string {
 // A nil trace resource suppresses only the spans.
 func (w *Workload) projectRecordedChat(n *node, r *ledger.Request, parentID string, start, end time.Time, capture string, res *otlp.Resource) {
 	turns := w.cfg.RecordedChats.Turns
-	turn := turns[fnvSeed(r.SpanID)%uint64(len(turns))]
+	seed := fnvSeed(r.SpanID)
+	turn := turns[seed%uint64(len(turns))]
+	chat := n.decl.RecordedChat
+	release := chat.primary(n.decl.Version)
 	reply := turn.Replies[n.decl.Name]
+	// The remainder selects the question. Use the quotient for the split so
+	// even a deck with an even number of questions sees both versions of each.
+	if chat.Alternative != nil && seed/uint64(len(turns))%2 == 1 {
+		release = *chat.Alternative
+		reply = turn.AlternativeReplies[n.decl.Name]
+	}
 	start, end = inset(start, end, 0.1)
 	if !end.After(start) {
 		end = start.Add(minSpanDur)
 	}
 	input := []recordedMessage{recordedTextMessage("user", turn.Question)}
-	inputBytes := len(turn.Question)
+	inputBytes := len(turn.Question) + len(release.Instructions)
 	if tool, ok := turn.Tools[n.decl.Name]; ok {
 		// Reserve a short window for a local lookup. Divide the remaining
 		// model time between choosing the tool and writing the answer.
@@ -184,11 +243,11 @@ func (w *Workload) projectRecordedChat(n *node, r *ledger.Request, parentID stri
 		callID := ledger.SpanIDFromSeed(parentID, "recorded-tool-call")
 		call := recordedPart{Type: "tool_call", ID: callID, Name: tool.Name, Arguments: json.RawMessage(tool.Arguments)}
 		callBytes := len(tool.Name) + len(tool.Arguments)
-		w.recordChat(n, r, parentID, ledger.SpanIDFromSeed(parentID, "recorded-tool-plan"), start, toolStart, res, capture,
+		w.recordChat(n, r, parentID, ledger.SpanIDFromSeed(parentID, "recorded-tool-plan"), start, toolStart, res, capture, release,
 			inputBytes, callBytes, input, recordedMessage{
 				Role: "assistant", FinishReason: "tool_calls", Parts: []recordedPart{call},
 			})
-		w.recordChatTool(n, r, parentID, toolStart, toolEnd, res, capture, tool, callID)
+		w.recordChatTool(n, r, parentID, toolStart, toolEnd, res, capture, release.Version, tool, callID)
 		input = append(input, recordedMessage{Role: "assistant", Parts: []recordedPart{call}},
 			recordedMessage{Role: "tool", Parts: []recordedPart{{
 				Type: "tool_call_response", ID: callID, ToolName: tool.Name, Response: tool.Result,
@@ -202,36 +261,36 @@ func (w *Workload) projectRecordedChat(n *node, r *ledger.Request, parentID stri
 	if res != nil {
 		answerID = ledger.NewSpanID()
 	}
-	w.recordChat(n, r, parentID, answerID, start, end, res, capture, inputBytes, len(reply), input, output)
+	w.recordChat(n, r, parentID, answerID, start, end, res, capture, release, inputBytes, len(reply), input, output)
 }
 
-func (w *Workload) recordedChatLabels(n *node, operation string) map[string]string {
+func (w *Workload) recordedChatLabels(n *node, operation, version string) map[string]string {
 	labels := w.identity(n).metricBaseLabels()
 	labels[genai.LabelAgentName] = n.decl.Name
-	labels[genai.LabelAgentVersion] = versionOr(n.decl.Version)
+	labels[genai.LabelAgentVersion] = version
 	labels[genai.LabelOperationName] = operation
 	labels[genai.LabelProviderName] = n.decl.RecordedChat.Provider
 	labels[genai.LabelRequestModel] = n.decl.RecordedChat.Model
 	return labels
 }
 
-func recordedChatAttrs(n *node, r *ledger.Request, operation string) map[string]any {
+func recordedChatAttrs(n *node, r *ledger.Request, operation, version string) map[string]any {
 	return map[string]any{
 		genai.AttrRecord: "true", genai.AttrConversationID: r.SessionID,
-		genai.AttrAgentName: n.decl.Name, genai.AttrAgentVersion: versionOr(n.decl.Version),
+		genai.AttrAgentName: n.decl.Name, genai.AttrAgentVersion: version,
 		genai.AttrOperationName: operation, genai.AttrProviderName: n.decl.RecordedChat.Provider,
 		genai.AttrRequestModel: n.decl.RecordedChat.Model,
 	}
 }
 
 func (w *Workload) recordChat(n *node, r *ledger.Request, parentID, spanID string, start, end time.Time, res *otlp.Resource,
-	capture string, inputBytes, outputBytes int, inputMessages []recordedMessage, outputMessage recordedMessage,
+	capture string, release RecordedChatVersion, inputBytes, outputBytes int, inputMessages []recordedMessage, outputMessage recordedMessage,
 ) {
 	// Approximate the short fictional payloads at four UTF-8 bytes per token.
 	// Usage is independent of whether these payloads are exported.
 	input, output := int64((inputBytes+3)/4), int64((outputBytes+3)/4)
 	if n.decl.metricsEnabled() {
-		labels := w.recordedChatLabels(n, genai.OpChat)
+		labels := w.recordedChatLabels(n, genai.OpChat, release.Version)
 		w.st.Observe(genai.MetricClientOpDuration, labels, genai.OpDurationBuckets, state.LEDotZero, end.Sub(start).Seconds())
 		labels[strings.ReplaceAll(sigil.AttrTokenSemantics, ".", "_")] = sigil.TokenSemanticsInclusive
 		labels[genai.LabelTokenType] = genai.TokenTypeInput
@@ -243,7 +302,7 @@ func (w *Workload) recordChat(n *node, r *ledger.Request, parentID, spanID strin
 		return
 	}
 	model := n.decl.RecordedChat.Model
-	attrs := recordedChatAttrs(n, r, genai.OpChat)
+	attrs := recordedChatAttrs(n, r, genai.OpChat, release.Version)
 	attrs[genai.AttrResponseModel] = model
 	attrs[genai.AttrInputTokens], attrs[genai.AttrOutputTokens] = input, output
 	attrs[sigil.AttrTokenSemantics] = sigil.TokenSemanticsInclusive
@@ -251,6 +310,10 @@ func (w *Workload) recordChat(n *node, r *ledger.Request, parentID, spanID strin
 		attrs["gen_ai.response.finish_reasons"] = []string{outputMessage.FinishReason}
 	}
 	if capture == sigil.CaptureFull {
+		if release.Instructions != "" {
+			parts, _ := json.Marshal([]recordedPart{{Type: "text", Content: release.Instructions}})
+			attrs[genai.AttrSystemInstructions] = string(parts)
+		}
 		attrs[genai.AttrInputMessages] = encodeRecordedMessages(inputMessages)
 		attrs[genai.AttrOutputMessages] = encodeRecordedMessages([]recordedMessage{outputMessage})
 	}
@@ -258,17 +321,17 @@ func (w *Workload) recordChat(n *node, r *ledger.Request, parentID, spanID strin
 }
 
 func (w *Workload) recordChatTool(n *node, r *ledger.Request, parentID string, start, end time.Time, res *otlp.Resource,
-	capture string, tool RecordedTool, callID string,
+	capture, version string, tool RecordedTool, callID string,
 ) {
 	if n.decl.metricsEnabled() {
-		labels := w.recordedChatLabels(n, genai.OpExecuteTool)
+		labels := w.recordedChatLabels(n, genai.OpExecuteTool, version)
 		labels["gen_ai_tool_name"] = tool.Name
 		w.st.Observe(genai.MetricClientOpDuration, labels, genai.OpDurationBuckets, state.LEDotZero, end.Sub(start).Seconds())
 	}
 	if res == nil {
 		return
 	}
-	attrs := recordedChatAttrs(n, r, genai.OpExecuteTool)
+	attrs := recordedChatAttrs(n, r, genai.OpExecuteTool, version)
 	attrs[genai.AttrToolName], attrs[genai.AttrToolCallID], attrs[genai.AttrToolType] = tool.Name, callID, "function"
 	if capture == sigil.CaptureFull {
 		attrs["gen_ai.tool.call.arguments"] = tool.Arguments

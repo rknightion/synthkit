@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -119,8 +120,10 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 			fmt.Fprintf(w, `{"enabled":true,"jsonData":{"tenantId":"123","agento11yApiURL":"https://ingest.example","otlpGatewayUrl":%q}}`, origin)
 		case guardRulesPath:
 			fmt.Fprint(w, guardInventory(""))
-		case pluginPath + "/resources/eval/evaluators", pluginPath + "/resources/eval/rules":
+		case pluginPath + "/resources/eval/evaluators", pluginPath + "/resources/eval/rules", pluginPath + "/resources/eval/collections":
 			fmt.Fprint(w, `{"items":[],"next_cursor":""}`)
+		case pluginPath + "/resources/eval/review-queues":
+			fmt.Fprint(w, `{"items":[]}`)
 		case kgAPI + "stack/status":
 			fmt.Fprint(w, `{"enabled":true,"graphInstanceCreated":true,"status":"complete"}`)
 		case promRules:
@@ -167,6 +170,9 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 	ctx := t.Context()
 	result, err := s.Run(ctx, "check", "")
 	raw, _ := json.Marshal(result)
+	if !strings.Contains(string(raw), `"review":"missing"`) {
+		t.Errorf("check should show an empty review inventory: %s", raw)
+	}
 	if !strings.Contains(string(raw), `"evaluation":{"state":"missing"`) {
 		t.Errorf("check should show an empty evaluation inventory: %s", raw)
 	}
@@ -174,7 +180,7 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 		t.Errorf("readiness: %+v %v", result, err)
 	}
 	stage.Store(-1)
-	for _, action := range []string{"guard", "graph", "exercise", "generator", "evaluation", "feedback"} {
+	for _, action := range []string{"guard", "graph", "exercise", "generator", "evaluation", "feedback", "review"} {
 		if _, err := s.Run(ctx, action, ""); err == nil {
 			t.Errorf("%s allowed a different OTLP origin", action)
 		}
@@ -182,7 +188,8 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 	stage.Store(1)
 	for range 2 {
 		v, err := s.Run(ctx, "graph", "")
-		if err != nil || v.Mapping != "ready" || writes.Load() != 1 {
+		encoded, _ := json.Marshal(v)
+		if err != nil || v.Mapping != "ready" || writes.Load() != 1 || !strings.Contains(string(encoded), `"review":"missing"`) {
 			t.Fatalf("mapping failed: %+v %v writes=%d", v, err, writes.Load())
 		}
 	}
@@ -193,6 +200,38 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 	cfg.OTLPUser = "456"
 	if _, err := New(cfg); err == nil {
 		t.Error("multiple stack identities accepted")
+	}
+}
+
+func TestServiceRunReview(t *testing.T) {
+	const settings = `{"enabled":true,"jsonData":{"tenantId":"123","agento11yApiURL":"https://ingest.example","otlpGatewayUrl":"https://otlp.example"}}`
+	const query = "/api/datasources/proxy/uid/grafanacloud-prom/api/v1/query?query="
+	create, _ := reviewFixture()
+	calls := []reviewCall{
+		{pluginPath + "/settings", "", settings},
+		{kgAPI + "stack/status", "", "{}"},
+	}
+	calls = append(calls, create...)
+	calls = append(calls, []reviewCall{
+		{pluginPath + "/settings", "", settings},
+		{guardRulesPath + "?limit=500", "", guardInventory("")},
+		{pluginPath + "/settings", "", settings},
+		{guardRulesPath + "?limit=500", "", guardInventory("")},
+		{query + url.QueryEscape(spanQuery), "", "{}"},
+		{query + url.QueryEscape(graphQuery), "", "{}"},
+		{pluginPath + "/resources/query/agents?limit=100", "", "{}"},
+		{"/api/frontend/settings", "", "{}"},
+		{evaluationAPI + "evaluators?limit=500", "", evaluationList(create[7].reply)},
+		{evaluationAPI + "rules?limit=500", "", evaluationList("")},
+	}...)
+	s := reviewService(t, calls)
+	s.guard.endpoint = "https://ingest.example"
+	s.otlp = "https://otlp.example"
+	got, err := s.Run(t.Context(), "review", "")
+	raw, _ := json.Marshal(got)
+	if err != nil || !strings.Contains(string(raw), `"review":"ready"`) || got.Feedback.Available != 2 ||
+		got.Feedback.Verified || strings.Contains(string(raw), turnOne) || strings.Contains(string(raw), "private") {
+		t.Errorf("unexpected review result %s, %v", raw, err)
 	}
 }
 

@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { getJSON, postJSON } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 
-type Action = "check" | "guard" | "exercise" | "redaction" | "exercise-redaction" | "graph" | "generator" | "start" | "stop" | "evaluation" | "feedback";
+type Action = "check" | "guard" | "exercise" | "redaction" | "exercise-redaction" | "graph" | "generator" | "start" | "stop" | "evaluation" | "feedback" | "review";
 type SetupState = "missing" | "ready" | "conflict" | "unavailable";
 
 interface GeneratorStatus {
@@ -29,6 +29,7 @@ interface DemoReport {
   schedule?: { state: "off" | "running" | "stopped"; pairs: number };
   evaluation?: { state: SetupState | "partial"; passed?: number; failed?: number; sampled?: boolean };
   feedback?: { available: number; verified: boolean };
+  review?: SetupState;
 }
 
 function validReport(data: DemoReport): boolean {
@@ -58,6 +59,7 @@ function validReport(data: DemoReport): boolean {
     !Number.isInteger(data.feedback.available) || data.feedback.available < 0 || data.feedback.available > 2 ||
     typeof data.feedback.verified !== "boolean")) return false;
   const states = ["missing", "ready", "conflict", "unavailable"];
+  if (data.review !== undefined && !states.includes(data.review)) return false;
   return [data.agent, data.knowledge_graph, data.span_metrics, data.service_graph, data.frontend, data.conversations]
     .every(value => typeof value === "string") && states.includes(data.mapping) &&
     [...states, "verified"].includes(data.guard?.state);
@@ -75,6 +77,7 @@ const failed: Record<Action, string> = {
   generator: "Could not confirm the Cloud configuration. Check demo setup again or review Traces metrics generation in Grafana.",
   evaluation: "Could not confirm evaluation setup. Check demo setup again before retrying.",
   feedback: "Could not verify the feedback pair. One rating may have landed. Check demo setup again before retrying.",
+  review: "Could not verify the review queue. Cloud may have saved part of the setup. Check demo setup again and inspect the collection in Grafana.",
 };
 
 function GeneratorPreview(props: { status?: GeneratorStatus; destination?: string; busy: boolean; onApply: () => void }) {
@@ -141,7 +144,8 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
         (action === "redaction" && (!next.enabled || next.redaction?.state !== "ready")) ||
         ((action === "exercise-redaction") !== (next.enabled && next.redaction?.state === "verified")) ||
         (action === "stop" && next.schedule?.state !== "off") ||
-        (action === "feedback" && next.feedback?.verified !== true)) {
+        (action === "feedback" && next.feedback?.verified !== true) ||
+        (action === "review" && (!next.enabled || next.review !== "ready"))) {
         throw new Error();
       }
       setReport(next);
@@ -312,6 +316,36 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
                     </section>
                   )}
                 </Show>
+                <Show when={data.review}>
+                  <section>
+                    <h3>Human review <span class="demo-state">{data.review}</span></h3>
+                    <Show when={data.review === "missing"}>
+                      <p>Save two recent match desk conversations from this run. A person can then answer
+                        one question for each conversation in Grafana.</p>
+                      <Show when={data.feedback?.available === 2 && data.destination}
+                        fallback={<p>Enable full fictional content, wait for two eligible conversations and check demo setup again.</p>}>
+                        <ConfirmButton class="bulkbtn" label="Prepare human review" confirmLabel="Create review queue"
+                          message={"Create Grot match desk review on " + data.destination +
+                            ". The collection, two recent fictional conversations and one question persist in Cloud. Synthkit submits no reviews and runs no model."}
+                          disabled={busy()} onConfirm={() => run("review")} />
+                      </Show>
+                    </Show>
+                    <Show when={data.review === "ready"}>
+                      <p>Choose <strong>Grot match desk review</strong> in Grafana to read both conversations and answer the question.</p>
+                      <Show when={data.destination}>
+                        {(origin) => <a target="_blank" rel="noopener noreferrer"
+                          href={origin() + "/a/grafana-agento11y-app/evaluation/review-queues"}>Open human review</a>}
+                      </Show>
+                    </Show>
+                    <Show when={data.review === "conflict"}>
+                      <p class="demo-conflict">Inspect the existing Grot collection and question in Grafana.
+                        Synthkit leaves partial or conflicting setups unchanged.</p>
+                    </Show>
+                    <Show when={data.review === "unavailable"}>
+                      <p>Check Agent Observability access and human review permissions, then check demo setup again.</p>
+                    </Show>
+                  </section>
+                </Show>
               </div>
               <dl>
                 <dt>Agent Observability</dt><dd>{data.agent}</dd>
@@ -353,7 +387,7 @@ const CSS = `
 .demo-setup .demo-state { font:12px var(--mono); color:var(--dim); margin-left:6px; }
 .demo-setup .demo-conflict { color:var(--warn); }
 .demo-setup .demo-generator { border-top:1px solid var(--bd); padding-top:12px; margin-bottom:8px; }
-.demo-setup .demo-generator a { color:var(--acc); text-decoration:underline; }
+.demo-setup a { color:var(--acc); text-decoration:underline; }
 .demo-setup .demo-generator .bulkbtn { margin:8px 12px 0 0; }
 .demo-setup dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; }
 .demo-setup dt { font-weight:600; color:var(--tx); }
