@@ -222,6 +222,7 @@ auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 | `POST /control/graph2otel/areas` | `{"blueprint":"name","area":"exchange-config","enabled":false}` | [Pause or resume](#pause-a-graph2otel-area) one supported area on one loaded blueprint. |
 | `POST /control/constructs` | `{"disabled_constructs": ["bp/kind:name", ...]}` | Replace the disabled construct instance list. IDs validated against the derived schema. |
 | `POST /control/kinds` | `{"disabled_kinds": ["cloudflare", ...]}` | Replace the disabled construct-kind list. All instances of these kinds go dark. |
+| `POST /control/chat-capture` | `{"metadata_only":true}` | Suppress recorded app messages in new batches. Pass `false` to restore each blueprint's setting. The switch survives a control reset and leaves coding fleets unchanged. |
 | `POST /control/spanmetrics` | `{"span_metrics_blueprints": ["name", ...]}` | Full replacement of the opt-in list for synthkit's own span-metrics emission. Default OFF (defer to Grafana Cloud metrics-generator or Beyla). |
 | `POST /control/incidents` | `{"blueprint": "...", "mode": "...", "target": "...", "at": "...", "for": "...", "intensity": 0.8}` | Create a runtime incident (server mints the ID). |
 | `DELETE /control/incidents/{id}` | — | Remove a runtime incident by ID. |
@@ -233,7 +234,7 @@ auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 | `DELETE /control/blueprints/sources?id=<id>` | — | Remove a git blueprint source. |
 | `POST /control/blueprints/sources/fetch?id=<id>` | — | Trigger an immediate git fetch for a source. |
 | `POST /control/blueprints/validate` | `{"yaml": "..."}` | Validate blueprint YAML in isolation for automation compatibility. Cross-blueprint collisions are checked by `POST /control/blueprints/custom` when Save stages the exact content. |
-| `POST /control/reset` | — | Reset persisted control state to defaults. Live-applied blueprints keep running and stay persisted; remove them with `DELETE /control/blueprints/live`. Graph2otel area overrides are separate. |
+| `POST /control/reset` | — | Reset control knobs while preserving the recorded chat override. Live-applied blueprints keep running and stay persisted; remove them with `DELETE /control/blueprints/live`. Graph2otel area overrides are separate. |
 
 Array-bearing mutation routes are replacements, not additive patches: submitting an array omits every
 existing item not included in that request. For routine one-at-a-time scenario and blueprint

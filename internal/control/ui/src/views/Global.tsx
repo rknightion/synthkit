@@ -55,6 +55,7 @@ export function Global(): JSX.Element {
 
   const volDesc = (): Descriptor | undefined => schema()?.volume_multiplier;
   const volume = (): number => state()?.volume_multiplier ?? 1;
+  const metadataOnly = () => state()?.chat_metadata_only === true;
 
   // ── action error (mutation failures surface here, not silently swallowed) ────
   const [actionErr, setActionErr] = createSignal<string>();
@@ -195,6 +196,36 @@ export function Global(): JSX.Element {
                 </div>
               </section>
             )}
+          </Show>
+
+          <Show when={state()?.chat_metadata_only !== undefined}>
+            <section class="sec">
+              <div class="sec-label">Agent Observability</div>
+              <div class="panel">
+                <h3>Recorded app chats</h3>
+                <p class="gh">
+                  Hide questions and replies from new app traces. Usage and timing stay visible.
+                  Turn this off to use each blueprint’s capture setting. Coding agents use their own settings.
+                </p>
+                <div class="chips">
+                  <button
+                    class={metadataOnly() ? "chip cur" : "chip"}
+                    aria-pressed={metadataOnly()}
+                    onClick={() => runMutation(postJSON("chat-capture", { metadata_only: !metadataOnly() }))}
+                  >
+                    Metadata only
+                  </button>
+                  <span role="status">{metadataOnly() ? "Messages hidden" : "Using blueprint settings"}</span>
+                </div>
+                <For each={schema()?.recorded_chats}>
+                  {(chat) => (
+                    <p class="gh">
+                      {chat.blueprint} / {chat.workload} · {chat.capture_mode === "full" ? "Full capture" : "Metadata only"}
+                    </p>
+                  )}
+                </For>
+              </div>
+            </section>
           </Show>
 
           {/* ── blueprints enable/disable ────────────────────────────────── */}

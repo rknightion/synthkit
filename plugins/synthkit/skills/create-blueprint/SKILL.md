@@ -232,6 +232,10 @@ must not score the same agents; backend-derived families are never blueprint
 metric declarations. Use the generated schema for `execution_mode` and
 `filterable_tag_keys`, not an inferred evaluator-role label.
 
+For ordinary app graphs, follow the [match desk](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
+for `recorded_chats`. Use fictional questions and one reply per recorded
+service. Omit `capture_mode` to send metadata only.
+
 For the bounded `app.agent_pipeline` component, read the
 [workload guide](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md#bound-agent-observability-executor-component-boundary)
 and [app-specific signal subset](https://github.com/rknightion/synthkit/blob/main/signals/sigil.md#bound-app-executor-subset-slug-sigil-app-pipeline).

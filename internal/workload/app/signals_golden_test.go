@@ -113,7 +113,7 @@ var appParityGoldens = map[string]appParityGolden{
 		Counts: appParityCounts{MetricSeries: 192, LogStreams: 0, LogLines: 0, TraceBlocks: 3, Spans: 5},
 	},
 	"6051720f0d2a/workload-0": {
-		Traces: "b63d303ca39f84bf370d5562320156e317921556e233041b6385870c0b494dfa",
+		Traces: "df1238fb14cdb44da24a05c5c910d2deff2b609690e292d30de9dda6edef64e3",
 		Counts: appParityCounts{MetricSeries: 588, LogStreams: 3, LogLines: 3, TraceBlocks: 7, Spans: 19},
 	},
 	"span-metrics-fixture": {

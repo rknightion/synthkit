@@ -18,8 +18,7 @@
 // arrays below are the spec's advisory values, so consumers mark those families v: assumed.
 package genai
 
-// Span attribute KEYS (gen_ai semconv). Constants, not values. Content-bearing keys are
-// NOT here — they live in ContentStripList (synthkit never emits content).
+// Shared GenAI span attribute keys. Content keys remain subject to ContentStripList.
 const (
 	AttrOperationName         = "gen_ai.operation.name"
 	AttrProviderName          = "gen_ai.provider.name" // current spelling (replaced gen_ai.system pre-v1.37)
@@ -109,8 +108,8 @@ const (
 )
 
 // ContentStripList is every gen_ai attribute key that carries request/response CONTENT.
-// synthkit never has content, so these are NEVER emitted; the list documents the ban and
-// backs IsContentKey so a builder can assert it never produces one.
+// Generic emitters exclude these keys. Only explicit capture paths may add their
+// documented subset of fictional content (see signals/sigil.md).
 var ContentStripList = []string{
 	"gen_ai.prompt",     // legacy/event content
 	"gen_ai.completion", // legacy/event content
@@ -135,8 +134,7 @@ var contentKeys = func() map[string]struct{} {
 	return m
 }()
 
-// IsContentKey reports whether key carries request/response content and must never be
-// emitted. Emitters guard every attribute through this before stamping.
+// IsContentKey reports whether key carries request or response content.
 func IsContentKey(key string) bool {
 	_, ok := contentKeys[key]
 	return ok

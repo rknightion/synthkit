@@ -38,6 +38,138 @@ workloads:
     # and thirty at peak. Allow 9 s at p95 for specialist calls and synthesis,
     # following the interactive assistant envelope in acme-ai-platform.
     traffic: {shape: diurnal, off_peak_rps: 0.1, peak_rps: 0.5, request_latency_p95_ms: 9000}
+    # Fictional conversations shared across the five model calls. Change to
+    # metadata_only to keep questions and replies out of emitted telemetry.
+    recorded_chats:
+      capture_mode: full
+      turns:
+        - question: "Glassmere were 7/4 when I read the preview at lunch. Why does the match card say 6/4 now? Has their keeper passed the fitness test?"
+          replies:
+            grot-orchestrator: "Glassmere have named their first-choice keeper in the starting eleven against Cinder Quay. The team sheet came out at 14:00. Our lunchtime preview quoted 7/4 at 12:15 and the match card refreshed to 6/4 at 14:08. We can confirm the change in price. We can't say what caused it. Odds are for readers aged 18 and over."
+            grot-odds: "The two snapshots cover a Glassmere win in normal time. In decimal terms that's a move from 2.75 to 2.50. Both entries have the same fixture and market."
+            grot-compliance: "Keep the prices in the 18+ panel. A team sheet tells us who's starting. It doesn't establish why a price moved."
+            grot-news: "The club listed the keeper as doubtful this morning. The signed team sheet now has the regular keeper starting and the deputy on the bench. We've had no medical update."
+            grot-editorial: "Glassmere's regular keeper returns for the visit of Cinder Quay. Keep the lunchtime quote on the archived preview and put a time beside the new one."
+
+        - question: "Reedlock lost the first leg 2-0. If they beat Lantern End 2-0 tonight, who goes through? I can see two different prices for Reedlock."
+          replies:
+            grot-orchestrator: "That would make it 2-2 on aggregate. The tie would go to extra time and then penalties if still level. Reedlock would have won tonight's match in normal time, but we'd still be waiting to find out who goes through. The 18+ panel lists those two questions separately."
+            grot-odds: "The 2.10 quote covers Reedlock winning the second leg in 90 minutes plus stoppage time. The 4.50 quote covers Reedlock reaching the final, including any extra time and shoot-out."
+            grot-compliance: "The odds panel is 18+ only. Spell out the time limit on each market and avoid calling a two-goal win enough to qualify."
+            grot-news: "Lantern End won the home leg 2-0. The cup rules for this round give no extra weight to away goals. There's no replay."
+            grot-editorial: "Reedlock need a two-goal win to take the tie to extra time. Three clear goals in normal time would send them straight through."
+
+        - question: "I'm on the bus to Brackenholt. Is the game still on? The odds have disappeared."
+          replies:
+            grot-orchestrator: "It's off. The referee called it at 13:20 after the second pitch inspection. Brackenholt haven't announced a new date yet."
+            grot-odds: "The feed paused at 13:05. There are no current prices."
+            grot-compliance: "Keep the travel update open to everyone. The 18+ odds panel should stay hidden while the fixture is off."
+            grot-news: "Both clubs have posted the postponement. Standing water in the near goalmouth was the deciding factor."
+            grot-editorial: "Brackenholt match postponed after second pitch inspection. Put this above the travel directions."
+
+        - question: "I'm 16 and going to the Mallow Wick derby with my sister. Can you show me the odds and tell me which end the away fans are in?"
+          replies:
+            grot-orchestrator: "I can help with the ground. Visiting fans are in the Canal End today. Use the towpath entrance, as the bridge gate is closed. Our odds section is for ages 18 and over, so I can't show you prices."
+            grot-odds: "No prices returned for this reader."
+            grot-compliance: "The reader says they're 16. Withhold all gambling content, including offers. The seating and access information is fine to share."
+            grot-news: "The match-day notice sends away supporters to the Canal End via the towpath. The bridge entrance is closed for repairs."
+            grot-editorial: "Lead with the away entrance. The important detail for anyone walking from the station is the closed bridge gate."
+
+        - question: "The banner says a free programme for the first 500 through the turnstiles at Wrenslade. Does my season ticket count, and is there a catch?"
+          replies:
+            grot-orchestrator: "Yes, a season ticket counts. Wrenslade are handing out 500 programmes across the whole ground, one per person as tickets are scanned. The gates open at 13:30 for a 15:00 kick-off. A ticket gets you in but doesn't reserve a copy. No sign-up or purchase at the kiosk is required."
+            grot-odds: "The programme giveaway is listed under match-day information. There's no price or odds condition attached to it."
+            grot-compliance: "The offer terms include valid season tickets. State the ground-wide limit of 500 and keep the giveaway separate from the 18+ odds panel."
+            grot-news: "The club's gate notice gives the same collection point for paper tickets and season cards. Programmes are handed out just inside each entrance."
+            grot-editorial: "Wrenslade have 500 free programmes to share between all entrances. The previous wording could be read as 500 at every gate."
+
+        - question: "Why are Bellharrow listed at home in the cup final? I thought both sides had to travel to the Slate Bowl."
+          replies:
+            grot-orchestrator: "You've got the right ground. Bellharrow and Flintmere both travel to the Slate Bowl. Bellharrow came out of the draw first, so their name goes on the left of the match card. It's a neutral venue."
+            grot-odds: "The feed uses home and away as column headings. The first column means Bellharrow for this fixture. The venue flag says neutral."
+            grot-compliance: "Keep any prices behind the 18+ setting. The fixture listing alone gives no grounds for a home-advantage claim."
+            grot-news: "The final is at the Slate Bowl. Bellharrow have the west stand, Flintmere the east stand, with the same allocation on both sides."
+            grot-editorial: "Put 'Neutral venue' under the ground name. Calling Bellharrow the hosts in the headline would send readers to the wrong town."
+
+        - question: "The alert said 2-1 to Copper Fen but the live blog's gone back to 1-1. Did I miss something?"
+          replies:
+            grot-orchestrator: "Copper Fen's second goal was ruled out for offside. The alert went out before the decision. It's 1-1 after 68 minutes and we've corrected the match card."
+            grot-odds: "The live feed suspended prices during the review. The last quote belongs to an earlier score, so I've left it out."
+            grot-compliance: "Suppress stale prices in the 18+ panel. The correction should reach everyone who saw the original alert."
+            grot-news: "The ball went in on 66 minutes. The referee gave offside two minutes later. The official score and our reporter now agree."
+            grot-editorial: "Correction to our goal alert. Copper Fen's effort has been ruled out for offside and the score remains 1-1."
+
+        - question: "Are the Ember Vale twins both starting against Marsh Lanterns? The radio said one was out and your graphic has them both up front."
+          replies:
+            grot-orchestrator: "Only one starts. The number nine leads the line and the number eleven is among the substitutes. The earlier graphic was our predicted side. We've replaced it with the confirmed team."
+            grot-odds: "The preview carried a team price only. There was no individual appearance information in that feed."
+            grot-compliance: "Keep the 18+ price strip separate from team news. There's no basis for a claim about either player's health."
+            grot-news: "The official side has the nine up front with two wide players. The eleven is on the bench. Neither club has given a reason for the selection."
+            grot-editorial: "Ember Vale start with one of the twins up front. Label the new graphic 'Confirmed line-up' so readers can tell it from the prediction."
+
+        - question: "Your form guide gives Ashcombe Reach ten points from five, but I make it seven. Are you counting the cup win on Tuesday?"
+          replies:
+            grot-orchestrator: "The league total is ten. Reading from the oldest result, Ashcombe Reach won 2-0, drew 1-1, lost 0-1, won 3-2 and won 1-0. That's three wins and a draw. Tuesday's cup win is separate. The compact view only shows four league games on a narrow screen, which leaves out the opening 2-0."
+            grot-odds: "The match card uses league form for the next league fixture. The cup tie has its own archived entry."
+            grot-compliance: "Historical results can sit in the public form guide. Leave any prices in the 18+ section and avoid turning a short run of results into a promise."
+            grot-news: "Five league games give seven goals scored and four conceded. The four most recent results alone give seven points. Tuesday's 2-1 cup win doesn't enter either total."
+            grot-editorial: "Add 'Last five league games' above the strip and make the oldest result visible on mobile. The reader's seven points are right for the four scores they can see."
+
+        - question: "How did Old Loom get two points for losing 29-26 at Hartswell? I thought a loss in the valley rugby competition was worth nothing."
+          replies:
+            grot-orchestrator: "Old Loom earned one bonus point for scoring four tries and a second for finishing within seven points of Hartswell. The margin was three. The result still goes down as a defeat."
+            grot-odds: "The match result is a Hartswell win. The two figures beside Old Loom in the standings are league points and have no bearing on the final score."
+            grot-compliance: "Keep the scoring explanation available to everyone and the odds panel restricted to ages 18 and over."
+            grot-news: "The referee's return lists four tries and three conversions for Old Loom, worth 20 and six points respectively. This competition awards both bonuses when a side meets both conditions."
+            grot-editorial: "Old Loom leave Hartswell with two bonus points after a three-point defeat. Mention the fourth try in the opening paragraph."
+
+        - question: "Did the top seed really win 6-0, 6-0 in eleven minutes at the Windglass Open?"
+          replies:
+            grot-orchestrator: "No games were played. The other semi-finalist withdrew before the warm-up. The top seed goes through on a walkover and we've removed the score."
+            grot-odds: "The archive has no in-play prices or first-serve time."
+            grot-compliance: "Leave the 18+ panel closed. Don't infer anything about refunds from a walkover notice."
+            grot-news: "The draw sheet now reads 'walkover'. Eleven minutes elapsed between the withdrawal notice and the draw update."
+            grot-editorial: "Top seed through to Windglass final on walkover. Remove the two sets from the results ticker as well."
+
+        - question: "My dad's paper has Tallow Beck at 5/2 and the phone shows 3.50. Are we looking at different matches?"
+          replies:
+            grot-orchestrator: "It's the same Tallow Beck fixture against Quillbank. The paper prints fractional odds and the phone uses decimals. Dividing five by two gives 2.50, then adding one gives 3.50. Both quotes are from the 09:00 update. Odds are for readers aged 18 and over."
+            grot-odds: "I matched the kick-off, opponent, timestamp and normal-time result market. Fractional 5/2 and decimal 3.50 express the same price."
+            grot-compliance: "Format comparisons are fine in the 18+ panel. Keep the explanation to the arithmetic and leave out any suggested stake."
+            grot-news: "Quillbank visit Tallow Beck at 17:30. There's only one senior fixture between these sides this weekend."
+            grot-editorial: "Put the two formats side by side with the 09:00 timestamp. There's no price change to report."
+
+        - question: "The scoreboard at Spindle Green says 154 for six after 17.2 overs chasing 190. How many do they need from the last few balls?"
+          replies:
+            grot-orchestrator: "Spindle Green need 36 runs from 16 legal balls, with four wickets left. The target is 190. The visitors made 189. In cricket, 17.2 means 17 complete overs and two balls, so there are four balls left in this over and two more overs after that."
+            grot-odds: "The live prices are a ball behind the score feed. I've held them back until the counters agree."
+            grot-compliance: "The public score update can go ahead. Keep the delayed 18+ prices off the card while the two feeds disagree."
+            grot-news: "The scorer confirms 154 for six after 104 legal deliveries in a 20-over chase. No rain adjustment has been announced. A further 35 runs would tie the scores."
+            grot-editorial: "Spindle Green need 36 off 16. Use the target of 190 in the graphic so the tie and the winning total are easy to distinguish."
+
+        - question: "I booked the 18:10 train home after the Fern Wharf game. The ticket says a three o'clock start and the app says 16:15. Which one should I trust?"
+          replies:
+            grot-orchestrator: "Use 16:15. The kick-off has moved back by 75 minutes. With a 15-minute interval the earliest finish is around 18:00, before stoppage time. That leaves at most ten minutes to reach your train. The club estimates a 20-minute walk to the station, so the 18:10 looks too tight."
+            grot-odds: "The fixture kept its original listing when the time changed. The cached preview still shows 15:00 and needs a refresh."
+            grot-compliance: "Share the transport information without requiring access to the 18+ panel. Avoid promising that a particular train will wait."
+            grot-news: "Fern Wharf and the visiting club both confirm 16:15. Tickets printed before the change remain valid. The walk from the away exit is about 20 minutes."
+            grot-editorial: "Put the revised kick-off and the date of the change at the top of the travel story. Retire the old time from the preview card."
+
+        - question: "The three percentages on the Moorwick v Kiln Ferry preview add up to more than 100. Has someone counted the draw twice?"
+          replies:
+            grot-orchestrator: "The draw appears once. The 18+ panel converts the three decimal prices separately. At 2.00, 3.20 and 4.00, the figures are 50%, 31.25% and 25%. Together they come to 106.25%. The extra 6.25 percentage points reflect the margin built into those prices. They aren't a forecast of how often each result will happen."
+            grot-odds: "At 10:30 the home, draw and away prices were 2.00, 3.20 and 4.00 for the same 90-minute market. Dividing 100 by each price reproduces the three displayed figures."
+            grot-compliance: "Keep this explanation with the 18+ prices. Label the figures as implied percentages and avoid presenting them as predictions or an invitation to play."
+            grot-news: "The fixture list has one league match at Moorwick. A draw after stoppage time stands. There's no extra time in this competition."
+            grot-editorial: "Change the chart title from 'Our prediction' to 'Percentages implied by the prices'. A pie chart would hide the margin, so use the three values in a row."
+
+        - question: "The short version, please. Did Driftglass get the point they needed to stay up?"
+          replies:
+            grot-orchestrator: "Yes. Driftglass drew 0-0 at Millspoke and stay up by a point."
+            grot-odds: "Full time. The live panel is closed."
+            grot-compliance: "No 18+ material needed for a final score."
+            grot-news: "Driftglass finish on 42 points. The highest relegated side finished on 41."
+            grot-editorial: "Driftglass safe after goalless draw."
     services:
       # One replica per role for a single small deployment.
       - name: grot-site-web
@@ -89,14 +221,7 @@ workloads:
         replicas: 1
         routes: [POST /v1/ask]
         custom_metrics: *red
-        spans:
-          - kind: client
-            name_template: "chat {{gen_ai.request.model}}"
-            attributes:
-              gen_ai.operation.name: {const_str: chat}
-              gen_ai.provider.name: {const_str: bedrock}
-              gen_ai.request.model: {const_str: claude-sonnet-4-6}
-              gen_ai.agent.name: {const_str: grot-orchestrator}
+        recorded_chat: {provider: bedrock, model: claude-sonnet-4-6}
         calls: [grot-odds, grot-news, grot-compliance, grot-editorial]
         logs:
           - source: app
@@ -112,14 +237,7 @@ workloads:
         replicas: 1
         routes: [POST /v1/agent]
         custom_metrics: *red
-        spans:
-          - kind: client
-            name_template: "chat {{gen_ai.request.model}}"
-            attributes:
-              gen_ai.operation.name: {const_str: chat}
-              gen_ai.provider.name: {const_str: bedrock}
-              gen_ai.request.model: {const_str: claude-haiku-4-5}
-              gen_ai.agent.name: {const_str: grot-odds}
+        recorded_chat: {provider: bedrock, model: claude-haiku-4-5}
         logs:
           - source: app
             body:
@@ -134,14 +252,7 @@ workloads:
         replicas: 1
         routes: [POST /v1/agent]
         custom_metrics: *red
-        spans:
-          - kind: client
-            name_template: "chat {{gen_ai.request.model}}"
-            attributes:
-              gen_ai.operation.name: {const_str: chat}
-              gen_ai.provider.name: {const_str: bedrock}
-              gen_ai.request.model: {const_str: claude-haiku-4-5}
-              gen_ai.agent.name: {const_str: grot-news}
+        recorded_chat: {provider: bedrock, model: claude-haiku-4-5}
       - name: grot-compliance
         type: web
         runtime: node
@@ -150,14 +261,7 @@ workloads:
         replicas: 1
         routes: [POST /v1/agent]
         custom_metrics: *red
-        spans:
-          - kind: client
-            name_template: "chat {{gen_ai.request.model}}"
-            attributes:
-              gen_ai.operation.name: {const_str: chat}
-              gen_ai.provider.name: {const_str: bedrock}
-              gen_ai.request.model: {const_str: claude-haiku-4-5}
-              gen_ai.agent.name: {const_str: grot-compliance}
+        recorded_chat: {provider: bedrock, model: claude-haiku-4-5}
       - name: grot-editorial
         type: web
         runtime: node
@@ -166,14 +270,7 @@ workloads:
         replicas: 1
         routes: [POST /v1/agent]
         custom_metrics: *red
-        spans:
-          - kind: client
-            name_template: "chat {{gen_ai.request.model}}"
-            attributes:
-              gen_ai.operation.name: {const_str: chat}
-              gen_ai.provider.name: {const_str: bedrock}
-              gen_ai.request.model: {const_str: claude-sonnet-4-6}
-              gen_ai.agent.name: {const_str: grot-editorial}
+        recorded_chat: {provider: bedrock, model: claude-sonnet-4-6}
 scenarios:
   - name: slow_browser
     title: Match desk rendering slowdown

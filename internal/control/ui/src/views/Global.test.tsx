@@ -148,6 +148,17 @@ test("a volume preset chip commits that value to load", async () => {
   expect(f.bodyFor("load")).toEqual({ volume_multiplier: 5 });
 });
 
+test.each([true, false])("recorded chat override starts at %s and only toggles metadata", async (current) => {
+  const f = stubFetchOK();
+  const store = fakeStore({ state: defaultState({ chat_metadata_only: current }) });
+  const { getByRole } = renderGlobal(store);
+  const button = getByRole("button", { name: "Metadata only", pressed: current });
+  await userEvent.click(button);
+  await flush();
+  expect(f.bodyFor("chat-capture")).toEqual({ metadata_only: !current });
+  expect(store.refresh).toHaveBeenCalled();
+});
+
 // ── construct-kind toggle posts updated disabled_kinds to kinds ───────────────
 test("a construct-kind toggle posts the updated disabled_kinds array to kinds", async () => {
   const f = stubFetchOK();

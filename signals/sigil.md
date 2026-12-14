@@ -308,6 +308,27 @@ share the parent's trace and carry their own agent identity and generation ID, n
 The historical provider child may use `gen_ai.system`; the **current SDK generation root does not**.
 No synthetic span events are added by this contract refresh.
 
+### Recorded app chats
+
+The [OpenTelemetry path](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/docs/concepts/otel-setup.md#L12-L25)
+at SDK `32584d787569931eda181a9381da5016290ea1ba` records an ordinary model
+span with `agento11y.record="true"`. Use the reader session as
+`gen_ai.conversation.id`, the service name and version as agent identity,
+and the request's trace and the client span's ID for the join. There is
+no second generation export. The native coding path stays separate.
+
+In full capture, `gen_ai.input.messages` and `gen_ai.output.messages` are
+JSON strings containing the user and assistant arrays from the
+[SDK conformance case](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/otelgenai/conformance/conformance_test.go#L1105-L1106).
+Use the Agent Observability conversation to check the messages. A Tempo
+readback can retain the record marker without returning the content.
+Metadata-only capture omits both arrays at the source. The
+[hook](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/otelhook/hook.go#L171-L190)
+supplies the inclusive token convention. Each side's count uses four
+UTF-8 bytes per token rounded up, a simulation assumption. The same
+counts and client durations feed the existing cumulative histograms
+via remote write in both modes. No scores, experiments or prices are emitted.
+
 ### Coding generation spans [slug: sigil-spans-coding]
 
 Generation-root attributes (optional fields omitted when absent):

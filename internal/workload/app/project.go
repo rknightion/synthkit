@@ -54,6 +54,8 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 	if w.cfg.Automation != nil {
 		return w.projectAutomationTraces(ctx, world, batch)
 	}
+	// Capture is one snapshot across the whole batch, including every fan-out.
+	chatCapture := w.ChatCaptureMode()
 	res := map[string]*otlp.Resource{}
 	get := func(n *node) *otlp.Resource {
 		r := res[n.decl.Name]
@@ -97,6 +99,9 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 			}
 			er.Spans = append(er.Spans, root)
 			er.Spans = append(er.Spans, eChildren...)
+			if entry.decl.RecordedChat != nil {
+				er.Spans = append(er.Spans, w.recordedChatSpan(entry, r, root, chatCapture))
+			}
 			entryContext = r.SpanID
 			// In-process agentic flow on the ENTRY node (parent = the entry span; full request window).
 			if entry.agenticFlow != nil {
@@ -173,6 +178,9 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 					decorateServer(&server, r, i, callee)
 					sr.Spans = append(sr.Spans, server)
 					sr.Spans = append(sr.Spans, sChildren...)
+					if callee.decl.RecordedChat != nil {
+						sr.Spans = append(sr.Spans, w.recordedChatSpan(callee, r, server, chatCapture))
+					}
 					calleeContext = call.PeerSpanID
 					// In-process agentic flow on this CALLEE node (parent = its SERVER span; hop window).
 					if callee.agenticFlow != nil {

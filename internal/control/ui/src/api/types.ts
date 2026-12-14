@@ -1,6 +1,7 @@
 export interface FailureSetting { enabled: boolean; intensity: number; scope: string }
 export interface State {
   volume_multiplier: number;
+  chat_metadata_only?: boolean;
   disabled_blueprints: string[];
   failures: Record<string, FailureSetting>;
   active_scenarios: string[];
@@ -278,6 +279,7 @@ export interface BlueprintCostProjection {
 }
 export interface Schema {
   volume_multiplier: Descriptor;
+  recorded_chats?: { blueprint: string; workload: string; capture_mode: "full" | "metadata_only" }[];
   blueprints: string[];
   blueprint_meta?: BlueprintMetaInfo[];   // optional, parallel to blueprints
   modes: ModeInfo[];
