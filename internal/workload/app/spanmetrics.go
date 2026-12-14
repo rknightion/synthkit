@@ -599,13 +599,17 @@ func sgLabels(client, server nodeIdentity, connType string) map[string]string {
 	}
 	addPrefixed(l, "client_", client)
 	addPrefixed(l, "server_", server)
-	// shared substrate identity (the server's, by convention) — match web_service's sgLabels,
-	// incl the unprefixed service + k8s_cluster_name edge joins (review H2).
-	l["service"] = server.service
-	l["namespace"] = server.namespace
-	l["cluster"] = server.cluster
-	l["k8s_cluster_name"] = server.cluster
-	l["job"] = server.job()
+	// Instrumented calls carry the caller's unprefixed identity. Database
+	// and virtual edges retain their existing server-side identity.
+	identity := server
+	if connType == "" {
+		identity = client
+	}
+	l["service"] = identity.service
+	l["namespace"] = identity.namespace
+	l["cluster"] = identity.cluster
+	l["k8s_cluster_name"] = identity.cluster
+	l["job"] = identity.job()
 	conn := l["connection_type"]
 	pruneEmpty(l)
 	l["connection_type"] = conn // re-set after prune (an empty connection_type is a real dimension)
