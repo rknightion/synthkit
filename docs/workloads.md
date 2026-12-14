@@ -36,6 +36,13 @@ Use the [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashb
 on a dedicated stack. Spend comes from backend pricing. The client estimate
 covers only direct Sonnet 4.6 calls and is separate from spend.
 
+Open **Agent Observability > Skills** and filter by `code-review`. The pilot
+adds one example to the first tool-using turn for Claude Code, OpenCode and
+Pi. Allow at least two metric samples for the count to increase. Set
+`skill_loads: true` on an agent with the corresponding tool (`Skill`, `skill`
+or `read`). Tool-free conversations have no load. The fictional skill name
+remains visible in metadata-only mode. Arguments and results need full capture.
+
 ## Compare coding agent capture
 
 Select `grot-coding` alone. In Agent Observability, open Conversations and compare

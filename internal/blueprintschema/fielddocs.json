@@ -805,6 +805,7 @@
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.CaptureMode": "full | no_tool_content | metadata_only | full_with_metadata_spans",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.Provider": "anthropic | openai | bedrock | gemini",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.SDK": "sdk-go | sdk-python | sdk-js",
+  "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.SkillLoads": "add a fictional skill load for supported live coding tools",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.Streaming": "streamText + time_to_first_token",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.Subagents": "coding: spawns claude-code/<type> child conversations",
   "github.com/rknightion/synthkit/internal/workload/aiagent.AgentDecl.Tags": "configured client tags: generation tags + agento11y.tag.<k> span/metric dimensions",

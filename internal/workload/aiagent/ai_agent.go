@@ -61,6 +61,11 @@ func build(cfgAny any, b core.Binding) (core.Workload, error) {
 		cfg = &Config{}
 	}
 	for _, a := range cfg.Agents {
+		if a.SkillLoads {
+			if err := validateSkillLoads(a); err != nil {
+				return nil, err
+			}
+		}
 		switch a.CaptureMode {
 		case "", "default", sigil.CaptureFull, sigil.CaptureFullWithMetadataSpans, sigil.CaptureNoToolContent, sigil.CaptureMetadataOnly:
 		default:

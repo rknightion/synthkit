@@ -232,6 +232,10 @@ must not score the same agents; backend-derived families are never blueprint
 metric declarations. Use the generated schema for `execution_mode` and
 `filterable_tag_keys`, not an inferred evaluator-role label.
 
+Use `skill_loads: true` only with the supported tool on Claude Code, OpenCode
+or Pi. The [coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md)
+describes the fictional load and capture boundary.
+
 For ordinary app graphs, follow the [match desk](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
 for `recorded_chats`. Use fictional questions and one reply per recorded
 service. Omit `capture_mode` to send metadata only.
