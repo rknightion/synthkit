@@ -40,23 +40,41 @@ func briefRule() map[string]any {
 	}
 }
 
+func (a *adminClient) evaluationList(ctx context.Context, kind string) ([]map[string]any, error) {
+	var list struct {
+		Items []map[string]any `json:"items"`
+		Next  *string          `json:"next_cursor"`
+	}
+	if _, err := a.do(ctx, http.MethodGet, evalRoot+kind+"?limit=500", nil, &list); err != nil || list.Items == nil || list.Next == nil || *list.Next != "" {
+		return nil, errors.New("incomplete Cloud evaluation inventory")
+	}
+	return list.Items, nil
+}
+
+func matchesEvaluation(item, want map[string]any, kind string) bool {
+	for _, field := range []string{"tenant_id", "created_by", "updated_by", "created_at", "updated_at"} {
+		delete(item, field)
+	}
+	if kind == "evaluators" && item["is_predefined"] == false {
+		delete(item, "is_predefined")
+	}
+	return reflect.DeepEqual(item, want)
+}
+
 // Only accept a complete inventory. A missing named endpoint on an older
 // plugin is not evidence that an ID is free. Rules use the latest evaluator.
 func (a *adminClient) evaluationState(ctx context.Context, tenant string) string {
 	found := map[string]bool{}
 	for _, kind := range []string{"evaluators", "rules"} {
-		var list struct {
-			Items []map[string]any `json:"items"`
-			Next  *string          `json:"next_cursor"`
-		}
-		if _, err := a.do(ctx, http.MethodGet, evalRoot+kind+"?limit=500", nil, &list); err != nil || list.Items == nil || list.Next == nil || *list.Next != "" {
+		items, err := a.evaluationList(ctx, kind)
+		if err != nil {
 			return "unavailable"
 		}
 		idKey, want := "rule_id", briefRule()
 		if kind == "evaluators" {
 			idKey, want = "evaluator_id", briefEvaluator()
 		}
-		for _, item := range list.Items {
+		for _, item := range items {
 			id, _ := item[idKey].(string)
 			if id == "" || item["tenant_id"] != tenant {
 				return "unavailable"
@@ -82,13 +100,7 @@ func (a *adminClient) evaluationState(ctx context.Context, tenant string) string
 			if found[kind] {
 				return "conflict"
 			}
-			for _, field := range []string{"tenant_id", "created_by", "updated_by", "created_at", "updated_at"} {
-				delete(item, field)
-			}
-			if kind == "evaluators" && item["is_predefined"] == false {
-				delete(item, "is_predefined")
-			}
-			if !reflect.DeepEqual(item, want) {
+			if !matchesEvaluation(item, want, kind) {
 				return "conflict"
 			}
 			found[kind] = true

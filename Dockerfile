@@ -21,6 +21,7 @@ ARG VERSION=dev
 ARG REVISION=unknown
 RUN CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION} -X main.revision=${REVISION}" -o /out/synthkit ./cmd/synthkit && \
     CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o /out/sm-provision ./cmd/sm-provision && \
+    CGO_ENABLED=0 go build -o /out/synthkit-experiment ./cmd/synthkit-experiment && \
     CGO_ENABLED=0 go build -o /out/synthkit-dash ./cmd/synthkit-dash && \
     CGO_ENABLED=0 go build -o /out/synthkit-chat ./cmd/synthkit-chat
 
@@ -39,6 +40,7 @@ COPY --from=trust /ca-certificates.status /var/lib/dpkg/status.d/ca-certificates
 WORKDIR /app
 COPY --from=build /out/synthkit /app/synthkit
 COPY --from=build /out/sm-provision /app/sm-provision
+COPY --from=build /out/synthkit-experiment /app/synthkit-experiment
 COPY --from=build /out/synthkit-dash /app/synthkit-dash
 COPY --from=build /out/synthkit-chat /app/synthkit-chat
 COPY blueprints/ /app/blueprints/

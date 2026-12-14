@@ -11,13 +11,61 @@ What it is not:
   a successful receipt from this command, does not enable any synthkit pipeline. The emitter
   ignores the block. Runtime admission is separate, later work.
 - **Not shipped in a release, image or Compose service.** The command is source-built only. The
-  published container contains no Agent Observability provisioner, and nothing here supports a
-  container, Kubernetes or HA handoff.
+  [Grot experiment](#try-the-grot-reader-card-experiment) has its own container command
+  with fixed examples. It cannot manage blueprint resources or take over custody.
 - **Create-only.** There is no update, adopt, retry, reset or migration path. A declared resource
   that already differs remotely refuses; changing a created resource means a new key and ID.
 - **Same user, same directory.** Every cooperating invocation must run as the same effective user
   against the same physical custody directory with the same Binding. Copying, `chmod`/`chown` of
   custody, or reinitialising a directory is never a recovery step.
+
+## Try the Grot reader card experiment
+
+Use the [match desk container](quickstart.md#grot-international-match-desk)
+with [demo setup](control-plane.md#check-and-configure-a-grot-demo-stack)
+enabled. This separate command sends two fixed fictional questions and
+answers, including their text even if the running demo uses metadata only.
+Skip the command to keep content off. No production conversation is selected.
+No model writes the candidate answers.
+
+**Each invocation requests real inference.** Cloud runs one LLM judge per
+card and may charge for model calls. There is no schedule. The command
+submits at most two judge requests in total and three deterministic checks
+per card. Cloud controls retries within its own jobs.
+
+In Agent Observability check which Bedrock judge models your stack offers.
+Choose an exact model ID from that catalogue. The example used Haiku 4.5 in
+a region where the following ID was available. Keep other setup writers idle.
+Use the same private file as the running container. Process settings override
+file values.
+
+```bash
+docker exec -i grot-matchdesk /app/synthkit-experiment \
+  -env /dev/stdin -confirm \
+  -judge-model 'eu.anthropic.claude-haiku-4-5-20251001-v1:0' < grot.env
+```
+
+The Grafana service account needs read access to plugin settings, models,
+rules, evaluators, conversations and reports, plus permission to create
+evaluators. The separate delivery credential must allow generation and
+experiment writes and trial evaluation status reads on the same tenant.
+Missing model access, incomplete inventories or conflicting definitions
+stop setup. The command can create four persistent evaluators. It reuses
+matching versions, including the [answer length check](control-plane.md#check-answer-length).
+It creates no online rule. Changing the judge model conflicts with an
+existing definition.
+
+Open **Experiments** in Agent Observability and find **Grot reader card QA**
+by the printed run ID. Inspect the two trials and the four results per trial.
+The judge decides whether the card answers the question. The diagnostics
+check length, required JSON fields and placeholder wording. Compare the
+relegation answer with the incomplete kick-off update. A short answer can
+pass the length limit and still miss the question. Judge verdicts can vary.
+
+The command stops waiting after two minutes. A failure can leave evaluators,
+generations, a partial run or active Cloud jobs behind. Inspect the stack
+before repeating the command. Each invocation starts a new run. These
+objects are outside the blueprint provisioner's custody and teardown.
 
 ## Build and run
 

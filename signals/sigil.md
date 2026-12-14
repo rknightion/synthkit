@@ -715,6 +715,38 @@ and key. The live read returned both verdicts, including a passing
 177-character answer and a failing 282-character answer. The demo emits
 no evaluation scores or cost metrics.
 
+### Manual reader card experiment
+
+The [SDK request fixtures](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/experiments/requests.json)
+and [Go trial checks](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/experiments/conformance_test.go)
+pin the experiment protocol. Cloud plugin and backend
+`e4c3fdeed97ec573dc66cc1573874d56a3a35a1a` supply
+`apps/plugin/src/evaluation/api.ts` and the following files under
+`sigil/internal/eval/`.
+
+- `ingest/experiment_runs.go` and `control/trial_evaluation_service.go`
+  accept `/api/v1/experiment-runs:upsert`, trial creation, conversation
+  attachment, trial evaluation, status reads and finalisation. Disable
+  online evaluation for this run. Export one fictional `grot-card-preview`
+  generation per trial with `experiment_id` and `task_id` tags, no invented
+  usage. Verify the stored question and answer before attaching the conversation.
+- `worker/{conversation,service}.go` and
+  `evaluators/{regex,json_schema,heuristic,llm_judge,llm_judge_render}.go`
+  define the input, versioned evaluator settings and prompt variables.
+  Role `diagnostic` covers the three deterministic checks. The Bedrock
+  judge is the sole `primary_verdict` and renders `latest_user_message`
+  and `assistant_response`. Verify the model in `eval/judge/models`.
+- `control/report.go` and `resultworker/service.go` own the aggregate and
+  `agento11y_experiment_trials`. Read the experiment report, validate each
+  trial and its four verdicts, and display the Cloud pass count and denominator.
+  Never submit scores, cost or experiment metrics from synthkit.
+
+On 2026-12-14, Agent Observability 1.39.0 listed
+`eu.anthropic.claude-haiku-4-5-20251001-v1:0`. Both trials completed and
+one passed. The report returned eight scores and the backend exported
+completed, failed and cancelled trial series. This observation is not a
+fixed pass rate for future runs.
+
 ### Demo guard and destination checks
 
 The [postflight tool proposal](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/hooks/request-postflight-guard.json)
