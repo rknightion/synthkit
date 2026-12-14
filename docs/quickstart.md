@@ -6,8 +6,10 @@ description: Run one synthetic telemetry demo with Git and Docker, then verify f
 # Quick Start
 
 For a single-container Agent Observability demo, [run the Grot coding pilot](#grot-international-coding-pilot).
-It needs Docker, a browser and two sets of ingest credentials. The image includes
-the blueprint. No checkout, real agents or inference calls are required.
+The pilot needs Docker, a browser and two sets of ingest credentials.
+To follow a browser request through the backend and five agents,
+[add the match desk](#grot-international-match-desk) to the same container.
+Both blueprints come with the image. No checkout, real agents or inference calls are required.
 
 Run the bundled `otlp-native` example without building synthkit. You need Git, a running Docker
 Engine with Docker Compose, a shell and a browser. The supported baseline is Docker Engine 24+
@@ -283,17 +285,8 @@ without a path or trailing slash. Both IDs must match. No direct Loki or remote
 write endpoint is needed. Use a trusted laptop and keep the unauthenticated
 control port on loopback.
 
-The [published image](https://github.com/rknightion/synthkit/actions/runs/49163351943)
-is pinned to the multi-platform index built from commit `40e80bcb5d5edcd25766bf92e4e6c9ab3f32e148`.
-It does not emit [skill loads](workloads.md#native-coding-client-signals). To
-use the Skills view, build an image from a current synthkit checkout:
-
-```sh
-docker build -t synthkit:skills .
-```
-
-Run that command from the checkout root, then replace the image reference in
-the command below with `synthkit:skills`.
+Both commands use the [published Linux image](https://github.com/rknightion/synthkit/actions/runs/49255256723)
+for amd64 and arm64, pinned to the index built from commit `bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56`.
 In a terminal in the private folder, run the following command. Keep it open.
 
 ```bash
@@ -303,7 +296,7 @@ docker run --rm -i --name grot-coding \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:d59851f18f454b0b9c7cd3435873096091812702810b1324aa05718146eeffbc -agent-otlp -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:105851a58f8fad25788be1800a4691b2e7e7c42e78019cd08e4b277d4e8fae76 -agent-otlp -env /dev/stdin < grot.env
 ```
 
 **Stop traffic** from a second terminal with `docker stop grot-coding`.
@@ -341,6 +334,22 @@ before presenting. A successful push alone does not prove delivery.
    capture mode in generation metadata as well as the trace. A stack may
    omit tool arguments and results from returned spans even in full mode.
 
+The pilot dashboard also shows output by branch and [skill loads](workloads.md#native-coding-client-signals). Look for
+`code-review` under Claude Code, OpenCode and Pi. For Antigravity, look for
+`agy` in Conversations. The Coding Agents filter excludes that name.
+
+The pilot assumes one in 25 Claude Code tool calls fails. In Prometheus,
+check which tools failed. These counts exclude blocked guard proposals.
+
+```promql
+sum by (gen_ai_tool_name) (
+  gen_ai_client_operation_duration_seconds_count{
+    k8s_cluster_name="grot-pilot", gen_ai_agent_name="claude-code",
+    gen_ai_operation_name="execute_tool", error_type="tool_execution_error"
+  }
+)
+```
+
 ### Run the incident and explain spend
 
 In the local console, activate **Terminal provider errors**. The same effect
@@ -350,11 +359,11 @@ Find a failed generation and its error trace. Ask which team and repository are
 affected. Stop the manual scenario in the console. The scheduled window can
 still be active. Historical errors remain visible until the query window moves on.
 
-Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/main/dashboards/showcase/coding/grot-coding.json)
+Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/dashboards/showcase/coding/grot-coding.json)
 and import it in Grafana. It expects the standard `grafanacloud-prom` and `grafanacloud-logs`
 datasource UIDs. Adjust both panel and target references if yours differ.
 Allow at least two samples and another session for changes in cumulative counters.
-The [alert rules](https://github.com/rknightion/synthkit/blob/main/dashboards/showcase/coding/pilot.rules.yaml)
+The [alert rules](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/dashboards/showcase/coding/pilot.rules.yaml)
 give two example PromQL conditions to use in Grafana Alerting. One detects
 provider errors and one checks an example USD 25 terminal budget over 15 minutes.
 They are optional and the container installs neither alerts nor dashboards.
@@ -375,10 +384,17 @@ simulates the entire journey. It runs no website, cache, model or real agent.
 The five model calls form an Agent Observability conversation on the reader
 trace. The coding pilot has its own developer sessions.
 
-The [match desk blueprint](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-matchdesk.yaml)
+The [match desk blueprint](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/blueprints/grot-matchdesk.yaml)
 sets `recorded_chats.capture_mode: full` to show questions and answers.
-For a permanent opt-out, set it to `metadata_only` before you start. This is
-also the default if you omit the field. For a running demo, choose **Global
+For a permanent opt-out, save the linked file as `grot-matchdesk.yaml` in
+your private folder. Set `capture_mode: metadata_only` under `recorded_chats`.
+Insert this line before the image reference in the combined command.
+
+```bash
+  --mount "type=bind,src=$PWD/grot-matchdesk.yaml,dst=/app/blueprints/grot-matchdesk.yaml,readonly" \
+```
+
+Omitting the field also selects metadata only. For a running demo, choose **Global
 controls > Recorded app chats > Metadata only**. This hides messages on future
 app batches. It cannot retract queued or stored content. Clear the switch to
 restore each blueprint's setting. The example uses a temporary control store,
@@ -397,21 +413,45 @@ Split its collector URL at the last slash. Put the part ending in `/collect`
 in `GC_FARO_COLLECTOR` and the final segment in `GC_FARO_APP_KEY`.
 Keep both private. Without the pair, browser delivery is disabled.
 
-Use a build that includes recorded chats. The pinned coding image predates
-this option. From the repository root, build and start the combined demo.
-Use normal delivery mode because the coding-only switch excludes Faro,
-Remote Write and direct Loki.
+To run [demo setup](control-plane.md#check-and-configure-a-grot-demo-stack),
+add `CONTROL_TOKEN`, `GC_DEMO_GRAFANA_URL` and `GC_DEMO_GRAFANA_TOKEN` to
+the same private file. Use a separate Grafana service account for the
+destination stack. Anyone with the control password can request setup
+actions with its permissions. Omit these settings for a delivery-only demo.
+
+From the private folder, start both blueprints. Use normal delivery mode
+because the coding-only switch excludes Faro, Remote Write and direct Loki.
 
 ```bash
-docker build -t synthkit:grot .
 docker run --rm -i --name grot-matchdesk \
   --tmpfs /data:uid=65532,gid=65532,mode=0700 \
   -p 127.0.0.1:8088:8088 \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding,grot-matchdesk -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  synthkit:grot -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:105851a58f8fad25788be1800a4691b2e7e7c42e78019cd08e4b277d4e8fae76 -env /dev/stdin < grot.env
 ```
+
+### Check the stack and try a guard
+
+If you enabled setup, sign in to the [local console](http://127.0.0.1:8088/control/ui)
+as `control` with your control password. Open **Global controls > Grot demo
+setup** and choose **Check demo setup**. Allow a few minutes for the first
+browser events, generations and metrics, then check again.
+
+1. Prefer Cloud span metrics and service graphs. Review the proposed changes
+   before confirming any update. It affects the entire stack and can increase
+   ingestion costs. Leave local generation off when Cloud produces these metrics.
+2. Once Knowledge Graph is onboarded, use **Apply mapping** if the Grot
+   mapping is missing. Allow time for the graph to refresh.
+3. Use **Create guard** if needed, then **Exercise guard**. Cloud should allow
+   Read and deny Edit for `grot-guard-demo`. No tool runs. In Agent Observability,
+   open the guard's denied decisions for the last 24 hours.
+4. For an unattended demo, choose **Start guard schedule**. The first pair
+   runs after ten minutes. [Stop the schedule](control-plane.md#keep-guard-decisions-visible)
+   when you finish. Closing the browser leaves it running.
+
+The rule, mapping and Cloud settings persist when the container stops.
 
 ### Follow a reader question
 
@@ -423,18 +463,10 @@ docker run --rm -i --name grot-matchdesk \
    `grot-orchestrator` at `POST /v1/ask`. Look for four `POST /v1/agent`
    server spans and the Sonnet and Haiku client spans.
 3. In Application Observability filter to namespace `grot`. Service discovery
-   and the map depend on span metrics and service graphs. On a dedicated stack
-   without a metrics generator, enable [local span metrics](control-plane.md)
-   for `grot-matchdesk` only. Avoid double counting on stacks already deriving them.
-   On this fresh container the following command replaces the local selection.
-   Allow another minute for the next metrics cycle.
-
-   ```bash
-   curl -fsS http://127.0.0.1:8088/control/spanmetrics \
-     -H 'Content-Type: application/json' \
-     -d '{"span_metrics_blueprints":["grot-matchdesk"]}'
-   ```
-
+   and the map depend on span metrics and service graphs. If neither is
+   available from the stack, use **Global controls > Span-metrics emission**
+   to enable local generation for `grot-matchdesk` only. Allow another
+   minute for the next metrics cycle.
 4. In Agent Observability, open **Conversations** and filter by
    `grot-orchestrator`. Match the trace ID from the fetch. Compare the five
    agents, their usage and replies. Check the message bodies here even if
@@ -443,7 +475,8 @@ docker run --rm -i --name grot-matchdesk \
    Knowledge Graph onboarded and service calls mapped, look for
    `grot-site-api` calling `grot-orchestrator` and the orchestrator calling
    `grot-news`, `grot-odds`, `grot-compliance` and `grot-editorial`. The
-   browser is a Frontend entity. Use its fetch trace for the browser join.
+   `grot-site-web` Frontend entity calls `grot-site-api`. Use its fetch
+   trace to check the browser join.
 6. In the console's Scenarios view activate `slow_browser`. Compare browser
    vitals with the site API's HTTP duration. Clear it, then activate
    `picks_outage`. Look for browser exceptions and failed requests. In Loki
