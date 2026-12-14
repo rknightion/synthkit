@@ -561,6 +561,17 @@ unless specified. The SDK codec (`go/agento11y/codec/codec.go` at the December
 main pin) hashes a trimmed explicit effective version with SHA-256. The clear
 agent version remains a separate field. Omit an unavailable version.
 
+The [Grok Build hook](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/cursor/README.md)
+defaults to `grok-build` and still permits the `cursor` override. The
+[headless fixture](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/agento11y/internal/entry/testdata/golden/grok-build-headless/export.golden.json)
+and `internal/agents/cursor/tags/tags.go` in the same plugin establish
+`entrypoint=grok-build`. These are two names for the same hook. The Cloud
+coding filter at `e4c3fdeed97ec573dc66cc1573874d56a3a35a1a` in
+`apps/plugin/src/coding-agents/constants.ts` includes both names. Its `outcomes.ts` and `useOutcomePullRequests.ts`
+require repository and branch lookup through a GitHub data source.
+The provider and model are fictional workload choices. The hook accepts
+Anthropic models too, as covered in `cursor/hook/afterresponse_test.go`.
+
 | Archetype | Name and scope | Source and limits |
 |---|---|---|
 | coding_cursor | cursor, agento11y.cursor | cursor/mapper and cursor/hook use the session version, Read and Shell. Main defaults to grok-build and accepts a cursor override. |

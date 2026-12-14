@@ -78,8 +78,10 @@ Grok Build uses the current name of the editor hook. The pilot also keeps
 OpenCode uses its launcher name without a mode. The bundled spend panel
 includes both `opencode` and the earlier `opencode:build`. Antigravity
 reports `agy`, which the Coding Agents filter excludes. Find it under
-**Conversations** or in the pilot dashboard. The fictional repositories
-have no GitHub pull requests to populate the Outcomes view.
+**Conversations** or in the pilot dashboard. The Outcomes view looks up real pull requests through a GitHub data source.
+It needs a single accessible repository in `owner/name` form and a matching
+branch. The pilot deliberately uses fictional repositories, so its sessions
+have no matching pull requests.
 
 ## Compare coding agent capture
 
