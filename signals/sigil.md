@@ -612,3 +612,49 @@ The e2e receiver serves the same routes deterministically (decision from content
 wins, a subject-id pattern is redacted and echoed as `transformed_input`). For hooks it records
 identities and decisions, never request content; its rating routes store and return the posted
 comment and metadata so ratings can be read back. It emits no telemetry.
+
+### Demo guard and destination checks
+
+The [postflight tool proposal](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/hooks/request-postflight-guard.json)
+uses SDK `32584d787569931eda181a9381da5016290ea1ba`. The guard is a separate
+probe. It sends an assistant tool call to `POST /api/v1/hooks:evaluate` and
+executes nothing. A successful probe requires an explicit allow without rule
+evaluations for Read, then a deny naming `grot_guard_demo` with exactly one
+failed `tool_filter` evaluation for Edit. Never synthesise a decision or emit
+a score. The rule selector is `all` with an exact `agent_name` match for
+`grot-guard-demo`. The exercise refuses other potentially applicable rules
+or an incomplete first page of 500 rules.
+
+Agent Observability plugin and backend `ff4251a9bf3600b44b7843fd88205918d3ac46d6`
+supply the plugin settings (`app.go`), matcher (`rulematch/matcher.go`),
+rule creation (`eval_guards.go`) and guard history (`evaluation/api.ts`).
+The plugin route is `eval/hook-rules`. Read the denial via
+`eval/hook-rules/grot_guard_demo/decisions?action=deny&window=24h`.
+The allow is visible in the hook response. The settings expose the declared
+tenant and endpoints. An encrypted backend credential is opaque to the caller.
+Also check the returned rule tenant. The inventory check uses `query/agents`
+and reads only the orchestrator name and generation count into the report.
+
+### Match desk service mapping
+
+The [original demo](https://github.com/rknightion/grafana-cloud-agento11y-demo/blob/b36f0ea56710a6cdbfd9197090f83959c98e5f51/terraform/grafana-kg.tf),
+[Knowledge Graph API](https://github.com/grafana/grafana-asserts-public-clients/blob/4852062f2e6bd6ba2a93805082589b1df57ed9ec/go/gcom/api_prom_rules_config_controller.go)
+and [Tempo service graphs](https://github.com/grafana/tempo/blob/2f850d1ed8538de93a2db5bf4fe7282dd6b6e5f8/docs/sources/tempo/metrics-from-traces/service_graphs/_index.md)
+define the recording rule and graph input. Knowledge Graph `631dfab7719b5c51961fe6c14aa66c31db98d5a4`
+(`relationships_feo11y.yml`) joins the web app by its name and environment
+when `asserts_source=app_o11y_servicegraph`. Limit that marker to the
+frontend edge. Use the two endpoints' prefixed names and namespaces on
+`traces_service_graph_request_total`, since an unprefixed service can denote
+the server. The match desk has a single production environment. Apply that
+value at both ends only within its cluster, namespace and service prefix.
+The resulting `asserts:relation:calls` rule joins one frontend and five backend
+edges. Cloud graph queries verified all six directions.
+
+[Cloud metrics generation](https://grafana.com/docs/grafana-cloud/platform/knowledge-graph/configure/traces-metrics-generation/)
+uses the v1 `TempoMetricsGeneratorConfig` resource. Source pins are Application
+Observability `d33664cdf8432bc654648760a359e7821ec19d3b` (`OverridesService.ts`,
+`types.spec.gen.ts`), Knowledge Graph `64c265c31710055dbc1c457c0ee147459b8b71f2`
+(`resources.go`, `authz.go`) and Grafana `9502e146` (`ofrep/http_routes.go`).
+A confirmed update requires the versioned writer alone, a matching revision
+and the activation permission. A Cloud readback found both parent processors
+enabled. The update path is covered by local HTTPS fixtures.

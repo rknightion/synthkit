@@ -33,6 +33,7 @@ import (
 	"github.com/rknightion/synthkit/internal/bpsource"
 	"github.com/rknightion/synthkit/internal/config"
 	"github.com/rknightion/synthkit/internal/control"
+	"github.com/rknightion/synthkit/internal/demosetup"
 	"github.com/rknightion/synthkit/internal/fleet"
 	"github.com/rknightion/synthkit/internal/fleethook"
 	"github.com/rknightion/synthkit/internal/fleetstatus"
@@ -916,6 +917,9 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 			so.EmitEvent("config_change", configChangeAttrs(s), configChangeBody(s))
 		})
 	applyReadinessBlueprintFlags(handler, cfg, r)
+	if setup := configuredDemoSetup(cfg); setup != nil {
+		handler.SetDemoSetup(setup, cfg.ControlExposure == "tls-proxy")
+	}
 	mountControlHandler(mux, cfg.ControlBasePath, handler)
 	mux.Handle("/", jsonHost(r, cfg.ControlToken))
 	newSrv := func(addr string) *http.Server {
@@ -991,6 +995,18 @@ func applyReadinessBlueprintFlags(h *control.Handler, cfg *config.Config, bluepr
 	if cfg.ReadinessBlueprintFlags {
 		h.SetReadinessBlueprintFlags(blueprints)
 	}
+}
+
+func configuredDemoSetup(cfg *config.Config) *demosetup.Service {
+	if cfg.HAMode != "off" || (cfg.DemoGrafanaURL == "" && cfg.DemoGrafanaToken == "") {
+		return nil
+	}
+	service, err := demosetup.New(cfg)
+	if err != nil {
+		log.Print("control: demo setup disabled, check control authentication and live stack configuration")
+		return nil
+	}
+	return service
 }
 
 // mountControlHandler supports proxies that preserve or strip the configured

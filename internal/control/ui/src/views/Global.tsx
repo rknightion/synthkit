@@ -3,6 +3,7 @@ import { useStore } from "../store/store";
 import { postJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 import { ActionError } from "../shell/ActionError";
+import { DemoSetup } from "./DemoSetup";
 import type { Descriptor, Schema, State, TargetInfo } from "../api/types";
 
 // Ports internal/control/ui.html renderGlobal: master volume (range + numeric + preset
@@ -294,6 +295,8 @@ export function Global(): JSX.Element {
               </Show>
             </div>
           </section>
+
+          <DemoSetup localSpanMetrics={spanMetricsSet().has("grot-matchdesk")} />
 
           {/* ── construct kinds enable/disable (global) ──────────────────── */}
           <section class="sec">

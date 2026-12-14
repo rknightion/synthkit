@@ -62,6 +62,10 @@ type Config struct {
 	SigilTenantID string // GC_SIGIL_TENANT_ID
 	SigilToken    string // GC_SIGIL_TOKEN
 
+	// Optional Grafana service account for operator-initiated demo setup.
+	DemoGrafanaURL   string `json:"-"`
+	DemoGrafanaToken string `json:"-"`
+
 	DryRun          bool          // DRY_RUN (default true)
 	MasterTick      time.Duration // TICK_DEFAULT (default 5s)
 	MaxDPMPerSeries int           // MAX_DPM_PER_SERIES (default 6) — ceiling for explicit per-blueprint high_dpm cadence
@@ -192,6 +196,8 @@ func Load(envPath string) (*Config, error) {
 		SigilEndpoint:          get("GC_SIGIL_ENDPOINT", ""),
 		SigilTenantID:          get("GC_SIGIL_TENANT_ID", ""),
 		SigilToken:             get("GC_SIGIL_TOKEN", ""),
+		DemoGrafanaURL:         get("GC_DEMO_GRAFANA_URL", ""),
+		DemoGrafanaToken:       get("GC_DEMO_GRAFANA_TOKEN", ""),
 		BlueprintsDir:          get("BLUEPRINTS", "./blueprints"),
 		BlueprintNames:         parseBlueprintNames(get("BLUEPRINT_NAMES", "")),
 		StartupDisabledKinds:   parseKindList(get("STARTUP_DISABLED_KINDS", "")),

@@ -45,7 +45,7 @@ const (
 // Hooks calls the Agent Observability request-path guard, POST /api/v1/hooks:evaluate.
 // It is the concrete nativesigil.GenerationStages for a bound pipeline.
 //
-// Policy this type enforces, from loop51 D19:
+// Policy for GenerationStages, from loop51 D19:
 //   - preflight only, one call per produced tool result, attributed to the planner
 //     (the producing generation's agent, model and correlation IDs);
 //   - AfterGeneration is a no-op: no postflight request is built or sent;
@@ -101,26 +101,36 @@ func (h *Hooks) AfterGeneration(ctx context.Context, _ nativesigil.Generation) e
 }
 
 // BeforeToolResult sends one preflight evaluation for result and maps the verdict.
-func (h *Hooks) BeforeToolResult(ctx context.Context, stage nativesigil.GenerationStage, result nativesigil.ToolResult) (decision nativesigil.ToolResultDecision, terminalErr error) {
+func (h *Hooks) BeforeToolResult(ctx context.Context, stage nativesigil.GenerationStage, result nativesigil.ToolResult) (nativesigil.ToolResultDecision, error) {
+	var decision nativesigil.ToolResultDecision
+	err := h.evaluate(ctx, toolResultHookRequest(stage, result), func(response []byte) error {
+		var err error
+		decision, err = decodeHookDecision(response, result)
+		return err
+	})
+	return decision, err
+}
+
+func (h *Hooks) evaluate(ctx context.Context, request hookEvaluateRequest, decode func([]byte) error) (terminalErr error) {
 	if err := ctx.Err(); err != nil {
-		return nativesigil.ToolResultDecision{}, err
+		return err
 	}
-	body, err := json.Marshal(toolResultHookRequest(stage, result))
+	body, err := json.Marshal(request)
 	if err != nil {
-		return nativesigil.ToolResultDecision{}, operationalerr.New(operationalerr.CodeInternal)
+		return operationalerr.New(operationalerr.CodeInternal)
 	}
 	if len(body) > maxHookRequestBytes {
-		return nativesigil.ToolResultDecision{}, operationalerr.New(operationalerr.CodeRejected)
+		return operationalerr.New(operationalerr.CodeRejected)
 	}
 
 	timeoutMS, err := hookTimeoutMillis(ctx, h.hc.Timeout)
 	if err != nil {
-		return nativesigil.ToolResultDecision{}, err
+		return err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.endpoint+hooksEvaluatePath, bytes.NewReader(body))
 	if err != nil {
-		return nativesigil.ToolResultDecision{}, operationalerr.New(operationalerr.CodeInternal)
+		return operationalerr.New(operationalerr.CodeInternal)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", h.auth)
@@ -153,15 +163,14 @@ func (h *Hooks) BeforeToolResult(ctx context.Context, stage nativesigil.Generati
 		return resp.StatusCode, nil
 	})
 	if err != nil {
-		return nativesigil.ToolResultDecision{}, httpretry.Preserve(err, operationalerr.New(operationalerr.Classify(status, err)))
+		return httpretry.Preserve(err, operationalerr.New(operationalerr.Classify(status, err)))
 	}
 
-	decision, err = decodeHookDecision(response, result)
-	if err != nil {
-		return nativesigil.ToolResultDecision{}, err
+	if err := decode(response); err != nil {
+		return err
 	}
 	decoded = true
-	return decision, nil
+	return nil
 }
 
 func (h *Hooks) observe(ctx context.Context, decoded bool, status int, duration time.Duration, err error) {
@@ -229,6 +238,7 @@ type hookModel struct {
 
 type hookInput struct {
 	Messages            []hookMessage `json:"messages,omitempty"`
+	Output              []hookMessage `json:"output,omitempty"`
 	Tools               []hookTool    `json:"tools,omitempty"`
 	SystemPrompt        string        `json:"system_prompt,omitempty"`
 	ConversationPreview string        `json:"conversation_preview,omitempty"`
@@ -272,10 +282,8 @@ type hookToolResult struct {
 	ContentJSON json.RawMessage `json:"content_json,omitempty"`
 }
 
-// toolResultHookRequest builds the preflight request for one produced tool result. Every
-// identity field comes from the stage (the planner's ledger-minted IDs); nothing is minted
-// here. The stage carries no system prompt, tool definitions or tags, so none are sent.
-func toolResultHookRequest(stage nativesigil.GenerationStage, result nativesigil.ToolResult) hookEvaluateRequest {
+// Every identity field comes from the caller's stage. The sink mints no IDs.
+func stageContext(stage nativesigil.GenerationStage) hookContext {
 	ctx := hookContext{
 		AgentName:      stage.AgentName,
 		AgentVersion:   stage.AgentVersion,
@@ -286,9 +294,14 @@ func toolResultHookRequest(stage nativesigil.GenerationStage, result nativesigil
 	if stage.Provider != "" || stage.Model != "" {
 		ctx.Model = &hookModel{Provider: stage.Provider, Name: stage.Model}
 	}
+	return ctx
+}
+
+// toolResultHookRequest builds the preflight request for one produced tool result.
+func toolResultHookRequest(stage nativesigil.GenerationStage, result nativesigil.ToolResult) hookEvaluateRequest {
 	return hookEvaluateRequest{
 		Phase:   hookPhasePreflight,
-		Context: ctx,
+		Context: stageContext(stage),
 		Input: hookInput{Messages: []hookMessage{{
 			Role: "tool",
 			Name: result.Name,

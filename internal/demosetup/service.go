@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package demosetup
+
+import (
+	"context"
+	"errors"
+	"log"
+	"strings"
+
+	"github.com/rknightion/synthkit/internal/config"
+)
+
+type Service struct {
+	guard *Guard
+	otlp  string
+	faro  bool
+}
+
+type Report struct {
+	Generator      GeneratorStatus `json:"generator"`
+	Enabled        bool            `json:"enabled"`
+	Destination    string          `json:"destination,omitempty"`
+	Agent          string          `json:"agent"`
+	Guard          GuardStatus     `json:"guard"`
+	KnowledgeGraph string          `json:"knowledge_graph"`
+	Mapping        string          `json:"mapping"`
+	SpanMetrics    string          `json:"span_metrics"`
+	ServiceGraph   string          `json:"service_graph"`
+	Frontend       string          `json:"frontend"`
+	Conversations  string          `json:"conversations"`
+}
+
+func New(cfg *config.Config) (*Service, error) {
+	if cfg.DryRun || strings.TrimSpace(cfg.ControlToken) == "" || cfg.SigilTenantID == "" || cfg.OTLPUser != cfg.SigilTenantID {
+		return nil, errors.New("demo setup requires authenticated live delivery to one stack")
+	}
+	origin, err := httpsOrigin(strings.TrimSuffix(strings.TrimRight(cfg.OTLPEndpoint, "/"), "/otlp"))
+	if err != nil {
+		return nil, err
+	}
+	g, err := NewGuard(cfg.DemoGrafanaURL, cfg.DemoGrafanaToken, cfg.SigilEndpoint, cfg.SigilTenantID, cfg.SigilToken)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{guard: g, otlp: origin, faro: cfg.RUMEnabled()}, nil
+}
+
+func (s *Service) Run(ctx context.Context, action, revision string) (Report, error) {
+	a := s.guard.admin
+	out := Report{
+		Enabled: true, Destination: a.origin, Agent: "Unable to verify the delivery destination",
+		Guard: GuardStatus{State: "unavailable"}, Generator: GeneratorStatus{State: "unavailable"},
+		Mapping: "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
+		ServiceGraph: "Unchecked", Frontend: "Unchecked", Conversations: "Unchecked",
+	}
+	settings, err := a.pluginSettings(ctx)
+	if err == nil {
+		var origin string
+		origin, err = httpsOrigin(settings.JSONData.OTLPURL)
+		if err == nil && !strings.EqualFold(origin, s.otlp) {
+			err = errors.New("unexpected OTLP origin")
+		}
+	}
+	if err == nil {
+		err = settings.checkDestination(s.guard.tenant, s.guard.endpoint)
+	}
+	if err != nil {
+		if action == "check" {
+			return out, nil
+		}
+		return out, err
+	}
+	out.Agent = "Enabled and matched to the configured tenant and endpoints"
+	out.KnowledgeGraph = a.graphStatus(ctx)
+	switch action {
+	case "guard":
+		out.Guard, err = s.guard.Apply(ctx)
+	case "exercise":
+		out.Guard, err = s.guard.Exercise(ctx)
+	case "generator":
+		out.Generator, err = a.ApplyGenerator(ctx, revision)
+	case "graph":
+		if out.KnowledgeGraph != "Enabled" {
+			return out, errors.New("the Knowledge Graph is unavailable")
+		}
+		err = a.applyMapping(ctx)
+	case "check":
+	default:
+		return out, errors.New("unknown setup action")
+	}
+	if err != nil {
+		return out, err
+	}
+	if action != "guard" && action != "exercise" {
+		if status, e := s.guard.Check(ctx); e == nil {
+			out.Guard = status
+		}
+	}
+	if out.KnowledgeGraph == "Enabled" {
+		out.Mapping = a.mapping(ctx)
+	}
+	out.SpanMetrics = a.metric(ctx, spanQuery)
+	out.ServiceGraph = a.metric(ctx, graphQuery)
+	out.Frontend = "Faro credentials missing"
+	if s.faro {
+		out.Frontend = a.frontend(ctx)
+	}
+	out.Conversations = a.generations(ctx)
+	if action != "generator" {
+		out.Generator, _ = a.CheckGenerator(ctx)
+	}
+	if action == "check" && (out.Generator.State == "missing" || out.Guard.State == "missing" || out.Mapping == "missing") {
+		log.Printf("WARN demo setup: review the destination in Global controls (Cloud generator %s, guard %s, mapping %s)", out.Generator.State, out.Guard.State, out.Mapping)
+	}
+	return out, nil
+}

@@ -18,6 +18,7 @@ func fullConfig() *Config {
 		FaroAppKey: "SEC-FARO", FMURL: "https://fm", FMStackID: "444", FMToken: "SEC-FM",
 		SMURL: "https://sm", SMToken: "SEC-SM",
 		SigilEndpoint: "https://sigil", SigilTenantID: "888", SigilToken: "SEC-SIGIL",
+		DemoGrafanaURL: "https://demo.example", DemoGrafanaToken: "SEC-DEMO",
 		DryRun: false, MasterTick: 5_000_000_000, TickTimeout: 0, SeriesCap: 0,
 		BlueprintsDir: "./blueprints", BlueprintDataDir: "./data/blueprints", HTTPAddr: "127.0.0.1:8088",
 		SnapshotPath: "./control-state.json", ControlToken: "SEC-CTL",
@@ -88,7 +89,7 @@ func TestRedactedTreatsFaroCollectorAsSecret(t *testing.T) {
 	}
 }
 
-// The 8 known credentials must be PRESENT as Secret:true with Configured reflecting presence — i.e.
+// The known credentials must be PRESENT as Secret:true with Configured reflecting presence — i.e.
 // shown as set/unset, not silently dropped (that's the feature).
 func TestRedactedExposesSecretsAsConfigured(t *testing.T) {
 	view := fullConfig().Redacted()
@@ -98,7 +99,7 @@ func TestRedactedExposesSecretsAsConfigured(t *testing.T) {
 			byKey[f.Key] = f
 		}
 	}
-	for _, k := range []string{"GC_TOKEN", "GC_FARO_COLLECTOR", "GC_FARO_APP_KEY", "GC_FM_TOKEN", "GC_SM_TOKEN", "CONTROL_TOKEN", "GC_SELF_OTLP_PASSWORD", "GC_PYROSCOPE_PASSWORD", "GIT_TOKEN"} {
+	for _, k := range []string{"GC_TOKEN", "GC_FARO_COLLECTOR", "GC_FARO_APP_KEY", "GC_FM_TOKEN", "GC_SM_TOKEN", "CONTROL_TOKEN", "GC_SELF_OTLP_PASSWORD", "GC_PYROSCOPE_PASSWORD", "GIT_TOKEN", "GC_DEMO_GRAFANA_URL", "GC_DEMO_GRAFANA_TOKEN"} {
 		f, ok := byKey[k]
 		if !ok {
 			t.Fatalf("secret %s missing from view", k)

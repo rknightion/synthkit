@@ -34,7 +34,8 @@ const maxBodyBytes = 1 << 20 // 1 MiB
 // and the variadic NewHandler tail stays byte-identical.
 type Handler struct {
 	basePath string
-	mux      http.Handler // corsEcho(mux): the assembled, CORS-wrapped router
+	mux      http.Handler
+	demo     demoSetupHandler
 	store    *Store
 	status   StatusSources
 	bpSchema []byte // pre-marshalled blueprint authoring schema (GET /control/blueprint-schema)
@@ -1104,7 +1105,7 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 			}
 		})).ServeHTTP(w, r)
 	})
-	h.mux = corsEcho(protectControlReads(token, admission))
+	h.mux = h.withDemoSetup(token, corsEcho(protectControlReads(token, admission)))
 	return h
 }
 

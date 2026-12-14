@@ -150,6 +150,57 @@ curl -fsS "${control_auth[@]}" -X POST http://127.0.0.1:8088/control/load \
 
 ---
 
+## Check and configure a Grot demo stack
+
+Use **Global controls > Grot demo setup** on a single live container.
+Keep the console on loopback or behind an authenticated TLS proxy that
+preserves the host. Anyone with the control password can request the setup
+actions available to the server. Leave the following settings out on shared
+consoles where that would be inappropriate.
+
+- Set `CONTROL_TOKEN` to a private control password. Sign in as `control`.
+- Set `GC_DEMO_GRAFANA_URL` to the stack's HTTPS origin and
+  `GC_DEMO_GRAFANA_TOKEN` to a Grafana service account token for that stack.
+  Keep it separate from ingestion credentials. Use only the permissions
+  needed for the actions below. The token stays on the server.
+- Configure OTLP and Agent Observability delivery for that same tenant.
+  Use normal live mode with HA off. For browser events also configure Faro
+  as described in the [match desk walkthrough](quickstart.md#grot-international-match-desk).
+
+Choose **Check demo setup**. This reads the plugin tenant and endpoints,
+guard inventory, Knowledge Graph onboarding and mapping, Cloud processor
+settings and recent span and service graph series. It also looks for browser
+events over 15 minutes and orchestrator generations among the first 100
+agents. These checks need plugin and datasource read access. The queries
+use the standard Cloud Prometheus and Loki datasource UIDs. An unavailable
+read can mean insufficient access. A previous generation can remain visible
+after emission stops. Use the walkthrough to check a fresh conversation.
+
+| Action | Scope and verification |
+| --- | --- |
+| **Create guard** | Requires guard rule write access. Creates a postflight tool filter for `grot-guard-demo` only. Conflicting or overlapping policies block the action. |
+| **Exercise guard** | Sends a fictional Read and Edit proposal to Cloud. Expect Read allowed and Edit denied. Open the rule's denied decisions for the last 24 hours in Agent Observability. No file, tool or model runs. |
+| **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
+| Cloud metrics generation | Review the stack name, current processors, additions and any collection restart. Confirm only if you intend to change the entire stack. Collection can increase usage and charges across all services. |
+
+Prefer the [Cloud generator](https://grafana.com/docs/grafana-cloud/platform/knowledge-graph/configure/traces-metrics-generation/).
+Keep local span metrics off when Cloud produces them. After confirmation,
+synthkit checks the activation permission and writer flags, then updates
+the existing versioned resource only if it still matches the preview.
+It requires update access to that resource. With missing, mixed or unknown
+writers, use the linked Grafana settings. Recheck after any failed action
+before retrying. Stack changes survive container shutdown. To undo them,
+review the scoped rule and mapping in Grafana and restore any processor
+changes from your original settings.
+
+The authenticated endpoints are `GET /control/demo-setup` and
+`POST /control/demo-setup/{guard,exercise,graph,generator}`. Send an empty
+JSON object for the first three actions. The generator action takes only
+the `revision` string returned by the preview. Checks perform no writes.
+The confirmed generator action alone can use a read-only POST to resolve
+the active writer before updating. No action accepts a destination or
+arbitrary rule body from the browser.
+
 ## Customer control dashboard
 
 `synthkit-control-dash` generates the customer dashboard with `-action-mode fetch|infinity` and
