@@ -50,6 +50,7 @@ type metricObs struct {
 type toolDur struct {
 	name, skill string
 	sec         float64
+	failed      bool
 }
 
 // turnArtifacts is the per-turn root id triple shared by Lane A (Generation.TraceID/SpanID) and

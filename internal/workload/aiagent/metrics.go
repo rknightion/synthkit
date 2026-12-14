@@ -103,6 +103,10 @@ func accumulate(st *state.State, o metricObs) {
 		toolLabels := cloneLabels(idLabels)
 		toolLabels[labelOperationName] = sigil.OpExecuteTool
 		toolLabels[labelGenAIToolName] = td.name
+		if td.failed {
+			toolLabels[labelErrorType] = toolErrorType
+			toolLabels[labelErrorCategory] = toolErrorCategory
+		}
 		if td.skill != "" {
 			toolLabels[labelGenAISkillName] = td.skill
 			toolLabels[labelToolExecutionKind] = "load_skill"

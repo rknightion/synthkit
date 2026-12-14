@@ -154,6 +154,9 @@ workloads:
       - name: claude-code
         archetype: coding_claude_code
         sdk: sdk-go
+        # Pilot assumption: one in 25 tool calls fails, for example a
+        # stale edit or a missing file. Provider errors are separate.
+        tool_error_rate: 0.04
         provider: anthropic
         models: [claude-sonnet-4-6]
         version: "2.1.195"

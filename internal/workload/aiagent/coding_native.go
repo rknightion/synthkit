@@ -15,7 +15,7 @@ import (
 )
 
 // The launcher and the coding client see the same turns. Never draw a second session.
-func (w *Workload) codingEvents(a AgentDecl, gens []sigil.Generation) otlp.LogResource {
+func (w *Workload) codingEvents(a AgentDecl, gens []sigil.Generation, failedTools map[string]bool) otlp.LogResource {
 	service := "codex"
 	if a.Archetype == archCodingClaudeCode {
 		service = "claude-code"
@@ -56,7 +56,7 @@ func (w *Workload) codingEvents(a AgentDecl, gens []sigil.Generation) otlp.LogRe
 				event("codex.tool_result", map[string]any{"event.name": "codex.tool_result", "tool_name": call.Name, "success": "true", "call_id": call.ID})
 				continue
 			}
-			attrs := map[string]any{"event.name": "tool_result", "tool_name": call.Name, "success": true, "session.id": g.ConversationID}
+			attrs := map[string]any{"event.name": "tool_result", "tool_name": call.Name, "success": !failedTools[call.ID], "session.id": g.ConversationID}
 			if strings.HasPrefix(call.Name, "mcp__") {
 				attrs["mcp_server_scope"] = "project"
 				attrs["tool_name"] = "mcp_tool"

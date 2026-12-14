@@ -565,6 +565,22 @@ Generic `ai_agent` corpus sampling does not preserve ordered attacks. The separa
 executor explicitly constructs model-visible tool input at its execution barrier; neither path
 infers trusted sequencing from corpus order.
 
+### Failed coding tools
+
+The [Claude Code launcher](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/agento11y/internal/agents/claudecode/tools.go#L708-L714)
+and [Go SDK](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/client.go#L2423-L2445)
+at `32584d787569931eda181a9381da5016290ea1ba` classify a failed tool result
+as `error.type=tool_execution_error` with `error.category=sdk_error`.
+See the same client's error classification at lines 2123-2153 and
+[tool span](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/client.go#L1551-L1571).
+The result carries `is_error`, the span has error status and the native
+Claude Code tool event has `success=false`. Capture policy still controls
+the message and tool content. The Cloud tool error and error-rate queries
+at plugin `ff4251a9bf3600b44b7843fd88205918d3ac46d6` in
+`dashboard/queries.ts` select `execute_tool` duration counts with a non-empty
+`error_type` grouped by tool name. Guard proposals have no execution duration.
+A provider failure suppresses tool observations for that generation.
+
 ### Failure modes [slug: sigil-failure-modes]
 
 `provider_call_error` makes a deterministic fraction of calls fail across native generation,
