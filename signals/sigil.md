@@ -313,7 +313,8 @@ No synthetic span events are added by this contract refresh.
 The [OpenTelemetry path](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/docs/concepts/otel-setup.md#L12-L25)
 at SDK `32584d787569931eda181a9381da5016290ea1ba` records an ordinary model
 span with `agento11y.record="true"`. Use the reader session as
-`gen_ai.conversation.id`, the service name and version as agent identity,
+`gen_ai.conversation.id`, the service name and the declared agent version (defaulting
+to the service version) as agent identity,
 and the request's trace and the client span's ID for the join. There is
 no second generation export. The native coding path stays separate.
 
@@ -328,6 +329,18 @@ supplies the inclusive token convention. Each side's count uses four
 UTF-8 bytes per token rounded up, a simulation assumption. The same
 counts and client durations feed the existing cumulative histograms
 via remote write in both modes. No scores, experiments or prices are emitted.
+
+For a version comparison, keep the selected `gen_ai.agent.version` on
+both chat and tool spans and `gen_ai_agent_version` on their histograms.
+Only full capture adds `gen_ai.system_instructions` as a JSON string
+containing an array of text parts. Include the instructions in the input
+estimate in both modes. The [SDK wire fixture](https://github.com/grafana/agento11y/blob/04e91bc9655aaef9470eca450fd8556057823706/go/agento11y/testdata/otlpwire/openai_sync.span.json)
+and Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f`
+(`sigil/internal/ingest/otlptrace/genai_attributes.go`, `genai_mapper.go`,
+`sigil/internal/agentmeta/agentmeta.go` and
+`apps/plugin/src/agents/performanceMetrics.ts`) define these fields.
+On 2026-12-14, Cloud generation detail returned distinct system prompts,
+and the version scores query and client histograms separated both versions.
 
 With a recorded tool, the first assistant output contains a `tool_call`
 and the next input includes its `tool_call_response`. One `execute_tool`
