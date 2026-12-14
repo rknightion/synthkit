@@ -53,8 +53,7 @@ A blocked guard proposal never runs a tool.
 Open **Agent Observability > Skills** and filter by `code-review`. The pilot
 adds one example to the first tool-using turn for Claude Code, OpenCode and
 Pi. Allow at least two metric samples for the count to increase. The
-[quickstart image](quickstart.md#start-one-container) needs a current source
-build for this view.
+[quickstart image](quickstart.md#start-one-container) includes these signals.
 
 For your own fleet, set `skill_loads: true` on `coding_claude_code`,
 `coding_opencode` or `coding_pi`, and include `Skill`, `skill` or `read`
