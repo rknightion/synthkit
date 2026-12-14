@@ -28,13 +28,17 @@ func checkGuardSchedule(t *testing.T, h *Handler, action, state string, pairs in
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var v struct {
-		Schedule struct {
+		Evaluation demosetup.EvaluationStatus
+		Schedule   struct {
 			State string
 			Pairs int
 		}
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Schedule.State != state || v.Schedule.Pairs != pairs {
 		t.Fatalf("%s got %d %s, want %s after %d pairs", action, w.Code, w.Body.String(), state, pairs)
+	}
+	if action == "stop" && v.Evaluation.State != "unavailable" {
+		t.Fatalf("local stop must invalidate Cloud score status: %+v", v.Evaluation)
 	}
 }
 

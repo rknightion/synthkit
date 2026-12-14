@@ -696,6 +696,25 @@ wins, a subject-id pattern is redacted and echoed as `transformed_input`). For h
 identities and decisions, never request content; its rating routes store and return the posted
 comment and metadata so ratings can be read back. It emits no telemetry.
 
+### Online reader card evaluation
+
+Cloud plugin and backend `e4c3fdeed97ec573dc66cc1573874d56a3a35a1a`,
+checked against Agent Observability 1.39.0 on 2026-12-14. See
+`apps/plugin/src/evaluation/{api,types}.ts` and
+`sigil/internal/eval/{control/service,rulematch/selector,evaluators/regex,score_response}.go`.
+Use the plugin resource routes under `eval/` for `evaluators`, `rules` and
+`rules/{rule_id}/scores`. Only the explicit setup action can create objects.
+
+Both demo objects use `grot_desk_brief`. Version `1` checks
+`(?s)^.{1,220}$` with `reject=false` and the boolean output
+`fits_reader_card`. The length is a fictional editorial limit. The rule
+selects `user_visible_turn` for `grot-orchestrator` and `chat` with sample
+rate 1. Tool proposals and turns without assistant text are ineligible.
+Accept only backend `passed` values for this agent, rule, evaluator, version
+and key. The live read returned both verdicts, including a passing
+177-character answer and a failing 282-character answer. The demo emits
+no evaluation scores or cost metrics.
+
 ### Demo guard and destination checks
 
 The [postflight tool proposal](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/hooks/request-postflight-guard.json)

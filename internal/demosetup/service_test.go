@@ -41,6 +41,8 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 			fmt.Fprintf(w, `{"enabled":true,"jsonData":{"tenantId":"123","agento11yApiURL":"https://ingest.example","otlpGatewayUrl":%q}}`, origin)
 		case guardRulesPath:
 			fmt.Fprint(w, guardInventory(""))
+		case pluginPath + "/resources/eval/evaluators", pluginPath + "/resources/eval/rules":
+			fmt.Fprint(w, `{"items":[],"next_cursor":""}`)
 		case kgAPI + "stack/status":
 			fmt.Fprint(w, `{"enabled":true,"graphInstanceCreated":true,"status":"complete"}`)
 		case promRules:
@@ -87,11 +89,14 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 	ctx := t.Context()
 	result, err := s.Run(ctx, "check", "")
 	raw, _ := json.Marshal(result)
+	if !strings.Contains(string(raw), `"evaluation":{"state":"missing"`) {
+		t.Errorf("check should show an empty evaluation inventory: %s", raw)
+	}
 	if err != nil || !result.Enabled || result.Generator.State != "unavailable" || !strings.HasPrefix(result.Frontend, "Browser events") || !strings.HasPrefix(result.Conversations, "Recorded") || !strings.HasPrefix(result.SpanMetrics, "Both") || result.ServiceGraph != "Stack projection seen" || result.Guard.State != "missing" || result.Mapping != "missing" || strings.Contains(string(raw), "private") || writes.Load() != 0 {
 		t.Errorf("readiness: %+v %v", result, err)
 	}
 	stage.Store(-1)
-	for _, action := range []string{"guard", "graph", "exercise", "generator"} {
+	for _, action := range []string{"guard", "graph", "exercise", "generator", "evaluation"} {
 		if _, err := s.Run(ctx, action, ""); err == nil {
 			t.Errorf("%s allowed a different OTLP origin", action)
 		}

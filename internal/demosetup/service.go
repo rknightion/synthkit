@@ -18,17 +18,18 @@ type Service struct {
 }
 
 type Report struct {
-	Generator      GeneratorStatus `json:"generator"`
-	Enabled        bool            `json:"enabled"`
-	Destination    string          `json:"destination,omitempty"`
-	Agent          string          `json:"agent"`
-	Guard          GuardStatus     `json:"guard"`
-	KnowledgeGraph string          `json:"knowledge_graph"`
-	Mapping        string          `json:"mapping"`
-	SpanMetrics    string          `json:"span_metrics"`
-	ServiceGraph   string          `json:"service_graph"`
-	Frontend       string          `json:"frontend"`
-	Conversations  string          `json:"conversations"`
+	Evaluation     EvaluationStatus `json:"evaluation"`
+	Generator      GeneratorStatus  `json:"generator"`
+	Enabled        bool             `json:"enabled"`
+	Destination    string           `json:"destination,omitempty"`
+	Agent          string           `json:"agent"`
+	Guard          GuardStatus      `json:"guard"`
+	KnowledgeGraph string           `json:"knowledge_graph"`
+	Mapping        string           `json:"mapping"`
+	SpanMetrics    string           `json:"span_metrics"`
+	ServiceGraph   string           `json:"service_graph"`
+	Frontend       string           `json:"frontend"`
+	Conversations  string           `json:"conversations"`
 }
 
 func New(cfg *config.Config) (*Service, error) {
@@ -49,7 +50,8 @@ func New(cfg *config.Config) (*Service, error) {
 func (s *Service) Run(ctx context.Context, action, revision string) (Report, error) {
 	a := s.guard.admin
 	out := Report{
-		Enabled: true, Destination: a.origin, Agent: "Unable to verify the delivery destination",
+		Evaluation: EvaluationStatus{State: "unavailable"},
+		Enabled:    true, Destination: a.origin, Agent: "Unable to verify the delivery destination",
 		Guard: GuardStatus{State: "unavailable"}, Generator: GeneratorStatus{State: "unavailable"},
 		Mapping: "unavailable", KnowledgeGraph: "Unchecked", SpanMetrics: "Unchecked",
 		ServiceGraph: "Unchecked", Frontend: "Unchecked", Conversations: "Unchecked",
@@ -78,6 +80,8 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 		out.Guard, err = s.guard.Apply(ctx)
 	case "exercise":
 		out.Guard, err = s.guard.Exercise(ctx)
+	case "evaluation":
+		out.Evaluation, err = a.evaluation(ctx, s.guard.tenant, true)
 	case "generator":
 		out.Generator, err = a.ApplyGenerator(ctx, revision)
 	case "graph":
@@ -109,6 +113,9 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	out.Conversations = a.generations(ctx)
 	if action != "generator" {
 		out.Generator, _ = a.CheckGenerator(ctx)
+	}
+	if action != "evaluation" {
+		out.Evaluation, _ = a.evaluation(ctx, s.guard.tenant, false)
 	}
 	if action == "check" && (out.Generator.State == "missing" || out.Guard.State == "missing" || out.Mapping == "missing") {
 		log.Printf("WARN demo setup: review the destination in Global controls (Cloud generator %s, guard %s, mapping %s)", out.Generator.State, out.Guard.State, out.Mapping)

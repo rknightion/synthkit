@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { getJSON, postJSON } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 
-type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop";
+type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop" | "evaluation";
 type SetupState = "missing" | "ready" | "conflict" | "unavailable";
 
 interface GeneratorStatus {
@@ -26,6 +26,7 @@ interface DemoReport {
   conversations: string;
   generator?: GeneratorStatus;
   schedule?: { state: "off" | "running" | "stopped"; pairs: number };
+  evaluation?: { state: SetupState | "partial"; passed?: number; failed?: number; sampled?: boolean };
 }
 
 function validReport(data: DemoReport): boolean {
@@ -37,6 +38,13 @@ function validReport(data: DemoReport): boolean {
   }
   if (data.schedule && (!["off", "running", "stopped"].includes(data.schedule.state) ||
     !Number.isSafeInteger(data.schedule.pairs) || data.schedule.pairs < 0)) return false;
+  if (data.evaluation !== undefined) {
+    const evaluation = data.evaluation;
+    if (!evaluation || !["missing", "partial", "ready", "conflict", "unavailable"].includes(evaluation.state) ||
+      (evaluation.sampled !== undefined && typeof evaluation.sampled !== "boolean") ||
+      [evaluation.passed, evaluation.failed].some(n => n !== undefined && (!Number.isSafeInteger(n) || n < 0)) ||
+      (evaluation.sampled === true && (evaluation.passed === undefined || evaluation.failed === undefined))) return false;
+  }
   const states = ["missing", "ready", "conflict", "unavailable"];
   return [data.agent, data.knowledge_graph, data.span_metrics, data.service_graph, data.frontend, data.conversations]
     .every(value => typeof value === "string") && states.includes(data.mapping) &&
@@ -51,6 +59,7 @@ const failed: Record<Action, string> = {
   stop: "Could not confirm the schedule stopped. Try stopping it again.",
   graph: "Could not confirm the mapping. Check demo setup again before retrying.",
   generator: "Could not confirm the Cloud configuration. Check demo setup again or review Traces metrics generation in Grafana.",
+  evaluation: "Could not confirm evaluation setup. Check demo setup again before retrying.",
 };
 
 function GeneratorPreview(props: { status?: GeneratorStatus; destination?: string; busy: boolean; onApply: () => void }) {
@@ -211,6 +220,28 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
                     <p class="demo-conflict">Review the mapping in Grafana. The existing mapping stays unchanged.</p>
                   </Show>
                 </section>
+                <Show when={data.evaluation}>
+                  {(evaluation) => (
+                    <section>
+                      <h3>Answer evaluation <span class="demo-state">{evaluation().state}</span></h3>
+                      <p>The fixed regex checks whether captured reader answers fit within 220 characters.
+                        It applies to future <code>grot-orchestrator</code> answers and requires full fictional content.
+                        No model is used for this evaluation. The evaluator and rule persist after the container stops.</p>
+                      <Show when={evaluation().sampled === true} fallback={<p>Evaluation results unavailable.</p>}>
+                        <p>Passing: {evaluation().passed} · Failing: {evaluation().failed}</p>
+                        <p>Counts cover up to the 100 most recent results.</p>
+                      </Show>
+                      <Show when={evaluation().state === "missing" || evaluation().state === "partial"}>
+                        <ConfirmButton class="bulkbtn" label="Review evaluation setup" confirmLabel="Create evaluation"
+                          message="Create the missing evaluator and rule for grot-orchestrator. They persist after this container stops and apply to future captured answers. Full fictional content is required. The deterministic regex checks answers against a 220-character limit and uses no model."
+                          disabled={busy()} onConfirm={() => run("evaluation")} />
+                      </Show>
+                      <Show when={evaluation().state === "conflict"}>
+                        <p class="demo-conflict">Review the existing evaluation in Grafana. The existing evaluation stays unchanged.</p>
+                      </Show>
+                    </section>
+                  )}
+                </Show>
               </div>
               <dl>
                 <dt>Agent Observability</dt><dd>{data.agent}</dd>

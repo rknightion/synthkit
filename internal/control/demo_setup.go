@@ -101,7 +101,7 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			return
 		}
 	case demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
-		demoSetupPath + "/start", demoSetupPath + "/stop":
+		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation":
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
@@ -119,7 +119,14 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 		if action == "stop" {
 			// Always allow a local stop, even during a probe or a Cloud outage.
 			d.schedule.stop()
-			writeJSON(w, d.withSchedule(demosetup.Report{Enabled: true, Guard: demosetup.GuardStatus{State: "unavailable"}, Generator: demosetup.GeneratorStatus{State: "unavailable"}, Mapping: "unavailable", Agent: "Check again", KnowledgeGraph: "Check again", Frontend: "Check again", ServiceGraph: "Check again", SpanMetrics: "Check again", Conversations: "Check again"}))
+			writeJSON(w, d.withSchedule(demosetup.Report{
+				Enabled: true, Mapping: "unavailable",
+				Guard:      demosetup.GuardStatus{State: "unavailable"},
+				Generator:  demosetup.GeneratorStatus{State: "unavailable"},
+				Evaluation: demosetup.EvaluationStatus{State: "unavailable"},
+				Agent:      "Check again", KnowledgeGraph: "Check again", Frontend: "Check again",
+				ServiceGraph: "Check again", SpanMetrics: "Check again", Conversations: "Check again",
+			}))
 			return
 		}
 		if !d.writing.TryLock() {
