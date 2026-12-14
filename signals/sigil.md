@@ -329,6 +329,24 @@ UTF-8 bytes per token rounded up, a simulation assumption. The same
 counts and client durations feed the existing cumulative histograms
 via remote write in both modes. No scores, experiments or prices are emitted.
 
+With a recorded tool, the first assistant output contains a `tool_call`
+and the next input includes its `tool_call_response`. One `execute_tool`
+span sits between these model calls. All three spans use the record marker.
+The [Go SDK](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/client.go)
+backs the duration histogram and tool span dimensions in
+`recordToolExecutionMetrics` and `toolSpanAttributes`. The short calls,
+lookup duration and bulletin payloads are fictional.
+
+Backend and plugin `e4c3fdeed97ec573dc66cc1573874d56a3a35a1a` decode
+the message parts in `sigil/internal/ingest/otlptrace/genai_mapper.go`
+and `mapper.go`. The receiver stores execution facts when enabled in
+`grpc.go`. The conversation tool index reads **output** calls in
+`sigil/internal/storage/generation_fact.go`. The Tools view uses
+`gen_ai_tool_name` for runtime and `tool.name` for conversation search
+in `apps/plugin/src/dashboard/toolRuntime.ts`. Metadata-only capture
+omits the message arrays and payloads, so use the duration and trace
+to check an execution in this mode.
+
 ### Coding generation spans [slug: sigil-spans-coding]
 
 Generation-root attributes (optional fields omitted when absent):

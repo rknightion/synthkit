@@ -160,6 +160,25 @@ When a blueprint wires an AI infrastructure construct (AgentCore, Bedrock) to th
 
 `app` declares a **multi-service graph** where each node is a first-class service with its own telemetry. One request minted at the entry node propagates a single correlated trace across the whole graph: every node adds its own SERVER span (and optional CLIENT spans to its downstream calls), so the resulting trace shows the full request journey across all services.
 
+### Recorded chats with tools
+
+An ordinary app can record a fictional model exchange for each participating
+service. Add a tool under a turn's `tools` map, using the name of a service
+with `recorded_chat`. The [match-desk blueprint](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-matchdesk.yaml)
+uses a local bulletin lookup to support some replies from its news specialist.
+Declare its `name`, a JSON object as text in `arguments` and fictional
+response text in `result`.
+The recorded output first requests the tool, the execution span records
+its duration, and the final reply's input includes its result. They share
+the reader's trace and conversation. No model or tool runs.
+
+In Agent Observability, open **Tools** and look for `lookup_match_bulletin`.
+In a full-capture conversation, compare the tool call in the first model
+response with the result in the next model input. Follow the trace link
+to see when the lookup ran. Grafana Cloud can remove arguments and results
+from stored traces. Metadata-only capture keeps tool identity and duration
+in telemetry while omitting message content, arguments and results.
+
 ### Bound Agent Observability executor (component boundary)
 
 The `agent_pipeline` app component binds `services[].agent_observability` to placed

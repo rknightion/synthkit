@@ -1726,6 +1726,7 @@ app — blueprint-declared service GRAPH; each node emits custom (DSL) metrics/l
 | `recorded_chats.turns[]` | object |  | Turns supplies 1 to 128 fictional exchanges, at most 1 MiB of text altogether. |
 | `recorded_chats.turns[].question` | string |  | Question is shared by all services in the trace. Maximum 4096 bytes. |
 | `recorded_chats.turns[].replies` | map[string]string |  | Replies maps each recorded service name to its assistant text. Maximum 4096 bytes each. |
+| `recorded_chats.turns[].tools` | map[string]RecordedTool |  | Tools optionally assigns one fictional tool exchange to each recorded service. |
 | `automation` | object | yes | Automation optionally emits a bounded sequential approval/task/HTTP-attempt recipe. |
 | `automation.name` | string |  |  |
 | `automation.steps[]` | object |  |  |
