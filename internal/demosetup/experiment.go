@@ -14,6 +14,8 @@ import (
 
 const cardRuns = "/api/v1/experiment-runs"
 
+var errCardRunExists = errors.New("experiment already exists")
+
 type cardTrialRef struct {
 	Run          string `json:"experiment_id"`
 	Trial        string `json:"trial_id"`
@@ -30,7 +32,7 @@ func (s *Service) runCardTrials(ctx context.Context, runID string, ingest *admin
 		"experiment_id": runID, "name": "Grot reader card QA", "tags": []string{"grot", "matchdesk"},
 		"planned_trial_count": len(cases), "online_evaluations_enabled": false,
 	}
-	if err := ingest.cardRun(ctx, cardRuns+":upsert", create, runID, "running"); err != nil {
+	if err := ingest.cardRun(ctx, cardRuns+":upsert", create, runID, "running", len(cases)); err != nil {
 		return fmt.Errorf("start reader card run %s: %w", runID, err)
 	}
 	for _, c := range cases {
@@ -39,26 +41,40 @@ func (s *Service) runCardTrials(ctx context.Context, runID string, ingest *admin
 			return fmt.Errorf("reader card trial %s: %w", ref.Trial, err)
 		}
 	}
-	if err := ingest.cardRun(ctx, cardRuns+"/"+runID+":finalize", map[string]string{"status": "completed"}, runID, "completed"); err != nil {
+	if err := ingest.cardRun(ctx, cardRuns+"/"+runID+":finalize", map[string]string{"status": "completed"}, runID, "completed", len(cases)); err != nil {
 		return fmt.Errorf("finalize reader card run %s: %w", runID, err)
 	}
 	return nil
 }
 
-func (a *adminClient) cardRun(ctx context.Context, path string, body any, id, status string) error {
+func (a *adminClient) cardRun(ctx context.Context, path string, body any, id, status string, planned int) error {
 	var result struct {
 		Created bool `json:"created"`
 		Run     struct {
-			ID     string `json:"experiment_id"`
-			Status string `json:"status"`
-			Online *bool  `json:"online_evaluations_enabled"`
+			ID      string `json:"experiment_id"`
+			Tenant  string `json:"tenant_id"`
+			Planned int    `json:"planned_trial_count"`
+			Status  string `json:"status"`
+			Online  *bool  `json:"online_evaluations_enabled"`
 		} `json:"run"`
 	}
 	if _, err := a.do(ctx, http.MethodPost, path, body, &result); err != nil {
 		return err
 	}
-	if result.Run.ID != id || result.Run.Status != status || result.Run.Online == nil || *result.Run.Online || (status == "running" && !result.Created) {
-		return errors.New("unconfirmed or existing experiment")
+	run := result.Run
+	if run.ID != id || run.Tenant != a.ingestTenant || run.Planned != planned || run.Online == nil || *run.Online {
+		return errors.New("unconfirmed experiment identity or settings")
+	}
+	// Only the creator may submit trials. Cloud omits created for both
+	// existing runs and the loser of a concurrent create. Never resume one.
+	if status == "running" && !result.Created {
+		switch run.Status {
+		case "running", "completed", "failed", "canceled":
+			return errCardRunExists
+		}
+	}
+	if run.Status != status {
+		return errors.New("unconfirmed experiment status")
 	}
 	return nil
 }

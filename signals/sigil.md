@@ -760,6 +760,16 @@ no evaluation scores or cost metrics.
 
 ### Manual reader card experiment
 
+The opt-in schedule uses Cloud revision `e9f098a428dc8a96bae332b525ed59dd1476e33f`.
+Under `sigil/internal`, `storage/mysql/models.go` and
+`storage/mysql/experiment.go` enforce a unique tenant and experiment ID.
+`eval/ingest/experiment_runs.go` returns `created` only to the creator.
+`eval/experiment.go` defines the run status and plan. Only a newly
+created running experiment with the selected tenant, daily ID, two planned
+trials and online evaluations off admits a scheduled pair.
+`eval/control/experiment_service.go` also supports deleting a run, which
+removes this reservation. The daily ID and cadence are local demo choices.
+
 The [SDK request fixtures](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/conformance/experiments/requests.json)
 and [Go trial checks](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/experiments/conformance_test.go)
 pin the experiment protocol. Cloud plugin and backend

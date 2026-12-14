@@ -4,13 +4,16 @@ package demosetup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type cardExchange struct {
@@ -24,7 +27,7 @@ func cardExchanges() []cardExchange {
 	steps := []cardExchange{{
 		"POST " + root + ":upsert",
 		run + `,"name":"Grot reader card QA","tags":["grot","matchdesk"]}`,
-		`{"created":true,"run":` + run + `,"status":"running"}}`,
+		`{"created":true,"run":` + run + `,"tenant_id":"123","status":"running"}}`,
 	}}
 	for _, id := range []string{"home", "away"} {
 		trial := trials + "/demo-" + id
@@ -60,7 +63,7 @@ func cardExchanges() []cardExchange {
 		}
 		steps = append(steps, cardExchange{"PATCH " + trial, "{" + link + `,"status":"completed"}`, record + "," + link + `,"status":"completed"}`})
 	}
-	return append(steps, cardExchange{"POST " + root + "/demo:finalize", `{"status":"completed"}`, `{"run":` + run + `,"status":"completed"}}`})
+	return append(steps, cardExchange{"POST " + root + "/demo:finalize", `{"status":"completed"}`, `{"run":` + run + `,"tenant_id":"123","status":"completed"}}`})
 }
 
 func exerciseCardTrials(t *testing.T, steps []cardExchange) error {
@@ -129,6 +132,8 @@ func TestCardTrialsStopOnAmbiguousResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name, requestSuffix, old, altered string
 	}{
+		{"other tenant", ":upsert", `"tenant_id":"123"`, `"tenant_id":"456"`},
+		{"other trial count", ":upsert", `"planned_trial_count":2`, `"planned_trial_count":3`},
 		{"existing run", ":upsert", `"created":true`, `"created":false`},
 		{"online rules", ":upsert", `"online_evaluations_enabled":false`, `"online_evaluations_enabled":true`},
 		{"other trial", "/trials", "demo-home", "demo-away"},
@@ -162,5 +167,88 @@ func TestCardTrialsStopOnAmbiguousResponse(t *testing.T) {
 			}
 			t.Fatal("fixture did not exercise the failure")
 		})
+	}
+}
+
+// Cloud uniquely keys a run by tenant and experiment ID. The upsert winner
+// alone gets created=true, even if both readers initially saw no record.
+func TestDailyCardClaimAcrossClientsAndRestart(t *testing.T) {
+	instant := time.Date(2027, 1, 1, 1, 30, 0, 0, time.FixedZone("local", 2*3600))
+	id := dailyCardID(instant)
+	if id != "grot-card-daily-2026-12-31" || dailyCardID(instant.UTC()) != id || dailyCardID(instant.Add(time.Hour)) != "grot-card-daily-2027-01-01" {
+		t.Fatal("daily ID is not keyed by UTC date")
+	}
+	steps := cardExchanges()
+	for i := range steps {
+		steps[i].request = strings.ReplaceAll(steps[i].request, "demo", id)
+		steps[i].response = strings.ReplaceAll(steps[i].response, "demo", id)
+	}
+	var mu sync.Mutex
+	next, judges := 0, 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		request := r.Method + " " + r.URL.RequestURI()
+		if request == steps[0].request {
+			var body struct {
+				ID string `json:"experiment_id"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.ID != id {
+				t.Error("changed the daily run ID")
+			}
+			if next != 0 {
+				existing := strings.Replace(steps[0].response, `"created":true,`, "", 1)
+				if next == len(steps) {
+					existing = strings.Replace(existing, "running", "completed", 1)
+				}
+				fmt.Fprint(w, existing)
+				return
+			}
+		}
+		if next >= len(steps) || steps[next].request != request {
+			t.Errorf("unexpected or repeated request %s", request)
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		if strings.HasSuffix(request, ":evaluate") {
+			var body struct {
+				ID string `json:"evaluator_id"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("invalid evaluation request")
+			}
+			if body.ID == "judge" {
+				judges++
+			}
+		}
+		fmt.Fprint(w, steps[next].response)
+		next++
+	}))
+	defer server.Close()
+	attempt := func() error {
+		admin := &adminClient{origin: server.URL, client: server.Client(), token: "admin"}
+		ingest := &adminClient{origin: server.URL, client: server.Client(), token: "delivery", ingestTenant: "123"}
+		s := &Service{guard: &Guard{admin: admin}}
+		return s.runCardTrials(t.Context(), id, ingest, []cardCase{
+			{"home", "Who scored home?", "home side"}, {"away", "Who scored away?", "away side"},
+		}, []string{"brief", "shape", "wording", "judge"})
+	}
+	results := make(chan error, 2)
+	go func() { results <- attempt() }()
+	go func() { results <- attempt() }()
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, errCardRunExists) {
+		t.Fatalf("expected exactly one owner, got %v and %v", first, second)
+	}
+	if err := attempt(); !errors.Is(err, errCardRunExists) {
+		t.Fatalf("restart should not repeat a completed run: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if judges != 2 || next != len(steps) {
+		t.Fatalf("got %d judge submissions and %d of %d steps", judges, next, len(steps))
 	}
 }
