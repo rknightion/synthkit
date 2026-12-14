@@ -524,6 +524,10 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	otlpMetricsSink := otlp.NewMetrics(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	otlpLogsSink := otlp.NewLogs(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	sinks := runner.Sinks{Metrics: prom, Logs: lokiSink, Traces: otlpSink, OTLPMetrics: otlpMetricsSink, OTLPLogs: otlpLogsSink}
+	setup := configuredDemoSetup(cfg)
+	if setup != nil {
+		sinks.Traces = setup.ObserveReaderTurns(sinks.Traces)
+	}
 	if agentOTLP {
 		sinks.Metrics = nil
 		sinks.Logs = nil
@@ -920,7 +924,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if setup := configuredDemoSetup(cfg); setup != nil {
+	if setup != nil {
 		handler.SetDemoSetup(ctx, setup, cfg.ControlExposure == "tls-proxy")
 	}
 	mountControlHandler(mux, cfg.ControlBasePath, handler)

@@ -101,7 +101,7 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			return
 		}
 	case demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
-		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation":
+		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation", demoSetupPath + "/feedback":
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return

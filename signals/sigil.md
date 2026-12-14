@@ -707,6 +707,25 @@ wins, a subject-id pattern is redacted and echoed as `transformed_input`). For h
 identities and decisions, never request content; its rating routes store and return the posted
 comment and metadata so ratings can be read back. It emits no telemetry.
 
+### Fictional reader feedback
+
+The [Go SDK rating client](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/agento11y/rating.go)
+pins the rating ID, generation ID, rater, source and good/bad enum values.
+Cloud backend and plugin `b76004cd7667f10d181e811bd45b59a53a108d48`,
+`sigil/internal/feedback/service.go`, `sigil/internal/query/service.go` and
+`apps/plugin/src/conversation/api.ts` define storage and readback.
+The authenticated setup action uses the rating transport above and GET
+`query/conversations/{id}` and `query/conversations/{id}/ratings`.
+On 2026-12-14 Agent Observability 1.39.0 returned the matching
+`generation_id` for each sign and a `rating_summary` on both conversations.
+
+The demo chooses one positive response followed by one negative response
+to demonstrate the filters. It makes no claim about actual satisfaction.
+Use `grot-fictional-reader` and `synthkit-demo` for attribution. Omit comments
+and metadata. Only full-content turns from this process qualify. The
+server reads the stored answer before submission. No rating is an evaluator
+score, an agent assessment or a human review.
+
 ### Online reader card evaluation
 
 Cloud plugin and backend `e4c3fdeed97ec573dc66cc1573874d56a3a35a1a`,

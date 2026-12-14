@@ -181,8 +181,33 @@ after emission stops. Use the walkthrough to check a fresh conversation.
 | **Create guard** | Requires guard rule write access. Creates a postflight tool filter for `grot-guard-demo` only. Conflicting or overlapping policies block the action. |
 | **Exercise guard** | Sends a fictional Read and Edit proposal to Cloud. Expect Read allowed and Edit denied. Open the rule's denied decisions for the last 24 hours in Agent Observability. No file, tool or model runs. |
 | **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
+| **Review reader feedback** | Requires two recent full-content match desk conversations. [Send one pair](#send-fictional-reader-feedback) of persistent fictional ratings. |
 | **Review evaluation setup** | Check the destination and scope, then choose **Create evaluation**. Requires evaluator and rule write access. Creates only the missing parts of the match desk evaluation. |
 | Cloud metrics generation | Review the stack name, current processors, additions and any collection restart. Confirm only if you intend to change the entire stack. Collection can increase usage and charges across all services. |
+
+### Send fictional reader feedback
+
+Leave this action off to send no feedback. With full fictional content
+enabled, let the match desk serve a few requests. Choose **Check demo
+setup**. Once two recent turns are available, choose **Review reader
+feedback**, then **Send feedback**. This submits one thumbs up and one
+thumbs down on different conversations. Both are synthetic user reactions.
+They use no model, evaluator or human review queue.
+
+The container remembers up to 32 sets of correlation IDs from successful
+match desk exports. It can use turns from 15 seconds to 15 minutes old.
+Switching to metadata only stops new candidates. Previously captured turns
+remain eligible until they expire or the container restarts. The browser
+cannot supply a target or a comment.
+
+The Grafana account needs conversation and rating read access. The
+delivery credential must allow conversation ratings. Before writing,
+synthkit checks each stored orchestrator generation against the local
+conversation, trace and span, confirms captured text and requires no
+existing feedback. A delay in Cloud indexing can prevent confirmation.
+It reads each rating back. An interrupted action can leave one or both
+ratings in Cloud. Check **Conversations** before trying again. The next
+action uses fresh candidates. Ratings persist after shutdown.
 
 ### Check answer length
 
@@ -230,8 +255,8 @@ review the scoped rule and mapping in Grafana and restore any processor
 changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
-`POST /control/demo-setup/{guard,exercise,start,stop,graph,evaluation,generator}`. Send an empty
-JSON object for the first six actions. The generator action takes only
+`POST /control/demo-setup/{guard,exercise,start,stop,graph,evaluation,feedback,generator}`. Send an empty
+JSON object for the first seven actions. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve
 the active writer before updating. No action accepts a destination or

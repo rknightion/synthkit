@@ -340,3 +340,74 @@ test("shows sampled evaluation counts as a recent sample", async () => {
   expect(screen.getByText(/Failing: 3/)).toBeInTheDocument();
   expect(screen.getByText(/100 most recent/i)).toBeInTheDocument();
 });
+
+test.each([undefined, { available: 0, verified: false }, { available: 1, verified: false }])(
+  "does not offer feedback without two eligible conversations",
+  async (feedback) => {
+    const fetch = showGlobal();
+    fetch.mockResolvedValueOnce(Response.json({ ...report, feedback }));
+    expect(fetch).not.toHaveBeenCalled();
+    click("Check demo setup");
+    await screen.findByText(report.destination);
+    expect(screen.queryByRole("button", { name: "Review reader feedback" })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("sends one fictional feedback pair only after confirmation", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, feedback: { available: 2, verified: false } }))
+    .mockResolvedValueOnce(Response.json({ ...report, feedback: { available: 2, verified: true } }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review reader feedback" });
+  click("Review reader feedback");
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent(/thumbs up and thumbs down/i);
+  expect(dialog).toHaveTextContent(/separate.*recent/i);
+  expect(dialog).toHaveTextContent(/persist/i);
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  click("Review reader feedback");
+  click("Send feedback");
+  await screen.findByText(/Both ratings were verified for this action/i);
+  expect(fetch).toHaveBeenLastCalledWith("/control/demo-setup/feedback", {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+});
+
+test("an uncertain feedback action prompts a recheck and hides further actions", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, feedback: { available: 2, verified: false } }))
+    .mockRejectedValueOnce(new Error("private transport detail"));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review reader feedback" });
+  click("Review reader feedback");
+  click("Send feedback");
+  await screen.findByText(/one rating may have landed/i);
+  expect(screen.getByRole("alert")).toHaveTextContent(/check demo setup again/i);
+  expect(screen.queryByText(/private transport detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review reader feedback" })).toBeNull();
+});
+
+test.each([
+  null, { available: -1, verified: false }, { available: 3, verified: false },
+  { available: 1.5, verified: false }, { available: 2 }, { available: 2, verified: "yes" },
+])("rejects invalid feedback status", async (feedback) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, feedback }));
+  click("Check demo setup");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "Review reader feedback" })).toBeNull();
+});
+
+test("does not claim success if feedback was not verified", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, feedback: { available: 2, verified: false } }))
+    .mockResolvedValueOnce(Response.json({ ...report, feedback: { available: 2, verified: false } }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review reader feedback" });
+  click("Review reader feedback");
+  click("Send feedback");
+  await screen.findByText(/one rating may have landed/i);
+  expect(screen.queryByText(/Both ratings were verified/i)).toBeNull();
+});
