@@ -2,6 +2,52 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.10.0](https://github.com/rknightion/synthkit/compare/v1.9.0...v1.10.0) (2026-12-14)
+
+
+### Features
+
+* cap scheduled Grot judging at one Cloud comparison per UTC day ([#1156](https://github.com/rknightion/synthkit/issues/1156)) ([4bd71e0](https://github.com/rknightion/synthkit/commit/4bd71e0afab57d489729702600544c5a2e5fefbc))
+* check demo readiness and exercise scoped Cloud guards ([#1121](https://github.com/rknightion/synthkit/issues/1121)) ([7e0699e](https://github.com/rknightion/synthkit/commit/7e0699e742d4d879fc5ebc324f45dc911c2447e6))
+* compare two Grot match desk versions in Agent Observability ([#1155](https://github.com/rknightion/synthkit/issues/1155)) ([16d18cf](https://github.com/rknightion/synthkit/commit/16d18cf83ab6610be1ceb67b5ae2e483240dec53))
+* connect Claude Code delegation summaries to Agent exchanges ([#1157](https://github.com/rknightion/synthkit/issues/1157)) ([000f2b1](https://github.com/rknightion/synthkit/commit/000f2b1a22cfe483dbe054c3bdc05a2110ed34ba))
+* include Grok Build in the Grot coding pilot ([#1141](https://github.com/rknightion/synthkit/issues/1141)) ([42493c2](https://github.com/rknightion/synthkit/commit/42493c2dfe282ad779dd900cd4a0a744410d6399))
+* join the Grot match desk to Agent Observability ([#1119](https://github.com/rknightion/synthkit/issues/1119)) ([ddbd07f](https://github.com/rknightion/synthkit/commit/ddbd07f9d5810cd1d13f39f9ced72bb4c5725a14))
+* link Grot match desk browser actions to backend requests ([#1111](https://github.com/rknightion/synthkit/issues/1111)) ([58a3b97](https://github.com/rknightion/synthkit/commit/58a3b977968b8e1b2c4a53019f5118a4586b39f7))
+* model failed Claude Code tool calls in Grot ([#1131](https://github.com/rknightion/synthkit/issues/1131)) ([bfe7d1c](https://github.com/rknightion/synthkit/commit/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56))
+* offer opt-in Grot reader feedback on verified conversations ([#1147](https://github.com/rknightion/synthkit/issues/1147)) ([a3eba4b](https://github.com/rknightion/synthkit/commit/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83))
+* prepare a Grot human review queue from two verified reader turns ([#1159](https://github.com/rknightion/synthkit/issues/1159)) ([046d4a8](https://github.com/rknightion/synthkit/commit/046d4a8fff135a33c1376187158cfb17705ef451))
+* record application tool use on Grot reader traces ([#1142](https://github.com/rknightion/synthkit/issues/1142)) ([e552222](https://github.com/rknightion/synthkit/commit/e55222248c3d7e2fab14a0ac132cec67c4720841))
+* run a two-case Grot experiment with real Cloud judges ([#1145](https://github.com/rknightion/synthkit/issues/1145)) ([a78b4a6](https://github.com/rknightion/synthkit/commit/a78b4a603b2b95a41a4c300a81219511268ca9b6))
+* schedule verified Grot guard proposals for the current run ([#1127](https://github.com/rknightion/synthkit/issues/1127)) ([1fc412f](https://github.com/rknightion/synthkit/commit/1fc412f38ed860b822c6d5a54f43796b7c6523f8))
+* set up Cloud answer evaluation for the Grot match desk ([#1143](https://github.com/rknightion/synthkit/issues/1143)) ([44fd5a0](https://github.com/rknightion/synthkit/commit/44fd5a0b6f49a7d3dc4ec5beaccaf00c9f08419b))
+* show coding skill loads in the Grot pilot ([#1118](https://github.com/rknightion/synthkit/issues/1118)) ([6bb42d8](https://github.com/rknightion/synthkit/commit/6bb42d8ddf86e6d1c5c3c3b81d67d049908b462b))
+* show cross-project coding activity and multiple MCP readers in Grot ([#1160](https://github.com/rknightion/synthkit/issues/1160)) ([fac6202](https://github.com/rknightion/synthkit/commit/fac6202c742d52f2bfe71d0be49a8f7040bca39b))
+* verify a scoped Grot ticket redaction in Cloud Guards ([#1158](https://github.com/rknightion/synthkit/issues/1158)) ([389722d](https://github.com/rknightion/synthkit/commit/389722d4ecbfbfb1d2f8c76aab573bcc52614ef8))
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/grafana/nanogit to v1.7.10 ([#1136](https://github.com/rknightion/synthkit/issues/1136)) ([5f5e146](https://github.com/rknightion/synthkit/commit/5f5e1464cf645603e23a956a9ff659e012b0bace))
+* **deps:** update module github.com/grafana/nanogit to v1.7.9 ([#1128](https://github.com/rknightion/synthkit/issues/1128)) ([6269451](https://github.com/rknightion/synthkit/commit/6269451f51e99133f09b07790e2512f50ef1bda3))
+* give agent conversations fresh ledger identities after restart ([#1105](https://github.com/rknightion/synthkit/issues/1105)) ([7a71f87](https://github.com/rknightion/synthkit/commit/7a71f8786222a223ca6e0537b090d11f8d51d2e2))
+* match full capture tool results to the call on the preceding turn ([#1108](https://github.com/rknightion/synthkit/issues/1108)) ([40e80bc](https://github.com/rknightion/synthkit/commit/40e80bcb5d5edcd25766bf92e4e6c9ab3f32e148))
+* use caller identity for local app service graph edges ([#1126](https://github.com/rknightion/synthkit/issues/1126)) ([e81f340](https://github.com/rknightion/synthkit/commit/e81f340db759eed187ec5352fc0940f848a747bf))
+* use Cloud coding agent branch and launcher selectors in Grot ([#1129](https://github.com/rknightion/synthkit/issues/1129)) ([c18164d](https://github.com/rknightion/synthkit/commit/c18164d61f526d66a798477afb2be69ce025b863))
+
+
+### Documentation
+
+* mark the v2 console mock-ups as historical ([#1107](https://github.com/rknightion/synthkit/issues/1107)) ([a94151f](https://github.com/rknightion/synthkit/commit/a94151f5e23885e766825b7e1fd39a4adb643e1f))
+* pin and retain the combined Grot demo image ([#1133](https://github.com/rknightion/synthkit/issues/1133)) ([9792844](https://github.com/rknightion/synthkit/commit/979284407c60f6f32e8f9398f59910eafbfccfef))
+* pin and retain the Grot demo with Cloud evaluations and feedback ([#1148](https://github.com/rknightion/synthkit/issues/1148)) ([372b16c](https://github.com/rknightion/synthkit/commit/372b16c5bc89542d1ea9fd688273384ac45d3d98))
+* pin and retain the Grot demo with Cloud review and redaction ([#1162](https://github.com/rknightion/synthkit/issues/1162)) ([3ebdf2f](https://github.com/rknightion/synthkit/commit/3ebdf2f3e9fe93a96b81bf769b9a15102b0324f7))
+* pin the coding pilot with matched tool results ([#1109](https://github.com/rknightion/synthkit/issues/1109)) ([b313104](https://github.com/rknightion/synthkit/commit/b3131044243ae413dde9f04261d6cab9893da99a))
+* pin the single-container Grot coding pilot and retain its image ([#1104](https://github.com/rknightion/synthkit/issues/1104)) ([4559409](https://github.com/rknightion/synthkit/commit/45594091523c4dc4eb2a227f7b8d03734a90b94f))
+* refresh documentation for changes since c70a32836320 ([#1132](https://github.com/rknightion/synthkit/issues/1132)) ([01dcc40](https://github.com/rknightion/synthkit/commit/01dcc40eba87b596c3c4b42d89048583d228c850))
+* refresh documentation for changes since v1.9.0 ([#1112](https://github.com/rknightion/synthkit/issues/1112)) ([c70a328](https://github.com/rknightion/synthkit/commit/c70a32836320ebbadc23d22d90dda57ff2fa5a1f))
+* render the credential destinations as a table ([#1120](https://github.com/rknightion/synthkit/issues/1120)) ([47e2b90](https://github.com/rknightion/synthkit/commit/47e2b90881593dd0417edefee194acc0cc96661f))
+
 ## [1.9.0](https://github.com/rknightion/synthkit/compare/v1.8.0...v1.9.0) (2026-12-13)
 
 
