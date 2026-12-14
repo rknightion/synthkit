@@ -213,6 +213,91 @@ func TestRecordedChatDiscoveryAndCaptureCeiling(t *testing.T) {
 	}
 }
 
+func TestRecordedChatIndependentSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		writer, traces, metrics bool
+	}{
+		{"both", true, true, true},
+		{"traces disabled", true, false, true},
+		{"no trace writer", false, true, true},
+		{"metrics disabled", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Exercise both an entry model call and the model call in its callee.
+			cfg := recordedChatConfig(t, "full")
+			cfg.Services = cfg.Services[1:]
+			cfg.Services[0].Entry = true
+			cfg.RecordedChats.Turns = []RecordedTurn{{
+				Question: "Open?", Replies: map[string]string{"planner": "Yes.", "checker": "Verified."},
+			}}
+			for i := range cfg.Services {
+				cfg.Services[i].Signals = &NodeSignals{Traces: &tc.traces, Metrics: &tc.metrics}
+			}
+			w := buildApp(t, cfg)
+			traces, metrics := &coretest.TraceCapture{}, &coretest.MetricCapture{}
+			world := coretest.World(metrics, nil, traces)
+			world.EmitSpanMetrics = false
+			if !tc.writer {
+				world.Traces = nil
+			}
+			now := time.Date(2026, 7, 2, 11, 0, 0, 0, time.UTC)
+			r := w.m.mintOne(now, world.Shape)
+			r.Duration = time.Second
+			r.Calls[0].Duration = 250 * time.Millisecond
+			if err := w.ProjectBatch(t.Context(), now, world, []*ledger.Request{r}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Tick(t.Context(), now, world); err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]int{}
+			for _, res := range traces.Resources {
+				for _, sp := range res.Spans {
+					if sp.Attrs["agento11y.record"] == "true" {
+						seen[res.Attrs["service.name"].(string)]++
+					}
+				}
+			}
+			wantSpans := map[string]int{}
+			if tc.writer && tc.traces {
+				wantSpans = map[string]int{"planner": 1, "checker": 1}
+			}
+			if !reflect.DeepEqual(seen, wantSpans) {
+				t.Fatalf("recorded calls = %v, want %v", seen, wantSpans)
+			}
+			got := map[string]float64{}
+			for _, p := range metrics.All() {
+				if !strings.HasPrefix(p.Name, "gen_ai_client_") {
+					continue
+				}
+				if !tc.metrics {
+					t.Fatalf("unexpected metric %s", p.Name)
+				}
+				if strings.HasSuffix(p.Name, "_sum") || strings.HasSuffix(p.Name, "_count") {
+					key := p.Labels["gen_ai_agent_name"] + "/" + p.Name + "/" + p.Labels["gen_ai_token_type"]
+					got[key] += p.Value
+				}
+			}
+			want := map[string]float64{}
+			if tc.metrics {
+				for agent, duration := range map[string]float64{"planner": 0.9, "checker": 0.225} {
+					want[agent+"/gen_ai_client_operation_duration_seconds_count/"] = 1
+					want[agent+"/gen_ai_client_operation_duration_seconds_sum/"] = duration
+					want[agent+"/gen_ai_client_token_usage_count/input"] = 1
+					want[agent+"/gen_ai_client_token_usage_sum/input"] = 2
+					want[agent+"/gen_ai_client_token_usage_count/output"] = 1
+				}
+				want["planner/gen_ai_client_token_usage_sum/output"] = 1
+				want["checker/gen_ai_client_token_usage_sum/output"] = 3
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("client observations = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestRecordedChatRejectsAmbiguousProfilesAndMessages(t *testing.T) {
 	for name, change := range map[string]func(*Config){
 		"missing workload opt-in":  func(c *Config) { c.RecordedChats = nil },

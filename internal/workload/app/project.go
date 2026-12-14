@@ -28,7 +28,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 	if len(batch) == 0 {
 		return nil
 	}
-	if world.Traces != nil {
+	if world.Traces != nil || w.cfg.RecordedChats != nil {
 		if err := w.projectTraces(ctx, world, batch); err != nil {
 			return err
 		}
@@ -50,6 +50,7 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 // CLIENT span per edge (in the caller's resource) + the callee's SERVER span (for instrumented
 // services). All spans share r.TraceID; parenting is by pre-minted span id (order-independent).
 // One otlp.Resource per node (its identity), emitted in node-declaration order (deterministic).
+// Recorded chat metrics use the same request timing even without a trace writer.
 func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch []*ledger.Request) error {
 	if w.cfg.Automation != nil {
 		return w.projectAutomationTraces(ctx, world, batch)
@@ -76,7 +77,7 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 		rootKind := w.entryRootKind()
 		layout := causalLayout(r)
 		entryContext := ""
-		if entry.decl.tracesEnabled() && !entry.kind.leaf {
+		if world.Traces != nil && entry.decl.tracesEnabled() && !entry.kind.leaf {
 			er := get(entry)
 			eName, eAttrs, eChildren := w.nodeSpan(entry, rootKind, r.SpanID, w.entryRootName(r.Route), r, nil, base, base.Add(dur), world)
 			root := otlp.Span{
@@ -99,18 +100,18 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 			}
 			er.Spans = append(er.Spans, root)
 			er.Spans = append(er.Spans, eChildren...)
-			if entry.decl.RecordedChat != nil {
-				er.Spans = append(er.Spans, w.recordedChatSpan(entry, r, root, chatCapture))
-			}
 			entryContext = r.SpanID
 			// In-process agentic flow on the ENTRY node (parent = the entry span; full request window).
 			if entry.agenticFlow != nil {
 				er.Spans = append(er.Spans, emitAgentFlow(entry.agenticFlow, r, r.SpanID, base, base.Add(dur))...)
 			}
-		} else if !entry.decl.tracesEnabled() && !entry.kind.leaf {
+		} else if world.Traces != nil && !entry.kind.leaf {
 			// Hidden spans still evaluate their declared values so disabling this node does not shift
 			// the deterministic draws used by later nodes' projections.
 			w.nodeSpan(entry, rootKind, r.SpanID, w.entryRootName(r.Route), r, nil, base, base.Add(dur), world)
+		}
+		if entry.decl.RecordedChat != nil {
+			w.projectRecordedChat(entry, r, r.SpanID, base, base.Add(dur), chatCapture, res[entry.decl.Name])
 		}
 
 		// Each hop NESTS within its caller's span window (children start shortly after the parent
@@ -141,7 +142,7 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 			// CLIENT span IS the db leaf (it emits no SERVER span), faithful to real OTel/Beyla DB
 			// instrumentation. A node's own DSL SpanSpecs live on its STRUCTURAL span, not on each edge.
 			calleeContext := callerContext
-			if caller.decl.tracesEnabled() {
+			if world.Traces != nil && caller.decl.tracesEnabled() {
 				cAttrs := universalAttrs(r)
 				if callee.kind.leaf && callee.dbIdentity != nil {
 					for k, v := range callee.dbIdentity {
@@ -164,7 +165,7 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 			// SERVER span in the CALLEE's resource (instrumented services only) — the callee's structural
 			// span, where its DSL SpanSpecs decorate it (matching kind) or spawn child spans (differing kind).
 			if callee.kind.serverSpan && call.PeerSpanID != "" {
-				if callee.decl.tracesEnabled() {
+				if world.Traces != nil && callee.decl.tracesEnabled() {
 					sr := get(callee)
 					sName, sAttrs, sChildren := w.nodeSpan(callee, otlp.KindServer, call.PeerSpanID, serverSpanName(callee, call), r, &r.Calls[i], hopStart, innerEnd, world)
 					server := otlp.Span{
@@ -178,17 +179,17 @@ func (w *Workload) projectTraces(ctx context.Context, world *core.World, batch [
 					decorateServer(&server, r, i, callee)
 					sr.Spans = append(sr.Spans, server)
 					sr.Spans = append(sr.Spans, sChildren...)
-					if callee.decl.RecordedChat != nil {
-						sr.Spans = append(sr.Spans, w.recordedChatSpan(callee, r, server, chatCapture))
-					}
 					calleeContext = call.PeerSpanID
 					// In-process agentic flow on this CALLEE node (parent = its SERVER span; hop window).
 					if callee.agenticFlow != nil {
 						sr.Spans = append(sr.Spans, emitAgentFlow(callee.agenticFlow, r, call.PeerSpanID, hopStart, innerEnd)...)
 					}
-				} else {
+				} else if world.Traces != nil {
 					// Keep the established draw sequence for later projections while suppressing this node's spans.
 					w.nodeSpan(callee, otlp.KindServer, call.PeerSpanID, serverSpanName(callee, call), r, &r.Calls[i], hopStart, innerEnd, world)
+				}
+				if callee.decl.RecordedChat != nil {
+					w.projectRecordedChat(callee, r, call.PeerSpanID, hopStart, serverEnd, chatCapture, res[callee.decl.Name])
 				}
 			}
 			hopContexts[i] = calleeContext

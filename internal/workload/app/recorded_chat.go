@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/genai"
@@ -132,7 +133,9 @@ func (w *Workload) ChatCaptureMode() string {
 	return sigil.CaptureMetadataOnly
 }
 
-func (w *Workload) recordedChatSpan(n *node, r *ledger.Request, parent otlp.Span, capture string) otlp.Span {
+// projectRecordedChat observes each reached service once. A nil trace resource
+// suppresses only the span, so metrics do not depend on trace collection.
+func (w *Workload) projectRecordedChat(n *node, r *ledger.Request, parentID string, start, end time.Time, capture string, res *otlp.Resource) {
 	chat := n.decl.RecordedChat
 	turns := w.cfg.RecordedChats.Turns
 	turn := turns[fnvSeed(r.SpanID)%uint64(len(turns))]
@@ -140,6 +143,27 @@ func (w *Workload) recordedChatSpan(n *node, r *ledger.Request, parent otlp.Span
 	// A bounded approximation for short fictional messages, four UTF-8 bytes
 	// per token. The same counts drive both signals in either capture mode.
 	input, output := int64((len(turn.Question)+3)/4), int64((len(reply)+3)/4)
+	start, end = inset(start, end, 0.1)
+	if !end.After(start) {
+		end = start.Add(minSpanDur)
+	}
+	if n.decl.metricsEnabled() {
+		labels := w.identity(n).metricBaseLabels()
+		labels[genai.LabelAgentName] = n.decl.Name
+		labels[genai.LabelAgentVersion] = versionOr(n.decl.Version)
+		labels[genai.LabelOperationName] = genai.OpChat
+		labels[genai.LabelProviderName] = chat.Provider
+		labels[genai.LabelRequestModel] = chat.Model
+		w.st.Observe(genai.MetricClientOpDuration, labels, genai.OpDurationBuckets, state.LEDotZero, end.Sub(start).Seconds())
+		labels[strings.ReplaceAll(sigil.AttrTokenSemantics, ".", "_")] = sigil.TokenSemanticsInclusive
+		labels[genai.LabelTokenType] = genai.TokenTypeInput
+		w.st.Observe(genai.MetricClientTokenUsage, labels, genai.TokenUsageBuckets, state.LEDotZero, float64(input))
+		labels[genai.LabelTokenType] = genai.TokenTypeOutput
+		w.st.Observe(genai.MetricClientTokenUsage, labels, genai.TokenUsageBuckets, state.LEDotZero, float64(output))
+	}
+	if res == nil {
+		return
+	}
 	attrs := map[string]any{
 		genai.AttrRecord: "true", genai.AttrConversationID: r.SessionID,
 		genai.AttrAgentName: n.decl.Name, genai.AttrAgentVersion: versionOr(n.decl.Version),
@@ -152,23 +176,7 @@ func (w *Workload) recordedChatSpan(n *node, r *ledger.Request, parent otlp.Span
 		attrs[genai.AttrInputMessages] = chatMessage("user", turn.Question)
 		attrs[genai.AttrOutputMessages] = chatMessage("assistant", reply)
 	}
-	start, end := inset(parent.Start, parent.End, 0.1)
-	span := flowSpan(r, genai.SpanName(genai.OpChat, chat.Model), parent.SpanID, ledger.NewSpanID(), otlp.KindClient, start, end, attrs)
-	if n.decl.metricsEnabled() {
-		labels := w.identity(n).metricBaseLabels()
-		labels[genai.LabelAgentName] = n.decl.Name
-		labels[genai.LabelAgentVersion] = versionOr(n.decl.Version)
-		labels[genai.LabelOperationName] = genai.OpChat
-		labels[genai.LabelProviderName] = chat.Provider
-		labels[genai.LabelRequestModel] = chat.Model
-		w.st.Observe(genai.MetricClientOpDuration, labels, genai.OpDurationBuckets, state.LEDotZero, span.End.Sub(span.Start).Seconds())
-		labels[genai.LabelTokenSemantics] = sigil.TokenSemanticsInclusive
-		labels[genai.LabelTokenType] = genai.TokenTypeInput
-		w.st.Observe(genai.MetricClientTokenUsage, labels, genai.TokenUsageBuckets, state.LEDotZero, float64(input))
-		labels[genai.LabelTokenType] = genai.TokenTypeOutput
-		w.st.Observe(genai.MetricClientTokenUsage, labels, genai.TokenUsageBuckets, state.LEDotZero, float64(output))
-	}
-	return span
+	res.Spans = append(res.Spans, flowSpan(r, genai.SpanName(genai.OpChat, chat.Model), parentID, ledger.NewSpanID(), otlp.KindClient, start, end, attrs))
 }
 
 // OpenTelemetry GenAI serialises each message list into a string span attribute.
