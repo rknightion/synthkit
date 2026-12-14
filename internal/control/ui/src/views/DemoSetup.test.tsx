@@ -284,3 +284,59 @@ test("a running schedule can stop while a manual exercise awaits Cloud", async (
   await waitFor(() => expect(stale.bodyUsed).toBe(true));
   expect(screen.getByText(/Schedule off. Check demo setup again/)).toBeInTheDocument();
 });
+
+test.each(["missing", "partial"])("creates the scoped evaluator only after confirmation when %s", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, evaluation: { state } }))
+    .mockResolvedValueOnce(Response.json({ ...report, evaluation: { state: "ready", passed: 0, failed: 0, sampled: true } }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review evaluation setup" });
+  click("Review evaluation setup");
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("grot-orchestrator");
+  expect(dialog).toHaveTextContent(/future/i);
+  expect(dialog).toHaveTextContent(/persist/i);
+  expect(dialog).toHaveTextContent(/full fictional content/i);
+  expect(dialog).toHaveTextContent(/220/);
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  click("Review evaluation setup");
+  click("Create evaluation");
+  await screen.findByText(/Passing: 0/);
+  expect(screen.getByText(/Failing: 0/)).toBeInTheDocument();
+  expect(fetch).toHaveBeenLastCalledWith("/control/demo-setup/evaluation", {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  expect(screen.queryByRole("button", { name: "Review evaluation setup" })).toBeNull();
+});
+
+test.each(["ready", "conflict", "unavailable"])("does not offer evaluation creation for %s", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, evaluation: { state } }));
+  click("Check demo setup");
+  await screen.findByText(report.destination);
+  expect(screen.queryByRole("button", { name: "Review evaluation setup" })).toBeNull();
+  expect(screen.getByText(/Evaluation results unavailable/)).toBeInTheDocument();
+  if (state === "conflict") expect(screen.getByText(/existing evaluation.*unchanged/i)).toBeInTheDocument();
+});
+
+test.each([
+  { state: "bogus" }, { state: "ready", passed: -1 }, { state: "ready", failed: 1.5 },
+  { state: "ready", sampled: "yes" }, { state: "ready", sampled: true, passed: 1 },
+])("rejects malformed evaluation status", async (evaluation) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, evaluation }));
+  click("Check demo setup");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "Review evaluation setup" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create guard" })).toBeNull();
+});
+
+test("shows sampled evaluation counts as a recent sample", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json({ ...report, evaluation: { state: "ready", passed: 12, failed: 3, sampled: true } }));
+  click("Check demo setup");
+  await screen.findByText(/Passing: 12/);
+  expect(screen.getByText(/Failing: 3/)).toBeInTheDocument();
+  expect(screen.getByText(/100 most recent/i)).toBeInTheDocument();
+});
