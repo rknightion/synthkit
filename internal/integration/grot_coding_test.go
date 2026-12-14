@@ -44,6 +44,10 @@ func TestGrotCodingDimensions(t *testing.T) {
 			pilots[a.Name] = a
 			r := &ledger.Request{Workload: fleet.Name, Route: a.Name, Provider: a.Provider, Model: a.Models[0], Start: now, Duration: time.Minute}
 			r.SessionID = "pilot-" + a.Name
+			if a.Name == "claude-code" {
+				// Pin a session with a non-final Agent tool request.
+				r.AgentShapeSeed = "session-3"
+			}
 			requests = append(requests, r)
 		}
 		if err := w.ProjectBatch(t.Context(), now, world, requests); err != nil {
@@ -68,6 +72,13 @@ func TestGrotCodingDimensions(t *testing.T) {
 		t.Error("the pilot must use the base OpenCode agent name")
 	}
 
+	const explorer = "claude-code/explore"
+	pilotTags := func(name string) map[string]string {
+		if name == explorer {
+			return pilots["claude-code"].Tags
+		}
+		return pilots[name].Tags
+	}
 	generations, roots, durations, tokens := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range native.exports {
 		for _, g := range e.Generations {
@@ -85,7 +96,17 @@ func TestGrotCodingDimensions(t *testing.T) {
 					}
 				}
 			}
-			tags := pilots[g.AgentName].Tags
+			tags := pilotTags(g.AgentName)
+			if g.AgentName == explorer {
+				if g.Tags["subagent"] != "true" || len(g.ParentGenerationIDs) != 1 || g.Metadata["agento11y.sdk.content_capture_mode"] != "metadata_only" {
+					t.Fatal("expected a metadata-only Claude Code child with one parent")
+				}
+				for key, value := range tags {
+					if g.Tags[key] != value {
+						t.Fatalf("child lost pilot tag %s", key)
+					}
+				}
+			}
 			if g.Metadata["agento11y.user.id"] != tags["user"] || g.Tags["git.branch"] == "" || g.Tags["branch"] != "" {
 				t.Errorf("%s lacks the canonical generation user or branch", g.AgentName)
 				break
@@ -99,7 +120,7 @@ func TestGrotCodingDimensions(t *testing.T) {
 		t.Helper()
 		name, _ := attrs["gen_ai.agent.name"].(string)
 		for _, key := range []string{"user", "repo", "git.branch", "team"} {
-			want := pilots[name].Tags[key]
+			want := pilotTags(name)[key]
 			if want == "" || attrs["agento11y.tag."+key] != want {
 				t.Fatalf("%s missing or incorrect OTLP tag %s", name, key)
 			}
@@ -121,7 +142,7 @@ func TestGrotCodingDimensions(t *testing.T) {
 				}
 			}
 			if span.Attrs["gen_ai.operation.name"] == "generateText" {
-				if span.Attrs["user.id"] != pilots[name].Tags["user"] {
+				if span.Attrs["user.id"] != pilotTags(name)["user"] {
 					t.Fatalf("%s session has the wrong span user", name)
 				}
 				roots[name] = true
@@ -139,6 +160,9 @@ func TestGrotCodingDimensions(t *testing.T) {
 				}
 			}
 		}
+	}
+	if !generations[explorer] || !roots[explorer] || !durations[explorer] || tokens[explorer] {
+		t.Fatal("expected an attributed Claude Code summary with duration and no token usage")
 	}
 	for name, pilot := range pilots {
 		if !generations[name] || !roots[name] || !durations[name] || (!tokens[name] && pilot.Archetype != "coding_kiro_cli") {

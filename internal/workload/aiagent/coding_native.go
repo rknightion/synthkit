@@ -24,7 +24,7 @@ func (w *Workload) codingEvents(a AgentDecl, gens []sigil.Generation, failedTool
 	if service == "claude-code" {
 		w.client.Add("claude_code.session.count", nil, 1)
 	}
-	for _, g := range gens {
+	for i, g := range gens {
 		if g.AgentName != a.Name {
 			continue
 		}
@@ -65,6 +65,10 @@ func (w *Workload) codingEvents(a AgentDecl, gens []sigil.Generation, failedTool
 				}
 			}
 			event("claude_code.tool_result", attrs)
+			if a.AgentToolSummaries && call.Name == "Agent" && i+1 < len(gens) {
+				record := &resource.Records[len(resource.Records)-1]
+				record.Time, record.ObservedTime = gens[i+1].StartedAt, gens[i+1].StartedAt
+			}
 		}
 	}
 	return resource

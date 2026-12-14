@@ -13,6 +13,25 @@ A restart creates fresh session, generation, trace and span IDs, even for the
 same blueprint at the same tick. Stable simulation draws preserve the scenario
 shape. Check new conversation timestamps after every restart.
 
+## Claude Code delegation (2026-12-14)
+
+With `agent_tool_summaries`, the Go launcher model pairs a synchronous
+`Agent` call with the following tool result. It adds one summary generation
+for the named subagent. The summary shares the conversation, references
+the parent generation and has its own trace. It carries `subagent=true`
+only on the generation. The `execute_tool` span belongs to the parent.
+The summary covers the gap before the following turn. There is no second
+provider call or child token sample. The same capture policy applies to
+both generations.
+
+[Go launcher source](https://github.com/grafana/agento11y/tree/04e91bc9655aaef9470eca450fd8556057823706/plugins/agento11y/internal/agents/claudecode)
+at `04e91bc9655aaef9470eca450fd8556057823706` defines result matching,
+version and timing in `mapper/mapper.go`, execution spans in `tools.go`
+and independent roots in `hook.go` and `internal/emit/emit.go`.
+See also `go/agento11y/client.go` and `go/agento11y/codec/codec.go`
+for generation tags and empty usage. The pilot models an occasional
+summary, at most one per session. Its frequency is a scenario choice.
+
 ## Native coding clients (2026-12-13)
 
 With `otel.metrics` and `otel.coding_clients` enabled, Claude Code and Codex

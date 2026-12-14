@@ -68,7 +68,7 @@ func buildOrchestrationFanout(agent AgentDecl, r *ledger.Request, orchGens []sig
 // envelope to nest under. Returns nil for any archetype other than coding_claude_code, or when no
 // peers are declared.
 func buildCodingSubagentFanout(agent AgentDecl, r *ledger.Request, gens []sigil.Generation, arts []turnArtifacts) []subAgentGen {
-	if agent.Archetype != archCodingClaudeCode || len(agent.Subagents) == 0 || len(gens) == 0 {
+	if agent.AgentToolSummaries || agent.Archetype != archCodingClaudeCode || len(agent.Subagents) == 0 || len(gens) == 0 {
 		return nil
 	}
 	var out []subAgentGen
