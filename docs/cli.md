@@ -79,17 +79,13 @@ printed varies run to run by design. Never `diff` two raw `-dump` outputs line-f
 show noise from this sampling (and, for sigil, from genuinely fresh per-run correlation IDs — see
 below) and prove nothing about a regression.
 
-For the same reason, the sigil block's final summary line —
-`== sigil: generations=N workflow_steps=N scores=N ==` — is a live COUNT, not part of the
-structural contract, and it is expected to vary run to run: `internal/ledger` mints a fresh,
-cryptographically-random `SessionID`/correlation ID per conversation on every run (by design —
-correlation ids must be unique and unguessable, never derived from a seed unit). Per-conversation
-turn count is a deterministic hash of that id (`internal/workload/aiagent/minter.go`'s
-`TurnCount`), so a fresh id set naturally reshuffles the aggregate turn-derived counts
-(`generations`, `scores`) even though the *number of conversations minted per tick* is itself
-fully deterministic (fixed `sessions_per_min` config × the shape engine's fixed-seed PRNG). Do
-not treat a `generations=`/`scores=` count mismatch across two `-once -dump` runs as a
-determinism regression; treat a mismatch in the structural inventory block as one.
+The sigil block's final summary line,
+`== sigil: generations=N workflow_steps=N scores=N ==`, is a count of the generated data,
+not part of the structural contract. Counts can vary with the selected workload and tick.
+Each agent workload starts with a fresh correlation namespace, so session, generation, trace
+and span IDs change after a restart. Separate stable draws determine the conversation shape,
+including turn counts, rather than deriving it from those fresh IDs. Compare the structural
+inventory block when checking for a regression.
 
 The control plane is available at `http://<bind>:<port>/control/` (default port **8088**). See [control-plane.md](control-plane.md).
 
