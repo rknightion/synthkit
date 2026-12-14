@@ -146,6 +146,8 @@ func nativeAIAttrs(labels map[string]string, token bool) (map[string]any, bool) 
 	copyLabel(labelAgentVersion, "gen_ai.agent.version")
 	copyLabel(labelErrorCategory, "error.category")
 	copyLabel(labelGenAIToolName, genai.AttrToolName)
+	copyLabel(labelGenAISkillName, genai.AttrSkillName)
+	copyLabel(labelToolExecutionKind, "agento11y.tool.execution.kind")
 	copyLabel("server_address", "server.address")
 	copyLabel("server_port", "server.port")
 

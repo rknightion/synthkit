@@ -205,6 +205,11 @@ func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results
 			genai.AttrToolType:       "function",
 			genai.AttrToolCallID:     tc.ID,
 		}
+		subject := tc.Name
+		if skill := art.skillName(tc); skill != "" {
+			attrs[genai.AttrSkillName] = skill
+			subject += " " + skill
+		}
 		if gen.AgentVersion != "" {
 			attrs["gen_ai.agent.version"] = gen.AgentVersion
 		}
@@ -231,7 +236,7 @@ func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results
 			}
 		}
 		out = append(out, otlp.Span{
-			Name:     genai.SpanName(genai.OpExecuteTool, tc.Name),
+			Name:     genai.SpanName(genai.OpExecuteTool, subject),
 			TraceID:  art.traceID,
 			SpanID:   ledger.SpanIDFromSeed(gen.ID, "tool-"+tc.ID),
 			ParentID: art.rootSpanID,

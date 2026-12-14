@@ -363,6 +363,25 @@ result in the following input, or the final input for the last call. The
 sets these attributes when content is enabled. Receiver-side retention can
 differ from the emitted OTLP payload.
 
+### Coding skill loads
+
+SDK [32584d78 host support](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/agento11y/README.md#L167-L171)
+and [execution kinds](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/go/otelgenai/tool_execution_kinds.go#L39-L72)
+define the supported subset. Claude Code calls `Skill`, [OpenCode](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/opencode/README.md#L98-L105)
+calls `skill` with a versioned input, and [Pi](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/pi/src/skills.ts#L120-L149)
+reads a known catalogue path. The pilot models the Pi 1.4.0 test baseline
+in `plugins/pi/package.json`. The fixed `code-review` example and one load
+on the first tool-using turn are simulation choices. No filesystem lookup runs.
+
+On that tool span append the skill to the span name and set `gen_ai.skill.name`.
+Only the matching operation-duration histogram adds both `gen_ai.skill.name`
+and `agento11y.tool.execution.kind=load_skill`. The Skills view at plugin
+`ff4251a9bf3600b44b7843fd88205918d3ac46d6`, `apps/plugin/src/skills/queries.ts`,
+selects `gen_ai_client_operation_duration_seconds_count` and its buckets for
+`execute_tool` with a non-empty skill name and kind matching
+`load_skill|read_skill_resource|command`. Ordinary calls have neither dimension.
+Skill names remain visible in metadata-only capture.
+
 ### General framework envelopes [slug: sigil-spans-general-envelope]
 
 General full-capture envelope attributes remain agent.available_tools, agent.peer_agents,

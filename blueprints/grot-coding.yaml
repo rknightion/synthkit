@@ -101,7 +101,8 @@ workloads:
         provider: anthropic
         models: [claude-sonnet-4-6]
         version: "2.0.22"
-        tools: [read, bash]
+        tools: [read, bash, skill]
+        skill_loads: true
         capture_mode: metadata_only
         tags: {user: pilot-06, repo: grot-stock, branch: fix/counts, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 22, turns_p95: 80}
@@ -110,8 +111,9 @@ workloads:
         sdk: sdk-js
         provider: anthropic
         models: [claude-sonnet-4-6]
-        version: "0.82.1"
+        version: "1.4.0"
         tools: [read, bash]
+        skill_loads: true
         capture_mode: metadata_only
         tags: {user: pilot-07, repo: grot-tax, branch: fix/totals, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 23, turns_p95: 80}
@@ -155,7 +157,8 @@ workloads:
         provider: anthropic
         models: [claude-sonnet-4-6]
         version: "2.1.195"
-        tools: [Read, Bash, Edit, mcp__fs__read]
+        tools: [Read, Bash, Edit, mcp__fs__read, Skill]
+        skill_loads: true
         capture_mode: metadata_only
         tags: {user: pilot-11, repo: grot-checkout, branch: fix/rounding, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 41, turns_p95: 282}
