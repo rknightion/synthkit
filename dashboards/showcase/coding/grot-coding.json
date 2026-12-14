@@ -42,7 +42,7 @@
             "uid": "grafanacloud-prom"
           },
           "refId": "A",
-          "expr": "sum by (gen_ai_agent_name) (increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~\"agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex\"}[15m]))",
+          "expr": "sum by (gen_ai_agent_name) (increase(agento11y_generation_cost_usd_total{gen_ai_agent_name=~\"agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex\"}[15m]))",
           "legendFormat": "{{gen_ai_agent_name}}",
           "range": true
         }
@@ -289,6 +289,76 @@
           "refId": "A",
           "expr": "sum by (agento11y_tag_repo) (increase(gen_ai_client_token_usage_sum{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"generateText\",gen_ai_token_type=\"output\"}[15m]))",
           "legendFormat": "{{agento11y_tag_repo}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Output tokens by branch over 15 minutes",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (agento11y_tag_git_branch) (increase(gen_ai_client_token_usage_sum{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"generateText\",gen_ai_token_type=\"output\",agento11y_tag_git_branch!=\"\"}[15m]))",
+          "legendFormat": "{{agento11y_tag_git_branch}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Skill loads over 15 minutes",
+      "description": "A tool-using session loads the review skill once. Allow two samples before reading the increase.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "expr": "sum by (gen_ai_agent_name, gen_ai_skill_name) (increase(gen_ai_client_operation_duration_seconds_count{k8s_cluster_name=\"grot-pilot\",gen_ai_operation_name=\"execute_tool\",gen_ai_skill_name!=\"\",agento11y_tool_execution_kind=\"load_skill\"}[15m]))",
+          "legendFormat": "{{gen_ai_agent_name}} / {{gen_ai_skill_name}}",
           "range": true
         }
       ]

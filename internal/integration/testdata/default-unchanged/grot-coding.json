@@ -3,16 +3,16 @@
   "digest": "per family: [row count, first 16 hex digits of sha256 over the sorted canonical masked rows]; numbers quantised to 6 significant digits",
   "families": {
     "otlp_metrics": {
-      "gen_ai.client.operation.duration": [7, "d565ad5f76844ec3"],
-      "gen_ai.client.token.usage": [8, "3bc1bb533df10dc1"]
+      "gen_ai.client.operation.duration": [7, "777dde6d378633ea"],
+      "gen_ai.client.token.usage": [8, "d5323f9fd6c9d47e"]
     },
     "traces": {
-      "service.name=agento11y span=execute_tool bash": [3, "585b0167d33eee3f"],
-      "service.name=agento11y span=execute_tool read": [3, "a5a6a0c102db1c9e"],
-      "service.name=agento11y span=execute_tool skill": [5, "4d880fc3b6670881"],
-      "service.name=agento11y span=execute_tool skill code-review": [1, "98c7ac73ee0613d3"],
-      "service.name=agento11y span=generateText claude-sonnet-4-6": [12, "b0e1e61b9a438dde"],
-      "service.name=agento11y span=generateText gpt-5.4": [10, "a26c9ba350ae5dc3"]
+      "service.name=agento11y span=execute_tool bash": [9, "9ec76be1e02167f5"],
+      "service.name=agento11y span=execute_tool read": [4, "844688a9591fbf47"],
+      "service.name=agento11y span=execute_tool skill": [5, "2859d3a2a4ff8fc3"],
+      "service.name=agento11y span=execute_tool skill code-review": [1, "66a4ab0d1afb9e04"],
+      "service.name=agento11y span=generateText claude-sonnet-4-6": [20, "05509053e6bb450f"],
+      "service.name=agento11y span=generateText gpt-5.4": [10, "42ed332fdc3615f6"]
     }
   }
 }

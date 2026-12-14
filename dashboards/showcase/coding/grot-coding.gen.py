@@ -6,7 +6,7 @@ from pathlib import Path
 PROM = {"type": "prometheus", "uid": "grafanacloud-prom"}
 LOKI = {"type": "loki", "uid": "grafanacloud-logs"}
 PILOT = 'k8s_cluster_name="grot-pilot",gen_ai_operation_name="generateText"'
-NAMES = "agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex"
+NAMES = "agy|cursor|cursor-full|cursor-no-tool-content|copilot|opencode|opencode:build|pi|mistral-vibe|hermes|kiro|claude-code|codex"
 TOKENS = "claude_code_token_usage_tokens_total"
 panels = []
 
@@ -82,6 +82,18 @@ chart(
     "Output tokens over 15 minutes",
     f'sum by (agento11y_tag_repo) (increase(gen_ai_client_token_usage_sum{{{PILOT},gen_ai_token_type="output"}}[15m]))',
     "{{agento11y_tag_repo}}",
+)
+
+chart(
+    "Output tokens by branch over 15 minutes",
+    f'sum by (agento11y_tag_git_branch) (increase(gen_ai_client_token_usage_sum{{{PILOT},gen_ai_token_type="output",agento11y_tag_git_branch!=""}}[15m]))',
+    "{{agento11y_tag_git_branch}}",
+)
+chart(
+    "Skill loads over 15 minutes",
+    'sum by (gen_ai_agent_name, gen_ai_skill_name) (increase(gen_ai_client_operation_duration_seconds_count{k8s_cluster_name="grot-pilot",gen_ai_operation_name="execute_tool",gen_ai_skill_name!="",agento11y_tool_execution_kind="load_skill"}[15m]))',
+    "{{gen_ai_agent_name}} / {{gen_ai_skill_name}}",
+    note="A tool-using session loads the review skill once. Allow two samples before reading the increase.",
 )
 
 dashboard = {

@@ -551,6 +551,15 @@ agent version remains a separate field. Omit an unavailable version.
 | coding_hermes | hermes, Python SDK scope | plugins/hermes/v0.11.0 (458eac2703c6c67eff366160f1ff7fe289d19b7a), _hooks.py and python/agento11y/client.py. The hook builds TokenUsage directly with unspecified input semantics. It bypasses the Python provider normalisers. |
 | coding_kiro_cli | kiro, agento11y.kiro | kiro/export.go uses provider kiro, model unknown and point tool spans. Metadata records kiro.capture_source, kiro.assistant_text_available, kiro.usage_available, kiro.model_reported, kiro.tool_timing_available and kiro.tool_count. No assistant text or usage. |
 
+The [launcher auto-tags](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/agento11y/internal/autotag/autotag.go#L28-L36)
+are `user`, `repo` and `git.branch`. At plugin
+`ff4251a9bf3600b44b7843fd88205918d3ac46d6`, `coding-agents/constants.ts`
+selects `span.agento11y.tag.git.branch` and `agento11y_tag_git_branch`.
+It recognises launcher variants with slash, underscore or hyphen suffixes.
+The pilot uses [OpenCode without a mode](https://github.com/grafana/agento11y/blob/32584d787569931eda181a9381da5016290ea1ba/plugins/opencode/src/hooks.ts#L273-L279)
+because the colon in a mode suffix falls outside that selector. The
+Antigravity launcher is absent from the list. Preserve its SDK identity.
+
 The fixtures model a coding pilot. Session rates and turn distributions are
 assumptions based on the existing coding captures. Version examples are fixture
 values. No editor, inference service or local project is consulted.
