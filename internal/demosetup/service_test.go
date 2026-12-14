@@ -96,7 +96,7 @@ func TestCheckAndApplyScopedMapping(t *testing.T) {
 		t.Errorf("readiness: %+v %v", result, err)
 	}
 	stage.Store(-1)
-	for _, action := range []string{"guard", "graph", "exercise", "generator", "evaluation"} {
+	for _, action := range []string{"guard", "graph", "exercise", "generator", "evaluation", "feedback"} {
 		if _, err := s.Run(ctx, action, ""); err == nil {
 			t.Errorf("%s allowed a different OTLP origin", action)
 		}

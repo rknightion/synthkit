@@ -9,15 +9,20 @@ import (
 	"strings"
 
 	"github.com/rknightion/synthkit/internal/config"
+	"github.com/rknightion/synthkit/internal/sigil"
+	sigilsink "github.com/rknightion/synthkit/internal/sink/sigil"
 )
 
 type Service struct {
-	guard *Guard
-	otlp  string
-	faro  bool
+	readers readerTurns
+	ratings sigil.ConversationRatingWriter
+	guard   *Guard
+	otlp    string
+	faro    bool
 }
 
 type Report struct {
+	Feedback       FeedbackStatus   `json:"feedback"`
 	Evaluation     EvaluationStatus `json:"evaluation"`
 	Generator      GeneratorStatus  `json:"generator"`
 	Enabled        bool             `json:"enabled"`
@@ -44,7 +49,11 @@ func New(cfg *config.Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{guard: g, otlp: origin, faro: cfg.RUMEnabled()}, nil
+	ratings, err := sigilsink.NewRatings(g.endpoint, g.tenant, cfg.SigilToken)
+	if err != nil {
+		return nil, errors.New("invalid demo ratings destination")
+	}
+	return &Service{ratings: ratings, guard: g, otlp: origin, faro: cfg.RUMEnabled()}, nil
 }
 
 func (s *Service) checkDestination(ctx context.Context) error {
@@ -82,6 +91,9 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 		out.Guard, err = s.guard.Apply(ctx)
 	case "exercise":
 		out.Guard, err = s.guard.Exercise(ctx)
+	case "feedback":
+		err = s.sendFeedback(ctx)
+		out.Feedback.Verified = err == nil
 	case "evaluation":
 		out.Evaluation, err = a.evaluation(ctx, s.guard.tenant, true)
 	case "generator":
@@ -98,6 +110,7 @@ func (s *Service) Run(ctx context.Context, action, revision string) (Report, err
 	if err != nil {
 		return out, err
 	}
+	out.Feedback.Available = len(s.readers.pair(false))
 	if action != "guard" && action != "exercise" {
 		if status, e := s.guard.Check(ctx); e == nil {
 			out.Guard = status
