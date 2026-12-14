@@ -25,6 +25,8 @@ environments:
       emit: false
       # One logical placement node only. No infrastructure is emitted.
       node_groups: [{name: pilot, instance_type: m6i.large, desired: 1}]
+# Ten developers share thirteen client profiles. Three work on a second
+# project with a different client. Activity rates are per profile.
 workloads:
   - type: ai_agent
     name: grot-editors
@@ -115,7 +117,7 @@ workloads:
         tools: [read, bash]
         skill_loads: true
         capture_mode: metadata_only
-        tags: {user: pilot-07, repo: grot-tax, git.branch: fix/totals, team: engineering}
+        tags: {user: pilot-06, repo: grot-tax, git.branch: fix/totals, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 23, turns_p95: 80}
       - name: mistral-vibe
         archetype: coding_vibe
@@ -160,13 +162,13 @@ workloads:
         provider: anthropic
         models: [claude-sonnet-4-6]
         version: "2.1.195"
-        tools: [Read, Bash, Edit, mcp__fs__read, Skill, Agent]
+        tools: [Read, Bash, Edit, mcp__fs__read, mcp__workspace__read, mcp__archive__read, Skill, Agent]
         # Assume one test search in a third of sessions with a non-final tool turn.
         agent_tool_summaries: true
         subagents: [explore]
         skill_loads: true
         capture_mode: metadata_only
-        tags: {user: pilot-11, repo: grot-checkout, git.branch: fix/rounding, team: payments}
+        tags: {user: pilot-01, repo: grot-basket, git.branch: fix/discounts, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 41, turns_p95: 282}
       - name: codex
         archetype: coding_codex
@@ -192,7 +194,7 @@ workloads:
         version: "2.0.1"
         tools: [Read, Shell]
         capture_mode: metadata_only
-        tags: {user: pilot-13, repo: grot-orders, git.branch: fix/refunds, team: fulfilment, entrypoint: grok-build}
+        tags: {user: pilot-12, repo: grot-orders, git.branch: fix/refunds, team: fulfilment, entrypoint: grok-build}
         activity: {sessions_per_min: 0.4, turns_p50: 20, turns_p95: 90}
 
 # A quarter of terminal generations fail during the pilot provider brownout.
