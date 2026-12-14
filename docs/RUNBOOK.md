@@ -43,6 +43,7 @@ And locally/on the host: the **operator UI** at `/control/ui` with a green sink-
   `gcx:setup-gcx` skill if it is not yet set up.
 - The credential set for the customer stack. synthkit reads **three independent destinations**, each
   with its own token — never share `GC_TOKEN` across them:
+
   | Purpose | Env vars | Destination |
   |---|---|---|
   | Synthetic data (metrics+logs+traces) | `GC_TOKEN`, `GC_PROM_RW`(+`GC_PROM_USER`), `GC_OTLP_ENDPOINT`(+`GC_OTLP_USER`), `GC_LOKI`(+`GC_LOKI_USER`) | customer stack |
