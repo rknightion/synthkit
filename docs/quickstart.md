@@ -258,7 +258,7 @@ docker compose stop synthkit
 ## Grot International coding pilot
 
 Use a dedicated Grafana Cloud stack with Agent Observability enabled. The fictional
-pilot includes ten coding clients and two extra Cursor profiles for comparing
+pilot includes eleven coding client names and two extra Cursor profiles for comparing
 capture policies. It sends synthetic content for those two comparison entries.
 The other entries use `metadata_only`. Keep real rules and live judges off this
 fleet. Check your stack's ingestion and retention settings before starting.
@@ -285,8 +285,8 @@ without a path or trailing slash. Both IDs must match. No direct Loki or remote
 write endpoint is needed. Use a trusted laptop and keep the unauthenticated
 control port on loopback.
 
-Both commands use the [published Linux image](https://github.com/rknightion/synthkit/actions/runs/49255256723)
-for amd64 and arm64, pinned to the index built from commit `bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56`.
+Both commands use the [published Linux image](https://github.com/rknightion/synthkit/actions/runs/49310433756)
+for amd64 and arm64, pinned to the index built from commit `a3eba4b99f81a1522ce8fb2a41792cceec3ebd83`.
 In a terminal in the private folder, run the following command. Keep it open.
 
 ```bash
@@ -296,7 +296,7 @@ docker run --rm -i --name grot-coding \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:105851a58f8fad25788be1800a4691b2e7e7c42e78019cd08e4b277d4e8fae76 -agent-otlp -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:375475a9030e539c8ecf058863c3443342f1e969105d050999e069c0ad7aa3cd -agent-otlp -env /dev/stdin < grot.env
 ```
 
 **Stop traffic** from a second terminal with `docker stop grot-coding`.
@@ -337,6 +337,16 @@ before presenting. A successful push alone does not prove delivery.
 The pilot dashboard also shows output by branch and [skill loads](workloads.md#native-coding-client-signals). Look for
 `code-review` under Claude Code, OpenCode and Pi. For Antigravity, look for
 `agy` in Conversations. The Coding Agents filter excludes that name.
+Compare `grok-build` and `cursor` in Performance. They represent the
+default and override names of the same editor hook.
+The pilot covers ten of the eleven launcher names in the pinned coding
+filter. The pinned SDK has no verified `oh-my-pi` adapter. The `pi`
+profile represents Pi alone.
+
+The fictional repositories populate activity by user, repository and branch.
+**Outcomes** needs a GitHub data source, access to a real `owner/name`
+repository and pull requests that match the branch. The pilot leaves this
+view empty for Grot. See [coding pilot filters](workloads.md#filter-the-coding-pilot).
 
 The pilot assumes one in 25 Claude Code tool calls fails. In Prometheus,
 check which tools failed. These counts exclude blocked guard proposals.
@@ -359,11 +369,11 @@ Find a failed generation and its error trace. Ask which team and repository are
 affected. Stop the manual scenario in the console. The scheduled window can
 still be active. Historical errors remain visible until the query window moves on.
 
-Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/dashboards/showcase/coding/grot-coding.json)
+Download the raw [pilot dashboard](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/dashboards/showcase/coding/grot-coding.json)
 and import it in Grafana. It expects the standard `grafanacloud-prom` and `grafanacloud-logs`
 datasource UIDs. Adjust both panel and target references if yours differ.
 Allow at least two samples and another session for changes in cumulative counters.
-The [alert rules](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/dashboards/showcase/coding/pilot.rules.yaml)
+The [alert rules](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/dashboards/showcase/coding/pilot.rules.yaml)
 give two example PromQL conditions to use in Grafana Alerting. One detects
 provider errors and one checks an example USD 25 terminal budget over 15 minutes.
 They are optional and the container installs neither alerts nor dashboards.
@@ -381,10 +391,11 @@ This companion adapts the [Touchline Times walkthrough](https://github.com/rknig
 to 16 fictional reader questions. Follow the same request through the browser,
 site API, Redis lookup, orchestrator and four specialists. The container
 simulates the entire journey. It runs no website, cache, model or real agent.
-The five model calls form an Agent Observability conversation on the reader
-trace. The coding pilot has its own developer sessions.
+The five agents share a conversation on the reader trace. Four questions
+include a bulletin lookup that adds a sixth model call. The coding pilot
+has its own developer sessions.
 
-The [match desk blueprint](https://github.com/rknightion/synthkit/blob/bfe7d1c451ebd43ed4f85f9cf2ea1e8e15c32b56/blueprints/grot-matchdesk.yaml)
+The [match desk blueprint](https://github.com/rknightion/synthkit/blob/a3eba4b99f81a1522ce8fb2a41792cceec3ebd83/blueprints/grot-matchdesk.yaml)
 sets `recorded_chats.capture_mode: full` to show questions and answers.
 For a permanent opt-out, save the linked file as `grot-matchdesk.yaml` in
 your private folder. Set `capture_mode: metadata_only` under `recorded_chats`.
@@ -429,7 +440,7 @@ docker run --rm -i --name grot-matchdesk \
   -e JSON_HTTP_ADDR=:8088 -e SYNTHKIT_BIND=127.0.0.1 \
   -e CONFIG_SNAPSHOT_PATH=/data/control.json -e BLUEPRINT_DATA_DIR=/data/blueprints \
   -e BLUEPRINT_NAMES=grot-coding,grot-matchdesk -e DRY_RUN=false -e SELFOBS_ENABLED=false \
-  ghcr.io/rknightion/synthkit@sha256:105851a58f8fad25788be1800a4691b2e7e7c42e78019cd08e4b277d4e8fae76 -env /dev/stdin < grot.env
+  ghcr.io/rknightion/synthkit@sha256:375475a9030e539c8ecf058863c3443342f1e969105d050999e069c0ad7aa3cd -env /dev/stdin < grot.env
 ```
 
 ### Check the stack and try a guard
@@ -450,8 +461,33 @@ browser events, generations and metrics, then check again.
 4. For an unattended demo, choose **Start guard schedule**. The first pair
    runs after ten minutes. [Stop the schedule](control-plane.md#keep-guard-decisions-visible)
    when you finish. Closing the browser leaves it running.
+5. For a deterministic quality check, choose **Review evaluation setup**,
+   then **Create evaluation**. Keep fictional content enabled. Wait for
+   new answers, then check the [reader card results](control-plane.md#check-answer-length).
+   Cloud checks the 220-character limit without calling a model.
+6. To demonstrate [reader feedback](control-plane.md#send-fictional-reader-feedback),
+   check again after two full-content turns. Choose **Review reader feedback**
+   and confirm **Send feedback**. In Conversations, find the two recent
+   match desk answers with opposite ratings. This action is optional and
+   never runs on a schedule.
 
-The rule, mapping and Cloud settings persist when the container stops.
+The rules, evaluator, ratings, mapping and Cloud settings persist after shutdown.
+
+For a separate [two-case experiment](agent-observability-provisioning.md#try-the-grot-reader-card-experiment)
+you can compare the length check, a JSON schema, placeholder detection
+and an LLM judge. This optional command sends its own fictional text and
+requests real Cloud inference. Skip it for a metadata-only or model-free demo.
+
+### Compare a human review with the length check
+
+If your stack offers **Human review** and you have permission to write
+evaluations, save two fictional match desk conversations to a dedicated
+collection. Pick one short answer and one longer answer. Choose **New
+review queue**, select the collection and use **New question** to ask
+“Does the answer address the reader's question?” Choose **Start reviewing
+this collection**. Read each response and record your own judgement.
+Compare it with the length check. The collection, rubric and reviews persist
+in Grafana. Synthkit submits no human judgements.
 
 ### Follow a reader question
 
@@ -463,20 +499,34 @@ The rule, mapping and Cloud settings persist when the container stops.
    `grot-orchestrator` at `POST /v1/ask`. Look for four `POST /v1/agent`
    server spans and the Sonnet and Haiku client spans.
 3. In Application Observability filter to namespace `grot`. Service discovery
-   and the map depend on span metrics and service graphs. If neither is
-   available from the stack, use **Global controls > Span-metrics emission**
+   and the map depend on span metrics and service graphs. On a cold start
+   the first browser events can arrive several minutes before the Cloud
+   metrics. Check the processor settings before enabling local generation
+   to avoid duplicate series. If neither processor is available from the
+   stack, use **Global controls > Span-metrics emission**
    to enable local generation for `grot-matchdesk` only. Allow another
    minute for the next metrics cycle.
 4. In Agent Observability, open **Conversations** and filter by
    `grot-orchestrator`. Match the trace ID from the fetch. Compare the five
    agents, their usage and replies. Check the message bodies here even if
-   Tempo shows only the record marker.
+   Tempo shows only the record marker. In a six-call conversation, open
+   `grot-news` and match the `lookup_match_bulletin` tool call ID to the
+   result on the next turn. In Tempo the execution span has the same
+   `gen_ai.tool.call.id`.
 5. In Knowledge Graph, check the `grot` namespace in `production`. With
    Knowledge Graph onboarded and service calls mapped, look for
    `grot-site-api` calling `grot-orchestrator` and the orchestrator calling
    `grot-news`, `grot-odds`, `grot-compliance` and `grot-editorial`. The
    `grot-site-web` Frontend entity calls `grot-site-api`. Use its fetch
-   trace to check the browser join.
+   trace to check the browser join. To check the six directed relationships
+   while the graph refreshes, run this query in Explore with Prometheus.
+
+   ```promql
+   sum by (service, dst_service) (
+     asserts:relation:calls{namespace="grot",dst_namespace="grot",asserts_env="production"}
+   ) > 0
+   ```
+
 6. In the console's Scenarios view activate `slow_browser`. Compare browser
    vitals with the site API's HTTP duration. Clear it, then activate
    `picks_outage`. Look for browser exceptions and failed requests. In Loki
