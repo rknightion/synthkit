@@ -77,6 +77,75 @@ test.each(["conflict", "unavailable"])("a %s cannot be overwritten", async (stat
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+const redact = (state: string) => ({
+  ...report,
+  redaction: { state, rule_id: "grot_redaction_demo", agent_name: "grot-redaction-demo" },
+});
+
+test("ticket redaction needs a separate confirmation for creation and each probe", async () => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(redact("missing")))
+    .mockResolvedValueOnce(Response.json(redact("ready")))
+    .mockResolvedValueOnce(Response.json(redact("verified")));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Review redaction rule" });
+  expect(screen.queryByRole("button", { name: "Test ticket redaction" })).toBeNull();
+  click("Review redaction rule");
+  const dialog = screen.getByRole("dialog");
+  for (const text of [report.destination, "grot-redaction-demo", /persist/i]) expect(dialog).toHaveTextContent(text);
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  click("Review redaction rule");
+  click("Create redaction rule");
+  await screen.findByRole("button", { name: "Test ticket redaction" });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("link", { name: "Open redaction guard" }))
+    .toHaveAttribute("href", report.destination + "/a/grafana-agento11y-app/evaluation/guards/grot_redaction_demo");
+  expect(screen.queryByText(/Cloud masked only/i)).toBeNull();
+  click("Test ticket redaction");
+  expect(screen.getByRole("dialog")).toHaveTextContent(/one fictional ticket/i);
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  click("Test ticket redaction");
+  click("Send ticket probe");
+  await screen.findByText(/Cloud masked only the ticket number/i);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [i, action] of ["redaction", "exercise-redaction"].entries()) {
+    expect(fetch).toHaveBeenNthCalledWith(i + 2, "/control/demo-setup/" + action, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+  }
+});
+
+test.each(["conflict", "unavailable"])("ticket redaction in %s leaves the separate tool filter available", async (state) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(redact(state)));
+  click("Check demo setup");
+  await screen.findByRole("heading", { name: "Ticket redaction " + state });
+  expect(button("Create guard")).toBeEnabled();
+  expect(screen.queryByRole("button", { name: /Review redaction rule|Test ticket redaction/ })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { ...redact("verified").redaction, agent_name: "other" },
+  { ...redact("verified").redaction, rule_id: "other" },
+  { ...redact("verified").redaction, transformed_input: "private" },
+  redact("ready").redaction,
+])("an unverified ticket probe clears controls and never echoes returned content", async (redaction) => {
+  const fetch = showGlobal();
+  fetch.mockResolvedValueOnce(Response.json(redact("ready")))
+    .mockResolvedValueOnce(Response.json({ ...report, redaction }));
+  click("Check demo setup");
+  await screen.findByRole("button", { name: "Test ticket redaction" });
+  click("Test ticket redaction");
+  click("Send ticket probe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/check demo setup again/i);
+  expect(screen.queryByText(/Cloud masked only|private/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Test ticket redaction" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 test("disabled setup explains server configuration without offering a write", async () => {
   const fetch = showGlobal();
   fetch.mockResolvedValueOnce(Response.json({ ...report, enabled: false }));

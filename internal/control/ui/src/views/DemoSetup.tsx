@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { getJSON, postJSON } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 
-type Action = "check" | "guard" | "exercise" | "graph" | "generator" | "start" | "stop" | "evaluation" | "feedback" | "review";
+type Action = "check" | "guard" | "exercise" | "redaction" | "exercise-redaction" | "graph" | "generator" | "start" | "stop" | "evaluation" | "feedback" | "review";
 type SetupState = "missing" | "ready" | "conflict" | "unavailable";
 
 interface GeneratorStatus {
@@ -18,6 +18,7 @@ interface DemoReport {
   destination?: string;
   agent: string;
   guard: { state: SetupState | "verified"; read?: string; edit?: string };
+  redaction?: { state: SetupState | "verified"; rule_id: string; agent_name: string };
   knowledge_graph: string;
   mapping: SetupState;
   span_metrics: string;
@@ -40,6 +41,13 @@ function validReport(data: DemoReport): boolean {
   }
   if (data.schedule && (!["off", "running", "stopped"].includes(data.schedule.state) ||
     !Number.isSafeInteger(data.schedule.pairs) || data.schedule.pairs < 0)) return false;
+  if (data.redaction !== undefined) {
+    const rule = data.redaction;
+    if (!rule || !["missing", "ready", "verified", "conflict", "unavailable"].includes(rule.state) ||
+      Object.keys(rule).some(key => !["state", "rule_id", "agent_name"].includes(key))) return false;
+    const unchecked = rule.state === "unavailable" && rule.rule_id === "" && rule.agent_name === "";
+    if (!unchecked && (rule.rule_id !== "grot_redaction_demo" || rule.agent_name !== "grot-redaction-demo")) return false;
+  }
   if (data.evaluation !== undefined) {
     const evaluation = data.evaluation;
     if (!evaluation || !["missing", "partial", "ready", "conflict", "unavailable"].includes(evaluation.state) ||
@@ -60,6 +68,8 @@ function validReport(data: DemoReport): boolean {
 const failed: Record<Action, string> = {
   check: "Could not check demo setup. Check the server configuration and permissions.",
   guard: "Could not confirm guard creation. Check demo setup again before retrying.",
+  redaction: "Could not confirm the redaction rule. Check demo setup again before retrying.",
+  "exercise-redaction": "Could not verify ticket redaction. Check demo setup again before retrying.",
   exercise: "Could not confirm the guard decisions. Check demo setup again before retrying.",
   start: "Could not confirm the schedule started. Check demo setup or stop the schedule.",
   stop: "Could not confirm the schedule stopped. Try stopping it again.",
@@ -131,6 +141,8 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
       // A local stop can overtake a slow Cloud request. Ignore that older response.
       if (pending() !== request) return;
       if (!validReport(next) || (action === "start" && next.schedule?.state !== "running") ||
+        (action === "redaction" && (!next.enabled || next.redaction?.state !== "ready")) ||
+        ((action === "exercise-redaction") !== (next.enabled && next.redaction?.state === "verified")) ||
         (action === "stop" && next.schedule?.state !== "off") ||
         (action === "feedback" && next.feedback?.verified !== true) ||
         (action === "review" && (!next.enabled || next.review !== "ready"))) {
@@ -219,6 +231,38 @@ export function DemoSetup(props: { localSpanMetrics: boolean }): JSX.Element {
                     )}
                   </Show>
                 </section>
+                <Show when={data.redaction}>
+                  {(rule) => (
+                    <section>
+                      <h3>Ticket redaction <span class="demo-state">{rule().state}</span></h3>
+                      <p>Cloud masks fictional ticket numbers for <code>grot-redaction-demo</code> only.
+                        The guard schedule never sends ticket probes.</p>
+                      <Show when={rule().state === "missing" && data.destination}>
+                        <ConfirmButton class="bulkbtn" label="Review redaction rule" confirmLabel="Create redaction rule"
+                          message={"Create a rule on " + data.destination +
+                            " to mask ticket numbers for grot-redaction-demo only. The rule persists after this container stops."}
+                          disabled={busy()} onConfirm={() => run("redaction")} />
+                      </Show>
+                      <Show when={rule().state === "verified"}>
+                        <p role="status">Cloud masked only the ticket number in this probe.</p>
+                      </Show>
+                      <Show when={(rule().state === "ready" || rule().state === "verified") && data.destination}>
+                        <ConfirmButton class="bulkbtn" label="Test ticket redaction" confirmLabel="Send ticket probe"
+                          message={"Send one fictional ticket lookup proposal to " + data.destination +
+                            " for grot-redaction-demo. No tool or model runs. The console shows only the verification result."}
+                          disabled={busy()} onConfirm={() => run("exercise-redaction")} />
+                        <p><a target="_blank" rel="noopener noreferrer"
+                          href={data.destination + "/a/grafana-agento11y-app/evaluation/guards/grot_redaction_demo"}>Open redaction guard</a></p>
+                      </Show>
+                      <Show when={rule().state === "conflict"}>
+                        <p class="demo-conflict">Check overlapping or changed rules in Grafana. Existing rules stay unchanged.</p>
+                      </Show>
+                      <Show when={rule().state === "unavailable"}>
+                        <p>Check the stack connection and guard permissions, then check demo setup again.</p>
+                      </Show>
+                    </section>
+                  )}
+                </Show>
                 <section>
                   <h3>Knowledge Graph <span class="demo-state">{data.mapping}</span></h3>
                   <p>{data.knowledge_graph}</p>
@@ -336,6 +380,8 @@ const CSS = `
 .demo-setup .demo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr)); gap:18px;
   margin-top:12px; padding:14px 0; border-block:1px solid var(--bd); }
 .demo-setup .demo-grid section { min-width:0; }
+.demo-setup .demo-grid a { color:var(--acc); text-decoration:underline; }
+.demo-setup .demo-grid button + p { margin-top:8px; }
 .demo-setup .demo-grid button, .demo-setup .demo-grid p + p { margin-top:8px; }
 .demo-setup .demo-schedule [role=status] { font-weight:600; color:var(--tx); }
 .demo-setup .demo-state { font:12px var(--mono); color:var(--dim); margin-left:6px; }

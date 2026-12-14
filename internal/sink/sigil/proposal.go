@@ -14,17 +14,7 @@ import (
 // filter. This explicit probe is separate from the generation lifecycle. It
 // never runs a tool or exposes the remote rule, reason or transformed content.
 func (h *Hooks) ProbeToolCall(ctx context.Context, stage nativesigil.GenerationStage, call nativesigil.ToolCall, ruleID string) (string, error) {
-	req := hookEvaluateRequest{
-		Phase:   "postflight",
-		Context: stageContext(stage),
-		Input: hookInput{Output: []hookMessage{{
-			Role: "assistant",
-			Parts: []hookPart{{
-				Kind:     "tool_call",
-				ToolCall: &hookToolCall{ID: call.ID, Name: call.Name, InputJSON: hookRequestPayloadJSON(call.InputJSON)},
-			}},
-		}}},
-	}
+	req := toolProposalRequest(stage, call)
 	var action string
 	err := h.evaluate(ctx, req, func(data []byte) error {
 		var resp struct {
@@ -56,4 +46,18 @@ func (h *Hooks) ProbeToolCall(ctx context.Context, stage nativesigil.GenerationS
 		return nil
 	})
 	return action, err
+}
+
+func toolProposalRequest(stage nativesigil.GenerationStage, call nativesigil.ToolCall) hookEvaluateRequest {
+	return hookEvaluateRequest{
+		Phase:   "postflight",
+		Context: stageContext(stage),
+		Input: hookInput{Output: []hookMessage{{
+			Role: "assistant",
+			Parts: []hookPart{{
+				Kind:     "tool_call",
+				ToolCall: &hookToolCall{ID: call.ID, Name: call.Name, InputJSON: hookRequestPayloadJSON(call.InputJSON)},
+			}},
+		}}},
+	}
 }

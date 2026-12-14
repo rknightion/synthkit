@@ -100,7 +100,8 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			writeJSON(w, map[string]bool{"enabled": false})
 			return
 		}
-	case demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
+	case demoSetupPath + "/redaction", demoSetupPath + "/exercise-redaction",
+		demoSetupPath + "/guard", demoSetupPath + "/exercise", demoSetupPath + "/graph", demoSetupPath + "/generator",
 		demoSetupPath + "/start", demoSetupPath + "/stop", demoSetupPath + "/evaluation", demoSetupPath + "/feedback",
 		demoSetupPath + "/review":
 		if r.Method != http.MethodPost {
@@ -123,6 +124,7 @@ func (d *demoSetupHandler) serve(w http.ResponseWriter, r *http.Request, enabled
 			writeJSON(w, d.withSchedule(demosetup.Report{
 				Enabled: true, Mapping: "unavailable", Review: "unavailable",
 				Guard:      demosetup.GuardStatus{State: "unavailable"},
+				Redaction:  demosetup.RedactionStatus{State: "unavailable"},
 				Generator:  demosetup.GeneratorStatus{State: "unavailable"},
 				Evaluation: demosetup.EvaluationStatus{State: "unavailable"},
 				Agent:      "Check again", KnowledgeGraph: "Check again", Frontend: "Check again",

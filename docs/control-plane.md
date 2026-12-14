@@ -180,6 +180,8 @@ after emission stops. Use the walkthrough to check a fresh conversation.
 | --- | --- |
 | **Create guard** | Requires guard rule write access. Creates a postflight tool filter for `grot-guard-demo` only. Conflicting or overlapping policies block the action. |
 | **Exercise guard** | Sends a fictional Read and Edit proposal to Cloud. Expect Read allowed and Edit denied. Open the rule's denied decisions for the last 24 hours in Agent Observability. No file, tool or model runs. |
+| **Review redaction rule** | [Create a scoped redaction rule](#test-ticket-redaction) to mask a fictional match ticket. |
+| **Test ticket redaction** | Submit one fictional lookup proposal. The probe checks the transformed arguments and never runs the tool. |
 | **Apply mapping** | Requires an onboarded Knowledge Graph and recording rule write access. Creates `grot-matchdesk` for the `grot` namespace on `grot-sports`. Leave other writers idle during setup. The API has no conditional create. Check again after the graph refreshes. |
 | **Prepare human review** | [Create a review queue](#prepare-human-review) for two fictional conversations. A presenter supplies the answers. |
 | **Review reader feedback** | Requires two recent full-content match desk conversations. [Send one pair](#send-fictional-reader-feedback) of persistent fictional ratings. |
@@ -249,6 +251,20 @@ missing read access. Open the rule in Agent Observability to inspect the
 answers. Both objects persist after shutdown. Disable the rule in Grafana
 to stop scoring.
 
+### Test ticket redaction
+
+Choose **Review redaction rule** and check the destination before selecting
+**Create redaction rule**. The rule `grot_redaction_demo` applies only to
+`grot-redaction-demo`. It persists in Cloud. Conflicting rules or incomplete
+inventories block setup.
+
+Choose **Test ticket redaction**, then **Send ticket probe**. Cloud should
+allow the fictional lookup after masking its ticket number. The console
+reports **verified** only when Cloud replaces the number with `[REDACTED]`
+and preserves the rest of the proposal. Open the rule in **Guards** and
+check its redaction count. Allow time for metrics to arrive. The ten-minute
+guard schedule continues to send only Read and Edit proposals.
+
 ### Keep guard decisions visible
 
 For an unattended demo, check the stack, then choose **Start guard schedule**.
@@ -277,7 +293,7 @@ review the scoped rule and mapping in Grafana and restore any processor
 changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
-`POST /control/demo-setup/{guard,exercise,start,stop,graph,evaluation,feedback,review,generator}`. Send an empty
+`POST /control/demo-setup/{guard,exercise,redaction,exercise-redaction,start,stop,graph,evaluation,feedback,review,generator}`. Send an empty
 JSON object for the first seven actions. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve
