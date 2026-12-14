@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -36,5 +37,14 @@ func TestInvalidSettingsStayPrivate(t *testing.T) {
 	args := []string{"-confirm", "-judge-model", "test-model"}
 	if code := run(args, &stdout, &stderr); code != 1 || stdout.Len() != 0 || stderr.Len() == 0 || strings.Contains(stderr.String(), marker) {
 		t.Errorf("expected private configuration error, got code %d", code)
+	}
+}
+
+func TestUnreadableHelpOutput(t *testing.T) {
+	r, w := io.Pipe()
+	_ = r.Close()
+	defer w.Close()
+	if code := run([]string{"-help"}, w, io.Discard); code != 1 {
+		t.Errorf("broken output returned %d", code)
 	}
 }

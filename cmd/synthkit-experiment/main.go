@@ -34,11 +34,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	env := flags.String("env", "", "optional file with demo settings")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(stdout, usage)
+		if _, err := fmt.Fprintln(stdout, usage); err != nil {
+			return 1
+		}
 		return 0
 	}
 	if err != nil || flags.NArg() != 0 || !*confirm || strings.TrimSpace(*model) == "" {
-		fmt.Fprintln(stderr, usage)
+		_, _ = fmt.Fprintln(stderr, usage)
 		return 2
 	}
 
@@ -46,13 +48,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// a stack inherited from the process environment.
 	if *env != "" {
 		if _, err := os.Stat(*env); err != nil {
-			fmt.Fprintln(stderr, "Cannot open the requested settings file.")
+			_, _ = fmt.Fprintln(stderr, "Cannot open the requested settings file.")
 			return 1
 		}
 	}
 	cfg, err := config.Load(*env)
 	if err != nil {
-		fmt.Fprintln(stderr, "Cannot load the demo settings.")
+		_, _ = fmt.Fprintln(stderr, "Cannot load the demo settings.")
 		return 1
 	}
 
@@ -61,11 +63,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	result, err := demosetup.RunCardExperiment(ctx, cfg, *model)
 	if err != nil {
 		if result.RunID != "" {
-			fmt.Fprintf(stderr, "Run %s may be incomplete. Check Cloud before starting another run.\n", result.RunID)
+			_, _ = fmt.Fprintf(stderr, "Run %s may be incomplete. Check Cloud before starting another run.\n", result.RunID)
 		}
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Run %s completed. %d of %d cases passed.\n", result.RunID, result.Passed, result.Total)
+	if _, err := fmt.Fprintf(stdout, "Run %s completed. %d of %d cases passed.\n", result.RunID, result.Passed, result.Total); err != nil {
+		_, _ = fmt.Fprintf(stderr, "Run %s completed. Check the report in Cloud before starting another run.\n", result.RunID)
+		return 1
+	}
 	return 0
 }
