@@ -59,6 +59,19 @@ The fictional skill name remains visible in metadata-only mode. Tool span
 arguments and results require `full` capture; generation content is retained
 in every capture mode except `metadata_only`.
 
+### Filter the coding pilot
+
+In **Coding Agents**, select a user and break down token usage by branch.
+The pilot writes `git.branch`, which appears as `agento11y_tag_git_branch`
+in Prometheus. If you have a saved query using `agento11y_tag_branch`,
+update it for new pilot data. Other blueprints keep their declared tags.
+
+OpenCode uses its launcher name without a mode. The bundled spend panel
+includes both `opencode` and the earlier `opencode:build`. Antigravity
+reports `agy`, which the Coding Agents filter excludes. Find it under
+**Conversations** or in the pilot dashboard. The fictional repositories
+have no GitHub pull requests to populate the Outcomes view.
+
 ## Compare coding agent capture
 
 Select `grot-coding` alone. In Agent Observability, open Conversations and compare

@@ -41,7 +41,7 @@ workloads:
         version: "2.0.1"
         tools: [Read, Shell]
         capture_mode: metadata_only
-        tags: {user: pilot-01, repo: grot-checkout, branch: fix/rounding, team: payments}
+        tags: {user: pilot-01, repo: grot-checkout, git.branch: fix/rounding, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
       - name: agy
         archetype: coding_antigravity
@@ -50,7 +50,7 @@ workloads:
         models: [gemini-2.5-pro]
         tools: [read_file, run_command]
         capture_mode: metadata_only
-        tags: {user: pilot-02, repo: grot-stock, branch: fix/reservations, team: fulfilment, entrypoint: agy}
+        tags: {user: pilot-02, repo: grot-stock, git.branch: fix/reservations, team: fulfilment, entrypoint: agy}
         activity: {sessions_per_min: 0.3, turns_p50: 24, turns_p95: 90}
   # Optional comparison fleet. Only the embedded fictional exercises are used.
   - type: ai_agent
@@ -67,7 +67,7 @@ workloads:
         version: "2.0.1"
         tools: [Read, Shell]
         capture_mode: no_tool_content
-        tags: {user: pilot-03, repo: grot-checkout, branch: fix/rounding, team: payments}
+        tags: {user: pilot-03, repo: grot-checkout, git.branch: fix/rounding, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
       - name: cursor-full
         archetype: coding_cursor
@@ -77,7 +77,7 @@ workloads:
         version: "2.0.1"
         tools: [Read, Shell]
         capture_mode: full
-        tags: {user: pilot-04, repo: grot-checkout, branch: fix/rounding, team: payments}
+        tags: {user: pilot-04, repo: grot-checkout, git.branch: fix/rounding, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 20, turns_p95: 90}
   # CLI pilot. Session ranges use the same coding capture envelope as the editors.
   - type: ai_agent
@@ -93,9 +93,9 @@ workloads:
         version: "1.0.49"
         tools: [bash, skill]
         capture_mode: metadata_only
-        tags: {user: pilot-05, repo: grot-basket, branch: fix/discounts, team: engineering}
+        tags: {user: pilot-05, repo: grot-basket, git.branch: fix/discounts, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 21, turns_p95: 80}
-      - name: opencode:build
+      - name: opencode
         archetype: coding_opencode
         sdk: sdk-js
         provider: anthropic
@@ -104,7 +104,7 @@ workloads:
         tools: [read, bash, skill]
         skill_loads: true
         capture_mode: metadata_only
-        tags: {user: pilot-06, repo: grot-stock, branch: fix/counts, team: engineering}
+        tags: {user: pilot-06, repo: grot-stock, git.branch: fix/counts, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 22, turns_p95: 80}
       - name: pi
         archetype: coding_pi
@@ -115,7 +115,7 @@ workloads:
         tools: [read, bash]
         skill_loads: true
         capture_mode: metadata_only
-        tags: {user: pilot-07, repo: grot-tax, branch: fix/totals, team: engineering}
+        tags: {user: pilot-07, repo: grot-tax, git.branch: fix/totals, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 23, turns_p95: 80}
       - name: mistral-vibe
         archetype: coding_vibe
@@ -124,7 +124,7 @@ workloads:
         models: [mistral-medium-3.5]
         tools: [bash, shell]
         capture_mode: metadata_only
-        tags: {user: pilot-08, repo: grot-delivery, branch: fix/fees, team: engineering}
+        tags: {user: pilot-08, repo: grot-delivery, git.branch: fix/fees, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 24, turns_p95: 80}
       - name: hermes
         archetype: coding_hermes
@@ -133,7 +133,7 @@ workloads:
         models: [claude-sonnet-4-6]
         tools: [read_file, bash]
         capture_mode: metadata_only
-        tags: {user: pilot-09, repo: grot-catalogue, branch: fix/prices, team: engineering}
+        tags: {user: pilot-09, repo: grot-catalogue, git.branch: fix/prices, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 25, turns_p95: 80}
       - name: kiro
         archetype: coding_kiro_cli
@@ -142,7 +142,7 @@ workloads:
         models: [unknown]
         tools: [shell, bash]
         capture_mode: metadata_only
-        tags: {user: pilot-10, repo: grot-order, branch: fix/returns, team: engineering}
+        tags: {user: pilot-10, repo: grot-order, git.branch: fix/returns, team: engineering}
         activity: {sessions_per_min: 0.4, turns_p50: 26, turns_p95: 80}
   - type: ai_agent
     name: grot-terminal
@@ -160,7 +160,7 @@ workloads:
         tools: [Read, Bash, Edit, mcp__fs__read, Skill]
         skill_loads: true
         capture_mode: metadata_only
-        tags: {user: pilot-11, repo: grot-checkout, branch: fix/rounding, team: payments}
+        tags: {user: pilot-11, repo: grot-checkout, git.branch: fix/rounding, team: payments}
         activity: {sessions_per_min: 0.5, turns_p50: 41, turns_p95: 282}
       - name: codex
         archetype: coding_codex
@@ -169,7 +169,7 @@ workloads:
         models: [gpt-5.5]
         tools: [Bash, apply_patch, spawn_agent]
         capture_mode: metadata_only
-        tags: {user: pilot-12, repo: grot-stock, branch: fix/reservations, team: fulfilment}
+        tags: {user: pilot-12, repo: grot-stock, git.branch: fix/reservations, team: fulfilment}
         activity: {sessions_per_min: 0.4, turns_p50: 20, turns_p95: 90}
 
 # A quarter of terminal generations fail during the pilot provider brownout.
