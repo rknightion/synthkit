@@ -24,15 +24,17 @@ const (
 // Lane-C label keys follow SDK 75a1c548 and the W0 tenant readback:
 // agent identity is gen_ai.agent.name/version before OTLP→Prom translation.
 const (
-	labelOperationName = genai.LabelOperationName // gen_ai_operation_name
-	labelProviderName  = genai.LabelProviderName  // gen_ai_provider_name
-	labelRequestModel  = genai.LabelRequestModel  // gen_ai_request_model
-	labelTokenType     = genai.LabelTokenType     // gen_ai_token_type
-	labelAgentName     = "gen_ai_agent_name"
-	labelAgentVersion  = "gen_ai_agent_version"
-	labelGenAIToolName = "gen_ai_tool_name"
-	labelErrorType     = "error_type"     // operation_duration on failure only (signals/sigil.md)
-	labelErrorCategory = "error_category" // operation_duration on failure only (sigil-extended)
+	labelOperationName     = genai.LabelOperationName // gen_ai_operation_name
+	labelProviderName      = genai.LabelProviderName  // gen_ai_provider_name
+	labelRequestModel      = genai.LabelRequestModel  // gen_ai_request_model
+	labelTokenType         = genai.LabelTokenType     // gen_ai_token_type
+	labelAgentName         = "gen_ai_agent_name"
+	labelAgentVersion      = "gen_ai_agent_version"
+	labelGenAIToolName     = "gen_ai_tool_name"
+	labelGenAISkillName    = "gen_ai_skill_name"
+	labelToolExecutionKind = "agento11y_tool_execution_kind"
+	labelErrorType         = "error_type"     // operation_duration on failure only (signals/sigil.md)
+	labelErrorCategory     = "error_category" // operation_duration on failure only (sigil-extended)
 )
 
 // toolCallsBuckets / ttfbBuckets are advisory (v: assumed) buckets for the sigil-lane histograms.
@@ -101,6 +103,10 @@ func accumulate(st *state.State, o metricObs) {
 		toolLabels := cloneLabels(idLabels)
 		toolLabels[labelOperationName] = sigil.OpExecuteTool
 		toolLabels[labelGenAIToolName] = td.name
+		if td.skill != "" {
+			toolLabels[labelGenAISkillName] = td.skill
+			toolLabels[labelToolExecutionKind] = "load_skill"
+		}
 		st.Observe(metricOpDuration, toolLabels, genai.OpDurationBuckets, state.LEDotZero, td.sec)
 	}
 

@@ -57,6 +57,7 @@ type AgentDecl struct {
 	Provider    string            `yaml:"provider"` // anthropic | openai | bedrock | gemini
 	Models      []string          `yaml:"models"`
 	Tools       []string          `yaml:"tools,omitempty"`
+	SkillLoads  bool              `yaml:"skill_loads,omitempty"`  // add a fictional skill load for supported live coding tools
 	CaptureMode string            `yaml:"capture_mode,omitempty"` // full | no_tool_content | metadata_only | full_with_metadata_spans
 	Version     string            `yaml:"version,omitempty"`      // declared agent version (empty ⇒ omitted, e.g. codex)
 	Streaming   bool              `yaml:"streaming,omitempty"`    // streamText + time_to_first_token

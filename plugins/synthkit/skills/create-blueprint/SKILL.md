@@ -232,6 +232,10 @@ must not score the same agents; backend-derived families are never blueprint
 metric declarations. Use the generated schema for `execution_mode` and
 `filterable_tag_keys`, not an inferred evaluator-role label.
 
+Use `skill_loads: true` only with the supported tool on Claude Code, OpenCode
+or Pi. The [coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md)
+describes the fictional load and capture boundary.
+
 For the bounded `app.agent_pipeline` component, read the
 [workload guide](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md#bound-agent-observability-executor-component-boundary)
 and [app-specific signal subset](https://github.com/rknightion/synthkit/blob/main/signals/sigil.md#bound-app-executor-subset-slug-sigil-app-pipeline).

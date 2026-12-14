@@ -48,8 +48,8 @@ type metricObs struct {
 }
 
 type toolDur struct {
-	name string
-	sec  float64
+	name, skill string
+	sec         float64
 }
 
 // turnArtifacts is the per-turn root id triple shared by Lane A (Generation.TraceID/SpanID) and
@@ -58,10 +58,11 @@ type toolDur struct {
 // the orchestration fan-out can parent sub-agent spans under the SAME envelope (R-orch1). Coding
 // turns ignore it.
 type turnArtifacts struct {
-	traceID    string
-	rootSpanID string
-	envSpanID  string
-	start, end time.Time
+	traceID     string
+	rootSpanID  string
+	envSpanID   string
+	skillCallID string
+	start, end  time.Time
 }
 
 // Explicit requests without a separate draw seed retain their fixed-input shape.
@@ -95,6 +96,9 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 	}
 
 	arts := slotTurns(r, len(assembled))
+	if agent.SkillLoads {
+		addSkillLoad(agent, r.SessionID, assembled, arts)
+	}
 
 	gens = make([]sigil.Generation, 0, len(assembled))
 	allObs := make([]metricObs, 0, len(assembled))
@@ -344,7 +348,7 @@ func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op
 		}
 	}
 	// per-tool durations: split a slice of the op window across the tool calls.
-	o.toolDurations = toolDurations(gen, o.opDurationSec)
+	o.toolDurations = toolDurations(gen, art, o.opDurationSec)
 	if agent.Archetype == sigil.ArchetypeCodingKiroCLI {
 		for i := range o.toolDurations {
 			o.toolDurations[i].sec = 0
@@ -355,14 +359,14 @@ func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op
 
 // toolDurations derives a plausible per-execute_tool duration for each tool_call in the generation
 // output, deterministically from the generation id.
-func toolDurations(gen sigil.Generation, opSec float64) []toolDur {
+func toolDurations(gen sigil.Generation, art turnArtifacts, opSec float64) []toolDur {
 	var out []toolDur
 	idx := 0
 	for _, msg := range gen.Output {
 		for _, p := range msg.Parts {
 			if p.ToolCall != nil {
 				frac := 0.05 + seedUnit(generationDraw(gen), fmt.Sprintf("tool-%d", idx))*0.3
-				out = append(out, toolDur{name: p.ToolCall.Name, sec: opSec * frac})
+				out = append(out, toolDur{name: p.ToolCall.Name, skill: art.skillName(p.ToolCall), sec: opSec * frac})
 				idx++
 			}
 		}

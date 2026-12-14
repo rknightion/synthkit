@@ -33,6 +33,7 @@ const (
 	AttrConversationID        = "gen_ai.conversation.id"
 	AttrAgentName             = "gen_ai.agent.name"
 	AttrToolName              = "gen_ai.tool.name"
+	AttrSkillName             = "gen_ai.skill.name"
 	AttrToolCallID            = "gen_ai.tool.call.id"
 	AttrToolType              = "gen_ai.tool.type"
 	AttrWorkflowName          = "gen_ai.workflow.name" // assumed: invoke_workflow subject carrier (spec thin on workflow attrs)

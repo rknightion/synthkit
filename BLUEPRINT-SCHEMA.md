@@ -1656,6 +1656,7 @@ ai_agent — agent CONVERSATIONS (coding + general archetypes); emits native sig
 | `agents[].provider` | string |  | anthropic \| openai \| bedrock \| gemini |
 | `agents[].models[]` | string |  |  |
 | `agents[].tools[]` | string |  |  |
+| `agents[].skill_loads` | bool |  | add a fictional skill load for supported live coding tools |
 | `agents[].capture_mode` | string |  | full \| no_tool_content \| metadata_only \| full_with_metadata_spans |
 | `agents[].version` | string |  | declared agent version (empty ⇒ omitted, e.g. codex) |
 | `agents[].streaming` | bool |  | streamText + time_to_first_token |
