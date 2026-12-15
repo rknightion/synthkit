@@ -13,11 +13,6 @@ Issues are public: no tenant id, hostname, address or email in any issue, pull r
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
 
 ## Queue
-- The queue is open issues labelled `ready` (`gh issue list --state open --label ready`).
-- A charter selects among ready issues by kind, area, repo-local labels and priority (`p1` to `p3`).
-  Never queue a `needs-owner` or `needs-triage` issue.
-- Only the root writes issues and labels, using `gh`. A lane returns the status and
-  the AC ticks it wants.
 - A queue row names the issue as `#N`. A legacy board id (`SKT-0123`) resolves with `just issue <ID>`;
   `.github/tracker/id-map.json` is the map. `SK-N` ids in `cantfind.md` are not issue ids.
 
@@ -85,13 +80,7 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   no local-load or concurrency caps. Keep the heavy/full and Docker gates (`just check`, `go-race`
   shards, SPDX sweep, forbidden-words guard, `just e2e`, `just ui-check`, `just helm-test`,
   `just lab` and `just secret-scan`) in hosted CI (`ci-success`) once per head.
-- Arm auto-merge once the head is clear and move on; wait for CI only when the next step needs the
-  result (a red proof, an open stacked base, a repair log, a deploy proof). Red proof: push the red
-  commit as a scratch draft PR on `<lane branch>-red-never-merge` titled `[never merge]`, open the
-  real PR ready with `--no-auto`, arm it once the red run fails for the right reason, then close the
-  scratch PR and delete its branch; a local test run is not a red proof. Before each landing read
-  `main`'s latest `ci-success` state once, without waiting, and land only a fix while it is red;
-  never wait for `main`'s merge run. Re-sync per run.md, plus when a merged PR changed `go.mod`,
+- Follow the common landing rules. On red `ci-success`, land only a fix. Re-sync per run.md, plus when a merged PR changed `go.mod`,
   `go.sum`, a single-owner file under Mutexes or a generated file (`BLUEPRINT-SCHEMA.md`,
   `fielddocs.json`). Committed generated files (`just gen`) may be produced locally in a bounded
   batch even though generation compiles and this section otherwise forbids compiles; `gen-check`
