@@ -111,8 +111,8 @@ github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 h1:JeSE6pjso5T
 github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
 github.com/grafana/grafana-foundation-sdk/go v0.0.22 h1:bE+NJ+nE/ouwQaXtPQTz98yIzevuXlyZ4L5pdPLyiC4=
 github.com/grafana/grafana-foundation-sdk/go v0.0.22/go.mod h1:48EA8jF85SrReYflLa39Sk34b6NpxwJPBwjF3TJgRpE=
-github.com/grafana/nanogit v1.7.10 h1:qC4qH6xSVujrOdyBIMBOHpqxDnzeMxWBuVpuDI8KZII=
-github.com/grafana/nanogit v1.7.10/go.mod h1:LkV0E0TZy8/Y8GYMA08vhKr0p2oYhzIxnraqohTF6Zs=
+github.com/grafana/nanogit v1.7.11 h1:/PAqb2x3saquK13gAuEYFk6J2EfcY2KzKUOoswaRV/U=
+github.com/grafana/nanogit v1.7.11/go.mod h1:LkV0E0TZy8/Y8GYMA08vhKr0p2oYhzIxnraqohTF6Zs=
 github.com/grafana/pyroscope-go v1.5.0 h1:DpMHya+/UNCacRAjNtTIR2g7HQltVMwaLujVkey452E=
 github.com/grafana/pyroscope-go v1.5.0/go.mod h1:QiCUoUu5yGIirIT5+EBDJyNtqdFJrEsOixO/H6cznUo=
 github.com/grafana/pyroscope-go/godeltaprof v0.1.12 h1:X6OemT2WcLtxdmNukEQuIp0c+efWVI/tBTd0oeWeDHI=
