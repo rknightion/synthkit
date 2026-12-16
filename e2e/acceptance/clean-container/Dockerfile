@@ -1,4 +1,4 @@
-FROM docker:29-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker-cli
+FROM docker:29-cli@sha256:ecf051c00bf817e3c992848bfbf239024020e83198fad7a304f2f5cb329c361e AS docker-cli
 
 FROM ghcr.io/astral-sh/uv:0.13.16@sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09 AS uv
 
