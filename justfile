@@ -4,7 +4,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # renovate: datasource=github-releases depName=google/go-licenses
 go_licenses_version := env('GO_LICENSES_VERSION', 'v2.0.1')
 # renovate: datasource=github-releases depName=anchore/syft
-syft_version := env('SYFT_VERSION', 'v1.57.2')
+syft_version := env('SYFT_VERSION', 'v1.58.0')
 # renovate: datasource=github-releases depName=betterleaks/betterleaks
 betterleaks_version := env('BETTERLEAKS_VERSION', 'v2.0.3')
 # renovate: datasource=github-releases depName=golangci/golangci-lint
