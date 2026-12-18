@@ -12,6 +12,16 @@ landing: pr
 Issues are public: no tenant id, hostname, address or email in any issue, pull request or doc.
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
 
+## Focused red proof
+
+Run the same selector on the pushed comparator and fix commits in parallel. Set `ref` to each
+commit SHA. Check that the comparator fails at the intended assertion and the fix passes.
+For example, to run one test in `./internal/failuremode`:
+
+```sh
+gh workflow run red-proof.yml -f ref="$ref" -f package=./internal/failuremode -f run_pattern='^TestMultiAxis$'
+```
+
 ## Queue
 - A queue row names the issue as `#N`. A legacy board id (`SKT-0123`) resolves with `just issue <ID>`;
   `.github/tracker/id-map.json` is the map. `SK-N` ids in `cantfind.md` are not issue ids.
