@@ -5,6 +5,7 @@ package failuremode
 import "testing"
 
 func TestMultiAxis(t *testing.T) {
+	t.Error("intentional red-proof comparator")
 	modes := []Mode{
 		{Name: "latency_spike", Axis: AxisWorkload},
 		{Name: "latency_spike", Axis: AxisDatabase},
