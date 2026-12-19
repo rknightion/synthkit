@@ -2,6 +2,25 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [1.10.1](https://github.com/rknightion/synthkit/compare/v1.10.0...v1.10.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update kubernetes libraries to v0.38.0 ([#1194](https://github.com/rknightion/synthkit/issues/1194)) ([6b799b4](https://github.com/rknightion/synthkit/commit/6b799b408685e4ec73d4708b862eebdeafb6f1f1))
+* **deps:** update module github.com/grafana/nanogit to v1.7.11 ([#1171](https://github.com/rknightion/synthkit/issues/1171)) ([f28920b](https://github.com/rknightion/synthkit/commit/f28920b85cf9f0d8454c29aabe3df22edf1b6c24))
+* **deps:** update module github.com/grafana/nanogit to v1.7.12 ([#1201](https://github.com/rknightion/synthkit/issues/1201)) ([c13d795](https://github.com/rknightion/synthkit/commit/c13d795d78c015fe5ab2e1a5af46d8b08c3d9e08))
+
+
+### Documentation
+
+* keep project-specific checks and remove repeated instructions ([#1174](https://github.com/rknightion/synthkit/issues/1174)) ([a8ce62b](https://github.com/rknightion/synthkit/commit/a8ce62bbcdf00402c4b5852899d001ac9478cd56))
+
+
+### Build & CI
+
+* run focused tests on a pushed ref ([#1211](https://github.com/rknightion/synthkit/issues/1211)) ([9dc8fe7](https://github.com/rknightion/synthkit/commit/9dc8fe7caf62a3537ab0f9449f291a9f7a9bb57b))
+
 ## [1.10.0](https://github.com/rknightion/synthkit/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 
