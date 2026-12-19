@@ -59,7 +59,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@b55269dec73ed4b3c36a161f92be4d03fc77e676 # v1.51.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@328084f2c0f92919a1fb4216dd2423fe2cf05842 # v1.52.0
     with:
       release-tag: ${{ inputs.release_tag }}
       trivy-ignore-unfixed: true
@@ -74,7 +74,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@b55269dec73ed4b3c36a161f92be4d03fc77e676 # v1.51.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@328084f2c0f92919a1fb4216dd2423fe2cf05842 # v1.52.0
     with:
       release-tag: ${{ inputs.release_tag }}
       dockerfile: Dockerfile.skcapture
@@ -106,7 +106,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: rknightion/.github/.github/actions/setup-uv@b55269dec73ed4b3c36a161f92be4d03fc77e676 # v1.51.0
+      - uses: rknightion/.github/.github/actions/setup-uv@328084f2c0f92919a1fb4216dd2423fe2cf05842 # v1.52.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Download the main publisher's exact platform digests
