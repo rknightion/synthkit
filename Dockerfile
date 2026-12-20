@@ -26,7 +26,7 @@ RUN CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION} -X main.revision
     CGO_ENABLED=0 go build -o /out/synthkit-chat ./cmd/synthkit-chat
 
 # Debian security carries the patched trust store before the distroless rebuild.
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS trust
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS trust
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates=20250419+deb13u1 && \
     dpkg-query -s ca-certificates > /ca-certificates.status && \
     mkdir /selected-certs && cp -L /etc/ssl/certs/*.pem /selected-certs/
