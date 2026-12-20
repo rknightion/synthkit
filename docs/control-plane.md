@@ -294,7 +294,7 @@ changes from your original settings.
 
 The authenticated endpoints are `GET /control/demo-setup` and
 `POST /control/demo-setup/{guard,exercise,redaction,exercise-redaction,start,stop,graph,evaluation,feedback,review,generator}`. Send an empty
-JSON object for the first seven actions. The generator action takes only
+JSON object for every action except `generator`. The generator action takes only
 the `revision` string returned by the preview. Checks perform no writes.
 The confirmed generator action alone can use a read-only POST to resolve
 the active writer before updating. No action accepts a destination or

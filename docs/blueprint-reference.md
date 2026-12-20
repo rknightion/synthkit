@@ -261,7 +261,7 @@ reflects the registered Config types; the loader and Build enforce semantic cons
 
 ### app workload config
 
-The `app` workload declares a multi-service graph. See [workloads.md](workloads.md) for a conceptual guide.
+The `app` workload declares a multi-service graph. See [workloads.md](workloads.md) for a conceptual guide and [recorded chats](workloads.md#recorded-chats-with-tools). The [generated schema](https://github.com/rknightion/synthkit/blob/main/BLUEPRINT-SCHEMA.md) lists the recorded chat fields.
 
 | Key | Type | Required | Description |
 |---|---|---|---|

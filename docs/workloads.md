@@ -43,6 +43,10 @@ find the tool span. The summary contributes duration and no extra tokens.
 The pilot enables `agent_tool_summaries: true` with `sdk: sdk-go`,
 the `Agent` tool and `subagents: [explore]`. About one in three eligible
 sessions delegates. Allow several minutes for an example to arrive.
+For your own fleet, `agent_tool_summaries` defaults to false. Enabling it
+requires `coding_claude_code`, `sdk-go`, the `Agent` tool and at least one
+nonempty, lowercase subagent name without surrounding whitespace. The summary
+replaces the usual subagent fan-out for that agent.
 
 To show tool failures, set `tool_error_rate` between 0 and 1 on a Claude
 Code agent with `sdk: sdk-go`. The default is 0. The pilot models one failed
@@ -174,6 +178,13 @@ When a blueprint wires an AI infrastructure construct (AgentCore, Bedrock) to th
 
 `app` declares a **multi-service graph** where each node is a first-class service with its own telemetry. One request minted at the entry node propagates a single correlated trace across the whole graph: every node adds its own SERVER span (and optional CLIENT spans to its downstream calls), so the resulting trace shows the full request journey across all services.
 
+For locally generated service-graph metrics, ordinary instrumented app calls
+use the caller's unprefixed identity. Database and virtual edges use the
+server's identity. If your existing queries filter ordinary app edges by the
+destination using `service`, change them to use `server` and
+`server_service_namespace`; otherwise they select the caller. This applies to
+both counts and latency histograms. See the [service-graph signal contract](https://github.com/rknightion/synthkit/blob/main/signals/apm.md).
+
 ### Compare match desk answers
 
 In Agent Observability, open **Agents**, select `grot-orchestrator`
@@ -187,6 +198,8 @@ To model a rollout, set `version` and `instructions` in a service's
 instructions. Add that service to every turn's `alternative_replies`.
 Each request has an equal chance of either version and keeps that choice
 through its tool calls. Both versions use the same service and model.
+The alternative version and instructions must differ from the primary ones.
+Both sets of instructions must be nonblank and at most 4096 bytes each.
 Metadata-only capture retains the version and omits all message text,
 instructions and tool payloads.
 
@@ -198,6 +211,11 @@ with `recorded_chat`. The [match-desk blueprint](https://github.com/rknightion/s
 uses a local bulletin lookup to support some replies from its news specialist.
 Declare its `name`, a JSON object as text in `arguments` and fictional
 response text in `result`.
+Each turn can declare one tool per recorded service. The name must be a
+literal of 1 to 256 bytes; arguments and a nonblank result are limited to
+4096 bytes each. Recorded chats require an ordinary service graph and a
+non-external backend service without `agentic_flow`. See the [generated schema](https://github.com/rknightion/synthkit/blob/main/BLUEPRINT-SCHEMA.md)
+for the recorded chat fields.
 The recorded output first requests the tool, the execution span records
 its duration, and the final reply's input includes its result. They share
 the reader's trace and conversation. No model or tool runs.
