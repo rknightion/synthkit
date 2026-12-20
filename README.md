@@ -1,42 +1,55 @@
-# synthkit
+# synthkit - Synthetic telemetry generator for OpenTelemetry, Prometheus, Loki and Grafana Cloud
 
+[![Documentation](https://img.shields.io/badge/docs-m7kni.io%2Fsynthkit-003f40)](https://m7kni.io/synthkit/)
+[![Release](https://img.shields.io/github/v/release/rknightion/synthkit)](https://github.com/rknightion/synthkit/releases/latest)
+[![CI](https://github.com/rknightion/synthkit/actions/workflows/ci.yml/badge.svg)](https://github.com/rknightion/synthkit/actions/workflows/ci.yml)
+[![GHCR](https://img.shields.io/badge/ghcr.io-rknightion%2Fsynthkit-003f40?logo=docker&logoColor=white)](https://github.com/rknightion/synthkit/pkgs/container/synthkit)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rknightion/synthkit/badge)](https://scorecard.dev/viewer/?uri=github.com/rknightion/synthkit)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-lightgrey)](./LICENSE)
 
-**Get a realistic, Grafana-visible metrics, logs, and traces environment from one YAML blueprint — without deploying a real application.**
+**Get a realistic, Grafana-visible metrics, traces, logs, profiles and RUM environment from one YAML blueprint - without deploying a real application.**
 
-**[Documentation](https://m7kni.io/synthkit/)** — installation, blueprint reference and the signal catalog.
+**[Documentation](https://m7kni.io/synthkit/)** - installation, blueprint reference and the signal catalogue.
 
-Composable synthetic-telemetry generator for Grafana Cloud. Declare a model of the infrastructure
-and applications you want in one YAML **blueprint** — synthkit does not deploy those applications
-or infrastructure — and it emits structurally-correct
-synthetic metrics, traces, and logs (plus optional Faro/RUM) with the REAL metric/label/field
-names of each technology it models: EKS + the k8s-monitoring substrate, EC2/ALB/NAT-gateway/EBS/
-S3 CloudWatch families, RDS/ElastiCache, Database Observability (MySQL/Postgres), Azure/GCP CSP,
-Cloudflare, Synthetic Monitoring, Fleet Management, and correlated request workloads — `web_service`
-(a single service) and `app` (a declared multi-service GRAPH whose nodes emit custom metrics/logs/
-spans via a telemetry DSL) — sharing one end-to-end correlation ID per request across the graph.
+synthkit is a composable synthetic telemetry generator written in Go. Declare the infrastructure
+and applications you want to model in one YAML **blueprint** - synthkit does not deploy those
+applications or infrastructure - and it emits correlated synthetic metrics, traces and logs (plus
+optional Pyroscope profiles, Faro RUM and Sigil AI generations) using the real technology-native
+metric, label and field names of each system it models: EKS and the k8s-monitoring substrate, AWS
+CloudWatch (EC2, ALB, NAT Gateway, EBS, S3, RDS, ElastiCache), Database Observability (MySQL and
+PostgreSQL), Azure and GCP cloud services, Cloudflare, AI and Agent Observability, Synthetic
+Monitoring, Fleet Management, and correlated request workloads (`web_service` and multi-service
+`app` graphs sharing one end-to-end correlation ID per request).
 
-- **Catalog**: isolated construct/workload modules, each with a verified signal contract
+Unlike throughput-focused load generators (`telemetrygen`, `avalanche`), synthkit optimises for
+real technology-native signal fidelity and cross-signal correlation rather than raw volume per CPU -
+see [Why this generator](docs/comparison.md).
+
+- **Catalogue**: isolated construct and workload modules, each backed by a sourced signal contract
   ([SIGNALS.md](./SIGNALS.md)).
-- **Composition**: a blueprint is one deletable YAML file; constructs know nothing about it.
-  See [ARCHITECTURE.md](./ARCHITECTURE.md).
+- **Composition**: a blueprint is one deletable YAML file; constructs know nothing about blueprints
+  or each other ([ARCHITECTURE.md](./ARCHITECTURE.md)).
 
-## The runtime control plane
+## How it works
 
-Every deployment serves an operator UI at `/control/ui` — live per-blueprint emission rates, a
-per-construct cardinality inventory, and on-demand failure injection.
+```mermaid
+flowchart LR
+    BP["YAML blueprint (infrastructure, workloads, scenarios)"] --> SK["synthkit engine (constructs and correlation ledger)"]
+    UI["Operator UI (/control/ui)"] <--> SK
+    SK --> MET["Metrics (Prometheus RW2 or native OTLP)"]
+    SK --> TRC["Traces (OTLP ResourceSpans)"]
+    SK --> LOG["Logs (Loki push or native OTLP)"]
+    SK --> OPT["Optional (Pyroscope profiles, Faro RUM, Sigil AI)"]
+```
 
-![synthkit control plane overview: six blueprints emitting, with live per-lane delivery rates](docs/assets/screenshots/control-plane-overview.png)
-
-Curated incident scenarios fire correlated failures across constructs — a bad deploy, a node-failure
-cascade, a retrieval meltdown — so a dashboard or alert can be demonstrated against a real signal.
-
-![Incident scenarios: curated cross-construct failure bundles with per-target intensities](docs/assets/screenshots/incident-scenarios.png)
-
-The X-ray view accounts for every series before it leaves the process: metric names, label keys and
-cardinality per construct.
-
-![X-ray view: per-construct emission inventory showing series counts, metric names and label keys](docs/assets/screenshots/emission-xray.png)
+| Signal | Protocol | Destination |
+| --- | --- | --- |
+| Metrics | Prometheus Remote-Write v2 or native OTLP | Grafana Cloud Mimir / Prometheus |
+| Traces | OTLP (`ResourceSpans`) | Grafana Cloud Tempo / OTLP endpoint |
+| Logs | Loki push or native OTLP | Grafana Cloud Loki / OTLP endpoint |
+| Profiles (optional) | Pyroscope | Grafana Cloud Profiles |
+| RUM (optional) | Faro collector | Grafana Cloud Frontend Observability |
+| AI generations (optional) | Sigil | Grafana Agent Observability |
 
 ## Start here
 
@@ -72,6 +85,23 @@ For other starting points:
 - [Understand the model](docs/getting-started.md) — blueprints, workloads and signal destinations.
 - [Write a blueprint](docs/blueprints.md) — adapt an existing example.
 - [Contribute](docs/contributing.md) — developer setup, agent workflows and required checks.
+
+## The runtime control plane
+
+Every deployment serves an operator UI at `/control/ui` — live per-blueprint emission rates, a
+per-construct cardinality inventory, and on-demand failure injection.
+
+![synthkit control plane overview: six blueprints emitting, with live per-lane delivery rates](docs/assets/screenshots/control-plane-overview.png)
+
+Curated incident scenarios fire correlated failures across constructs — a bad deploy, a node-failure
+cascade, a retrieval meltdown — so a dashboard or alert can be demonstrated against a real signal.
+
+![Incident scenarios: curated cross-construct failure bundles with per-target intensities](docs/assets/screenshots/incident-scenarios.png)
+
+The X-ray view accounts for every series before it leaves the process: metric names, label keys and
+cardinality per construct.
+
+![X-ray view: per-construct emission inventory showing series counts, metric names and label keys](docs/assets/screenshots/emission-xray.png)
 
 ## LLM-assisted setup (Claude Code / Codex / OpenCode)
 
