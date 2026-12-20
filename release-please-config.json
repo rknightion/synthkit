@@ -8,6 +8,11 @@
       "include-component-in-tag": false,
       "draft": false,
       "prerelease": false,
+      "extra-files": [
+        { "type": "generic", "path": "deploy/skcapture/job.yaml" },
+        { "type": "generic", "path": "deploy/skcapture/README.md" },
+        { "type": "generic", "path": "docs/tools.md" }
+      ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
         { "type": "fix", "section": "Bug Fixes" },
