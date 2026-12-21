@@ -1,0 +1,143 @@
+name: Native capture image repair proof
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    if: github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'run-20261202-1/proof-skcapture-edge'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    env:
+      REPAIR_SHA: 5886bdf423bbd8d155fce27d9a7885a1f23b7fd1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REPAIR_SHA }}
+      - name: Verify candidate checkout
+        id: candidate
+        run: |
+          set -euo pipefail
+          [[ "$REPAIR_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REPAIR_SHA"
+          git rev-parse HEAD
+          echo "version=${REPAIR_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build fresh OCI layout
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: 'false'
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          file: Dockerfile.skcapture
+          platforms: ${{ matrix.platform }}
+          outputs: type=oci,dest=${{ runner.temp }}/image,tar=false
+          provenance: false
+          sbom: false
+          push: false
+          no-cache: true
+          build-args: |
+            REVISION=${{ env.REPAIR_SHA }}
+            VERSION=${{ steps.candidate.outputs.version }}
+      - name: Verify the platform and fixed packages in the final OCI layout
+        env:
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tarfile
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "image"
+          platform = os.environ["EXPECTED_PLATFORM"]
+          def blob(digest):
+              algo, value = digest.split(":", 1)
+              assert algo == "sha256" and len(value) == 64
+              return root / "blobs" / algo / value
+
+          loc = json.loads((root / "index.json").read_text())["manifests"]
+          assert len(loc) == 1, loc
+          manifest = json.loads(blob(loc[0]["digest"]).read_text())
+          config = json.loads(blob(manifest["config"]["digest"]).read_text())
+          assert f"{config['os']}/{config['architecture']}" == platform, config["architecture"]
+          data = None
+          for layer in manifest["layers"]:
+              with tarfile.open(blob(layer["digest"]), "r:*") as archive:
+                  for entry in archive:
+                      if entry.name.removeprefix("./").lstrip("/") == "lib/apk/db/installed":
+                          assert entry.isfile()
+                          data = archive.extractfile(entry).read().decode()
+          assert data, "Alpine package inventory not found"
+          installed = {}
+          for lines in data.strip().split("\n\n"):
+              fields = dict(x.split(":", 1) for x in lines.splitlines() if ":" in x)
+              if "P" in fields and "V" in fields:
+                  installed[fields["P"]] = fields["V"]
+          floors = {"busybox": "1.37.0-r32", "busybox-binsh": "1.37.0-r32", "ssl_client": "1.37.0-r32", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0"}
+          apk_image = "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+          for name, floor in floors.items():
+              have = installed[name]
+              relation = subprocess.check_output(["docker", "run", "--rm", "--platform", platform, "--network", "none", "--read-only", "--cap-drop", "ALL", "--entrypoint", "/sbin/apk", apk_image, "version", "-t", have, floor], text=True, timeout=60).strip()
+              assert relation in {"=", ">"}, (name, have, floor, relation)
+              print(f"{platform} {name}: {have} >= {floor}")
+          PY
+      - name: Install verified Trivy release
+        env:
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          version=0.70.0
+          case "$RUNNER_ARCH" in
+            X64) arch=Linux-64bit ;;
+            ARM64) arch=Linux-ARM64 ;;
+            *) echo "Unsupported Trivy runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          scratch=$(mktemp -d "$RUNNER_TEMP/trivy-download.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          asset="trivy_${version}_${arch}.tar.gz"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${version}"
+          for name in "$asset" "trivy_${version}_checksums.txt"; do
+            curl --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
+              --connect-timeout 20 --max-time 60 --fail --location --silent --show-error \
+              --proto '=https' --proto-redir '=https' --output "$scratch/$name" "$base/$name"
+          done
+          cd "$scratch"
+          awk -v asset="$asset" '$2 == asset {print}' "trivy_${version}_checksums.txt" > selected.sha256
+          test "$(wc -l < selected.sha256)" -eq 1
+          sha256sum --check --strict selected.sha256
+          tar -xzf "$asset" trivy
+          install -d "$RUNNER_TEMP/trivy-bin"
+          install -m 0755 trivy "$RUNNER_TEMP/trivy-bin/trivy"
+          "$RUNNER_TEMP/trivy-bin/trivy" --version
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+      - name: Enforce edge Trivy policy on the built image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          input: ${{ runner.temp }}/image
+          format: sarif
+          output: trivy.sarif
+          limit-severities-for-sarif: true
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          cache: false
+          trivyignores: ''
+          ignore-unfixed: true
