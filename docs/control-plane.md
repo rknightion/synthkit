@@ -119,6 +119,18 @@ When `CONTROL_TOKEN` is set:
   inherit datasource credentials; they use the browser's separate Basic challenge and therefore
   require a trusted HTTPS endpoint.
 
+### Browser origins
+
+Browsers may read and change `/control/` routes from the control plane's own origin. Another site
+must be listed in `CONTROL_ALLOWED_ORIGINS` (comma-separated exact origins, for example
+`https://my-stack.grafana.net`); otherwise it gets no CORS headers and its changes are refused
+with `403`. This applies with or without `CONTROL_TOKEN`. It is needed for `fetch`-mode dashboard
+action buttons that point at synthkit with `-write-base-url`. Command-line clients, the Infinity
+datasource and `infinity`-mode actions send no browser origin and are not affected.
+
+If a reverse proxy rewrites the `Host` header and the console is served over plain HTTP, list the
+console's public origin too.
+
 For the mutation examples below, run this once in Bash or Zsh. When `CONTROL_TOKEN` is set it uses a
 mode-0600 temporary netrc file, keeping the token out of process arguments. When the token is unset,
 requests remain unauthenticated:
@@ -313,7 +325,8 @@ In Infinity mode the control-plane credential is stored in the Infinity datasour
 that the datasource reaches. It must not end in `/control`; generated actions append `/control/...`.
 Without `-write-base-url` in fetch mode, buttons POST to relative `/control/...` paths on Grafana's
 own origin and work only when a reverse proxy on that origin routes `/control/` to the synthkit
-control plane. Otherwise pass a browser-reachable `-write-base-url`. In `infinity` mode, plain HTTP
+control plane. Otherwise pass a browser-reachable `-write-base-url` and list the Grafana origin in
+`CONTROL_ALLOWED_ORIGINS` ([browser origins](#browser-origins)). In `infinity` mode, plain HTTP
 is acceptable only for the hop from Grafana through Private Data Source Connect (PDC), or from inside
 the cluster, to a `ClusterIP` control-plane Service. Never expose the control plane over plain HTTP
 across the public internet; use HTTPS elsewhere. Anyone who
@@ -487,12 +500,11 @@ each loaded blueprint is enabled and scheduled to tick, not whether telemetry wa
   port. Expose the port accordingly, for example only on a trusted network or behind a proxy that
   limits `/control/readiness`. A test pins that keys are plain loaded names and that names in the
   disabled list but not loaded never appear.
-- **Browser reach.** The control plane's CORS wrapper echoes any request `Origin` on every route,
-  including `/control/readiness`. With the setting on, a web page opened in a browser that can
-  reach the port can therefore read the blueprint names cross-origin, not only a process on that
-  network. A trusted-network exposure must account for that, for example by keeping the port off
-  networks that run untrusted browsers or by limiting `/control/readiness` at a proxy. CORS
-  behaviour is unchanged by this setting.
+- **Browser reach.** `/control/readiness` and `/control/startup` echo any request `Origin`. With
+  the setting on, a web page opened in a browser that can reach the port can therefore read the
+  blueprint names cross-origin, not only a process on that network. A trusted-network exposure must
+  account for that, for example by keeping the port off networks that run untrusted browsers or by
+  limiting `/control/readiness` at a proxy. CORS behaviour is unchanged by this setting.
 - **Limits of the construct test.** It reads the control schema's construct list, which has no
   workloads: workloads are not enabled or disabled per instance and keep ticking while the
   blueprint is enabled. A blueprint that declares workloads and whose constructs are all disabled

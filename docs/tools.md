@@ -351,7 +351,8 @@ go run ./cmd/synthkit-control-dash \
 
 Without `-write-base-url`, the buttons POST to relative `/control/...` paths on Grafana's own origin.
 They work only when a reverse proxy on that origin routes `/control/` to the synthkit control plane.
-Otherwise pass a browser-reachable `-write-base-url`.
+Otherwise pass a browser-reachable `-write-base-url` and list the Grafana origin in the control
+plane's [`CONTROL_ALLOWED_ORIGINS`](control-plane.md#browser-origins).
 
 In `infinity` mode, plain HTTP is acceptable only for the hop from Grafana through Private Data Source
 Connect (PDC), or from inside the cluster, to a ClusterIP control-plane Service. Never expose the

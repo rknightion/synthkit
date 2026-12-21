@@ -4,7 +4,7 @@
 // (volume multiplier, failure injection, per-blueprint enable) persisted to a JSON
 // snapshot. Invariants: knob structs carry NO omitempty (zero/false must round-trip —
 // I24); the snapshot is saved atomically into a DIRECTORY (I25); GETs are strictly
-// side-effect-free and CORS echoes the request's headers (I26).
+// side-effect-free and CORS echoes the request's headers for trusted origins (I26).
 package control
 
 import (

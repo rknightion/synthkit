@@ -36,20 +36,22 @@ type Handler struct {
 	basePath string
 	mux      http.Handler
 	demo     demoSetupHandler
-	store    *Store
-	status   StatusSources
-	bpSchema []byte // pre-marshalled blueprint authoring schema (GET /control/blueprint-schema)
-	cfg      *ConfigView
-	inv      InventorySource
-	health   func() any
-	startup  func() bool // boot completion only; never delivery or mutation admission
-	diag     *Diagnostics
-	onChange func(State) // optional self-obs audit hook; called after every successful mutation
-	bpadmin  BlueprintAdmin
-	gate     ha.LeaderGate
-	bounded  ha.Bounded
-	haMode   bool
-	serial   chan struct{}
+	// allowedOrigins are the extra browser origins; see SetAllowedOrigins.
+	allowedOrigins []string
+	store          *Store
+	status         StatusSources
+	bpSchema       []byte // pre-marshalled blueprint authoring schema (GET /control/blueprint-schema)
+	cfg            *ConfigView
+	inv            InventorySource
+	health         func() any
+	startup        func() bool // boot completion only; never delivery or mutation admission
+	diag           *Diagnostics
+	onChange       func(State) // optional self-obs audit hook; called after every successful mutation
+	bpadmin        BlueprintAdmin
+	gate           ha.LeaderGate
+	bounded        ha.Bounded
+	haMode         bool
+	serial         chan struct{}
 
 	managedFeatures map[string]string
 	readyBlueprints BlueprintLister // opt-in: per-blueprint emitting flags on the public readiness probe
@@ -1125,7 +1127,7 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 			}
 		})).ServeHTTP(w, r)
 	})
-	h.mux = h.withDemoSetup(token, corsEcho(protectControlReads(token, admission)))
+	h.mux = h.withDemoSetup(token, browserTrust(func() []string { return h.allowedOrigins }, protectControlReads(token, admission)))
 	return h
 }
 
@@ -1174,28 +1176,6 @@ func protectControlReads(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path != "/control/readiness" && r.URL.Path != "/control/startup" {
 			protected.ServeHTTP(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// corsEcho echoes the request's Origin and requested headers (I26 — Grafana's fetch
-// adds x-grafana-device-id, which a fixed allow-list would reject).
-// GET, POST, and OPTIONS are advertised so browser action buttons can preflight guarded
-// mutations; HTTP Basic auth (CONTROL_TOKEN) remains the mutation barrier.
-func corsEcho(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-		}
-		if reqHdrs := r.Header.Get("Access-Control-Request-Headers"); reqHdrs != "" {
-			w.Header().Set("Access-Control-Allow-Headers", reqHdrs)
-		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		next.ServeHTTP(w, r)

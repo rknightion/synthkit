@@ -865,7 +865,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	}
 
 	// One handler serves the control plane AND the Infinity JSON host over the HTTP listener
-	// (I26: GETs are side-effect-free; CORS echoes request headers). Mutating POSTs require
+	// (I26: GETs are side-effect-free; CORS echoes request headers for trusted origins). Mutating POSTs require
 	// CONTROL_TOKEN (H2). Operators front the plain-HTTP bind with `tailscale serve` for a
 	// browser-trusted endpoint; Grafana Cloud reaches it privately via the user-configured
 	// PDC Tailscale connection.
@@ -898,6 +898,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	handler := control.NewHandler(store, r.ApplyControl, cfg.ControlToken, r).
 		SetStartup(func() bool { return true }).
 		SetBasePath(cfg.ControlBasePath).
+		SetAllowedOrigins(cfg.ControlAllowedOrigins).
 		SetManagedFeatures(cfg.ControlManagedFeatures).
 		SetStatus(control.StatusSources{
 			Sinks:       ps.Snapshot,
