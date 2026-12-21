@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package control
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestUnlistedBrowserOriginIsNotTrusted(t *testing.T) {
+	for _, token := range []string{"", "secret"} {
+		st := NewStore(filepath.Join(t.TempDir(), "x.json"))
+		h := NewHandler(st, nil, token)
+		do := func(method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			if token != "" {
+				req.SetBasicAuth("control", token)
+			}
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		foreign := map[string]string{"Origin": "https://other.example", "Content-Type": "text/plain"}
+		for _, path := range []string{"/control/load", "/control/reset"} {
+			if rec := do(http.MethodPost, path, `{"volume_multiplier":2}`, foreign); rec.Code != http.StatusForbidden {
+				t.Errorf("token=%q foreign-origin POST %s = %d, want 403", token, path, rec.Code)
+			}
+		}
+		fetchSite := map[string]string{"Sec-Fetch-Site": "cross-site"}
+		if rec := do(http.MethodPost, "/control/reset", "", fetchSite); rec.Code != http.StatusForbidden {
+			t.Errorf("token=%q cross-site POST without Origin = %d, want 403", token, rec.Code)
+		}
+		for _, method := range []string{http.MethodGet, http.MethodOptions} {
+			if got := do(method, "/control/state", "", foreign).Header().Get("Access-Control-Allow-Origin"); got != "" {
+				t.Errorf("token=%q foreign-origin %s allowed origin %q", token, method, got)
+			}
+		}
+		// Same-origin browser calls and command-line clients keep working.
+		for name, headers := range map[string]map[string]string{
+			"command line":             {},
+			"same origin":              {"Origin": "http://example.com"},
+			"same origin behind TLS":   {"Origin": "https://example.com"},
+			"browser says same origin": {"Origin": "https://proxy.example", "Sec-Fetch-Site": "same-origin"},
+		} {
+			if rec := do(http.MethodPost, "/control/reset", "", headers); rec.Code != http.StatusOK {
+				t.Errorf("token=%q %s POST = %d %s, want 200", token, name, rec.Code, rec.Body)
+			}
+		}
+	}
+}
