@@ -2,7 +2,10 @@
 
 package config
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // RedactedConfig is the secret-safe projection of Config for the control plane. Secret values are
 // never included — only a Configured bool. config owns the classification (the secret list lives next
@@ -71,7 +74,7 @@ func (c *Config) Redacted() RedactedConfig {
 		}},
 		{Title: "Paths & bind", Fields: []RedactedField{
 			safe("BLUEPRINTS", c.BlueprintsDir), safe("JSON_HTTP_ADDR", c.HTTPAddr), safe("SYNTHKIT_BIND", c.HostBind),
-			safe("CONFIG_SNAPSHOT_PATH", c.SnapshotPath), secret("CONTROL_TOKEN", c.ControlToken), safe("CONTROL_EXPOSURE_ACK", c.ControlExposure),
+			safe("CONFIG_SNAPSHOT_PATH", c.SnapshotPath), secret("CONTROL_TOKEN", c.ControlToken), safe("CONTROL_EXPOSURE_ACK", c.ControlExposure), safe("CONTROL_ALLOWED_ORIGINS", strings.Join(c.ControlAllowedOrigins, ",")),
 			safe("READINESS_BLUEPRINT_FLAGS", boolStr(c.ReadinessBlueprintFlags)),
 		}},
 		{Title: "External blueprint sources", Fields: []RedactedField{

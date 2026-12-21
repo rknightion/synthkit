@@ -558,6 +558,11 @@ func (m *Manager) RemoveUpload(nsName string) error {
 	if len(parts) < 2 {
 		return fmt.Errorf("bpsource: RemoveUpload: %q is not a namespaced name (want <ns>/<name>)", nsName)
 	}
+	// The namespace is sanitised by uploadFilename; the name must be one path element so the
+	// target cannot leave the staging directory.
+	if name := parts[1]; name == "" || strings.ContainsRune(name, '/') || strings.ContainsRune(name, filepath.Separator) {
+		return fmt.Errorf("bpsource: RemoveUpload: %q is not a namespaced name (want <ns>/<name>)", nsName)
+	}
 	dst := filepath.Join(m.dataDir, customDir, uploadFilename(parts[0], parts[1]))
 	if err := os.Remove(dst); err != nil {
 		return fmt.Errorf("bpsource: RemoveUpload: %w", err)

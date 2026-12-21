@@ -85,6 +85,8 @@ type Config struct {
 	ControlToken         string // CONTROL_TOKEN — HTTP Basic password (user: control) for sensitive reads and mutations (empty = auth disabled)
 	ControlExposure      string // CONTROL_EXPOSURE_ACK — trusted-network | tls-proxy for non-loopback exposure
 
+	ControlAllowedOrigins []string // CONTROL_ALLOWED_ORIGINS — other browser origins that may use the control plane
+
 	// ReadinessBlueprintFlags (READINESS_BLUEPRINT_FLAGS, default false) adds a per-blueprint
 	// emitting boolean, keyed by plain blueprint name, to the PUBLIC GET /control/readiness probe.
 	// Off leaves the probe byte-identical. Enabling it publishes blueprint names without
@@ -402,6 +404,10 @@ func Load(envPath string) (*Config, error) {
 	if err := ValidateControlBasePath(cfg.ControlBasePath); err != nil {
 		return nil, err
 	}
+	cfg.ControlAllowedOrigins, err = ParseControlAllowedOrigins(get("CONTROL_ALLOWED_ORIGINS", ""))
+	if err != nil {
+		return nil, err
+	}
 	if err := cfg.ValidateHA(); err != nil {
 		return nil, err
 	}
@@ -519,6 +525,29 @@ func ParseControlManagedFeatures(raw string) (map[string]string, error) {
 		}
 	}
 	return features, nil
+}
+
+// ParseControlAllowedOrigins parses a comma-separated list of exact browser origins
+// (scheme://host[:port]) and returns them as browsers send them: lower case, no default port.
+func ParseControlAllowedOrigins(raw string) ([]string, error) {
+	var origins []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSuffix(strings.TrimSpace(item), "/")
+		if item == "" {
+			continue
+		}
+		u, err := url.Parse(strings.ToLower(item))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+			strings.Contains(u.Host, "*") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return nil, fmt.Errorf("CONTROL_ALLOWED_ORIGINS entries must be exact origins such as https://grafana.example.com")
+		}
+		host := u.Host
+		if port := u.Port(); (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+			host = strings.TrimSuffix(host, ":"+port)
+		}
+		origins = append(origins, u.Scheme+"://"+host)
+	}
+	return origins, nil
 }
 
 // ValidateControlBasePath accepts only canonical, origin-relative prefixes.

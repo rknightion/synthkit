@@ -592,6 +592,7 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 			return facts.ConfigLoaded && facts.RunnerBuilt && facts.PreflightPassed
 		}).
 		SetBasePath(cfg.ControlBasePath).
+		SetAllowedOrigins(cfg.ControlAllowedOrigins).
 		SetManagedFeatures(cfg.ControlManagedFeatures).
 		SetStatus(control.StatusSources{Sinks: ps.Snapshot, Queues: func() []pushstatus.QueueStat { return ps.SnapshotQueues(v.runner.QueueDepths()) }, ByBlueprint: ps.SnapshotByBlueprint, Fleet: fs.Snapshot, DryRun: cfg.DryRun, Readiness: readiness, Optional: func() []optionallane.Disposition {
 			// The running set, not the boot list: restored and live-applied blueprints count too. A
@@ -767,14 +768,6 @@ func runHALifecycle(cfg *config.Config, once bool, terminate <-chan struct{}, de
 	// Mutations acquire admission BEFORE choosing the current view. An HTTP request
 	// captured during standby can never apply through a stale pre-acquisition runner.
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-		}
-		if headers := r.Header.Get("Access-Control-Request-Headers"); headers != "" {
-			w.Header().Set("Access-Control-Allow-Headers", headers)
-		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			l.current.Load().handler.ServeHTTP(w, r)
 			return
@@ -790,6 +783,15 @@ func runHALifecycle(cfg *config.Config, once bool, terminate <-chan struct{}, de
 			}
 		})).ServeHTTP(w, r)
 	})
+	// Control routes get the browser policy here too, so refusals made by this router carry it.
+	controlRouter := control.BrowserTrust(cfg.ControlAllowedOrigins, router)
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/control/") || strings.HasPrefix(r.URL.Path, cfg.ControlBasePath+"/control/") {
+			controlRouter.ServeHTTP(w, r)
+			return
+		}
+		router.ServeHTTP(w, r)
+	})
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		prodCancel()
@@ -799,7 +801,7 @@ func runHALifecycle(cfg *config.Config, once bool, terminate <-chan struct{}, de
 		listener = deps.WrapHTTPListener(listener)
 	}
 	httpDrain := &haHTTPDrain{}
-	srv := &http.Server{Handler: router, ConnState: httpDrain.connState, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Handler: root, ConnState: httpDrain.connState, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- srv.Serve(listener) }()
 	election, err := deps.Election(context.Background(), lease.Options{Namespace: cfg.HANamespace, Name: cfg.HALeaseName, PodUID: cfg.PodUID, Identity: identity, LeaseDuration: cfg.HALeaseDuration, RenewDeadline: cfg.HARenewDeadline, RetryPeriod: cfg.HARetryPeriod, RequestTimeout: cfg.HAKubeRequestTimeout, Stopped: crash, Started: func(leadCtx context.Context) {

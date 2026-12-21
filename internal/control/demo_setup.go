@@ -41,7 +41,7 @@ func (h *Handler) SetDemoSetup(lifetime context.Context, service DemoSetup, tlsP
 }
 
 // Stack administration must never inherit the dashboard's cross-origin access.
-// Handle even preflight and unknown subpaths outside the CORS wrapper.
+// Handle even preflight and unknown subpaths outside the browser-origin wrapper.
 func (h *Handler) withDemoSetup(token string, other http.Handler) http.Handler {
 	protected := RequireToken(token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enabled := strings.TrimSpace(token) != "" && h.demo.service != nil && !h.haMode && !h.status.DryRun

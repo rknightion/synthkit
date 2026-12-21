@@ -114,7 +114,7 @@ func TestGraph2otelAreaHTTPReadAndSet(t *testing.T) {
 func TestGraph2otelAreaHTTPAuthorization(t *testing.T) {
 	store := NewStore(filepath.Join(t.TempDir(), "state.json"))
 	runtime := &areaRuntimeStub{}
-	h := NewHandler(store, nil, "example-password", runtime).SetBasePath("/example")
+	h := NewHandler(store, nil, "example-password", runtime).SetBasePath("/example").SetAllowedOrigins([]string{"https://example.com"})
 	for _, route := range []string{areaPath, "/example" + areaPath} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
 			got := areaRequest(h, method, route+"?token=example-password", areaOff, "application/json", false)

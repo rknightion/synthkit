@@ -500,6 +500,16 @@ function Stat(props: { val: string; lbl: string }): JSX.Element {
   );
 }
 
+// isWebLink reports whether a metadata link value can be made clickable: http, https, mailto or a
+// relative address. Metadata is free-form, so anything else is shown as text.
+function isWebLink(value: string): boolean {
+  try {
+    return ["http:", "https:", "mailto:"].includes(new URL(value, document.baseURI).protocol);
+  } catch {
+    return false;
+  }
+}
+
 // AttrChips renders the category/owner/tags/links chips for a meta block (ported from the
 // legacy attrChips helper). Shared by the blueprint-level and per-env metadata rows.
 function AttrChips(props: { m: MetaFields }): JSX.Element {
@@ -515,9 +525,11 @@ function AttrChips(props: { m: MetaFields }): JSX.Element {
       <For each={props.m.tags ?? []}>{(t) => <span class="tag">{t}</span>}</For>
       <For each={links()}>
         {([n, url]) => (
-          <a href={url} target="_blank" rel="noopener">
-            {n} ↗
-          </a>
+          <Show when={isWebLink(url)} fallback={<span class="tag">{n}: {url}</span>}>
+            <a href={url} target="_blank" rel="noopener">
+              {n} ↗
+            </a>
+          </Show>
         )}
       </For>
     </>

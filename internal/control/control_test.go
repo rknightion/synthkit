@@ -231,7 +231,7 @@ func TestHandlerSchemaListsKnobs(t *testing.T) {
 func TestCORSEchoesRequestHeaders(t *testing.T) {
 	// I26: a fixed allow-list rejects Grafana's x-grafana-device-id — echo instead.
 	st := NewStore(filepath.Join(t.TempDir(), "x.json"))
-	h := NewHandler(st, nil, "")
+	h := NewHandler(st, nil, "").SetAllowedOrigins([]string{"https://g.example.net"})
 	req := httptest.NewRequest("OPTIONS", "/control/state", nil)
 	req.Header.Set("Origin", "https://g.example.net")
 	req.Header.Set("Access-Control-Request-Headers", "content-type, x-grafana-device-id")

@@ -22,7 +22,7 @@ This reference is generated from the live Go types via `just gen` and reflects t
 | `metadata.description` | string | no | Free-text summary shown in the UI. |
 | `metadata.tags[]` | string | no | Free-form labels for filtering/grouping. |
 | `metadata.owner` | string | no | Owning team or person. |
-| `metadata.links` | map[string]string | no | Named external references (`name → url`). |
+| `metadata.links` | map[string]string | no | Named external references (`name → url`). The console links `http`, `https`, `mailto` and relative values; others show as text. |
 | `metadata.category` | string | no | Single classification (e.g. `demo`/`reference`/`customer`). |
 | `shape` | string | no | Default shape profile for the whole blueprint. |
 | `timezone` | string | no | Business-hours anchor. Default `Europe/Zurich`. Mutually exclusive with `regions`. |
