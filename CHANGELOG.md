@@ -2,6 +2,34 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [2.0.0](https://github.com/rknightion/synthkit/compare/v1.10.0...v2.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **control:** limit browser access to trusted origins and tighten input handling ([#1260](https://github.com/rknightion/synthkit/issues/1260))
+
+### Bug Fixes
+
+* **control:** limit browser access to trusted origins and tighten input handling ([#1260](https://github.com/rknightion/synthkit/issues/1260)) ([4e9de57](https://github.com/rknightion/synthkit/commit/4e9de57ed66e4b4897360c71fd45f40024b1de7a))
+* **deps:** update kubernetes libraries to v0.38.0 ([#1194](https://github.com/rknightion/synthkit/issues/1194)) ([6b799b4](https://github.com/rknightion/synthkit/commit/6b799b408685e4ec73d4708b862eebdeafb6f1f1))
+* **deps:** update module github.com/grafana/nanogit to v1.7.11 ([#1171](https://github.com/rknightion/synthkit/issues/1171)) ([f28920b](https://github.com/rknightion/synthkit/commit/f28920b85cf9f0d8454c29aabe3df22edf1b6c24))
+* **deps:** update module github.com/grafana/nanogit to v1.7.12 ([#1201](https://github.com/rknightion/synthkit/issues/1201)) ([c13d795](https://github.com/rknightion/synthkit/commit/c13d795d78c015fe5ab2e1a5af46d8b08c3d9e08))
+* **image:** refresh skcapture packages on every published commit ([#1264](https://github.com/rknightion/synthkit/issues/1264)) ([9a82daa](https://github.com/rknightion/synthkit/commit/9a82daa3a8cec085d3222668f84c7d22cb4cd495))
+
+
+### Documentation
+
+* keep project-specific checks and remove repeated instructions ([#1174](https://github.com/rknightion/synthkit/issues/1174)) ([a8ce62b](https://github.com/rknightion/synthkit/commit/a8ce62bbcdf00402c4b5852899d001ac9478cd56))
+* optimise README and visuals for GitHub discoverability ([#1220](https://github.com/rknightion/synthkit/issues/1220)) ([55af0b4](https://github.com/rknightion/synthkit/commit/55af0b4b0c9ee4688abd888ecebca56476a28575))
+* refresh documentation for changes since 01dcc40eba87 ([#1222](https://github.com/rknightion/synthkit/issues/1222)) ([1057e16](https://github.com/rknightion/synthkit/commit/1057e1697d2c5b691ad8331429278fb3735adaca))
+* refresh documentation for changes since 1057e1697d2c ([#1263](https://github.com/rknightion/synthkit/issues/1263)) ([043dbc1](https://github.com/rknightion/synthkit/commit/043dbc10a915897059aae12e20243bc418114550))
+
+
+### Build & CI
+
+* run focused tests on a pushed ref ([#1211](https://github.com/rknightion/synthkit/issues/1211)) ([9dc8fe7](https://github.com/rknightion/synthkit/commit/9dc8fe7caf62a3537ab0f9449f291a9f7a9bb57b))
+
 ## [1.10.0](https://github.com/rknightion/synthkit/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 
