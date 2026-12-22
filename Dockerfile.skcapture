@@ -25,9 +25,9 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /skcapture ./cmd/skcapture
 
 # ─── kubectl builder ─────────────────────────────────────────────────────────
-# The upstream v1.37.1 binaries still use Go 1.26.8, affected by
-# CVE-2026-78667 and CVE-2026-97031. Rebuild the checksum-pinned official
-# source with Go 1.27.3 and an alternate module graph fixing x/net.
+# The upstream binaries trail the patched Go toolchain and golang.org/x modules.
+# Rebuild the checksum-pinned official source with this repository's toolchain
+# and its go.mod versions of golang.org/x, so one go.mod bump patches both binaries.
 # The upstream source logic and vendor tree remain untouched; vendor is unused.
 FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS kubectl-builder
 
@@ -42,8 +42,11 @@ RUN tar -xzf /tmp/kubernetes-src.tar.gz -C /kubectl-src
 # Keep the alternate files at the source root so staging replacements still work.
 # Disable the upstream workspace and authenticate downloaded modules via sumdb.
 ENV GOWORK=off GOSUMDB=sum.golang.org
+COPY go.mod /tmp/synthkit.mod
 RUN cp go.mod kubectl-build.mod && cp go.sum kubectl-build.sum && \
-    go get -modfile=kubectl-build.mod golang.org/x/net@v0.62.0
+    modules="$(awk '$1 ~ /^golang\.org\/x\// { print $1 "@" $2 }' /tmp/synthkit.mod)" && \
+    test -n "$modules" && \
+    go get -modfile=kubectl-build.mod $modules
 
 ARG TARGETARCH
 RUN case "$TARGETARCH" in amd64|arm64) ;; *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; esac && \
@@ -60,9 +63,12 @@ RUN case "$TARGETARCH" in amd64|arm64) ;; *) echo "unsupported architecture: $TA
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Upgrade base packages so the pinned base cannot retain a fixed vulnerability.
-# Keep the active CA store patched and require at least the fixed BusyBox and OpenSSL packages.
+# REVISION is the source commit. Declaring it here gives this layer a new cache key for every
+# published commit; otherwise the registry build cache replays an old upgrade indefinitely.
+# Package versions are floors, not exact pins, because Alpine drops superseded versions.
+ARG REVISION=unknown
 RUN apk upgrade --no-cache && apk add --no-cache \
-    ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0 \
+    'ca-certificates>=20261020-r0' 'ca-certificates-bundle>=20261020-r0' \
     'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
     'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY --from=kubectl-builder /kubectl /usr/local/bin/kubectl
