@@ -128,6 +128,17 @@ with `403`. This applies with or without `CONTROL_TOKEN`. It is needed for `fetc
 action buttons that point at synthkit with `-write-base-url`. Command-line clients, the Infinity
 datasource and `infinity`-mode actions send no browser origin and are not affected.
 
+Enter each origin as `http://host[:port]` or `https://host[:port]`, without a path, credentials,
+query, fragment or wildcard. A trailing slash is accepted. Invalid entries prevent startup. The
+list defaults to empty; add only sites you trust to use the control plane. For Helm, set the
+variable through `extraEnv`. The public readiness and startup probes have a separate
+[browser reach](#per-blueprint-flags-on-the-public-probe). Demo setup routes have a separate
+same-origin restriction.
+
+When upgrading, add each site that makes cross-origin browser requests before restarting synthkit.
+Otherwise its browser reads and actions will stop working. Listing an origin does not replace
+`CONTROL_TOKEN` authentication or the exposure requirements.
+
 If a reverse proxy rewrites the `Host` header and the console is served over plain HTTP, list the
 console's public origin too.
 

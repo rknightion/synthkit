@@ -202,6 +202,9 @@ A blueprint has a small set of top-level keys that you control at the YAML level
 | `series_budget` | Optional per-blueprint data-point allowance for each fixed one-minute budget window. A high-DPM blueprint must fund repeated samples of the same series. |
 | `high_dpm.metric_interval` | Explicit cost-bearing override for every metric-bearing instance in this blueprint. Omit it to keep the default 60-second floor. |
 
+In blueprint and environment metadata, the console makes HTTP, HTTPS, `mailto:` and relative
+`links` clickable. It displays other link values as text.
+
 ### Environments
 
 `environments` is a list of named deployment environments. Each environment carries its own cloud account, optional cluster, databases, and caches. The `weight` key scales traffic volume relative to other environments; `production: true` keeps weekend traffic up (defaults to true when `name == "prod"`).

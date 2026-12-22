@@ -38,7 +38,8 @@ The blueprint is staged immediately but **does not take effect until restart**. 
 namespaced identity to `BLUEPRINT_NAMES` before restarting; otherwise it remains staged and pending.
 The control-plane UI shows a "restart to apply" banner when staged blueprints differ from what is running. See [Control Plane](control-plane.md) for the full `/control/blueprints` API.
 
-To remove a staged upload: `DELETE /control/blueprints/custom?name=<namespace>/<name>`.
+To remove a staged upload, use `DELETE /control/blueprints/custom?name=<namespace>/<name>`.
+The name after the namespace must be nonempty and contain no `/`; invalid names return `400`.
 
 ## Git sources
 
