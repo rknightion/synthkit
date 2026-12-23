@@ -608,14 +608,6 @@ func (c *construct) labels(function string) map[string]string {
 	return labels
 }
 
-// staticClock stands in for the shape engine when a tick has none (unit tests): no faults,
-// full business factor and volume.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
 // AdvanceCausal advances the construct's model to now (causal.Advancer); the runner calls it on
 // every master tick so every consumer samples live faults at the same instants. A construct
 // with no bound function holds no model and ignores it.
@@ -635,7 +627,7 @@ func (c *construct) advance(now time.Time, eng *shape.Engine) {
 		c.model.Advance(now, eng)
 		return
 	}
-	c.model.Advance(now, staticClock{})
+	c.model.Advance(now, causal.NeutralClock{})
 }
 
 // boundCounts is one bound function's quantities for a window.
