@@ -143,7 +143,8 @@ type stampedLogs struct {
 func (w *stampedLogs) Write(ctx context.Context, streams []loki.Stream) error {
 	// Record inventory from the UNSTAMPED source before blueprint label is added.
 	for _, st := range streams {
-		w.inv.recordLog(st.Labels["source"], sortedLabelKeys(st.Labels))
+		keys := slices.AppendSeq(make([]string, 0, len(st.Labels)), maps.Keys(st.Labels))
+		w.inv.recordLog(st.Labels["source"], keys)
 	}
 	if w.label != "" {
 		stamped := make([]loki.Stream, len(streams))
@@ -170,12 +171,14 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 	for _, res := range resources {
 		svc, _ := res.Attrs[semconv.AttrServiceName].(string) // "" if absent/non-string — safe
 		spanNames := make([]string, 0, len(res.Spans))
-		attrKeys := sortedAnyKeys(res.Attrs) // resource attr keys
-		seen := map[string]struct{}{}
-		for _, k := range attrKeys {
+		// Deduplicate before taking the inventory lock; the snapshot sorts the keys.
+		attrKeys := make([]string, 0, len(res.Attrs))
+		seen := make(map[string]struct{}, len(res.Attrs))
+		for k := range res.Attrs {
+			attrKeys = append(attrKeys, k)
 			seen[k] = struct{}{}
 		}
-		for _, sp := range res.Spans { // otlp.Span.Name (string), otlp.Span.Attrs (map[string]any)
+		for _, sp := range res.Spans {
 			spanNames = append(spanNames, sp.Name)
 			for k := range sp.Attrs {
 				if _, ok := seen[k]; !ok {
@@ -184,7 +187,6 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 				}
 			}
 		}
-		sort.Strings(attrKeys)
 		w.inv.recordTrace(svc, spanNames, attrKeys)
 	}
 	if w.label != "" {
@@ -200,17 +202,6 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 	return w.sink.Write(ctx, resources)
 }
 
-// sortedLabelKeys returns sorted keys of a map[string]string. Used for recording
-// UNSTAMPED log label keys into the inventory.
-func sortedLabelKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // sortedLabelPairs returns [key,value] pairs sorted by key, used for stable metric
 // signature hashing (values are hashed but never stored/exposed).
 func sortedLabelPairs(m map[string]string) [][2]string {
@@ -219,17 +210,6 @@ func sortedLabelPairs(m map[string]string) [][2]string {
 		out = append(out, [2]string{k, v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
-	return out
-}
-
-// sortedAnyKeys returns sorted keys of a map[string]any. Used for recording
-// UNSTAMPED trace resource and span attr keys into the inventory.
-func sortedAnyKeys(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
 	return out
 }
 
