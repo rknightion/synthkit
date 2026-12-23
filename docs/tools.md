@@ -84,7 +84,7 @@ Addon recognition combines the allowlisted Helm release name with known namespac
 ### Published in-cluster Job
 
 The shipped Job pins both containers to the stable release image
-`ghcr.io/rknightion/synthkit-skcapture:2.0.0`, built from `Dockerfile.skcapture` through <!-- x-release-please-version -->
+`ghcr.io/rknightion/synthkit-skcapture:2.0.1`, built from `Dockerfile.skcapture` through <!-- x-release-please-version -->
 the shared container-publish reusable. A Git release tag named `vX.Y.Z` publishes the image as
 `ghcr.io/rknightion/synthkit-skcapture:<X.Y.Z>` without the leading `v`. Release `v1.4.0`
 verified both images' signatures and provenance on 2026-09-06. For development against `main`, use

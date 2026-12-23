@@ -2,6 +2,24 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [2.0.1](https://github.com/rknightion/synthkit/compare/v2.0.0...v2.0.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/grafana/nanogit to v1.7.13 ([#1270](https://github.com/rknightion/synthkit/issues/1270)) ([116969c](https://github.com/rknightion/synthkit/commit/116969c0751f57c545bf05a6d576f4072e218bc6))
+* **deps:** update module github.com/grafana/nanogit to v1.7.14 ([#1273](https://github.com/rknightion/synthkit/issues/1273)) ([55f8cd7](https://github.com/rknightion/synthkit/commit/55f8cd75de52755db1e25bcd2b947518c890ac66))
+
+
+### Documentation
+
+* give every page a kind and a reader, and check the docs in CI ([#1288](https://github.com/rknightion/synthkit/issues/1288)) ([cdb1f57](https://github.com/rknightion/synthkit/commit/cdb1f571a536bc7ad590b4ea683ce8303794e65d))
+
+
+### Build & CI
+
+* give the test jobs their own Go build caches ([#1285](https://github.com/rknightion/synthkit/issues/1285)) ([994d1eb](https://github.com/rknightion/synthkit/commit/994d1eb6da5d2ae4b084ee9cb87b8cf0f3dc356d))
+
 ## [2.0.0](https://github.com/rknightion/synthkit/compare/v1.10.0...v2.0.0) (2026-12-22)
 
 
