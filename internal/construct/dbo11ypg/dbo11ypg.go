@@ -102,7 +102,11 @@ func (c *construct) Interval() time.Duration     { return 60 * time.Second }
 
 func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) error {
 	// One immutable reading drives both sinks for this trailing minute.
-	bound := c.boundWindow(now, w.Shape)
+	var clk causal.Clock = staticClock{}
+	if w.Shape != nil {
+		clk = w.Shape
+	}
+	bound := c.model.ReadDatabaseWindow(c.resource, now.Add(-c.Interval()), now, clk, c.pool)
 	c.buildMetrics(now, w, bound)
 	batch := c.st.Collect(now)
 	if err := w.Metrics.Write(ctx, batch); err != nil {
@@ -117,7 +121,7 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 
 // ── metric groups ─────────────────────────────────────────────────────────────
 
-func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReading) {
+func (c *construct) buildMetrics(now time.Time, w *core.World, bound causal.DatabaseReading) {
 	db := c.db
 	bf := w.Shape.BusinessFactor(now) * w.Shape.Noise(0.1)
 	tgt := targetLabels(db)
@@ -139,8 +143,8 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 		// pg_stat_database_numbackends.
 		connFactor := c.legacyFactor(now, w, "connection_saturation", 5)
 		connections := math.Round(15 * bf * connFactor)
-		if bound.pool {
-			connections = bound.inUse
+		if bound.HasPool {
+			connections = bound.MeanInUse
 		}
 		c.st.Set("pg_stat_database_numbackends",
 			mergeMaps(tgt, map[string]string{"datname": db.Databases[0]}),
@@ -225,7 +229,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 			} else {
 				secDelta = 0.01 * bf * c.seriesVar(w, now, "sec_fast|"+q.ID, 0.30)
 			}
-			c.st.Add("pg_stat_statements_seconds_total", ql, secDelta*bound.latency)
+			c.st.Add("pg_stat_statements_seconds_total", ql, secDelta*bound.LatencyFactor)
 			rowsDelta := math.Max(1, 100*bf*rowsV)
 			c.st.Add("pg_stat_statements_rows_total", ql, rowsDelta)
 		}
@@ -234,7 +238,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 
 // ── log groups ────────────────────────────────────────────────────────────────
 
-func (c *construct) buildStreams(now time.Time, bound boundReading) []loki.Stream {
+func (c *construct) buildStreams(now time.Time, bound causal.DatabaseReading) []loki.Stream {
 	var out []loki.Stream
 	db := c.db
 	datname := db.Databases[0]
@@ -252,7 +256,7 @@ func (c *construct) buildStreams(now time.Time, bound boundReading) []loki.Strea
 // Timestamp rule (M8 / T7): lineTime = now − query_time.
 // Duration fields use Go time.Duration.String() format (T8).
 // leader_pid="" is emitted as empty string, NOT omitted (§B.5).
-func (c *construct) sampleStreams(now time.Time, datname string, bound boundReading) []loki.Stream {
+func (c *construct) sampleStreams(now time.Time, datname string, bound causal.DatabaseReading) []loki.Stream {
 	db := c.db
 	labels := streamLabels(db, "query_sample")
 	var lines []loki.Line
@@ -265,7 +269,7 @@ func (c *construct) sampleStreams(now time.Time, datname string, bound boundRead
 		} else {
 			queryDur = time.Duration(5+qi) * 10 * time.Millisecond
 		}
-		queryDur = time.Duration(float64(queryDur) * bound.latency)
+		queryDur = time.Duration(float64(queryDur) * bound.LatencyFactor)
 		xactDur := queryDur + 50*time.Millisecond
 		queryTimeStr := queryDur.String()
 		xactTimeStr := xactDur.String()
@@ -311,7 +315,7 @@ func (c *construct) sampleStreams(now time.Time, datname string, bound boundRead
 // Only slow queries generate wait events.
 // wait_event_name = "<type>:<event>" (T9 colon-joined format).
 // wait_event_v2 carries pre-classified wait_event_type buckets (T17).
-func (c *construct) waitStreams(now time.Time, datname string, bound boundReading) []loki.Stream {
+func (c *construct) waitStreams(now time.Time, datname string, bound causal.DatabaseReading) []loki.Stream {
 	db := c.db
 	wev1Labels := streamLabels(db, "wait_event")
 	wev2Labels := streamLabels(db, "wait_event_v2")
@@ -324,7 +328,7 @@ func (c *construct) waitStreams(now time.Time, datname string, bound boundReadin
 			continue
 		}
 		baseMs := float64(30_000 + qi*5_000)
-		queryDur := time.Duration(float64(time.Duration(baseMs)*time.Millisecond) * bound.latency)
+		queryDur := time.Duration(float64(time.Duration(baseMs)*time.Millisecond) * bound.LatencyFactor)
 		// Generic duration response only: pool acquisition wait is NOT server Lock/IO
 		// attribution. Categories and blocked identities remain baseline synthetic exemplars.
 		waitDur := queryDur * 4 / 5

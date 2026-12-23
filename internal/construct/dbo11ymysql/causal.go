@@ -8,7 +8,6 @@ import (
 
 	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"github.com/rknightion/synthkit/internal/shape"
 )
 
 // BindResource records the resolver-selected database resource; no telemetry identity changes.
@@ -61,45 +60,3 @@ type staticClock struct{}
 func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
 func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
 func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
-type boundReading struct {
-	latency float64
-	inUse   float64
-	pool    bool
-}
-
-// boundWindow takes the half-open trailing minute. Latency is the arithmetic mean
-// of exact-grid factors, not a final-state reading or an acquisition-wait estimate.
-func (c *construct) boundWindow(now time.Time, eng *shape.Engine) boundReading {
-	out := boundReading{latency: 1}
-	if c.model == nil {
-		return out
-	}
-	if eng != nil {
-		c.model.Advance(now, eng)
-	} else {
-		c.model.Advance(now, staticClock{})
-	}
-	from := now.Add(-c.Interval())
-	win, ok := c.model.Window(c.resource, from, now)
-	if !ok || win.Steps == 0 {
-		return out
-	}
-	var sum float64
-	var n int
-	for at := from.Truncate(causal.Step).Add(causal.Step); !at.After(now); at = at.Add(causal.Step) {
-		st, ok := c.model.State(c.resource, at)
-		if !ok || !st.At.Equal(at) {
-			continue
-		}
-		sum += st.LatencyFactor
-		n++
-	}
-	if n > 0 {
-		out.latency = sum / float64(n)
-	}
-	if c.pool {
-		out.inUse, out.pool = win.MeanInUse, true
-	}
-	return out
-}

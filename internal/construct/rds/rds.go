@@ -201,7 +201,11 @@ func (c *Construct) render(now time.Time, eng *shape.Engine) []promrw.Series {
 	// A bound instance reads the shared causal model: the latency factor scales the latency
 	// families, and a pool's in-use count is the connection count. Its legacy failure-mode
 	// factors stay 1 (the model is the cause), so it is moved by one cause alone.
-	bound := c.boundWindow(now, eng)
+	var clk causal.Clock = staticClock{}
+	if eng != nil {
+		clk = eng
+	}
+	bound := c.model.ReadDatabaseWindow(c.resource, now.Add(-c.Interval()), now, clk, c.pool)
 
 	// Failure-mode amplifiers (AxisDatabase, scoped to db.Name — the SAME scope key the dbo11y
 	// construct uses, so one fired DB incident moves both the CloudWatch and the dbo11y lane
@@ -229,8 +233,8 @@ func (c *Construct) render(now time.Time, eng *shape.Engine) []promrw.Series {
 
 	connections := 15.0*factor*connFactor + eng.NormFloat64()*2
 	connections = clamp(connections, 1, 1e9)
-	if bound.pool {
-		connections = bound.inUse // the pool is the connection count; the draw above keeps the noise stream aligned
+	if bound.HasPool {
+		connections = bound.MeanInUse // the pool is the connection count; the draw above keeps the noise stream aligned
 	}
 	setGauge(c.st, "aws_rds_database_connections", lbls, connections)
 
@@ -248,9 +252,9 @@ func (c *Construct) render(now time.Time, eng *shape.Engine) []promrw.Series {
 	setGauge(c.st, "aws_rds_write_iops", lbls, writeIOPS)
 
 	// slow_query_storm stretches the latency right-tail.
-	readLatMs := 0.8*slowFactor*bound.latency + eng.NormFloat64()*0.3
+	readLatMs := 0.8*slowFactor*bound.LatencyFactor + eng.NormFloat64()*0.3
 	readLatMs = clamp(readLatMs, 0.1, 1e9)
-	writeLatMs := 0.5*slowFactor*bound.latency + eng.NormFloat64()*0.2
+	writeLatMs := 0.5*slowFactor*bound.LatencyFactor + eng.NormFloat64()*0.2
 	writeLatMs = clamp(writeLatMs, 0.1, 1e9)
 	setGauge(c.st, "aws_rds_read_latency", lbls, readLatMs/1000)   // seconds
 	setGauge(c.st, "aws_rds_write_latency", lbls, writeLatMs/1000) // seconds
@@ -305,49 +309,6 @@ func (c *Construct) AdvanceCausal(now time.Time, clk causal.Clock) {
 	if c.model != nil {
 		c.model.Advance(now, clk)
 	}
-}
-
-// boundReading is what the causal model contributes to one tick.
-type boundReading struct {
-	latency float64 // mean latency factor over the window's grid steps; 1 when unbound
-	inUse   float64 // mean in-use pool connections over the window
-	pool    bool    // inUse replaces the baseline connection count
-}
-
-// boundWindow reads the bound resource over the trailing tick window (now-Interval, now]. An
-// unbound instance, or a window the model holds no step for, reads as the unbound baseline.
-func (c *Construct) boundWindow(now time.Time, eng *shape.Engine) boundReading {
-	out := boundReading{latency: 1}
-	if c.model == nil {
-		return out
-	}
-	if eng != nil {
-		c.model.Advance(now, eng)
-	} else {
-		c.model.Advance(now, staticClock{})
-	}
-	from := now.Add(-c.Interval())
-	win, ok := c.model.Window(c.resource, from, now)
-	if !ok || win.Steps == 0 {
-		return out
-	}
-	var sum float64
-	var n int
-	for at := from.Truncate(causal.Step).Add(causal.Step); !at.After(now); at = at.Add(causal.Step) {
-		st, ok := c.model.State(c.resource, at)
-		if !ok || !st.At.Equal(at) {
-			continue
-		}
-		sum += st.LatencyFactor
-		n++
-	}
-	if n > 0 {
-		out.latency = sum / float64(n)
-	}
-	if c.pool {
-		out.inUse, out.pool = win.MeanInUse, true
-	}
-	return out
 }
 
 // baseLabels builds the full CloudWatch label set for one series.

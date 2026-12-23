@@ -78,3 +78,42 @@ func (m *Model) Window(name string, from, to time.Time) (Window, bool) {
 	}
 	return w, true
 }
+
+// DatabaseReading supplies the causal inputs for one database tick.
+type DatabaseReading struct {
+	LatencyFactor float64 // mean latency factor, independent of acquisition wait
+	MeanInUse     float64 // mean in-use pool connections over the window
+	HasPool       bool    // MeanInUse replaces the baseline connection count
+}
+
+// ReadDatabaseWindow advances the model to the window end and reads retained steps in (from, to].
+// A nil model or a window with no steps returns a neutral latency and no pool reading.
+func (m *Model) ReadDatabaseWindow(name string, from, to time.Time, clk Clock, pool bool) DatabaseReading {
+	out := DatabaseReading{LatencyFactor: 1}
+	if m == nil {
+		return out
+	}
+	m.Advance(to, clk)
+	win, ok := m.Window(name, from, to)
+	if !ok || win.Steps == 0 {
+		return out
+	}
+	var sum float64
+	var n int
+	// Use exact grid points, not State's fallback to the latest available step.
+	for at := from.Truncate(Step).Add(Step); !at.After(to); at = at.Add(Step) {
+		st, ok := m.State(name, at)
+		if !ok || !st.At.Equal(at) {
+			continue
+		}
+		sum += st.LatencyFactor
+		n++
+	}
+	if n > 0 {
+		out.LatencyFactor = sum / float64(n)
+	}
+	if pool {
+		out.MeanInUse, out.HasPool = win.MeanInUse, true
+	}
+	return out
+}
