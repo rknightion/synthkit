@@ -150,12 +150,15 @@ func (f *panelFeed) offer(s Snapshot) {
 	f.in <- s
 }
 
-// final stops the feed and sends the closing snapshot synchronously under ctx.
+// final stops the feed and sends the closing snapshot only if it drains before ctx expires.
 func (f *panelFeed) final(ctx context.Context, s Snapshot) error {
 	close(f.in)
 	select {
 	case <-f.done:
 	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return f.p.Panel(ctx, s)
 }
