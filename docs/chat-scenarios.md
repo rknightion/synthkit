@@ -106,7 +106,7 @@ a director call fails, the LLM budget runs out, and the run ends. Set `control_d
 
 On startup the app posts a control panel in the DM and pins it, retiring (unpinning and
 emptying) any panel an earlier run left behind. It is edited in place, at most once every two
-seconds, so it always shows the run's state: waiting, armed, chatting, paused, winding down or
+seconds, to show the run's state: waiting, armed, chatting, paused, winding down or
 ended; when it started; whether the failure is fired; open beats; who is in which channel; LLM
 calls against the budget; and the latest notice. Its buttons are the same control verbs and offer
 only what works now: Start chat, Fire failure, Heal, Pause or Resume, and Stop (which asks first).
@@ -115,6 +115,11 @@ Only the bound operator's clicks count. Notices still arrive as ordinary DM mess
 the DM keeps the history and the panel the present. The panel needs the manifest's
 `interactivity` enabled and the `pins:read` and `pins:write` scopes; without the pin scopes it
 still works, unpinned.
+
+At the end of a run, the final panel update is skipped if earlier panel updates have not drained
+before the shared `3s` shutdown budget expires. The panel can then show an earlier state. Check the
+run output for `run: ended` and the JSONL journal for `panel_error` when the panel does not show
+that the run has ended.
 
 `trigger.start_phrase` and `trigger.fire_phrase` (regexps) do the same from the room: the
 operator's first message matching `start_phrase` in a static channel starts the chat, and the first
