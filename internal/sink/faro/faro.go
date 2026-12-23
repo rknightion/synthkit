@@ -27,7 +27,6 @@ package faro
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -41,6 +40,7 @@ import (
 	"github.com/rknightion/synthkit/internal/operationalerr"
 	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
+	"github.com/rknightion/synthkit/internal/sink/internal/gzipbody"
 )
 
 // ── Faro payload model (JSON contract — mirrors grafana/faro/pkg/go) ──────────
@@ -329,30 +329,12 @@ func (s *Sink) observe(ctx context.Context, beacons, status int, dur time.Durati
 	})
 }
 
-// gzipBytes compresses b with gzip at BestSpeed — ~90% of the ratio at a fraction of the CPU,
-// the right tradeoff for a generator pushing continuously. The Faro collector accepts
-// Content-Encoding: gzip (the browser SDK uses it).
-func gzipBytes(b []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := zw.Write(b); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
 func (s *Sink) post(ctx context.Context, p Payload) error {
 	buf, err := json.Marshal(p)
 	if err != nil {
 		return fmt.Errorf("faro marshal: %w", err)
 	}
-	gz, err := gzipBytes(buf)
+	gz, err := gzipbody.Encode(buf)
 	if err != nil {
 		return fmt.Errorf("faro gzip: %w", err)
 	}

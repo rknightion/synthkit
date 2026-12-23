@@ -22,6 +22,7 @@ import (
 	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/pushstatus"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
+	"github.com/rknightion/synthkit/internal/sink/internal/gzipbody"
 	"github.com/rknightion/synthkit/internal/sink/queue"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -102,12 +103,12 @@ func TestLogsPayloadKeepsLegacySmallBytes(t *testing.T) {
 		Records: []LogRecord{{Body: "hello", Time: time.Unix(10, 20), Severity: SeverityInfo, EventName: "example.event"}},
 	}, {}}
 	// Captured from the legacy encoder, using one attribute so unspecified map
-	// iteration order is not asserted. Compress with the legacy BestSpeed helper.
+	// iteration order is not asserted. Compress with the buffered BestSpeed encoder.
 	raw, err := hex.DecodeString("0a630a180a160a09626c75657072696e7412090a076578616d706c6512470a110a0a746573742e73636f70651203302e3112320914e40b540200000010091a04494e464f2a070a0568656c6c6f5914e40b5402000000620d6578616d706c652e6576656e740a040a001200")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := gzipBytes(raw)
+	want, err := gzipbody.Encode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

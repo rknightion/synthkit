@@ -9,7 +9,6 @@ package loki
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -26,6 +25,7 @@ import (
 	"github.com/rknightion/synthkit/internal/operationalerr"
 	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
+	"github.com/rknightion/synthkit/internal/sink/internal/gzipbody"
 )
 
 // DefaultForbiddenStreamLabels is the set of keys that must NEVER be Loki stream labels
@@ -144,23 +144,6 @@ func (s *Sink) Inventory() (stream map[string][]string, meta map[string][]string
 	return sortInv(s.invStream), sortInv(s.invMeta)
 }
 
-// gzipBytes compresses b with gzip at BestSpeed — ~90% of the ratio at a fraction of the CPU.
-// Loki accepts Content-Encoding: gzip.
-func gzipBytes(b []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := zw.Write(b); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
 func sortInv(m map[string]map[string]struct{}) map[string][]string {
 	out := make(map[string][]string, len(m))
 	for src, keys := range m {
@@ -218,7 +201,7 @@ func (s *Sink) Write(ctx context.Context, streams []Stream) error {
 	if err != nil {
 		return err
 	}
-	gz, err := gzipBytes(buf)
+	gz, err := gzipbody.Encode(buf)
 	if err != nil {
 		return fmt.Errorf("loki push: gzip: %w", err)
 	}

@@ -20,8 +20,6 @@
 package otlp
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/hex"
 	"fmt"
@@ -400,24 +398,6 @@ func kvListVal(values map[string]any) *commonpb.AnyValue {
 		items = append(items, &commonpb.KeyValue{Key: key, Value: anyVal(values[key])})
 	}
 	return &commonpb.AnyValue{Value: &commonpb.AnyValue_KvlistValue{KvlistValue: &commonpb.KeyValueList{Values: items}}}
-}
-
-// gzipBytes compresses b with gzip at BestSpeed — ~90% of the ratio at a fraction of the CPU,
-// the right tradeoff for a generator pushing continuously. The Grafana Cloud OTLP/HTTP gateway
-// accepts Content-Encoding: gzip.
-func gzipBytes(b []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := zw.Write(b); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 func mapSpanKind(k SpanKind) tracepb.Span_SpanKind {

@@ -20,6 +20,7 @@ import (
 	"github.com/rknightion/synthkit/internal/operationalerr"
 	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
+	"github.com/rknightion/synthkit/internal/sink/internal/gzipbody"
 )
 
 type egress struct {
@@ -52,7 +53,7 @@ func (e *egress) setDelivery(d httpretry.Delivery)      { e.delivery = d; d.Conf
 // OTLP retry policy, firing obs once (nil obs ⇒ no hook). items is the signal-item count
 // (spans or datapoints); blueprint is recovered by the caller from the first resource.
 func (e egress) post(ctx context.Context, body []byte, items int, blueprint string, obs pushhook.Observer) error {
-	gz, err := gzipBytes(body)
+	gz, err := gzipbody.Encode(body)
 	if err != nil {
 		return fmt.Errorf("otlp %s: gzip: %w", e.sinkName, err)
 	}
