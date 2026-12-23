@@ -205,7 +205,7 @@ func Compile(s Set) (*Model, error) {
 			if g == nil {
 				continue
 			}
-			g.touched(func(u *compiled) {
+			g.visitUses(beforePathChild, func(u *compiled) {
 				if u != c && u.r.Kind.Capacity() && !slices.Contains(reads[c], u) {
 					reads[c] = append(reads[c], u)
 				}
@@ -257,7 +257,8 @@ func Compile(s Set) (*Model, error) {
 }
 
 // lateReads lists the capacity resources (in solve order) that some earlier capacity resource's
-// flow-derived demand reads (gate.reads) before they are solved within a step.
+// flow-derived demand reads before they are solved within a step. Resends can read downstream,
+// so adding those reads to the solve order would make it circular.
 func lateReads(caps []*compiled) []*compiled {
 	pos := map[*compiled]int{}
 	for i, c := range caps {
@@ -272,7 +273,7 @@ func lateReads(caps []*compiled) []*compiled {
 			if g == nil {
 				continue
 			}
-			g.reads(func(u *compiled) {
+			g.visitUses(throughPathChild, func(u *compiled) {
 				if j, ok := pos[u]; ok && j > i {
 					late[u] = true
 				}

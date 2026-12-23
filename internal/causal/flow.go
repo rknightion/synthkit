@@ -1362,50 +1362,17 @@ func (g *gate) legacyArrivals(rej rejectFn, points, bins int) float64 {
 	return value
 }
 
-// touched reports the resources whose reject share gates the path to the resource (the solved
-// resource excluded by the caller): the uses on the path and the subtrees of earlier calls. The
-// solve order follows these reads. arrivals also reads the subtree below the path for resends
-// (reads); those cannot be ordered too (a resource downstream reads this one to gate, so ordering
-// both ways would be circular), so the model solves each step to a fixed point instead: a
-// capacity resource read before it is solved makes the step solve again until every such read
-// equals the value solved (Model.step). Dependencies, credentials and rules are always solved
-// first.
-func (g *gate) touched(visit func(*compiled)) {
-	cf := g.flow
-	var subtree func(n int)
-	subtree = func(n int) {
-		for _, u := range cf.nodes[n].uses {
-			visit(u)
-		}
-		for _, k := range cf.nodes[n].kids {
-			subtree(k)
-		}
-	}
-	for i, n := range g.path {
-		fn := &cf.nodes[n]
-		if i == len(g.path)-1 {
-			for _, u := range fn.uses[:g.use] {
-				visit(u)
-			}
-			return
-		}
-		for _, u := range fn.uses {
-			visit(u)
-		}
-		next := g.path[i+1]
-		for _, k := range fn.kids {
-			if k == next {
-				break
-			}
-			subtree(k)
-		}
-	}
-}
+type gateVisitBoundary uint8
 
-// reads reports every resource arrivals can read: the uses on the path, the subtrees of the
-// path nodes' calls up to and including the call into the next path node, and the node's own
-// uses before the resource.
-func (g *gate) reads(visit func(*compiled)) {
+const (
+	beforePathChild  gateVisitBoundary = iota // solve order: only calls before the next path node
+	throughPathChild                          // late reads: include the next path node's subtree for resends
+)
+
+// visitUses visits uses on the path and child subtrees in call order up to the boundary at each
+// ancestor. Including the path child's subtree may revisit uses farther down the path. At the
+// load's node itself, visit only the uses preceding the load, not its children.
+func (g *gate) visitUses(boundary gateVisitBoundary, visit func(*compiled)) {
 	cf := g.flow
 	var subtree func(n int)
 	subtree = func(n int) {
@@ -1429,7 +1396,9 @@ func (g *gate) reads(visit func(*compiled)) {
 		}
 		next := g.path[i+1]
 		for _, k := range fn.kids {
-			subtree(k)
+			if k != next || boundary == throughPathChild {
+				subtree(k)
+			}
 			if k == next {
 				break
 			}
