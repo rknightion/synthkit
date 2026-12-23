@@ -8,6 +8,7 @@ import { StatusWord } from "../shell/StatusWord";
 import { ActionError } from "../shell/ActionError";
 import { fmtNum } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
+import { Sparkline } from "../utils/Sparkline";
 import type {
   BlueprintEmission,
   BlueprintInventory,
@@ -29,49 +30,6 @@ const SINK_LABELS: Record<string, string> = {
   otlp: "traces",
   faro: "rum",
 };
-
-
-function sparkTooltip(values: number[] | undefined): string {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length === 0) return "";
-  const latest = Math.round(v[v.length - 1]);
-  const min = Math.round(Math.min(...v));
-  const max = Math.round(Math.max(...v));
-  return `latest: ${latest} · min: ${min} · max: ${max}`;
-}
-
-// sparkline(values) → an inline <svg> element (currentColor stroke, inherits row colour).
-// A 5s tick makes any single reading noise; the trend is the signal. Flat/empty ⇒ null.
-function sparkline(values: number[] | undefined, w = 52, h = 14): JSX.Element | null {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length < 2) return null;
-  const max = Math.max(...v),
-    min = Math.min(...v),
-    span = max - min || 1;
-  const step = w / (v.length - 1);
-  const pts = v
-    .map((x, i) => {
-      const px = (i * step).toFixed(1);
-      const py = (h - 1 - ((x - min) / span) * (h - 2)).toFixed(1);
-      return px + "," + py;
-    })
-    .join(" ");
-  return (
-    <svg
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.2"
-      stroke-linejoin="round"
-      stroke-linecap="round"
-      opacity="0.85"
-    >
-      <polyline points={pts} />
-    </svg>
-  );
-}
 
 type Verdict = "green" | "amber" | "red";
 
@@ -344,7 +302,6 @@ export function Overview(): JSX.Element {
                   const ib = () => invByName()[bp];
                   const em = () => emByName()[bp];
                   const isLive = () => !disabledSet().has(bp);
-                  const spark = () => sparkline(em()?.spark);
                   return (
                     <div class="bpc">
                       <div class="bpc-head">
@@ -388,9 +345,7 @@ export function Overview(): JSX.Element {
                           <div class="bpc-lbl">rate</div>
                         </div>
                       </div>
-                      <Show when={spark()}>
-                        <div class="bpc-spark" title={sparkTooltip(em()?.spark)}>{spark()}</div>
-                      </Show>
+                      <Sparkline as="div" class="bpc-spark" values={em()?.spark} />
                     </div>
                   );
                 }}

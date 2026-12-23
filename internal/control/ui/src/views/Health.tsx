@@ -3,52 +3,12 @@ import { useStore } from "../store/store";
 // fmtBytes/fmtDurMs are aliased to the legacy local names so call sites stay verbatim.
 import { fmtNum, fmtBytes as fmtHeap, fmtDurMs as fmtMs } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
+import { Sparkline } from "../utils/Sparkline";
 import type { ConstructHealth, BlueprintHealth } from "../api/types";
 
 // Ports internal/control/ui.html renderHealth: process stats, per-blueprint cycle table,
 // per-construct tick table (with p95 NUMERIC sort fix + in-page filter).
 // READ-ONLY — no mutations. States: loading → error → empty (no constructs yet) → data.
-
-// Inline SVG sparkline element — currentColor stroke, inherits row colour. Flat/empty ⇒ null.
-function sparkline(values: number[] | undefined, w = 52, h = 14): JSX.Element | null {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length < 2) return null;
-  const max = Math.max(...v),
-    min = Math.min(...v),
-    span = max - min || 1;
-  const step = w / (v.length - 1);
-  const pts = v
-    .map((x, i) => {
-      const px = (i * step).toFixed(1);
-      const py = (h - 1 - ((x - min) / span) * (h - 2)).toFixed(1);
-      return px + "," + py;
-    })
-    .join(" ");
-  return (
-    <svg
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.2"
-      stroke-linejoin="round"
-      stroke-linecap="round"
-      opacity="0.85"
-    >
-      <polyline points={pts} />
-    </svg>
-  );
-}
-
-function sparkTooltip(values: number[] | undefined): string {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length === 0) return "";
-  const latest = Math.round(v[v.length - 1]);
-  const min = Math.round(Math.min(...v));
-  const max = Math.round(Math.max(...v));
-  return `latest: ${latest} · min: ${min} · max: ${max}`;
-}
 
 type SortKey = "blueprint" | "kind" | "name" | "ticks" | "errors" | "last_outcome" | "p95_dur_ms";
 type SortDir = "asc" | "desc";
@@ -224,7 +184,6 @@ export function Health(): JSX.Element {
                     <For each={blueprints()}>
                       {(b) => {
                         const isDropped = () => (b.dropped_ticks ?? 0) > 0;
-                        const spark = () => sparkline(b.cycle_spark);
                         return (
                           <tr
                             class={`h-row${isDropped() ? " h-row-err" : ""}`}
@@ -237,9 +196,7 @@ export function Health(): JSX.Element {
                             </td>
                             <td class="h-mono">{fmtMs(b.last_cycle_ms)}</td>
                             <td class="spark-cell">
-                              <Show when={spark()}>
-                                <span class="h-spark" title={sparkTooltip(b.cycle_spark)}>{spark()}</span>
-                              </Show>
+                              <Sparkline class="h-spark" values={b.cycle_spark} />
                             </td>
                           </tr>
                         );
@@ -336,7 +293,6 @@ export function Health(): JSX.Element {
                   <tbody>
                     <For each={visibleConstructs()}>
                       {(c) => {
-                        const spark = () => sparkline(c.spark);
                         const outcomeClass = () =>
                           c.last_outcome === "ok"
                             ? "dot ok"
@@ -373,9 +329,7 @@ export function Health(): JSX.Element {
                               {fmtMs(c.p95_dur_ms)}
                             </td>
                             <td class="spark-cell">
-                              <Show when={spark()}>
-                                <span class="h-spark" title={sparkTooltip(c.spark)}>{spark()}</span>
-                              </Show>
+                              <Sparkline class="h-spark" values={c.spark} />
                             </td>
                           </tr>
                         );
