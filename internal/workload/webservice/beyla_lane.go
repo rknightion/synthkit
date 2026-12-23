@@ -18,40 +18,26 @@ import (
 
 // beylaLaneHelper renders this workload's ledger traffic in Beyla's eBPF-observation
 // surface (RED + span-metrics/service-graph with source="beyla" + network-flow +
-// target_info + avoided_services). It is driven declaratively by beyla.Emission(ctx): a
-// helper per Tick, holding the resolved mode/context/feature set + the workload identity.
+// target_info + avoided_services). A helper per tick holds the workload, the resolved
+// deployment mode, and the emission set derived from the instrumentation context.
 //
 // ⚠ ABSENT-DIM TRAP: unlike the rest of synthkit, Beyla emits absent k8s/host dimensions as
 // EMPTY STRING (not omitted). beylaResourceLabels honours that for the full k8s envelope —
 // every key in beyla.ResourceLabelKeys(mode) is present, "" when absent (see signals/beyla.md).
 type beylaLaneHelper struct {
-	w        *Workload
-	mode     beyla.Mode
-	ctx      beyla.Context
-	features map[string]bool
-	em       beyla.EmissionSet
+	w    *Workload
+	mode beyla.Mode
+	em   beyla.EmissionSet
 }
 
 // beylaLane builds the per-tick Beyla lane helper from the workload's resolved config.
 func (w *Workload) beylaLane() *beylaLaneHelper {
-	mode := w.cfg.beylaMode()
-	ctx := w.cfg.beylaContext()
-	feats := map[string]bool{}
-	for _, f := range w.cfg.beylaFeatures() {
-		feats[f] = true
-	}
 	return &beylaLaneHelper{
-		w:        w,
-		mode:     mode,
-		ctx:      ctx,
-		features: feats,
-		em:       beyla.Emission(ctx),
+		w:    w,
+		mode: w.cfg.beylaMode(),
+		em:   beyla.Emission(w.cfg.beylaContext()),
 	}
 }
-
-// has reports whether a Beyla feature is configured (empty feature set means defaults were
-// expanded upstream, so this is exact).
-func (l *beylaLaneHelper) has(feature string) bool { return l.features[feature] }
 
 // tick emits the Beyla observation lane for this metric tick into w.st (the caller Collects
 // + writes). Volume comes from the traffic config (rps × interval), mirroring the tempo lane.

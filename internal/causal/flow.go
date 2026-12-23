@@ -558,13 +558,9 @@ type elapsed struct {
 	p, ms, held float64
 }
 
-// compactElapsed preserves each outcome's mass and mean, bounding its atoms independently.
+// compact preserves each outcome's mass and mean, bounding its atoms independently.
 // At most bins+1 atoms remain per outcome (the last can be a roundoff remainder).
 // Stable sorting and encounter-ordered keys keep the quadrature deterministic.
-func compactElapsed(in []elapsed, bins int) []elapsed {
-	return (*timingScratch)(nil).compact(in, bins)
-}
-
 func (scratch *timingScratch) compact(in []elapsed, bins int) []elapsed {
 	if out, trivial := compactTrivial(in, bins); trivial {
 		return out
@@ -696,12 +692,6 @@ func unitCDF(x float64) float64 {
 	return 0.5 * math.Erfc(-(math.Log(x)+DurationSigma*DurationSigma/2)/(DurationSigma*math.Sqrt2))
 }
 
-// emitElapsed integrates timeout mass exactly conditional on the child atoms. Below the
-// deadline it samples conditional quantiles only when a caller needs this elapsed distribution.
-func emitElapsed(out []elapsed, key outcomeKey, p float64, terms []durationTerm, timeout float64, transport, materialize bool, bins int) []elapsed {
-	return emitElapsedLaw(out, key, p, terms, timeout, transport, materialize, bins, workLognormal)
-}
-
 type workLaw uint8
 
 const (
@@ -734,10 +724,8 @@ func (law workLaw) quantile(u float64) float64 {
 	}
 }
 
-func emitElapsedLaw(out []elapsed, key outcomeKey, p float64, terms []durationTerm, timeout float64, transport, materialize bool, bins int, law workLaw) []elapsed {
-	return emitElapsedLawMemo(out, key, p, terms, timeout, transport, materialize, bins, law, nil)
-}
-
+// emitElapsedLawMemo integrates timeout mass conditional on the child atoms. Below the deadline
+// it samples conditional quantiles only when a caller needs this elapsed distribution.
 func emitElapsedLawMemo(out []elapsed, key outcomeKey, p float64, terms []durationTerm, timeout float64, transport, materialize bool, bins int, law workLaw, memo *timingMemo) []elapsed {
 	if p <= 0 {
 		return out
@@ -982,13 +970,9 @@ func (cf *cflow) computeChildren(n int, remaining float64, rej rejectFn, bins in
 	return timedChildren{failures: failures, paths: paths}
 }
 
-// elapsedEdge keeps the elapsed duration of all failed attempts and exponential backoffs,
+// computeEdge keeps the elapsed duration of all failed attempts and exponential backoffs,
 // as well as the final outcome. A timeout clips an attempt's client time, not its subtree's
 // demand: the evaluator still evaluates that subtree before reporting the timeout.
-func (cf *cflow) elapsedEdge(n int, rej rejectFn, bins int) []elapsed {
-	return cf.computeEdge(n, rej, bins, nil, false)
-}
-
 func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, fresh bool) []elapsed {
 	pol := cf.nodes[n].policy
 	scratch := cf.evalScratch(legacy)

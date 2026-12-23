@@ -273,7 +273,7 @@ func TestFlowLegacyTimingConvergence(t *testing.T) {
 }
 
 // This reference integrates each fresh sibling's uniform jitter via the closed-form CDF of
-// two uniform variates' sum; it does not reuse elapsedServe, emitElapsed or compression.
+// two uniform variates' sum; it does not reuse elapsedServe, emitElapsedLawMemo or compaction.
 func TestFlowLegacySharedBudgetConvergence(t *testing.T) {
 	p := &compiled{r: Resource{Name: "p", Kind: KindPool, HoldMS: 50}}
 	f := &Flow{Legacy: &LegacyTiming{P95MS: 8000}, Nodes: []FlowNode{

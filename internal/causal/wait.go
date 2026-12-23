@@ -43,13 +43,9 @@ func (c *compiled) admittedWait() acquisitionWait {
 	return acquisitionWait{scale: c.waitMS(), limit: c.r.AcquireTimeoutMS}
 }
 
-// waitAtoms integrates the continuous part by probability cells and retains the cap
+// atomsScratch integrates the continuous part by probability cells and retains the cap
 // atom separately. Optional cuts split cells at observable fixed-work deadlines, so
 // deterministic work is not misclassified by a cell straddling the timeout.
-func (w acquisitionWait) atoms(bins int, cuts ...float64) []elapsed {
-	return w.atomsScratch(bins, nil, cuts...)
-}
-
 func (w acquisitionWait) atomsScratch(bins int, scratch *timingScratch, cuts ...float64) []elapsed {
 	if w.quantile(1) == 0 {
 		return []elapsed{{p: 1}}
@@ -116,10 +112,6 @@ type waitTiming struct {
 	last    acquisitionWait
 }
 
-func (w *waitTiming) add(next acquisitionWait, bins int) {
-	w.addScratch(next, bins, nil)
-}
-
 func (w *waitTiming) addScratch(next acquisitionWait, bins int, scratch *timingScratch) {
 	if next.quantile(1) == 0 {
 		return
@@ -139,10 +131,6 @@ func (w *waitTiming) addScratch(next acquisitionWait, bins int, scratch *timingS
 		w.earlier = scratch.compact(sum, bins)
 	}
 	w.last = next
-}
-
-func (w waitTiming) emit(out []elapsed, key outcomeKey, p float64, terms []durationTerm, timeout float64, transport, materialize bool, bins int, law workLaw) []elapsed {
-	return w.emitScratch(out, key, p, terms, timeout, transport, materialize, bins, law, nil)
 }
 
 func (w waitTiming) emitScratch(out []elapsed, key outcomeKey, p float64, terms []durationTerm, timeout float64, transport, materialize bool, bins int, law workLaw, scratch *timingScratch) []elapsed {

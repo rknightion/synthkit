@@ -8,7 +8,7 @@ import "slices"
 // Keep its exact conditional results across solver iterates, keyed by ALL child
 // inputs, parent admission mass, resolution and shared legacy budget scale. In
 // particular, never scale a cached probability vector by a new admission mass:
-// that would change the rounding inside compactElapsed.
+// that would change the rounding during compaction.
 //
 // Both tables and atom storage are bounded per flow. Exhausting either bound
 // disables retention of additional entries, never evaluation or quadrature.

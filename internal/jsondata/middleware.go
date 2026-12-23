@@ -9,7 +9,6 @@
 package jsondata
 
 import (
-	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -94,11 +93,4 @@ func (lrw *loggingResponseWriter) Write(b []byte) (int, error) {
 		lrw.written = true
 	}
 	return lrw.ResponseWriter.Write(b)
-}
-
-// httpErr writes a JSON error envelope with the given status code.
-func httpErr(w http.ResponseWriter, code int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_, _ = fmt.Fprintf(w, `{"error":%q}`+"\n", msg)
 }

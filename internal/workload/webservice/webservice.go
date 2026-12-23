@@ -170,14 +170,6 @@ func (c *Config) beylaContext() beyla.Context {
 	return beyla.Context(c.Observability.Beyla.Context)
 }
 
-// beylaFeatures returns the resolved Beyla feature list (empty ⇒ mode defaults).
-func (c *Config) beylaFeatures() []string {
-	if !c.beylaObserved() || len(c.Observability.Beyla.Features) == 0 {
-		return beyla.DefaultFeatures(c.beylaMode())
-	}
-	return c.Observability.Beyla.Features
-}
-
 // normalizeBeyla validates + defaults the observability.beyla emission switch in place:
 // when present, an empty Mode defaults to "kubernetes", an empty Context to "ebpf_only",
 // and empty Features to beyla.DefaultFeatures(mode). Invalid mode/context or unknown

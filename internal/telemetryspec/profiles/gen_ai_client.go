@@ -26,9 +26,6 @@ import (
 	"github.com/rknightion/synthkit/internal/telemetryspec"
 )
 
-// genaiF64 is a file-local helper that returns a *float64.
-func genaiF64(f float64) *float64 { return &f }
-
 // gaiStr is a file-local helper that returns a *string (for ConstStr value models).
 func gaiStr(s string) *string { return &s }
 

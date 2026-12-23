@@ -21,18 +21,6 @@ import (
 	"github.com/rknightion/synthkit/internal/state"
 )
 
-// macosMAC derives a stable locally-administered MAC for a (hostname, device) pair,
-// using the same FNV-1a polynomial as hostHash / neMAC.
-func macosMAC(hostname, dev string) string {
-	h := uint64(1469598103934665603)
-	for _, c := range hostname + ":" + dev {
-		h ^= uint64(c)
-		h *= 1099511628211
-	}
-	return fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x",
-		byte(h), byte(h>>8), byte(h>>16), byte(h>>24), byte(h>>32))
-}
-
 // macosLabels returns a new map cloned from base and extended with extra.
 // Never modifies base in-place (clone-before-stamp contract).
 func macosLabels(base, extra map[string]string) map[string]string {

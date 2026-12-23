@@ -26,9 +26,6 @@ const (
 	GatewayStatusField = "response_status_code"
 )
 
-// gwStr is a file-local helper that returns a *string.
-func gwStr(s string) *string { return &s }
-
 func init() {
 	register(telemetryspec.Profile{
 		Name: "gateway_export_log",

@@ -198,14 +198,6 @@ func drawUnit(r *ledger.Request) string {
 	return r.SpanID + "\x00" + strconv.FormatInt(r.Start.UnixNano(), 10)
 }
 
-// observeMetric evaluates one metric spec into the established promrw state for a node: it stamps
-// the node identity, then expands enum-label domains into the FULL cross-product (every label
-// combination every run — determinism §3.4), and dispatches by instrument (gauge=Set,
-// counter=Add-delta accumulates I3, histogram=Observe with the declared buckets + le-style).
-func (w *Workload) observeMetric(st *state.State, id nodeIdentity, spec telemetryspec.MetricSpec, ctx telemetryspec.EvalCtx) {
-	w.observeMetricStates(st, nil, id, spec, ctx, nil, nil)
-}
-
 // observeMetricStates evaluates a metric value once and writes it to the promrw state plus an
 // optional native-OTLP state. Keeping the evaluation single-sourced means an enabled native lane
 // mirrors the same inline instrument observation without changing the value draw sequence used by
