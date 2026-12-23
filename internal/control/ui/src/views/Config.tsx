@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
+import { createTableSort, type SortDir } from "../utils/tableSort";
 import type { ConfigGroup, ConfigField } from "../api/types";
 
 // Ports internal/control/ui.html renderConfig: grouped redacted-config table with
@@ -7,7 +8,6 @@ import type { ConfigGroup, ConfigField } from "../api/types";
 // READ-ONLY — no mutations. States: loading → error → empty → data (grouped table).
 
 type SortKey = "key" | "value";
-type SortDir = "asc" | "desc";
 
 function sortFields(fields: ConfigField[], key: SortKey, dir: SortDir): ConfigField[] {
   return [...fields].sort((a, b) => {
@@ -31,22 +31,7 @@ export function Config(): JSX.Element {
   const s = () => store.state;
 
   const [filter, setFilter] = createSignal("");
-  const [sortKey, setSortKey] = createSignal<SortKey>("key");
-  const [sortDir, setSortDir] = createSignal<SortDir>("asc");
-
-  function toggleSort(k: SortKey) {
-    if (sortKey() === k) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(k);
-      setSortDir("asc");
-    }
-  }
-
-  const sortIcon = (k: SortKey) => {
-    if (sortKey() !== k) return " ↕";
-    return sortDir() === "asc" ? " ↑" : " ↓";
-  };
+  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("key");
 
   // Visible groups with their fields filtered + sorted. Groups with zero visible fields
   // are preserved but show an "(no matching fields)" row so the heading stays discoverable.

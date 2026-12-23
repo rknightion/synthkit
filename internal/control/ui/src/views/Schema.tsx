@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { getJSON, ApiError } from "../api/client";
+import { createTableSort, type SortDir } from "../utils/tableSort";
 import type { BpSchemaDoc, BpSchemaSection, BpSchemaField } from "../api/types";
 
 // Ports internal/control/ui.html renderBpSchema: per-section table of the authoring schema
@@ -34,7 +35,6 @@ function walkFields(fields: BpSchemaField[], prefix: string): SchemaRow[] {
 }
 
 type SortKey = "key" | "type" | "doc";
-type SortDir = "asc" | "desc";
 
 function sortRows(rows: SchemaRow[], key: SortKey, dir: SortDir): SchemaRow[] {
   return [...rows].sort((a, b) => {
@@ -60,8 +60,7 @@ export function Schema(): JSX.Element {
   const [loading, setLoading] = createSignal(true);
 
   const [filter, setFilter] = createSignal("");
-  const [sortKey, setSortKey] = createSignal<SortKey>("key");
-  const [sortDir, setSortDir] = createSignal<SortDir>("asc");
+  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("key");
 
   onMount(() => {
     void getJSON<BpSchemaDoc>("blueprint-schema")
@@ -75,20 +74,6 @@ export function Schema(): JSX.Element {
       })
       .finally(() => setLoading(false));
   });
-
-  function toggleSort(k: SortKey) {
-    if (sortKey() === k) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(k);
-      setSortDir("asc");
-    }
-  }
-
-  const sortIcon = (k: SortKey) => {
-    if (sortKey() !== k) return " ↕";
-    return sortDir() === "asc" ? " ↑" : " ↓";
-  };
 
   // Per-section visible rows (filtered + sorted).
   const visibleSections = createMemo((): { section: BpSchemaSection; rows: SchemaRow[] }[] => {
