@@ -28,7 +28,7 @@ func TestSynthInventoryDeclaresTheRunnerSelectorLabel(t *testing.T) {
 func TestSynthInventoryDeclaresNoSubstrate(t *testing.T) {
 	// With BLUEPRINT_NAMES='*' the export is the union of every blueprint, so no single
 	// substrate describes it. Declaring one would silently exclude every corpus document
-	// captured on another substrate. See docs/reality-corpus.md.
+	// captured on another substrate. See reality-corpus/REFRESH.md.
 	schema := withSynthProvenance(inventory.New())
 	if schema.Provenance.Substrate != "" {
 		t.Fatalf("substrate=%q, want an undeclared substrate until the export is substrate-scoped", schema.Provenance.Substrate)

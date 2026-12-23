@@ -9,7 +9,7 @@ Use this workflow for authorized changes to synthkit code, tests, configuration,
 It does not authorize a deployment, a live tenant mutation, or expanding a read-only request.
 
 Establish the checkout with `git rev-parse --show-toplevel`, inspect its status, and read its
-`AGENTS.md` plus `CONTRIBUTING.md` and `docs/contributing.md`. Preserve unrelated edits. The guide
+`AGENTS.md` plus `CONTRIBUTING.md` and `DEVELOPMENT.md`. Preserve unrelated edits. The guide
 owns prerequisites and validation policy; the checkout's `justfile` owns commands. Do not require
 another contributor's home directory, credentials, or personal agent setup.
 

@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # AI Factory coverage
 
 The reference estate is assembled incrementally. The shipped `ai-factory` blueprint

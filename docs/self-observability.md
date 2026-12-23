@@ -1,6 +1,8 @@
 ---
 title: Self-Observability
 description: How to configure synthkit's own process telemetry — RED metrics, traces, logs, and continuous profiles — shipped to a separate Grafana Cloud stack.
+kind: guide
+reader: operator
 ---
 
 # Self-Observability

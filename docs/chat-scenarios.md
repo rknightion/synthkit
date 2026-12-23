@@ -1,3 +1,10 @@
+---
+kind: guide
+reader: operator
+kind: guide
+reader: operator
+---
+
 # Chat Scenarios
 
 `synthkit-chat` adds people to a failure story. When an operator activates a SynthKit

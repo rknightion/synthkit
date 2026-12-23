@@ -1,6 +1,8 @@
 ---
 title: Why This Generator
 description: A factual, dated account of how synthkit differs from telemetrygen, avalanche, a load-testing tool, or a script that writes fake series — and when to pick each.
+kind: explanation
+reader: user
 ---
 
 # Why This Generator

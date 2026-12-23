@@ -1,6 +1,8 @@
 ---
 title: Getting Started
 description: Mental model and vocabulary for synthkit — blueprints, constructs, workloads, sinks, and the emit loop.
+kind: explanation
+reader: user
 ---
 
 # Getting Started

@@ -1,6 +1,8 @@
 ---
 title: Fleet Management
 description: Registering synthetic Alloy collectors with Grafana Cloud Fleet Management and emitting their health signals without real probe agents.
+kind: guide
+reader: operator
 ---
 
 # Fleet Management

@@ -1,6 +1,8 @@
 ---
 title: Native Histograms Setup
 description: How to enable native exponential histogram ingestion in Mimir and query span-metric histogram families emitted by synthkit.
+kind: guide
+reader: operator
 ---
 
 # Native histogram setup

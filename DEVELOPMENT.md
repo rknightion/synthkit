@@ -1,13 +1,8 @@
----
-title: Contributing
-description: Set up a development checkout and validate synthkit changes with the repository task surface.
----
-
-# Contributing
+# Developing synthkit
 
 You can contribute blueprints, signal fidelity improvements, code, or documentation. To run synthkit
-without changing it, use [Getting started](getting-started.md). This page covers a development
-checkout; the [contribution policy](https://github.com/rknightion/synthkit/blob/main/CONTRIBUTING.md) covers submission and licensing.
+without changing it, use [Getting started](docs/getting-started.md). This page covers a development
+checkout; the [contribution policy](CONTRIBUTING.md) covers submission and licensing.
 
 ## Prepare a development checkout
 
@@ -19,7 +14,7 @@ compiler:
 | Git | Checkout and tracked-file checks; the supported clean-host baseline is 2.39+ |
 | Go 1.27+ | Match `go.mod`; compile, test, vet, and generate schemas |
 | A C compiler supported by Go | The race detector, even though the production binary is built without CGO |
-| Node.js and npm | Install the lockfile and build/test embedded UI assets; see the [source build prerequisites](installation.md#prerequisites) for the CI version |
+| Node.js and npm | Install the lockfile and build/test embedded UI assets; see the [source build prerequisites](docs/installation.md#prerequisites) for the CI version |
 | Bash 5+ and `just` 1.58.0+ | Repository recipes and helper checks; ensure the intended Bash is on `PATH` |
 | uv | Install Python 3.15 and the exact helper-tool versions from the project lockfile |
 | Helm | Chart render checks; versions 3.19.0, 3.20.0, and 4.3.0 have been locally verified |
@@ -40,7 +35,7 @@ just build </dev/null
 `setup` installs Go modules, UI dependencies and the locked Python environment. The `just` recipes
 use uv to run Python 3.15; no separate system Python is needed. `just build` compile-checks the
 module and installs no binary; build a single command with `just build-packages ./cmd/<name>`, as
-[agent-observability provisioning](agent-observability-provisioning.md) does. That command's
+[agent-observability provisioning](docs/agent-observability-provisioning.md) does. That command's
 `TestPublic*` proofs need Linux, where `SSL_CERT_FILE` is honoured; on macOS they fail the TLS
 handshake. `just lint` runs pinned `golangci-lint` (ratcheted against the base branch), `go vet`, and Ruff without fixing files; `just typecheck` runs ty on the
 Python helpers. The extensionless privacy sweep is hub-owned and remains a separate CI check.
@@ -74,9 +69,9 @@ This changes only the new proof directory. Keep the shared parent and admission 
 
 ## Work in a focused loop
 
-Read [the architecture contract](https://github.com/rknightion/synthkit/blob/main/ARCHITECTURE.md) before changing tiers, the runner, or sinks.
+Read [the architecture contract](ARCHITECTURE.md) before changing tiers, the runner, or sinks.
 Constructs and workloads stay isolated; blueprints own composition. Read the relevant
-[signal catalogue](signals.md) before changing emitted names, labels, types, or units. Source missing
+[signal catalogue](docs/signals.md) before changing emitted names, labels, types, or units. Source missing
 facts from observed data or vendor documentation and retain provenance. An unsupported signal stays
 a documented gap rather than an invented output.
 
@@ -114,18 +109,14 @@ not establish clearance against private terms.
   validates the docs navigation and local links; it does not prove prose correctness, command
   behavior, external links, or rendered diagrams. Inspect those separately.
 
-The [blueprint authoring skill](https://github.com/rknightion/synthkit/blob/main/plugins/synthkit/skills/create-blueprint/SKILL.md) covers composition
+The [blueprint authoring skill](plugins/synthkit/skills/create-blueprint/SKILL.md) covers composition
 within the existing catalogue. Adding a construct or a new signal contract is code contribution work.
 
 ## Finish with the right gates
 
-<div class="diagram-scroll" markdown>
+![Focused checks lead to the final local gate, then hosted CI and review.](docs/assets/diagrams/contributor-checks.svg)
 
-![Focused checks lead to the final local gate, then hosted CI and review.](assets/diagrams/contributor-checks.svg)
-
-</div>
-
-[Open the diagram at full size](assets/diagrams/contributor-checks.html).
+[Open the diagram at full size](docs/assets/diagrams/contributor-checks.html).
 
 ```bash
 just check </dev/null
@@ -167,7 +158,7 @@ change timeouts, exclusions, or fixtures just to obtain a green result.
 
 ## Agent and human review
 
-Agents use the bundled [contribute skill](https://github.com/rknightion/synthkit/blob/main/plugins/synthkit/skills/contribute/SKILL.md), which routes
+Agents use the bundled [contribute skill](plugins/synthkit/skills/contribute/SKILL.md), which routes
 to this guide and the same recipes. The repository agent instructions define when specialist skills
 apply. Skill usage alone is not evidence: include actual command outcomes and remaining gaps.
 

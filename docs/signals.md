@@ -1,6 +1,8 @@
 ---
 title: Reading the Catalogue
 description: How to read and use the synthkit signal catalogue — the living, provenance-cited contract of every metric, trace, log, and RUM signal.
+kind: explanation
+reader: user
 ---
 
 # Reading the Catalogue

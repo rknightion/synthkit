@@ -14,14 +14,14 @@ facts is edited here; changes to the rest go to that repository.
 synthkit is a Go program (Go 1.27 or newer, matching `go.mod`) that generates synthetic Grafana
 Cloud telemetry from blueprints. `just setup` downloads the Go modules, installs the operator UI's
 npm dependencies and syncs the locked Python 3.15 environment. You need Git, Go, a C compiler (the
-race detector needs one), Node.js and npm, Bash 5 or newer, uv, Helm, `jq`, `yq` and `rg`. [docs/contributing.md](docs/contributing.md)
+race detector needs one), Node.js and npm, Bash 5 or newer, uv, Helm, `jq`, `yq` and `rg`. [DEVELOPMENT.md](DEVELOPMENT.md)
 lists every tool and the version CI uses. `just --list` shows every task.
 
 `just check` is the green bar. It runs format, lint, generated-asset drift, the full Go suite and a
 slow race suite (about ten minutes), so run focused recipes while you iterate and `just check` on the
 final candidate. Pull request CI also runs the Docker, end-to-end, signal-fidelity and Helm legs, so you
 may leave `just ci` and `just e2e` (they need a Docker daemon) to CI. You need no Grafana credential.
-The documentation under `docs/` is published as the project site, with [docs/contributing.md](docs/contributing.md)
+The documentation under `docs/` is published as the project site, with [DEVELOPMENT.md](DEVELOPMENT.md)
 as the long contributor guide.
 
 - **Blueprint-driven by design.** Constructs and workloads are isolated units; no blueprint-specific

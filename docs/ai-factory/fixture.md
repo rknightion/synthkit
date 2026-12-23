@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # GPU compute topology fixture
 
 `gpu_compute` declares physical inventory independently of telemetry collection.

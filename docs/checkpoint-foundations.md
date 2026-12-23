@@ -1,6 +1,8 @@
 ---
 title: Checkpoint Foundations
 description: Protocol acknowledgement and optional filesystem primitives; runtime takeover and backfill are not enabled yet.
+kind: explanation
+reader: operator
 ---
 
 # Checkpoint foundations

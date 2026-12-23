@@ -1,6 +1,8 @@
 ---
 title: Fault Catalogue
 description: The eight causal fault modes on the resource axis, the resource kind each acts on, the story it models and a complete blueprint that loads.
+kind: reference
+reader: user
 ---
 
 # Fault Catalogue

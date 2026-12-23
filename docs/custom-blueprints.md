@@ -1,6 +1,8 @@
 ---
 title: Custom Blueprints
 description: Adding blueprints beyond the bundled set — control-plane upload, git sources, the staging layout, and restart-to-apply.
+kind: guide
+reader: user
 ---
 
 # Custom Blueprints

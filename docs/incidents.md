@@ -1,6 +1,8 @@
 ---
 title: Incidents & Scenarios
 description: Declaring and activating failure modes — named scenario bundles, scheduled incidents, and live control-plane activation.
+kind: reference
+reader: user
 ---
 
 # Incidents & Scenarios

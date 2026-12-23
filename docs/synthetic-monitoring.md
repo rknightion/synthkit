@@ -1,6 +1,8 @@
 ---
 title: Synthetic Monitoring
 description: Emitting Grafana Cloud Synthetic Monitoring data without a real probe using a two-phase provisioner and data-plane emitter.
+kind: guide
+reader: operator
 ---
 
 # Synthetic Monitoring

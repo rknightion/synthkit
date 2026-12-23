@@ -1,6 +1,8 @@
 ---
 title: Security
 description: What synthkit handles and never handles, credential scope, secret storage, transport security, and how to report a vulnerability.
+kind: explanation
+reader: operator
 ---
 
 # Security

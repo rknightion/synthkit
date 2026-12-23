@@ -60,7 +60,7 @@ credentials, preflight and live read-back. No Grafana credentials are needed for
 [Open the diagram at full size](assets/diagrams/telemetry-flow.html).
 
 Choose [Installation](installation.md) for a prebuilt container, [Getting Started](getting-started.md)
-for the concepts, or [Contributing](contributing.md) to change the project.
+for the concepts, or [Developing synthkit](https://github.com/rknightion/synthkit/blob/main/DEVELOPMENT.md) to change the project.
 
 ## What synthkit emits
 

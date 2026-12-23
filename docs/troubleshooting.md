@@ -1,6 +1,8 @@
 ---
 title: Troubleshooting
 description: Common synthkit problems with causes and fixes, from no data in Grafana to control-plane access and state persistence.
+kind: guide
+reader: operator
 ---
 
 # Troubleshooting

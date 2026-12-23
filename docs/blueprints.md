@@ -1,6 +1,8 @@
 ---
 title: Blueprints Overview
 description: What a blueprint is, how it loads, and how one YAML declaration fans into multiple telemetry constructs.
+kind: explanation
+reader: user
 ---
 
 # Blueprints Overview

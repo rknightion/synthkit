@@ -53,10 +53,10 @@ flowchart LR
 
 ## Start here
 
-For Agent Observability, [run the Grot International coding pilot](docs/quickstart.md#grot-international-coding-pilot)
+For Agent Observability, [run the Grot International coding pilot](docs/grot-demo.md#grot-international-coding-pilot)
 with one Docker container and no checkout. It includes synthetic coding sessions,
 a provider incident and a dashboard for usage and spend. Add the optional
-[match desk](docs/quickstart.md#grot-international-match-desk) to follow a reader
+[match desk](docs/grot-demo.md#grot-international-match-desk) to follow a reader
 question from browser vitals to backend traces and logs.
 
 For the general quick start, use Git, a running Docker Engine with Compose, a shell and a browser:
@@ -84,7 +84,7 @@ For other starting points:
 
 - [Understand the model](docs/getting-started.md) — blueprints, workloads and signal destinations.
 - [Write a blueprint](docs/blueprints.md) — adapt an existing example.
-- [Contribute](docs/contributing.md) — developer setup, agent workflows and required checks.
+- [Contribute](DEVELOPMENT.md) — developer setup, agent workflows and required checks.
 
 ## The runtime control plane
 

@@ -1,3 +1,10 @@
+---
+kind: guide
+reader: operator
+kind: guide
+reader: operator
+---
+
 # Agent Observability provisioning (manual)
 
 `agento11y-provision` creates the Agent Observability evaluation resources a blueprint declares
@@ -21,8 +28,8 @@ What it is not:
 
 ## Try the Grot reader card experiment
 
-Use the [match desk container](quickstart.md#grot-international-match-desk)
-with [demo setup](control-plane.md#check-and-configure-a-grot-demo-stack)
+Use the [match desk container](grot-demo.md#grot-international-match-desk)
+with [demo setup](grot-demo-setup.md#check-and-configure-a-grot-demo-stack)
 enabled. This separate command sends two fixed fictional questions and
 answers, including their text even if the running demo uses metadata only.
 Skip the command to keep content off. No production conversation is selected.
@@ -51,7 +58,7 @@ evaluators. The separate delivery credential must allow generation and
 experiment writes and trial evaluation status reads on the same tenant.
 Missing model access, incomplete inventories or conflicting definitions
 stop setup. The command can create four persistent evaluators. It reuses
-matching versions, including the [answer length check](control-plane.md#check-answer-length).
+matching versions, including the [answer length check](grot-demo-setup.md#check-answer-length).
 It creates no online rule. Changing the judge model conflicts with an
 existing definition.
 

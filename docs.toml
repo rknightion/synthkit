@@ -35,6 +35,8 @@ Home = "index.md"
     { Credentials = "credentials.md" },
     { "Quick Start" = "quickstart.md" },
     { "Emission-Only Run" = "emission-only.md" },
+    { "Grot Demo" = "grot-demo.md" },
+    { "Grot Demo Stack Setup" = "grot-demo-setup.md" },
 ]
 
 [[site.nav]]
@@ -80,7 +82,6 @@ Home = "index.md"
 "Signal Catalogue" = [
     { "Reading the Catalogue" = "signals.md" },
     { "Signal Areas" = "signal-areas.md" },
-    { "Reality Corpus" = "reality-corpus.md" },
 ]
 
 [[site.nav]]
@@ -114,9 +115,6 @@ Reference = [
     { "Capture & Tooling" = "tools.md" },
     { "Agent Observability Provisioning" = "agent-observability-provisioning.md" },
 ]
-
-[[site.nav]]
-Contributing = "contributing.md"
 
 [[site.nav]]
 FAQ = "faq.md"

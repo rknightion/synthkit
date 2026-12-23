@@ -1,6 +1,8 @@
 ---
 title: Blueprint Schema Reference
 description: Complete key-by-key reference for every field a synthkit blueprint may contain, generated from the Go structs.
+kind: reference
+reader: user
 ---
 
 # Blueprint Schema Reference

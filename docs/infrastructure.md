@@ -1,6 +1,8 @@
 ---
 title: Declaring Infrastructure
 description: How to declare environments, clusters, databases, and caches in a blueprint, and how shared identity ties constructs together.
+kind: guide
+reader: user
 ---
 
 # Declaring Infrastructure

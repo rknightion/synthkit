@@ -1,6 +1,8 @@
 ---
 title: Emission-Only Local Run
 description: Run synthkit on a macOS or Linux workstation to push synthetic metrics, logs and traces to a Grafana Cloud stack with no Synthetic Monitoring or Fleet Management side effects, then confirm emission from the control plane.
+kind: guide
+reader: operator
 ---
 
 # Emission-Only Local Run
@@ -55,7 +57,7 @@ small: every selected blueprint adds series, and each one is pushed to your stac
 
 ## Step 1: Build
 
-Follow [Step 1 of the Quick Start](quickstart.md#step-1-build). The commands are identical on
+Follow [Build from source](installation.md#build-from-source). The commands are identical on
 macOS and Linux and need Bash 5+, which on macOS means a Homebrew Bash ahead of `/bin/bash` on
 `PATH` (see [Installation](installation.md#platform-choices)).
 

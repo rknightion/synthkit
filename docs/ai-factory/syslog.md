@@ -1,6 +1,8 @@
 ---
 title: Syslog received-record shapes
 description: Shared synthetic Loki and OTel syslog rendering, bounded identity and receiver health.
+kind: reference
+reader: user
 ---
 
 # Syslog received-record shapes

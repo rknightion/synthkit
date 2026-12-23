@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # H100 HGX DCGM telemetry
 
 The `dcgm` integration emits the pinned dcgm-exporter 4.8.4 / DCGM 4.6.1 profile

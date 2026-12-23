@@ -1,6 +1,8 @@
 ---
 title: Deployment
 description: How to deploy synthkit with Docker Compose or the Helm chart, including volume setup, networking, and the published container image.
+kind: guide
+reader: operator
 ---
 
 # Deployment
