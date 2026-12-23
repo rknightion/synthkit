@@ -2,6 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import type { FleetStat, OptionalLaneDisposition, QueueStat, SinkStat } from "../api/types";
 import { fmtNum } from "../utils/fmt";
+import { Sparkline } from "../utils/Sparkline";
 import { StatusWord } from "./StatusWord";
 
 // Always-visible rail telemetry surface (ported from the legacy ui.html renderStatus,
@@ -52,48 +53,6 @@ function agoMs(ms: number): string {
   return Math.round(m / 60) + "h ago";
 }
 
-// sparkline(values) → an inline <svg> element (currentColor stroke, inherits row colour).
-// Flat/empty/<2 points ⇒ null (same shape as Overview's sparkline).
-function sparkline(values: number[] | undefined, w = 52, h = 14): JSX.Element | null {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length < 2) return null;
-  const max = Math.max(...v),
-    min = Math.min(...v),
-    span = max - min || 1;
-  const step = w / (v.length - 1);
-  const pts = v
-    .map((x, i) => {
-      const px = (i * step).toFixed(1);
-      const py = (h - 1 - ((x - min) / span) * (h - 2)).toFixed(1);
-      return px + "," + py;
-    })
-    .join(" ");
-  return (
-    <svg
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.2"
-      stroke-linejoin="round"
-      stroke-linecap="round"
-      opacity="0.85"
-    >
-      <polyline points={pts} />
-    </svg>
-  );
-}
-
-function sparkTooltip(values: number[] | undefined): string {
-  const v = (values ?? []).filter((x) => typeof x === "number");
-  if (v.length === 0) return "";
-  const latest = Math.round(v[v.length - 1]);
-  const min = Math.round(Math.min(...v));
-  const max = Math.round(Math.max(...v));
-  return `latest: ${latest} · min: ${min} · max: ${max}`;
-}
-
 type RowCls = "ok" | "err" | "muted";
 
 // One emitter (sink or FM): a header line (dot + name + "ago") and a muted stats sub-line
@@ -106,7 +65,6 @@ function EmitterRow(props: {
   spark?: number[];
   failText?: string;
 }): JSX.Element {
-  const sv = () => sparkline(props.spark);
   return (
     <div class={`emit ${props.cls}`}>
       <div class="ehead">
@@ -121,9 +79,7 @@ function EmitterRow(props: {
         <Show when={props.failText}>
           <span class="efail">{props.failText}</span>
         </Show>
-        <Show when={sv()}>
-          <span class="spark" title={sparkTooltip(props.spark)}>{sv()}</span>
-        </Show>
+        <Sparkline class="spark" values={props.spark} />
       </div>
     </div>
   );
