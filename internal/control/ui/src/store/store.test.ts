@@ -46,6 +46,54 @@ test("an unconfigured endpoint (404 incidents) records errors[key] without throw
   expect(s.state.loading).toBe(false);
 });
 
+test.each([
+  { older: 1, newer: 2, volume: 2, error: undefined },
+  { older: "old error", newer: 2, volume: 2, error: undefined },
+  { older: 1, newer: "new error", volume: undefined, error: "new error" },
+])("keeps refresh result $newer when $older finishes last", async ({ older, newer, volume, error }) => {
+  const reply = (result: number | string) => typeof result === "number"
+    ? Response.json({ volume_multiplier: result })
+    : new Response(result, { status: 500 });
+  const delayed = Promise.withResolvers<Response>();
+  let stateReply = delayed.promise;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    url === "/control/state" ? stateReply : Response.json({}));
+
+  const s = createControlStore();
+  const first = s.refresh();
+  stateReply = Promise.resolve(reply(newer));
+  await s.refresh();
+  const snapshot = () => ({ volume: s.state.state?.volume_multiplier, error: s.state.errors.state });
+  expect(snapshot()).toEqual({ volume, error });
+
+  delayed.resolve(reply(older));
+  await first;
+  expect(snapshot()).toEqual({ volume, error });
+});
+
+test("publishes a slow read while a newer read of the same endpoint is pending", async () => {
+  const earlier = Promise.withResolvers<Response>();
+  const later = Promise.withResolvers<Response>();
+  let stateReply = earlier.promise;
+  let title = "Initial";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    url === "/control/state" ? stateReply : Response.json({ groups: [{ title, fields: [] }] }));
+
+  const s = createControlStore();
+  const first = s.refresh();
+  stateReply = later.promise;
+  title = "Updated";
+  const second = s.refresh();
+  await vi.waitFor(() => expect(s.state.config?.groups[0].title).toBe("Updated"));
+
+  earlier.resolve(Response.json({ volume_multiplier: 1 }));
+  await first;
+  expect(s.state.state?.volume_multiplier).toBe(1);
+  later.resolve(Response.json({ volume_multiplier: 2 }));
+  await second;
+  expect(s.state.state?.volume_multiplier).toBe(2);
+});
+
 test("polling skips a tick when shouldPause is true", async () => {
   const spy = vi.spyOn(client, "getJSON").mockResolvedValue({} as never);
   let paused = true;
