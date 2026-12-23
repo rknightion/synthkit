@@ -1,6 +1,8 @@
 ---
 title: Installation
 description: Build synthkit from source with Go 1.27, or pull the prebuilt multi-arch container image from GHCR.
+kind: guide
+reader: operator
 ---
 
 # Installation
@@ -48,7 +50,7 @@ Follow the complete [Docker Quick Start](quickstart.md). It is the canonical fir
 
 A credential-free preview is useful on its own. Live delivery additionally needs the seven ingest settings described in that walkthrough and access to the destination Grafana stack. Empty `BLUEPRINT_NAMES` is intentional setup mode, not a telemetry demo. Keep self-observability off for this first path; it is a separate destination and credential configuration.
 
-The full contributor environment and its `just compose-check` validation remain in [Contributing](contributing.md). They are not prerequisites for an operator's first container run. This section retains its public anchor for existing links; the command sequence lives in the Quick Start rather than in a second copy here.
+The full contributor environment and its `just compose-check` validation remain in [Developing synthkit](https://github.com/rknightion/synthkit/blob/main/DEVELOPMENT.md). They are not prerequisites for an operator's first container run. This section retains its public anchor for existing links; the command sequence lives in the Quick Start rather than in a second copy here.
 
 ---
 

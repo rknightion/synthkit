@@ -1,6 +1,8 @@
 ---
 title: CLI & Commands
 description: Reference for every synthkit command, flag, verification mode, and just recipe.
+kind: reference
+reader: operator
 ---
 
 # CLI & Commands

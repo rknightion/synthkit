@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: contributor
+---
+
 # GPU clock constraints
 
 `fixture.GPUConstraintPoints(topology, allocation, demands)` is an additive pure

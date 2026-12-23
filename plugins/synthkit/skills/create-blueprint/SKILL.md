@@ -35,7 +35,7 @@ For a coding pilot, start with `blueprints/grot-coding.yaml`. Review the
 and remove the two content-bearing examples for metadata-only operation.
 
 For a linked browser and HTTP service graph, start with `blueprints/grot-matchdesk.yaml`.
-Follow the [match desk walkthrough](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
+Follow the [match desk walkthrough](https://github.com/rknightion/synthkit/blob/main/docs/grot-demo.md#grot-international-match-desk)
 to verify the browser fetch, service trace and logs together in normal delivery mode.
 
 Use fields only where the schema lists them. For a catalog field's signal effect, use its matching
@@ -204,7 +204,7 @@ For graph2otel Teams voice, follow the [Teams authoring guide](https://github.co
 For native OTLP pod logs, select `k8s_monitoring.pod_logs_collector: otel_collector`
 when modelling the captured OTel Collector shape. Inspect `collector_profile` in
 `-inventory-json` and follow the collector comparison procedure in
-`docs/reality-corpus.md#comparing-pod-log-collectors`. Attribution is inventory-only
+`reality-corpus/REFRESH.md#comparing-pod-log-collectors`. Attribution is inventory-only
 and does not change wire keys.
 
 For DCGM, use only the documented H100 SXM HGX profile and declare shared pool
@@ -239,7 +239,7 @@ Use `skill_loads: true` only with the supported tool on Claude Code, OpenCode
 or Pi. The [coding pilot](https://github.com/rknightion/synthkit/blob/main/docs/workloads.md)
 describes the fictional load and capture boundary.
 
-For ordinary app graphs, follow the [match desk](https://github.com/rknightion/synthkit/blob/main/docs/quickstart.md#grot-international-match-desk)
+For ordinary app graphs, follow the [match desk](https://github.com/rknightion/synthkit/blob/main/docs/grot-demo.md#grot-international-match-desk)
 for `recorded_chats`. Use fictional questions and one reply per recorded
 service. Omit `capture_mode` to send metadata only.
 

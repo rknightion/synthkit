@@ -180,7 +180,7 @@ needs no Docker daemon; `just ci` adds the image, e2e, secret-scan and clean-con
   plain `just test` covers it). Timing-sensitive tests live in `scripts/race-isolated.txt`,
   uncovered race packages in `scripts/race-nocover.txt`, and headroom weights (< 450 s) in
   `scripts/race-weights.txt` (`just race-split-check`; see
-  [`docs/contributing.md`](docs/contributing.md)).
+  [`DEVELOPMENT.md`](DEVELOPMENT.md)).
 - **Signal & delivery caveats**:
   - Shared cAdvisor baseline memory is bounded as one budget before component projection
     ([`signals/k8s.md`](signals/k8s.md)).
@@ -199,7 +199,7 @@ needs no Docker daemon; `just ci` adds the image, e2e, secret-scan and clean-con
     ([`docs/fleet-management.md`](docs/fleet-management.md)).
   - HA-loss subprocess proofs synchronize on real HTTP handler observations, not sleeps.
   - Private-file provisioning proofs need umask `0022` and a mode-`0700` private `TMPDIR`/`GOTMPDIR`
-    without SGID ([`docs/contributing.md`](docs/contributing.md#prepare-a-development-checkout)).
+    without SGID ([`DEVELOPMENT.md`](DEVELOPMENT.md#prepare-a-development-checkout)).
   - Chart checks require `helm` on PATH (verified on 3.19.0, 3.20.0, 4.3.0).
   - Retained Go proof sources under `codex/` sit behind ignored `codex/go.mod`.
 - **Task interface**: `-once -dump` starts the state-owning path; run before the continuous emitter
@@ -211,7 +211,7 @@ needs no Docker daemon; `just ci` adds the image, e2e, secret-scan and clean-con
 ## Contributor workflow, tracking and review
 
 Before editing, read `plugins/synthkit/skills/contribute/SKILL.md` (humans: `CONTRIBUTING.md`,
-`docs/contributing.md`) and reconcile canonical contracts, user guides and skills together.
+`DEVELOPMENT.md`) and reconcile canonical contracts, user guides and skills together.
 For PR bodies, `Closes #N` uses the `Acceptance evidence` table in `.github/pull_request_template.md`.
 Legacy board IDs resolve via `just issue <ID>` (`.github/tracker/id-map.json`); `SK-N` IDs
 in `cantfind.md` are separate and never imported or renumbered.

@@ -1,6 +1,8 @@
 ---
 title: Kubernetes
 description: Deploy synthkit on Kubernetes with the bundled Helm chart, including the per-stack credential model, the control-plane exposure gate, state volumes, and measured resource sizing.
+kind: guide
+reader: operator
 ---
 
 # Kubernetes

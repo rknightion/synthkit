@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # Gateway Health
 
 The existing `alloy_health` cluster addon optionally declares a bounded gateway

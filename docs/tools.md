@@ -1,6 +1,8 @@
 ---
 title: Capture & Tooling
 description: skcapture, skforge, dashboard generators, and LLM-assisted skills for blueprint authoring and deployment.
+kind: reference
+reader: user
 ---
 
 # Capture & Tooling
@@ -222,7 +224,7 @@ just dashgen \
   -datasource tempo=target-tempo-uid
 ```
 
-This path needs the [contributor toolchain](contributing.md). The Docker path above does not
+This path needs the [contributor toolchain](https://github.com/rknightion/synthkit/blob/main/DEVELOPMENT.md). The Docker path above does not
 require host Go, Node.js or `just`.
 
 ### Find the datasource UIDs

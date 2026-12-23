@@ -1,6 +1,8 @@
 ---
 title: Emission Switches
 description: How a single resource declaration fans into multiple constructs, and how blueprint-level switches gate which constructs build.
+kind: explanation
+reader: user
 ---
 
 # Emission Switches

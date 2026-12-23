@@ -1,6 +1,8 @@
 ---
 title: Runbook
 description: End-to-end walkthrough from a fresh checkout to visible synthetic telemetry in Grafana Cloud, including credentials, verification, and the control plane.
+kind: guide
+reader: operator
 ---
 
 # synthkit runbook — credentials → telemetry in Grafana

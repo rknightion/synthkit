@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # Slurm
 
 Implementation has not landed. This page reserves the documentation path for the

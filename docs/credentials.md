@@ -1,6 +1,8 @@
 ---
 title: Credentials
 description: How to configure Grafana Cloud credentials for synthetic-data sinks, RUM, Synthetic Monitoring, Fleet Management, and self-observability.
+kind: guide
+reader: operator
 ---
 
 # Credentials

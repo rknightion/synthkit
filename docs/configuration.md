@@ -1,6 +1,8 @@
 ---
 title: Configuration
 description: Complete environment-variable reference for synthkit, grouped by function with defaults and purpose.
+kind: reference
+reader: operator
 ---
 
 # Configuration

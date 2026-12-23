@@ -1,6 +1,8 @@
 ---
 title: Kubernetes monitoring deployment permutations
 description: Choose the documented Kubernetes telemetry path that synthkit can model, and find the signal contract for each path.
+kind: reference
+reader: user
 ---
 
 # Kubernetes monitoring deployment permutations

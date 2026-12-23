@@ -1,6 +1,8 @@
 ---
 title: Blueprint Examples
 description: A tour of every bundled blueprint — what each models, which constructs it exercises, and which to copy for your use case.
+kind: reference
+reader: user
 ---
 
 # Blueprint Examples

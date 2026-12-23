@@ -1,6 +1,8 @@
 ---
 title: Constructs & Workloads
 description: Catalogue of every construct kind and workload that synthkit can model, grouped by technology area.
+kind: reference
+reader: user
 ---
 
 # Constructs & Workloads

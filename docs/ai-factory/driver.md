@@ -1,3 +1,8 @@
+---
+kind: reference
+reader: user
+---
+
 # GPU Driver Logs
 
 Implementation has not landed. This page reserves the documentation path for the

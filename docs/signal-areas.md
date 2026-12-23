@@ -1,6 +1,8 @@
 ---
 title: Signal Areas
 description: Index of every synthkit signal area — scope, sinks, and links to the source catalogue file for each construct family.
+kind: reference
+reader: user
 ---
 
 # Signal Areas

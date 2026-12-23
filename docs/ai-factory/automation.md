@@ -1,6 +1,8 @@
 ---
 title: Platform Automation Traces
 description: Bounded platform workflows with coherent approval decisions, HTTP retries and trace-derived metrics.
+kind: reference
+reader: user
 ---
 
 # Platform automation traces

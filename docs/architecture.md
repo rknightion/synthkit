@@ -1,6 +1,8 @@
 ---
 title: Architecture
 description: How synthkit works — the three-tier design, frozen seams, scheduler, sinks, and key invariants.
+kind: explanation
+reader: user
 ---
 
 # Architecture

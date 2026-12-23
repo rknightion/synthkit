@@ -1,6 +1,8 @@
 ---
 title: FAQ
 description: Frequently asked questions about running, configuring, and securing synthkit, each answer pointing to the authoritative documentation page.
+kind: reference
+reader: operator
 ---
 
 # Frequently Asked Questions
