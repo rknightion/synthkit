@@ -91,7 +91,11 @@ func (c *construct) Interval() time.Duration     { return 60 * time.Second }
 
 func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) error {
 	// Capture once: counters and log exemplars describe the same trailing minute.
-	bound := c.boundWindow(now, w.Shape)
+	var clk causal.Clock = staticClock{}
+	if w.Shape != nil {
+		clk = w.Shape
+	}
+	bound := c.model.ReadDatabaseWindow(c.resource, now.Add(-c.Interval()), now, clk, c.pool)
 	if err := w.Metrics.Write(ctx, c.buildMetrics(now, w, bound)); err != nil {
 		return err
 	}
@@ -100,7 +104,7 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 
 // ── metrics ──────────────────────────────────────────────────────────────────
 
-func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReading) []promrw.Series {
+func (c *construct) buildMetrics(now time.Time, w *core.World, bound causal.DatabaseReading) []promrw.Series {
 	db := c.db
 	bf := w.Shape.BusinessFactor(now) * w.Shape.Noise(0.1)
 	tgt := dboTargetLabels(db)
@@ -144,8 +148,8 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 	// connection_saturation: connections climb toward max_connections (512). Base 20×bf×5 ≈
 	// ≤100 at peak — well within the ceiling (asserted by TestConnectionSaturationAmplifies).
 	connected := math.Round(20 * bf * connFactor)
-	if bound.pool {
-		connected = bound.inUse
+	if bound.HasPool {
+		connected = bound.MeanInUse
 	}
 	// Busy client connections are not server running threads or max_connections.
 	c.st.Set("mysql_global_status_threads_connected", tgt, connected)
@@ -179,7 +183,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 				svRate := c.seriesVar(w, now, "stmt_sec|"+schema+"|"+q.ID, 0.30)
 				secDelta = 0.01 * bf * svRate
 			}
-			c.st.Add("mysql_perf_schema_events_statements_seconds_total", ql, secDelta*bound.latency)
+			c.st.Add("mysql_perf_schema_events_statements_seconds_total", ql, secDelta*bound.LatencyFactor)
 			c.st.Add("mysql_perf_schema_events_statements_rows_sent_total", ql, 100*bf*svRow)
 			c.st.Add("mysql_perf_schema_events_statements_rows_examined_total", ql, 500*bf*svExam)
 			c.st.Add("mysql_perf_schema_events_statements_errors_total", ql, 0)
@@ -192,7 +196,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 				lockDelta = 0.001 * bf * svLock
 			}
 			// lock_contention: lock-wait time accrues faster across every digest.
-			c.st.Add("mysql_perf_schema_events_statements_lock_time_seconds_total", ql, lockDelta*lockFactor*bound.latency)
+			c.st.Add("mysql_perf_schema_events_statements_lock_time_seconds_total", ql, lockDelta*lockFactor*bound.LatencyFactor)
 		}
 	}
 
@@ -207,7 +211,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 			wl := mergeMaps(tgt, map[string]string{"digest": q.ID, "schema": schema})
 			svWait := c.seriesVar(w, now, "wait_sec|"+schema+"|"+q.ID, 0.18)
 			// slow_query_storm: time spent in waits grows with the latency right-tail.
-			c.st.Add("database_observability_wait_event_seconds_total", wl, 0.2*bf*slowFactor*svWait*bound.latency)
+			c.st.Add("database_observability_wait_event_seconds_total", wl, 0.2*bf*slowFactor*svWait*bound.LatencyFactor)
 		}
 	}
 
@@ -241,7 +245,7 @@ func (c *construct) buildMetrics(now time.Time, w *core.World, bound boundReadin
 
 // ── logs ─────────────────────────────────────────────────────────────────────
 
-func (c *construct) buildStreams(now time.Time, w *core.World, bound boundReading) []loki.Stream {
+func (c *construct) buildStreams(now time.Time, w *core.World, bound causal.DatabaseReading) []loki.Stream {
 	db := c.db
 	if len(db.Databases) == 0 {
 		return nil
@@ -249,8 +253,8 @@ func (c *construct) buildStreams(now time.Time, w *core.World, bound boundReadin
 	schema := db.Databases[0]
 	var out []loki.Stream
 
-	out = append(out, c.sampleStreams(now, schema, bound.latency)...)
-	out = append(out, c.waitStreams(now, schema, bound.latency)...)
+	out = append(out, c.sampleStreams(now, schema, bound.LatencyFactor)...)
+	out = append(out, c.waitStreams(now, schema, bound.LatencyFactor)...)
 	out = append(out, c.queryDetailStreams(now, schema)...)
 	out = append(out, c.schemaStreams(now, schema)...)
 	out = append(out, c.explainStreams(now, schema)...)
