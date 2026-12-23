@@ -139,20 +139,13 @@ func (c *Construct) AdvanceCausal(now time.Time, clk causal.Clock) {
 	}
 }
 
-// staticClock is the model's clock when no shape engine is present: no fault, full business.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
 // advance brings the model to now before a Tick reads it (idempotent after AdvanceCausal).
 func (c *Construct) advance(now time.Time, eng *shape.Engine) {
 	if eng != nil {
 		c.model.Advance(now, eng)
 		return
 	}
-	c.model.Advance(now, staticClock{})
+	c.model.Advance(now, causal.NeutralClock{})
 }
 
 // boundWindow is the bound resource's mean latency factor and mean in-use connections over the

@@ -54,9 +54,3 @@ func (c *construct) AdvanceCausal(now time.Time, clk causal.Clock) {
 		c.model.Advance(now, clk)
 	}
 }
-
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }

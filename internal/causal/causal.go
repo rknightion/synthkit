@@ -206,6 +206,13 @@ type Clock interface {
 	VolumeMultiplier() float64
 }
 
+// NeutralClock supplies no faults and unit load and volume factors when no shape engine is present.
+type NeutralClock struct{}
+
+func (NeutralClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
+func (NeutralClock) Factor(time.Time, float64, bool) float64        { return 1 }
+func (NeutralClock) VolumeMultiplier() float64                      { return 1 }
+
 // scheduledView is a Clock whose Eval reads scheduled windows alone and whose other methods
 // are the underlying Clock's.
 type scheduledView struct {

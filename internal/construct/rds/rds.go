@@ -201,7 +201,7 @@ func (c *Construct) render(now time.Time, eng *shape.Engine) []promrw.Series {
 	// A bound instance reads the shared causal model: the latency factor scales the latency
 	// families, and a pool's in-use count is the connection count. Its legacy failure-mode
 	// factors stay 1 (the model is the cause), so it is moved by one cause alone.
-	var clk causal.Clock = staticClock{}
+	var clk causal.Clock = causal.NeutralClock{}
 	if eng != nil {
 		clk = eng
 	}
@@ -294,13 +294,6 @@ func (c *Construct) render(now time.Time, eng *shape.Engine) []promrw.Series {
 
 	return c.st.Collect(now)
 }
-
-// staticClock is the causal clock of a tick with no shape engine: no faults, constant load.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
 
 // AdvanceCausal advances the construct's model to now (causal.Advancer); the runner calls it on
 // every master tick so every consumer samples live faults at the same instants. An unbound

@@ -82,13 +82,6 @@ func (c *Construct) bind(fx *fixture.Set) error {
 	return nil
 }
 
-// staticClock advances a model with no shape engine: no faults, constant business factor.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
 var _ causal.Advancer = (*Construct)(nil)
 
 // AdvanceCausal advances the construct's model to now (causal.Advancer); the runner calls it on
@@ -107,7 +100,7 @@ func (c *Construct) advance(now time.Time, eng *shape.Engine) {
 		c.model.Advance(now, eng)
 		return
 	}
-	c.model.Advance(now, staticClock{})
+	c.model.Advance(now, causal.NeutralClock{})
 }
 
 // emitBound emits one bound runtime's invocation-class families for the window (from, to]:

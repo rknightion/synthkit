@@ -51,13 +51,6 @@ func resolveBinding(cfg *Config, fx *fixture.Set) (causal.Resource, error) {
 	return r, nil
 }
 
-// staticClock is the causal clock of a tick with no shape engine: no faults, constant load.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
 // AdvanceCausal advances the construct's model to now (causal.Advancer); the runner calls it on
 // every master tick so every consumer samples live faults at the same instants. An unbound
 // instance holds no model and ignores it.

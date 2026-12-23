@@ -91,7 +91,7 @@ func (c *construct) Interval() time.Duration     { return 60 * time.Second }
 
 func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) error {
 	// Capture once: counters and log exemplars describe the same trailing minute.
-	var clk causal.Clock = staticClock{}
+	var clk causal.Clock = causal.NeutralClock{}
 	if w.Shape != nil {
 		clk = w.Shape
 	}

@@ -709,14 +709,6 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	return w.Metrics.Write(ctx, st.Collect(now))
 }
 
-// staticClock stands in for the shape engine when a tick has none (unit tests): no faults, full
-// business factor and volume.
-type staticClock struct{}
-
-func (staticClock) Eval(time.Time, string, string) (bool, float64) { return false, 0 }
-func (staticClock) Factor(time.Time, float64, bool) float64        { return 1 }
-func (staticClock) VolumeMultiplier() float64                      { return 1 }
-
 var _ causal.Advancer = (*construct)(nil)
 
 // AdvanceCausal advances the construct's model to now (causal.Advancer); the runner calls it on
@@ -738,7 +730,7 @@ func (c *construct) advance(now time.Time, eng *shape.Engine) {
 		c.model.Advance(now, eng)
 		return
 	}
-	c.model.Advance(now, staticClock{})
+	c.model.Advance(now, causal.NeutralClock{})
 }
 
 // boundWindow reads operation j's quota over (from, to] and returns its successful and throttled
