@@ -507,7 +507,7 @@
         },
         "migrateTarget": {
           "type": "boolean",
-          "description": "Boolean despite the name: SM_PROVISION_MIGRATE_TARGET is read with explicitBool, so it selects whether to migrate the target fingerprint, not which target."
+          "description": "Sets SM_PROVISION_MIGRATE_TARGET to enable or disable migration of the target fingerprint. It does not select a target."
         },
         "runId": {
           "type": "string"

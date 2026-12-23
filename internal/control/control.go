@@ -322,9 +322,8 @@ type PersistHealth struct {
 	LastError   string `json:"last_error"`
 }
 
-// persist writes the snapshot atomically: temp file in the SAME directory + rename
+// persistWithContext writes the snapshot atomically: temp file in the SAME directory + rename
 // (I25 — this is why the state mount must be a directory, never a single file).
-func (s *Store) persist(st State) error { return s.persistContext(context.Background(), st) }
 func (s *Store) persistWithContext(ctx context.Context, st State) error {
 	if err := ctx.Err(); err != nil {
 		return err

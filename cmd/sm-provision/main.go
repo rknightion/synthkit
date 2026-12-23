@@ -770,25 +770,6 @@ func pendingMutationError(err error) error {
 	return errors.New("remote mutation did not complete; pending operation requires explicit operator review")
 }
 
-func explicitBool(name string) (bool, error) {
-	value := os.Getenv(name)
-	switch value {
-	case "", "false":
-		return false, nil
-	case "true":
-		return true, nil
-	default:
-		return false, fmt.Errorf("%s must be exactly true or false", name)
-	}
-}
-
-func envDefault(name, fallback string) string {
-	if value := os.Getenv(name); value != "" {
-		return value
-	}
-	return fallback
-}
-
 func desiredSettings(spec smstate.CheckSpec) map[string]any {
 	switch spec.Type {
 	case "ping":

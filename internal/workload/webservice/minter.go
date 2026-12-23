@@ -256,13 +256,3 @@ func drawDuration(p95ms float64, eng interface{ NormFloat64() float64 }) float64
 	}
 	return v
 }
-
-func clampF(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}

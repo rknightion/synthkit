@@ -112,15 +112,6 @@ func countCat(gaps []Gap, cat string) int {
 	return n
 }
 
-func sortedKeys(m map[string]int) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func sortedKeysS(m map[string][]string) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
