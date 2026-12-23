@@ -3,8 +3,7 @@
 // Package acme_ai_platform holds the customer dashboards for the acme_ai_platform blueprint — the
 // API-poll reality of an AI-assistant estate (browser frontend → python backend doing the gen_ai
 // work in-process; the LLM gateway observed via the Portkey ANALYTICS poller, NOT a connected
-// span). It imports ONLY the dashboard builder library (never internal/core or constructs) — data
-// composition, not emission. Registered in cmd/synthkit-dash/catalog.go.
+// span). Registered in cmd/synthkit-dash/catalog.go.
 //
 // All metric NAMES + label keys are sourced from the live the example stack emit surface (verified via the
 // -once -dump facade + gcx read-back, 2026-06-15). Scope discipline (load-bearing — wrong scope =
@@ -22,10 +21,8 @@
 package acme_ai_platform
 
 import (
-	"sort"
-	"strings"
-
 	"github.com/rknightion/synthkit/dashboard"
+	"github.com/rknightion/synthkit/dashboards/examples/internal/portkey"
 )
 
 const blueprintName = "acme-ai-platform"
@@ -173,52 +170,12 @@ func Overview(m *dashboard.Manifest) (dashboard.Dashboard, error) {
 	return d, nil
 }
 
-// Rules returns the acme_ai_platform recording rule groups — the 2 Loki recording rules that derive
-// llm_retries_total and llm_fallbacks_total from the source=portkey export log stream.
-// The portkey log stream carries no blueprint label (stream labels: env, service_name, level, source,
-// cluster, job) → scope by env=~ using the scenario's disjoint env names.
+// Rules returns the Portkey recording rule group for acme-ai-platform.
 func Rules(m *dashboard.Manifest) []dashboard.RuleGroup {
-	envRegex := buildEnvRegex(m)
-	var retrySel, fallbackSel string
-	if envRegex != "" {
-		retrySel = `{source="portkey",env=~"` + envRegex + `"} | json | retry_count > 0 [5m]`
-		fallbackSel = `{source="portkey",env=~"` + envRegex + `"} | json | fallback=` + "`true`" + ` [5m]`
-	} else {
-		retrySel = `{source="portkey"} | json | retry_count > 0 [5m]`
-		fallbackSel = `{source="portkey"} | json | fallback=` + "`true`" + ` [5m]`
-	}
 	return []dashboard.RuleGroup{{
 		Name:      blueprintName + "-portkey-derived",
 		FolderUID: blueprintName,
-		Recordings: []dashboard.RecordingRule{
-			{
-				UID:         blueprintName + "-llm-retries-total",
-				Record:      "llm_retries_total",
-				Datasource:  "loki",
-				Expr:        `sum by (env, provider) (count_over_time(` + retrySel + `))`,
-				IntervalSec: 300,
-			},
-			{
-				UID:         blueprintName + "-llm-fallbacks-total",
-				Record:      "llm_fallbacks_total",
-				Datasource:  "loki",
-				Expr:        `sum by (env, provider) (count_over_time(` + fallbackSel + `))`,
-				IntervalSec: 300,
-			},
-		},
+		Recordings: portkey.Recordings(m.Environments,
+			blueprintName+"-llm-retries-total", blueprintName+"-llm-fallbacks-total"),
 	}}
-}
-
-// buildEnvRegex builds a |-joined regex of env names from the manifest for use in Loki
-// stream selectors. Returns "" if m.Environments is empty (caller omits the env= matcher).
-func buildEnvRegex(m *dashboard.Manifest) string {
-	if len(m.Environments) == 0 {
-		return ""
-	}
-	parts := make([]string, len(m.Environments))
-	for i, e := range m.Environments {
-		parts[i] = e.Name
-	}
-	sort.Strings(parts)
-	return strings.Join(parts, "|")
 }
