@@ -4,6 +4,7 @@ import { useStore } from "../store/store";
 import { fmtNum, fmtBytes as fmtHeap, fmtDurMs as fmtMs } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
 import { Sparkline } from "../utils/Sparkline";
+import { createTableSort, type SortDir } from "../utils/tableSort";
 import type { ConstructHealth, BlueprintHealth } from "../api/types";
 
 // Ports internal/control/ui.html renderHealth: process stats, per-blueprint cycle table,
@@ -11,7 +12,6 @@ import type { ConstructHealth, BlueprintHealth } from "../api/types";
 // READ-ONLY — no mutations. States: loading → error → empty (no constructs yet) → data.
 
 type SortKey = "blueprint" | "kind" | "name" | "ticks" | "errors" | "last_outcome" | "p95_dur_ms";
-type SortDir = "asc" | "desc";
 
 function sortConstructs(rows: ConstructHealth[], key: SortKey, dir: SortDir): ConstructHealth[] {
   return [...rows].sort((a, b) => {
@@ -41,22 +41,7 @@ export function Health(): JSX.Element {
   const s = () => store.state;
 
   const [filter, setFilter] = createSignal("");
-  const [sortKey, setSortKey] = createSignal<SortKey>("blueprint");
-  const [sortDir, setSortDir] = createSignal<SortDir>("asc");
-
-  function toggleSort(k: SortKey) {
-    if (sortKey() === k) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(k);
-      setSortDir("asc");
-    }
-  }
-
-  const sortIcon = (k: SortKey) => {
-    if (sortKey() !== k) return " ↕";
-    return sortDir() === "asc" ? " ↑" : " ↓";
-  };
+  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("blueprint");
 
   const health = () => s().health;
   const process_ = () => health()?.process;
