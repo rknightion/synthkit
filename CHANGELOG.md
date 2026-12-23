@@ -2,6 +2,32 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [2.0.2](https://github.com/rknightion/synthkit/compare/v2.0.1...v2.0.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **chatsim:** skip closing panel when shutdown expires ([#1296](https://github.com/rknightion/synthkit/issues/1296)) ([322b764](https://github.com/rknightion/synthkit/commit/322b7643824a5d6fbd0989fa589781dbfd82ba57))
+* **ui:** ignore stale control refresh results ([#1294](https://github.com/rknightion/synthkit/issues/1294)) ([dae0f4d](https://github.com/rknightion/synthkit/commit/dae0f4dca960e052198c6a135f395c5438cae6d4))
+
+
+### Refactor
+
+* **causal:** share database trailing-window reads ([#1300](https://github.com/rknightion/synthkit/issues/1300)) ([4ba2c64](https://github.com/rknightion/synthkit/commit/4ba2c64fae5c37134f0941641a61763865a0296e))
+* **causal:** share gate traversal across solve passes ([#1306](https://github.com/rknightion/synthkit/issues/1306)) ([0cfe76a](https://github.com/rknightion/synthkit/commit/0cfe76a1c8c559ee3b3ae702c8cd8cfec8964feb))
+* **causal:** share the neutral fallback clock ([#1304](https://github.com/rknightion/synthkit/issues/1304)) ([a4923e6](https://github.com/rknightion/synthkit/commit/a4923e6c25fa9e702346a880915f023aa11b7c5b))
+* **dashboards:** share Portkey recording rule definitions ([#1307](https://github.com/rknightion/synthkit/issues/1307)) ([fa0cfdf](https://github.com/rknightion/synthkit/commit/fa0cfdf63908894e1b4e7cf11aa94d23ec2d5acf))
+* remove unreachable private helpers ([#1302](https://github.com/rknightion/synthkit/issues/1302)) ([0db972e](https://github.com/rknightion/synthkit/commit/0db972ebede039ef4c514954e0e168040b739072))
+* **runner:** leave transient inventory keys unsorted ([#1301](https://github.com/rknightion/synthkit/issues/1301)) ([4fa9d4e](https://github.com/rknightion/synthkit/commit/4fa9d4e5d64f029ab54a981af83d93cc489cce61))
+* **sink:** share buffered gzip encoding ([#1298](https://github.com/rknightion/synthkit/issues/1298)) ([bebcbd1](https://github.com/rknightion/synthkit/commit/bebcbd10f8328439375f13275b4ac4ca12909929))
+* **ui:** share console sparkline rendering ([#1299](https://github.com/rknightion/synthkit/issues/1299)) ([a7c5f79](https://github.com/rknightion/synthkit/commit/a7c5f797b87982e7a39eb02a085081589c55de96))
+* **ui:** share table sort state ([#1305](https://github.com/rknightion/synthkit/issues/1305)) ([2acacc5](https://github.com/rknightion/synthkit/commit/2acacc55ad90ea38c2f3f480860e697e4f897f97))
+
+
+### Documentation
+
+* refresh documentation for changes since dae0f4dca960 ([#1303](https://github.com/rknightion/synthkit/issues/1303)) ([5ae6eee](https://github.com/rknightion/synthkit/commit/5ae6eee0e60819eea0e13ae3ab8700e44799744e))
+
 ## [2.0.1](https://github.com/rknightion/synthkit/compare/v2.0.0...v2.0.1) (2026-12-23)
 
 
