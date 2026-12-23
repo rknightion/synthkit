@@ -133,17 +133,31 @@ export function createControlStore(
   const interval = opts.intervalMs ?? 5000;
   const [snap, setSnap] = createStore<Snapshot>({ loading: true, errors: {} });
   const graph2otelAreas = createAreaResource();
+  const lastPublished = new Map<string, number>();
+  let refreshSequence = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function refresh() {
+    const sequence = ++refreshSequence;
     await Promise.all([graph2otelAreas.refresh(), ...ENDPOINTS.map(async ({ key, path }) => {
+      let data: unknown;
+      let error: string | undefined;
       try {
-        const data = await getJSON<unknown>(path);
-        setSnap(produce((s) => { (s as unknown as Record<string, unknown>)[key] = data; delete s.errors[key]; }));
+        data = await getJSON<unknown>(path);
       } catch (e) {
-        const msg = e instanceof ApiError ? e.message : String(e);
-        setSnap(produce((s) => { s.errors[key] = msg; }));
+        error = e instanceof ApiError ? e.message : String(e);
       }
+      // A pending read (or a result from another endpoint) must not starve this endpoint.
+      if (sequence < (lastPublished.get(key) ?? 0)) return;
+      lastPublished.set(key, sequence);
+      setSnap(produce((s) => {
+        if (error !== undefined) {
+          s.errors[key] = error;
+        } else {
+          (s as unknown as Record<string, unknown>)[key] = data;
+          delete s.errors[key];
+        }
+      }));
     })]);
     setSnap("loading", false);
   }
