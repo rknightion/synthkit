@@ -81,15 +81,20 @@ integrations:
       sites: [{name: North, country: GB, time_zone: UTC, phone_count: 3}]
 `
 	const siteCanary, ordinalCanary = "fictional-unresolved-site-canary", "fictional-invalid-ordinal-canary"
-	const numericCanary = "zorbfox"
+	const numericCanary, nullCanary = "zorbfox", "fictional-invalid-null-canary"
+	const mergeCanary = "fictional-unused-merge-canary"
 	const health = "    selfobs_collectors: {enabled: true}\n"
 	const phone = "    teams_phone: {enabled: true}\n"
 	const nan = "    teams_call_workload: {offered_inbound_per_busy_hour: .nan}\n"
 	const number = "    voice:\n      numbers:\n        - {site: North, slot: !!int 2, route: calling_plan, subscriber: 0x1}\n"
+	const optionalNullAndMerge = "    voice:\n      numbers:\n        - {site: North, slot: 1, route: calling_plan, subscriber: !!null ~}\n        - <<: {subscriber: !!null " + mergeCanary + "}\n          site: North\n          slot: 2\n          route: calling_plan\n          subscriber: 1\n"
 	for name, config := range map[string]string{
 		"unresolved-site":     strings.Replace(number, "site: North", "site: "+siteCanary, 1),
 		"malformed-ordinal":   strings.Replace(number, "!!int 2", "!!int "+ordinalCanary, 1),
+		"malformed-null":      strings.Replace(number, "subscriber: 0x1", "subscriber: !!null "+nullCanary, 1),
+		"null-required-slot":  strings.Replace(number, "!!int 2", "!!null ~", 1),
 		"malformed-numeric":   "    teams_call_workload:\n      offered_inbound_per_busy_hour: !!float " + numericCanary + "\n",
+		"optional-null-merge": health + phone + optionalNullAndMerge,
 		"unused-profile":      health + nan,
 		"unused-phone":        health + nan + phone + number,
 		"phone-default":       health + phone + number,
@@ -110,7 +115,10 @@ integrations:
 		{"invalid Teams workload", workloadDir, "voice", "teams_call_workload: Teams workload rates must be non-negative and finite", false},
 		{"unknown voice site", workloadDir, "unresolved-site", "voice.numbers[0].site must name a resolved site", false},
 		{"bad tagged ordinal", workloadDir, "malformed-ordinal", "voice ordinal must be a YAML integer representable as int", false},
+		{"bad tagged null", workloadDir, "malformed-null", "cannot decode", false},
+		{"null required slot", workloadDir, "null-required-slot", "voice.numbers[0].slot is outside", false},
 		{"bad tagged workload number", workloadDir, "malformed-numeric", "teams_call_workload value must be a YAML number", false},
+		{"optional null and merge override", workloadDir, "optional-null-merge", "", true},
 		{"unused profile with health", workloadDir, "unused-profile", "", true},
 		{"unused profile with health and phone", workloadDir, "unused-phone", "", true},
 		{"default profile with health and phone", workloadDir, "phone-default", "", true},
@@ -124,7 +132,7 @@ integrations:
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
-			for _, canary := range []string{siteCanary, ordinalCanary, numericCanary} {
+			for _, canary := range []string{siteCanary, ordinalCanary, numericCanary, nullCanary, mergeCanary} {
 				if bytes.Contains(out, []byte(canary)) {
 					t.Error("CLI stdout exposed a rejected voice value")
 				}
@@ -176,6 +184,8 @@ integrations:
 					matches = matches && strings.HasPrefix(d.Detail, "build: ")
 				case "bad tagged ordinal":
 					matches = matches && strings.Contains(d.Detail, "line ")
+				case "bad tagged null":
+					matches = matches && strings.Contains(d.Detail, `integration "graph2otel" config`) && strings.Contains(d.Detail, "!!null")
 				case "bad tagged workload number":
 					matches = matches && strings.Contains(d.Detail, `integration "graph2otel" config`) && strings.Contains(d.Detail, "line ")
 				case "unmarked build failure":
