@@ -8,15 +8,16 @@
       "entra.graph_activity.requests": [6, "8aab8452bf0f92b7"],
       "entra.graph_activity.response.size": [2, "58fd7abfc6e6235a"],
       "entra.signin.count": [3, "bfdaae421ff40873"],
-      "graph2otel.collector.availability": [29, "ecc0d5da77e72b89"],
-      "graph2otel.collector.expected_interval": [29, "00f3cc4b4c3b2d7d"],
-      "graph2otel.collector.watermark_timestamp": [3, "2d487777e7458484"],
-      "graph2otel.scrape.budget": [17, "8c94d1970004e4d0"],
-      "graph2otel.scrape.duration": [17, "cf20d4ba591f1a37"],
-      "graph2otel.scrape.last_timestamp": [17, "0d02f00ad2868367"],
-      "graph2otel.scrape.outcomes": [17, "df559c03bbecf6a9"],
-      "graph2otel.scrape.staleness": [17, "38b759ae99aed126"],
-      "graph2otel.scrape.success": [17, "9232eec8359e19ae"],
+      "graph2otel.collection.budget": [17, "309adafb9844a4a4"],
+      "graph2otel.collection.last_timestamp": [17, "5ee2c4277e6f988a"],
+      "graph2otel.collection.outcomes": [17, "c7f76c1ebff0c2ad"],
+      "graph2otel.collection.staleness": [17, "76a0ed6b67c081b0"],
+      "graph2otel.collection.success": [17, "3220755aaf6b7b8d"],
+      "graph2otel.collector.availability": [29, "45efac8fb0d42c78"],
+      "graph2otel.collector.expected_interval": [29, "ca4690ef54644aef"],
+      "graph2otel.collector.watermark_timestamp": [3, "2399009038fc39f0"],
+      "io.m7kni.exporter.collector.duration": [17, "c4be567f04ebd61f"],
+      "io.m7kni.exporter.collector.last_success.timestamp": [17, "3c44d8d0bb392abf"],
       "m365.collaboration_activity.actions": [14, "8d9c8120d7b4b0ca"],
       "m365.collaboration_activity.shared_externally": [2, "ec2b502ab0293be5"],
       "m365.collaboration_activity.users": [9, "50e64dd28ef2445e"],
@@ -52,7 +53,7 @@
       "teams.pstn_gateway.count": [1, "a9e6183840488d33"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [14104, "1ec34fe7169ac5d2"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [14104, "2a6b333174b0d99a"]
     }
   }
 }

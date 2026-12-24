@@ -13,12 +13,12 @@ import (
 func TestStartupFactsAndBuildInfo(t *testing.T) {
 	const tenant = "00000000-0000-4000-8000-000000000001"
 	const fingerprint = "8eb113d986bf4553"
-	build := buildIdentity{version: "dev", goVersion: "go1.27.4"}
+	build := buildIdentity{version: "dev", goVersion: "go1.27.5"}
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	canonical := []byte(`{"fixture":"teams-only"}`)
 	event, ok := build.startup(tenant, start, canonical)
 	attrs := map[string]any{
-		"version": "dev", "go.version": "go1.27.4", "config.fingerprint": fingerprint,
+		"version": "dev", "go.version": "go1.27.5", "config.fingerprint": fingerprint,
 		"config.tenant_count": 1, "tenant_id": tenant,
 	}
 	if !ok || event.EventName != "graph2otel.startup" || event.Time != start || event.Severity != otlp.SeverityInfo ||

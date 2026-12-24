@@ -23,10 +23,10 @@ func (c Config) Build() (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
 	}
-	// Model the dev build from graph2otel 752c2ae: its go.mod and Dockerfile
-	// select Go 1.27.4. The gauge and startup log describe that exporter,
+	// Model the dev build from graph2otel a9f64b76: its go.mod and Dockerfile
+	// select Go 1.27.5. The gauge and startup log describe that exporter,
 	// not the Go runtime executing Synthkit.
-	build := buildIdentity{version: "dev", goVersion: "go1.27.4"}
+	build := buildIdentity{version: "dev", goVersion: "go1.27.5"}
 	var health *projection
 	var startup otlp.LogRecord // Immutable process identity; the emitter owns the one-shot offer.
 	return common.Family{

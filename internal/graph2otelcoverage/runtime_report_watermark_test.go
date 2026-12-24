@@ -16,7 +16,9 @@ import (
 const (
 	reportWatermarkMetric = "graph2otel.collector.watermark_timestamp"
 	reportWatermarkID     = "catalogue/metric/" + reportWatermarkMetric
-	reportFinishedMetric  = "graph2otel.scrape.last_timestamp"
+	reportFinishedMetric  = "graph2otel.collection.last_timestamp"
+	reportDurationMetric  = "io.m7kni.exporter.collector.duration"
+	reportDurationID      = "catalogue/metric/" + reportDurationMetric
 )
 
 func captureReportSourceGap(t *testing.T) []otlp.MetricResource {
@@ -58,7 +60,8 @@ func captureReportSourceGap(t *testing.T) []otlp.MetricResource {
 		}
 		for _, frame := range frames {
 			for _, m := range frame.Metrics {
-				if (m.Name == reportWatermarkMetric || m.Name == reportErrorMetric) && len(m.Numbers) != 0 {
+				if ((m.Name == reportWatermarkMetric || m.Name == reportErrorMetric) && len(m.Numbers) != 0) ||
+					(m.Name == reportDurationMetric && len(m.Histograms) != 0) {
 					frame.Metrics = []otlp.Metric{m}
 					evidence = append(evidence, frame)
 				}
@@ -102,7 +105,7 @@ func captureReportSourceGap(t *testing.T) []otlp.MetricResource {
 					t.Fatalf("%s at %s: %s emitted without a report consumer", collector, at, metric)
 				}
 			}
-			if errs := reportCounters(t, frames, reportErrorMetric, "1", "error.type", collector, start, at, 3); len(errs) != 0 {
+			if errs := reportCounters(t, frames, reportErrorMetric, "{error}", "error.type", collector, start, at, 3); len(errs) != 0 {
 				t.Fatalf("%s at %s: errors emitted without a report consumer: %v", collector, at, errs)
 			}
 		}
@@ -120,7 +123,7 @@ func findReportGauge(t *testing.T, frames []otlp.MetricResource, metric, collect
 				continue
 			}
 			for _, p := range m.Numbers {
-				if p.Attrs["collector"] != collector {
+				if p.Attrs["io.m7kni.exporter.collector.name"] != collector {
 					continue
 				}
 				kind, err := metricKind(m)
@@ -192,7 +195,7 @@ integrations:
 // fixture to dashboard witnesses or mix it into another tenant's observations.
 func reportGapCatalogueWitness(i capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
-		if r.id == reportWatermarkID || r.id == reportErrorID {
+		if r.id == reportWatermarkID || r.id == reportErrorID || r.id == reportDurationID {
 			return i.catalogue.catalogueWitness(r)
 		}
 		return fallback(r)

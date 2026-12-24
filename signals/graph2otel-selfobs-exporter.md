@@ -6,7 +6,7 @@ metric names and attribute sets observed in the current export interval, excludi
 series limit. The selected blueprint set may enable `selfobs_exporter` on only one declaration:
 independent exporters would otherwise send the same process series with competing values. Other
 tenants can emit their collector telemetry alongside it; their series do not enter its count.
-Source: pinned [limit.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/limit.go).
+Source: pinned [limit.go](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/limit.go).
 
 ```yaml signals
 family: graph2otel_exporter
@@ -17,8 +17,8 @@ metrics:
 ```
 
 The foundation does not report build identity, delivery outcomes or limiter actions. These need
-an explicit process model. The pinned [signal catalogue](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/spec/signal-catalog.json)
-and [startup marker](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/startupevent/startupevent.go) own those shapes.
+an explicit process model. The pinned [signal catalogue](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/spec/signal-catalog.json)
+and [startup marker](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/startupevent/startupevent.go) own those shapes.
 
 All enabled families share one tenant and exporter process per declaration. Native OTLP resources
 carry `service.name=graph2otel` and use scope `github.com/rknightion/graph2otel`; neither `blueprint`
@@ -28,6 +28,6 @@ metrics omit it. Collector logs carry the sourced `ingest_transport` value on th
 The startup event is not a collector and does not have that attribute. Source event names use
 OTLP `event_name`; their first known segment determines `graph2otel.event_domain`, with one
 log resource per domain in the batch. Event time is not overwritten with collection time.
-See pinned [provider.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/provider.go),
-[eventdomain.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/eventdomain.go), and
-[transport.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/transport.go).
+See pinned [provider.go](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/provider.go),
+[eventdomain.go](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/eventdomain.go), and
+[transport.go](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/transport.go).

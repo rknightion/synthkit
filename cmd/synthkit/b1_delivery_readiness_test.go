@@ -334,10 +334,9 @@ func TestB1DeliveryReadinessQuiet(t *testing.T) {
 				_, _ = metricDigest.Write(digest[:])
 			}
 		}
-		wantLogs := []string{"24407709efa1465166022f5a5720711b8d42f66ad153d009d4a1bf0a849c8802", "ade27bf87b8306a4da16dee87166f8ebdee7558fbe838150a23bde74c203be58"}
-		wantMetrics := "de04b17b424e964def6b387f9ad29ebcd000aec4254e938e34a5e84e565f341d"
-		// Go 1.27.4 is the modelled exporter identity and module minimum.
-		// The Go 1.27.3 overrides are historical and outside the supported build range.
+		wantLogs := []string{"e1ece71af38d68b0912ea9a15189e4284a5cc502f11b7f2db310f9eff2fe4b9d", "ade27bf87b8306a4da16dee87166f8ebdee7558fbe838150a23bde74c203be58"}
+		wantMetrics := "3baf86b860f6d7bc2b0046af2e9ec880d7f3b90b60f1bb1636c40d1220a2d5e3"
+		// Go 1.27.5 is the modelled exporter identity pinned at graph2otel a9f64b76.
 		if runtime.Version() == "go1.27.3" {
 			wantLogs[0] = "dda70344f49f8e4ff08fed23b60849aff7aa8021d7be354f2031177dcda563b0"
 			wantMetrics = "218d025ca8bb7d0bc1c1269975c7bbd6710102710811e84f53d4007f4c73d07e"

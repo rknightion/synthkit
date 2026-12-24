@@ -14,8 +14,8 @@ var pinnedBoards = []struct {
 	id, file, hash                          string
 	panels, targets, variables, annotations int
 }{
-	{"teams", "graph2otel-teams.json", "f6f2a20861dcfad32a25f4c375d4c1a20bdf26b4e4e9aab3fad469f1ad392a4c", 173, 200, 3, 0},
-	{"main", "graph2otel.json", "815af62448b36b7068346b67554618b5df6ae3ac0accb1e6b7428e0289da74ec", 488, 539, 8, 1},
+	{"teams", "graph2otel-teams.json", "da59855ba5049177b2674d0f684f01aca472a2a442b342b14701a813b68b6f28", 173, 200, 3, 0},
+	{"main", "graph2otel.json", "57853b888e59704fed86463b7c9d9c32d990d4837c36042b03fa9148c5a24a9c", 493, 544, 8, 1},
 }
 
 func TestPinnedDashboardDiscovery(t *testing.T) {

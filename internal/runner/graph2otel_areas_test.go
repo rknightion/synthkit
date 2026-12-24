@@ -386,13 +386,13 @@ func TestGraph2otelAreaCollectorMetricsIntent(t *testing.T) {
 				for _, m := range frame.Metrics {
 					names = append(names, m.Name)
 					if tc.collector == "" {
-						if len(m.Numbers) != 1 || m.Numbers[0].Attrs["tenant_id"] != nil || m.Numbers[0].Attrs["collector"] != nil || m.Numbers[0].Value != 1 {
+						if len(m.Numbers) != 1 || m.Numbers[0].Attrs["tenant_id"] != nil || m.Numbers[0].Attrs["io.m7kni.exporter.collector.name"] != nil || m.Numbers[0].Value != 1 {
 							t.Errorf("paused Exchange metric %s: want one process point of value 1, got %+v", m.Name, m.Numbers)
 						}
 					} else {
 						for _, point := range m.Numbers {
-							if point.Attrs["collector"] != tc.collector {
-								t.Errorf("paused Exchange metric %s: collector = %v, want %s", m.Name, point.Attrs["collector"], tc.collector)
+							if point.Attrs["io.m7kni.exporter.collector.name"] != tc.collector {
+								t.Errorf("paused Exchange metric %s: collector = %v, want %s", m.Name, point.Attrs["io.m7kni.exporter.collector.name"], tc.collector)
 							}
 						}
 					}

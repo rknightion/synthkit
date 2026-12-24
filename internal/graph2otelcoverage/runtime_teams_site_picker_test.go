@@ -75,7 +75,7 @@ func captureTeamsSiteInputs(t *testing.T, c catalogue, start time.Time) observat
 					t.Fatalf("%s is not a native gauge", m.Name)
 				}
 				m.Numbers = slices.DeleteFunc(slices.Clone(m.Numbers), func(p otlp.NumberPoint) bool {
-					return p.Attrs["collector"] != "teams.call_records" || p.Value != 1
+					return p.Attrs["io.m7kni.exporter.collector.name"] != "teams.call_records" || p.Value != 1
 				})
 			default:
 				continue

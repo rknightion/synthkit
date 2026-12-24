@@ -62,7 +62,7 @@ func TestPausedCollectorHealthIsHiddenButRetained(t *testing.T) {
 		t.Fatalf("resumed intervals = %v", resumed.intervals)
 	}
 	want := baseline.collectorPoints(selected)
-	if want["graph2otel.scrape.outcomes"].Value != 1 || !want["graph2otel.scrape.outcomes"].Start.Equal(start) ||
+	if want["graph2otel.collection.outcomes"].Value != 1 || !want["graph2otel.collection.outcomes"].Start.Equal(start) ||
 		want["graph2otel.collector.watermark_timestamp"].Value != float64(watermark.Unix()) {
 		t.Fatalf("missing baseline outcome, start or watermark: %v", want)
 	}
@@ -119,22 +119,22 @@ func TestMutedCompletionsRetainLatestHealthWithoutCounting(t *testing.T) {
 	warmFailure.Cause, warmFailure.Err = "timeout", context.DeadlineExceeded
 	muted := project(3, true, warmFailure, poll(shared, 3, common.PollSuccess))
 	if !slices.Equal(muted.intervals, []string{shared}) || len(muted.collectorPoints(selected)) != 0 ||
-		muted.collectorPoints(shared)["graph2otel.scrape.outcomes"].Value != 3 {
+		muted.collectorPoints(shared)["graph2otel.collection.outcomes"].Value != 3 {
 		t.Fatalf("muted output leaked or interrupted the active collector: %+v", muted)
 	}
 
 	assertSums := func(capture *healthCapture, n float64, at time.Time) {
 		t.Helper()
 		want := map[string]map[string]any{
-			"graph2otel.scrape.errors":   {"collector": selected, "error.type": "error"},
-			"graph2otel.scrape.outcomes": {"collector": selected, "result": "failure", "ingest_transport": "teams_admin"},
+			"io.m7kni.exporter.collector.errors": {attrCollector: selected, "error.type": "error"},
+			"graph2otel.collection.outcomes":     {attrCollector: selected, "result": "failure", "ingest_transport": "teams_admin"},
 		}
 		for _, m := range capture.metrics {
 			if m.Kind != otlp.MetricSum {
 				continue
 			}
 			for _, point := range m.Numbers {
-				if point.Attrs["collector"] != selected {
+				if point.Attrs[attrCollector] != selected {
 					continue
 				}
 				if point.Value != n || !point.Start.Equal(start) || !point.Time.Equal(at) || !reflect.DeepEqual(point.Attrs, want[m.Name]) {
@@ -146,6 +146,25 @@ func TestMutedCompletionsRetainLatestHealthWithoutCounting(t *testing.T) {
 		if len(want) != 0 {
 			t.Fatalf("missing retained sums: %v", want)
 		}
+		var sawHist bool
+		for _, m := range capture.metrics {
+			if m.Name != "io.m7kni.exporter.collector.duration" {
+				continue
+			}
+			for _, h := range m.Histograms {
+				if h.Attrs[attrCollector] != selected {
+					continue
+				}
+				wantAttrs := map[string]any{attrCollector: selected, "error.type": "error"}
+				if h.Count != uint64(n) || h.Sum != 2*n || !h.Start.Equal(start) || !h.Time.Equal(at) || !reflect.DeepEqual(h.Attrs, wantAttrs) {
+					t.Fatalf("duration histogram leaked hidden increments or changed start: %+v", h)
+				}
+				sawHist = true
+			}
+		}
+		if !sawHist {
+			t.Fatalf("missing retained duration histogram for %s", selected)
+		}
 	}
 	resumed := project(4, false)
 	points := resumed.collectorPoints(selected)
@@ -154,9 +173,10 @@ func TestMutedCompletionsRetainLatestHealthWithoutCounting(t *testing.T) {
 		t.Fatalf("did not resume the latest availability and roster: %+v", resumed)
 	}
 	for name, want := range map[string]float64{
-		"graph2otel.scrape.success": 0, "graph2otel.scrape.duration": 2, "graph2otel.scrape.staleness": 60,
-		"graph2otel.scrape.last_timestamp":         float64(warmFailure.Finished.Unix()),
-		"graph2otel.collector.watermark_timestamp": float64(watermark.Unix()),
+		"graph2otel.collection.success": 0, "graph2otel.collection.budget": 2.0 / 3600, "graph2otel.collection.staleness": 60,
+		"graph2otel.collection.last_timestamp":               float64(warmFailure.Finished.Unix()),
+		"io.m7kni.exporter.collector.last_success.timestamp": float64(warmSuccess.Finished.Unix()),
+		"graph2otel.collector.watermark_timestamp":           float64(watermark.Unix()),
 	} {
 		if got, ok := points[name]; !ok || got.Value != want || !got.Time.Equal(start.Add(4*time.Minute)) {
 			t.Fatalf("%s = %+v, want latest value %v at resume", name, got, want)
@@ -182,7 +202,7 @@ func (h *healthCapture) collectorPoints(collector string) map[string]otlp.Number
 	out := make(map[string]otlp.NumberPoint)
 	for _, m := range h.metrics {
 		for _, p := range m.Numbers {
-			if p.Attrs["collector"] == collector {
+			if p.Attrs[attrCollector] == collector {
 				out[m.Name] = p
 			}
 		}

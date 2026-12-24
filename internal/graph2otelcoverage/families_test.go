@@ -39,7 +39,7 @@ var familyPackages = map[string]string{
 	"defender-office":          "defender/allowblocklist defender/email defender/emailattachment defender/emailpostdelivery defender/emailurlinfo defender/mdopolicies defender/mdorules defender/messageevents defender/messageurlinfo defender/quarantine",
 	"defender-tvm":             "defender/exposuregraph defender/oauthapps defender/secureconfig defender/softwareinventory defender/vulnerabilities",
 	"mdca":                     "mdca/clouddiscovery mdca/discoveryparse",
-	"selfobs-exporter":         "selfobs/blobcategories internal/annotations internal/blobpipeline internal/collector internal/exoclient internal/exportjob internal/graphclient internal/huntclient internal/license internal/logpipeline internal/mdcaclient internal/o365activityclient internal/teamsadminclient internal/telemetry internal/wirecheck",
+	"selfobs-exporter":         "selfobs/blobcategories internal/annotations internal/blobpipeline internal/collector internal/eventhubpipeline internal/exoclient internal/exportjob internal/graphclient internal/huntclient internal/license internal/logpipeline internal/mdcaclient internal/o365activityclient internal/teamsadminclient internal/telemetry internal/wirecheck",
 }
 
 func packageOwners() (map[string]string, error) {
@@ -72,7 +72,7 @@ func owner(s signalSpec, packages map[string]string) (string, error) {
 		case s.domain == "graph2otel" && strings.HasPrefix(path, "internal/collectors/"):
 			// Collector call sites can also emit the cross-cutting exporter instruments.
 			family = "selfobs-exporter"
-		case path == "internal/collector" && (strings.HasPrefix(s.name, "graph2otel.scrape.") || strings.HasPrefix(s.name, "graph2otel.collector.") || s.name == "graph2otel.build_info"):
+		case path == "internal/collector" && (strings.HasPrefix(s.name, "graph2otel.collection.") || strings.HasPrefix(s.name, "graph2otel.collector.") || strings.HasPrefix(s.name, "io.m7kni.exporter.collector.") || s.name == "graph2otel.build_info"):
 			family = "selfobs-collectors"
 		case path == "internal/collectors/teams/callrecords" && s.kind != "log":
 			family = "teams-call-metrics"

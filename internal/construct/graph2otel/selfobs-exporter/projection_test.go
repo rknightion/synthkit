@@ -95,7 +95,7 @@ func TestHandoffCountsTypedPointsNotValuesOrUniqueSeries(t *testing.T) {
 			value  float64
 		}{{a, "metric", aMetric}, {a, "log", aLog}, {b, "log", 1}} {
 			assertNumber(t, ms, name, "{point}", at, processStart, row.value, map[string]any{
-				"tenant_id": row.a.TenantID, "collector": collector, "ingest_transport": "graph",
+				"tenant_id": row.a.TenantID, "io.m7kni.exporter.collector.name": collector, "ingest_transport": "graph",
 				"traffic_class": string(row.a.TrafficClass), "signal": row.signal,
 			})
 		}
@@ -118,7 +118,7 @@ func TestCompletedPollsReconcileFetchedWithoutInferringFromEmittedPoints(t *test
 	const collector = "teams.call_records"
 	const source = "graph2otel.ingest.source_records"
 	const records = "graph2otel.record.outcomes"
-	const runs = "graph2otel.scrape.outcomes"
+	const runs = "graph2otel.collection.outcomes"
 	a := CollectorSource{"tenant-a", collector, "graph"}
 	b := CollectorSource{"tenant-b", collector, "graph"}
 	observe := func(c CollectorSource, phase TrafficClass, result RunResult, counts RecordCounts) {
@@ -133,7 +133,7 @@ func TestCompletedPollsReconcileFetchedWithoutInferringFromEmittedPoints(t *test
 	observe(a, ColdStartBackfill, RunPartial, RecordCounts{Fetched: 8, Mapped: 4, Emitted: 3, Deduped: 1, Filtered: 2, Dropped: 1, Errored: 1})
 	observe(b, SteadyState, RunEmpty, RecordCounts{})
 	attrs := func(c CollectorSource, key, val string) map[string]any {
-		return map[string]any{"tenant_id": c.TenantID, "collector": collector, "ingest_transport": "graph", key: val}
+		return map[string]any{"tenant_id": c.TenantID, "io.m7kni.exporter.collector.name": collector, "ingest_transport": "graph", key: val}
 	}
 	check := func(name, unit string, value float64, attrs map[string]any) {
 		t.Helper()
@@ -192,7 +192,7 @@ func TestEventLagUsesOfferClockBeforeAdmissionAndRetainsCumulativeBuckets(t *tes
 		if len(ms) != 1 || m.Unit != "s" || m.Kind != otlp.MetricHistogram || m.Temporality != otlp.TemporalityCumulative || len(m.Histograms) != 2 {
 			t.Fatalf("lag-only report: %+v", ms)
 		}
-		attrs := map[string]any{"tenant_id": "tenant-a", "collector": "teams.call_records", "ingest_transport": transport}
+		attrs := map[string]any{"tenant_id": "tenant-a", "io.m7kni.exporter.collector.name": "teams.call_records", "ingest_transport": transport}
 		for _, h := range m.Histograms {
 			if !maps.Equal(h.Attrs, attrs) {
 				continue

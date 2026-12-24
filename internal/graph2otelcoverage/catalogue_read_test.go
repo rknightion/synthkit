@@ -70,7 +70,11 @@ func readCatalogue(data []byte) (catalogue, error) {
 	read := func(name, kind, unit string, f signalFields, into map[string]signalSpec) (signalSpec, error) {
 		var s signalSpec
 		prefix, rest, ok := strings.Cut(name, ".")
-		if !ok || rest == "" || prefix != f.Domain || !domains[prefix] || into[name].name != "" ||
+		domainPrefix := prefix
+		if strings.HasPrefix(name, "io.m7kni.exporter.") {
+			domainPrefix = "graph2otel"
+		}
+		if !ok || rest == "" || domainPrefix != f.Domain || !domains[domainPrefix] || into[name].name != "" ||
 			f.AttrKeys == nil || !distinct(f.AttrKeys) || len(f.Packages) == 0 || !distinct(f.Packages) {
 			return s, fmt.Errorf("catalogue %s %q: invalid name, domain, attribute keys or emitting packages", kind, name)
 		}
@@ -96,7 +100,11 @@ func readCatalogue(data []byte) (catalogue, error) {
 		}
 		suffixes := []string{""}
 		if m.Kind == "histogram" {
-			suffixes = []string{"_bucket", "_count", "_sum"}
+			if graphActivityExponential(m.Name) {
+				suffixes = []string{"", "_bucket", "_count", "_sum"}
+			} else {
+				suffixes = []string{"_bucket", "_count", "_sum"}
+			}
 		}
 		for _, suffix := range suffixes {
 			name := m.PrometheusName + suffix

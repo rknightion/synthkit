@@ -108,7 +108,7 @@ func TestGraph2otelAbortedPollAccounting(t *testing.T) {
 					}
 					for _, r := range metrics {
 						for _, m := range r.Metrics {
-							if strings.HasPrefix(m.Name, "graph2otel.scrape.") || m.Name == "graph2otel.collector.availability" || m.Name == "graph2otel.collector.watermark_timestamp" {
+							if strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector.") || m.Name == "graph2otel.collector.availability" || m.Name == "graph2otel.collector.watermark_timestamp" {
 								t.Fatalf("health-disabled recovery emitted %s", m.Name)
 							}
 						}
@@ -120,7 +120,7 @@ func TestGraph2otelAbortedPollAccounting(t *testing.T) {
 					for _, collector := range m365.Collectors {
 						assertPollAccounting(t, metrics, collector, now, recovery, start, 1)
 					}
-					if len(pollMetricPoints(metrics, "graph2otel.scrape.errors", "")) != 0 || len(pollMetricPoints(metrics, "graph2otel.collector.watermark_timestamp", "")) != 0 {
+					if len(pollMetricPoints(metrics, "io.m7kni.exporter.collector.errors", "")) != 0 || len(pollMetricPoints(metrics, "graph2otel.collector.watermark_timestamp", "")) != 0 {
 						t.Fatal("interruption or sink rejection manufactured a source error or watermark")
 					}
 				}
@@ -372,11 +372,11 @@ func TestGraph2otelDuplicatePollAccounting(t *testing.T) {
 func assertPollAccounting(t *testing.T, metrics []otlp.MetricResource, collector common.Collector, now, finished, started time.Time, count float64) {
 	t.Helper()
 	name := collector.Name
-	points := pollMetricPoints(metrics, "graph2otel.scrape.outcomes", name)
+	points := pollMetricPoints(metrics, "graph2otel.collection.outcomes", name)
 	if len(points) != 1 || points[0].Value != count || !points[0].Start.Equal(started) || !points[0].Time.Equal(now) || points[0].Attrs["result"] != "success" || points[0].Attrs["ingest_transport"] != string(collector.Transport) {
 		t.Errorf("%s: expected %v cumulative successes at %v (start %v), got %v", name, count, now, started, points)
 	}
-	points = pollMetricPoints(metrics, "graph2otel.scrape.last_timestamp", name)
+	points = pollMetricPoints(metrics, "graph2otel.collection.last_timestamp", name)
 	if len(points) != 1 || points[0].Value != float64(finished.Unix()) || !points[0].Time.Equal(now) {
 		t.Errorf("%s: expected finish %v at export %v, got %v", name, finished, now, points)
 	}
@@ -394,7 +394,7 @@ func pollMetricPoints(resources []otlp.MetricResource, name, collector string) [
 				continue
 			}
 			for _, p := range m.Numbers {
-				if collector == "" || p.Attrs["collector"] == collector {
+				if collector == "" || p.Attrs["io.m7kni.exporter.collector.name"] == collector {
 					points = append(points, p)
 				}
 			}

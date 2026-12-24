@@ -145,17 +145,17 @@ func TestRegisteredVAACBatchGaugeCadence(t *testing.T) {
 			for _, scope := range frame.ScopeMetrics {
 				for _, m := range scope.Metrics {
 					switch m.Name {
-					case "graph2otel.scrape.last_timestamp":
+					case "graph2otel.collection.last_timestamp":
 						for _, p := range m.GetGauge().GetDataPoints() {
 							a := vaacAttrs(p.Attributes)
-							if a["collector"].GetStringValue() == "teams.voice_apps" {
+							if a["io.m7kni.exporter.collector.name"].GetStringValue() == "teams.voice_apps" {
 								finished[a["tenant_id"].GetStringValue()] = p.GetAsDouble()
 							}
 						}
-					case "graph2otel.scrape.outcomes":
+					case "graph2otel.collection.outcomes":
 						for _, p := range m.GetSum().GetDataPoints() {
 							a := vaacAttrs(p.Attributes)
-							if a["collector"].GetStringValue() == "teams.voice_apps" && a["result"].GetStringValue() == "empty" {
+							if a["io.m7kni.exporter.collector.name"].GetStringValue() == "teams.voice_apps" && a["result"].GetStringValue() == "empty" {
 								emptyRuns[a["tenant_id"].GetStringValue()] = p.GetAsDouble()
 							}
 						}

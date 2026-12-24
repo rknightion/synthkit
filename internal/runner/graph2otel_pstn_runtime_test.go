@@ -309,7 +309,7 @@ incidents:
 				if rows[collector] > 0 {
 					result = "success"
 				}
-				totals[series{"graph2otel.scrape.outcomes", collector, result, ""}]++
+				totals[series{"graph2otel.collection.outcomes", collector, result, ""}]++
 			}
 			for id, c := range source {
 				if !c.Start.After(cursor) && !c.End.After(grid) && !released[id] {
@@ -329,13 +329,13 @@ incidents:
 			if recordVersions > 0 {
 				result = "success"
 			}
-			totals[series{"graph2otel.scrape.outcomes", records, result, ""}]++
+			totals[series{"graph2otel.collection.outcomes", records, result, ""}]++
 			recordFinished = now
 		}
 		want := maps.Clone(totals)
 		if !recordFinished.IsZero() {
 			// Publication readiness is not a drained source-time range.
-			want[series{"graph2otel.scrape.last_timestamp", records, "", ""}] = float64(recordFinished.Unix())
+			want[series{"graph2otel.collection.last_timestamp", records, "", ""}] = float64(recordFinished.Unix())
 		}
 		if seconds, ok := want[series{name: "teams.pstn.minutes"}]; ok {
 			want[series{name: "teams.pstn.minutes"}] = seconds / 60
@@ -345,19 +345,19 @@ incidents:
 		}
 		for _, collector := range []string{pstn, dr} {
 			want[series{"graph2otel.collector.watermark_timestamp", collector, "", ""}] = float64(cursor.Unix())
-			want[series{"graph2otel.scrape.last_timestamp", collector, "", ""}] = float64(finished.Unix())
+			want[series{"graph2otel.collection.last_timestamp", collector, "", ""}] = float64(finished.Unix())
 		}
 		got := map[series]float64{}
 		for _, m := range pstnWireMetrics(t, batch["/v1/metrics"]) {
 			points := m.GetGauge().GetDataPoints()
 			switch m.Name {
-			case "teams.pstn.calls", "teams.pstn.minutes", "teams.direct_routing.calls", "graph2otel.scrape.outcomes":
+			case "teams.pstn.calls", "teams.pstn.minutes", "teams.direct_routing.calls", "graph2otel.collection.outcomes":
 				sum := m.GetSum()
 				if !sum.GetIsMonotonic() || sum.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
 					t.Fatalf("%s is not a monotonic cumulative sum", m.Name)
 				}
 				points = sum.DataPoints
-			case "teams.direct_routing.network_effectiveness_ratio", "graph2otel.collector.watermark_timestamp", "graph2otel.scrape.last_timestamp":
+			case "teams.direct_routing.network_effectiveness_ratio", "graph2otel.collector.watermark_timestamp", "graph2otel.collection.last_timestamp":
 				if m.GetGauge() == nil {
 					t.Fatalf("%s is not a gauge", m.Name)
 				}
@@ -377,13 +377,13 @@ incidents:
 					k.a, k.b, k.c = str("trunk_fqdn"), str("outcome"), str("sip_class")
 				case "teams.direct_routing.network_effectiveness_ratio":
 					k.a = str("trunk_fqdn")
-				case "graph2otel.scrape.outcomes":
-					k.a, k.b = str("collector"), str("result")
+				case "graph2otel.collection.outcomes":
+					k.a, k.b = str("io.m7kni.exporter.collector.name"), str("result")
 					if str("ingest_transport") != "graph" {
 						t.Fatalf("%s outcome did not use the Graph transport", k.a)
 					}
-				case "graph2otel.collector.watermark_timestamp", "graph2otel.scrape.last_timestamp":
-					k.a = str("collector")
+				case "graph2otel.collector.watermark_timestamp", "graph2otel.collection.last_timestamp":
+					k.a = str("io.m7kni.exporter.collector.name")
 				case "teams.pstn.minutes":
 				default:
 					continue
@@ -399,7 +399,7 @@ incidents:
 		}
 		// Require an actual intervening export after both report collectors
 		// have completed a successful window, with a non-empty DR snapshot.
-		if !polled && len(latest) > 0 && got[series{"graph2otel.scrape.outcomes", pstn, "success", ""}] > 0 && got[series{"graph2otel.scrape.outcomes", dr, "success", ""}] > 0 {
+		if !polled && len(latest) > 0 && got[series{"graph2otel.collection.outcomes", pstn, "success", ""}] > 0 && got[series{"graph2otel.collection.outcomes", dr, "success", ""}] > 0 {
 			retainedReportExport = true
 		}
 	}

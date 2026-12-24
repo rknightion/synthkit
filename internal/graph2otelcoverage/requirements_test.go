@@ -31,7 +31,7 @@ func TestPinnedDashboardRequirements(t *testing.T) {
 			}
 			m, l := 165, 72
 			if b.id == "main" {
-				m, l = 482, 369
+				m, l = 487, 369
 			}
 			if byKind["metric"] != m || byKind["log"] != l || len(r) != m+l {
 				t.Fatalf("got %v scoped requirements, want %d metrics and %d logs", byKind, m, l)
@@ -69,7 +69,7 @@ func TestDashboardRequirementsRefuseLostScope(t *testing.T) {
 
 func pinnedCatalogue(t *testing.T) catalogue {
 	t.Helper()
-	c, err := readCatalogue(pinned(t, "signal-catalog.json", "21c545dd480cc15b1310b6d75e75758878c8d962c61ee6d2956b73645f3f30f9"))
+	c, err := readCatalogue(pinned(t, "signal-catalog.json", "afc312fe992cda9b67aec3be5928e7d758474698399d2d9a881f963e20b0fd07"))
 	if err != nil {
 		t.Fatal(err)
 	}

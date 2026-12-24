@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	reportErrorMetric = "graph2otel.scrape.errors"
+	reportErrorMetric = "io.m7kni.exporter.collector.errors"
 	reportErrorID     = "catalogue/metric/" + reportErrorMetric
 )
 
 func checkReportGapErrors(t *testing.T, frames []otlp.MetricResource, collector string, start, at time.Time, healthy, firstGap bool, completions, incomplete int) {
 	t.Helper()
-	errs := reportCounters(t, frames, reportErrorMetric, "1", "error.type", collector, start, at, 3)
+	errs := reportCounters(t, frames, reportErrorMetric, "{error}", "error.type", collector, start, at, 3)
 	if incomplete == 0 {
 		if len(errs) != 0 {
 			t.Fatalf("%s at %s: clean scans must not publish error counters: %v", collector, at, errs)
@@ -28,7 +28,7 @@ func checkReportGapErrors(t *testing.T, frames []otlp.MetricResource, collector 
 	}
 	// Reconcile with separately captured poll outcomes, not with the presence
 	// of a watermark or with a sink error. The jump itself is a partial scan.
-	outcomes := reportCounters(t, frames, "graph2otel.scrape.outcomes", "{run}", "result", collector, start, at, 4)
+	outcomes := reportCounters(t, frames, "graph2otel.collection.outcomes", "{run}", "result", collector, start, at, 4)
 	for result := range outcomes {
 		switch result {
 		case "empty", "success", "partial", "failure":
@@ -45,9 +45,9 @@ func checkReportGapErrors(t *testing.T, frames []otlp.MetricResource, collector 
 	if healthy {
 		wantSuccess = 1
 	}
-	p, ok := findReportGauge(t, frames, "graph2otel.scrape.success", collector, at, "1")
+	p, ok := findReportGauge(t, frames, "graph2otel.collection.success", collector, at, "1")
 	if !ok || p.Value != wantSuccess {
-		t.Fatalf("%s at %s: scrape success=%g present=%t, want %g", collector, at, p.Value, ok, wantSuccess)
+		t.Fatalf("%s at %s: collection success=%g present=%t, want %g", collector, at, p.Value, ok, wantSuccess)
 	}
 	if firstGap {
 		var degraded int
@@ -57,7 +57,7 @@ func checkReportGapErrors(t *testing.T, frames []otlp.MetricResource, collector 
 					continue
 				}
 				for _, p := range metric.Numbers {
-					if p.Attrs["collector"] != collector {
+					if p.Attrs["io.m7kni.exporter.collector.name"] != collector {
 						continue
 					}
 					if metric.Kind != otlp.MetricGauge || metric.Unit != "{collector}" || p.Value != 1 || !p.Time.Equal(at) || !p.Start.IsZero() ||
@@ -86,7 +86,7 @@ func reportCounters(t *testing.T, frames []otlp.MetricResource, name, unit, dime
 				continue
 			}
 			for _, p := range metric.Numbers {
-				if p.Attrs["collector"] != collector {
+				if p.Attrs["io.m7kni.exporter.collector.name"] != collector {
 					continue
 				}
 				key, _ := p.Attrs[dimension].(string)

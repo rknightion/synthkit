@@ -51,8 +51,8 @@
   "dashboard/main/panel-346/A/metric/m365.inbox_rules.rules",
   "dashboard/main/panel-347/A/metric/m365.inbox_rules.mailboxes_covered",
   "dashboard/main/panel-347/B/metric/m365.inbox_rules.mailboxes_total",
-  "dashboard/main/panel-554/A/log/m365.exchange_mailbox",
-  "dashboard/main/panel-554/A/log/m365.mailbox_usage",
-  "dashboard/main/panel-555/A/log/m365.exchange_mailbox",
-  "dashboard/main/panel-555/A/log/m365.mailbox_usage"
+  "dashboard/main/panel-560/A/log/m365.exchange_mailbox",
+  "dashboard/main/panel-560/A/log/m365.mailbox_usage",
+  "dashboard/main/panel-561/A/log/m365.exchange_mailbox",
+  "dashboard/main/panel-561/A/log/m365.mailbox_usage"
 ]

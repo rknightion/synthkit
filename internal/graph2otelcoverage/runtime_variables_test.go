@@ -184,16 +184,16 @@ func variableProbe(expr string) *queryContext {
 func TestScopedVariableInvalidSelector(t *testing.T) {
 	c := pinnedCatalogue(t)
 	i := observation{points: map[string][]map[string]string{"graph2otel_collector_availability": {
-		{"tenant_id": fixtureTenant, "collector": "teams.network_topology"},
+		{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.network_topology"},
 	}}}
 	for _, tc := range []struct {
 		name, query string
 		unsupported bool
 	}{
-		{"bad-regex", `label_values(graph2otel_collector_availability{collector=~"["}, collector)`, false},
-		{"not-a-selector", `label_values(sum(graph2otel_collector_availability), collector)`, false},
-		{"offset", `label_values(graph2otel_collector_availability offset 1m, collector)`, true},
-		{"unknown-metric", `label_values(unknown_metric, collector)`, true},
+		{"bad-regex", `label_values(graph2otel_collector_availability{io_m7kni_exporter_collector_name=~"["}, io_m7kni_exporter_collector_name)`, false},
+		{"not-a-selector", `label_values(sum(graph2otel_collector_availability), io_m7kni_exporter_collector_name)`, false},
+		{"offset", `label_values(graph2otel_collector_availability offset 1m, io_m7kni_exporter_collector_name)`, true},
+		{"unknown-metric", `label_values(unknown_metric, io_m7kni_exporter_collector_name)`, true},
 		{"unknown-label", `label_values(graph2otel_collector_availability, unknown_label)`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -207,24 +207,24 @@ func TestScopedVariableInvalidSelector(t *testing.T) {
 
 func TestScopedVariableNeedsSamePointAndTenant(t *testing.T) {
 	c := pinnedCatalogue(t)
-	ctx := variableProbe(`label_values(graph2otel_collector_availability{state=""}, collector)`)
+	ctx := variableProbe(`label_values(graph2otel_collector_availability{state=""}, io_m7kni_exporter_collector_name)`)
 	for _, tc := range []struct {
 		name string
 		rows []map[string]string
 		want []string
 	}{
 		{"absent", nil, nil},
-		{"absent-is-not-equal-to-empty", []map[string]string{{"tenant_id": fixtureTenant, "collector": "teams.network_topology"}}, nil},
-		{"mixed-point", []map[string]string{{"tenant_id": fixtureTenant, "collector": "teams.network_topology"}, {"tenant_id": fixtureTenant, "state": ""}}, nil},
-		{"wrong-tenant", []map[string]string{{"tenant_id": "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb", "state": "", "collector": "teams.network_topology"}}, nil},
-		{"missing-tenant", []map[string]string{{"state": "", "collector": "teams.network_topology"}}, nil},
+		{"absent-is-not-equal-to-empty", []map[string]string{{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.network_topology"}}, nil},
+		{"mixed-point", []map[string]string{{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.network_topology"}, {"tenant_id": fixtureTenant, "state": ""}}, nil},
+		{"wrong-tenant", []map[string]string{{"tenant_id": "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb", "state": "", "io_m7kni_exporter_collector_name": "teams.network_topology"}}, nil},
+		{"missing-tenant", []map[string]string{{"state": "", "io_m7kni_exporter_collector_name": "teams.network_topology"}}, nil},
 		{"exact-options", []map[string]string{
-			{"tenant_id": fixtureTenant, "state": "", "collector": "teams.sip_device_policy"},
-			{"tenant_id": fixtureTenant, "state": "", "collector": "teams.network_topology"},
-			{"tenant_id": fixtureTenant, "state": "", "collector": "teams.sip_device_policy"},
-			{"tenant_id": fixtureTenant, "state": "covered", "collector": "teams.pstn_gateways"},
-			{"tenant_id": "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb", "state": "", "collector": "teams.pstn_gateways"},
-			{"tenant_id": fixtureTenant, "state": "", "collector": ""},
+			{"tenant_id": fixtureTenant, "state": "", "io_m7kni_exporter_collector_name": "teams.sip_device_policy"},
+			{"tenant_id": fixtureTenant, "state": "", "io_m7kni_exporter_collector_name": "teams.network_topology"},
+			{"tenant_id": fixtureTenant, "state": "", "io_m7kni_exporter_collector_name": "teams.sip_device_policy"},
+			{"tenant_id": fixtureTenant, "state": "covered", "io_m7kni_exporter_collector_name": "teams.pstn_gateways"},
+			{"tenant_id": "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb", "state": "", "io_m7kni_exporter_collector_name": "teams.pstn_gateways"},
+			{"tenant_id": fixtureTenant, "state": "", "io_m7kni_exporter_collector_name": ""},
 		}, []string{"teams.network_topology", "teams.sip_device_policy"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -249,10 +249,10 @@ func TestScopedVariablePinnedSelections(t *testing.T) {
 	c := pinnedCatalogue(t)
 	const otherTenant = "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb"
 	availability := []map[string]string{
-		{"tenant_id": fixtureTenant, "collector": "teams.network_topology", "state": "healthy"},
-		{"tenant_id": fixtureTenant, "collector": "teams.pstn_gateways", "state": "covered"},
-		{"tenant_id": fixtureTenant, "collector": "teams.sip_device_policy"},
-		{"tenant_id": otherTenant, "collector": "teams.call_records", "state": "healthy"},
+		{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.network_topology", "state": "healthy"},
+		{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.pstn_gateways", "state": "covered"},
+		{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "teams.sip_device_policy"},
+		{"tenant_id": otherTenant, "io_m7kni_exporter_collector_name": "teams.call_records", "state": "healthy"},
 	}
 	i := observation{points: map[string][]map[string]string{
 		"graph2otel_collector_availability": availability,
@@ -281,14 +281,14 @@ func TestScopedVariablePinnedSelections(t *testing.T) {
 	check(main["variable/has_m365"], variableTenantExact, []string{"teams.network_topology"}, false)
 	check(main["variable/collector"], variableTenantUnbound, nil, true) // blank current is not All
 	check(main["variable/collector"], variableTenantSavedAll, nil, true)
-	check(main["panel-550/A"], variableTenantExact, nil, true) // blank device pivot is not a selection
-	check(main["panel-551/B"], variableTenantExact, nil, true)
+	check(main["panel-556/A"], variableTenantExact, nil, true) // blank device pivot is not a selection
+	check(main["panel-557/B"], variableTenantExact, nil, true)
 
 	// A wrongly scoped root option cannot bind the chain, even with usable downstream rows.
 	i.points["graph2otel_collector_availability"] = availability[3:]
 	check(teams["variable/sites"], variableTenantSavedAll, nil, true)
 	// Same-tenant availability is not enough for the Teams root: its collector regex also matters.
-	i.points["graph2otel_collector_availability"] = []map[string]string{{"tenant_id": fixtureTenant, "collector": "entra.signin"}}
+	i.points["graph2otel_collector_availability"] = []map[string]string{{"tenant_id": fixtureTenant, "io_m7kni_exporter_collector_name": "entra.signin"}}
 	check(teams["variable/sites"], variableTenantSavedAll, nil, true)
 	i.points["graph2otel_collector_availability"] = availability
 	root := obj(teams["variable/sites"].variables["tenant"]["spec"])
@@ -334,7 +334,7 @@ func TestScopedVariableNativeSample(t *testing.T) {
 	// This probe query is not a pinned dashboard query. Availability and stream
 	// metrics must not be inferred from the expected-interval gauge.
 	const instrument = "graph2otel.collector.expected_interval"
-	probe := variableProbe(`label_values(graph2otel_collector_expected_interval_seconds{collector="teams.network_topology"}, collector)`)
+	probe := variableProbe(`label_values(graph2otel_collector_expected_interval_seconds{io_m7kni_exporter_collector_name="teams.network_topology"}, io_m7kni_exporter_collector_name)`)
 	c := pinnedCatalogue(t)
 	check := func(frames []otlp.MetricResource, want []string) {
 		t.Helper()

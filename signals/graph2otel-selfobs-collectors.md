@@ -8,7 +8,7 @@ when that window contained nothing. Do not derive one of these signals from anot
 ## Source
 
 The producer contract is graph2otel at
-[`752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`](https://github.com/rknightion/graph2otel/tree/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3):
+[`a9f64b76ca7e124edbde1d5953f50022d3fdd89d`](https://github.com/rknightion/graph2otel/tree/a9f64b76ca7e124edbde1d5953f50022d3fdd89d):
 
 - `cmd/graph2otel/availability_inventory.go` resolves the logical census and transport;
   `internal/availability/availability.go` and `internal/availability/tracker.go` derive and publish
@@ -25,26 +25,28 @@ The producer contract is graph2otel at
 ## Metrics
 
 Native OTLP points use `service.name=graph2otel` with scope `github.com/rknightion/graph2otel`, no
-`service.instance.id`, and no blueprint label. Collector points carry `collector` (the logical
-registry name) and `tenant_id` for the declared synthetic tenant. The process build gauge has
+`service.instance.id`, and no blueprint label. Collector points carry
+`io.m7kni.exporter.collector.name` (the logical registry name) and `tenant_id` for the declared
+synthetic tenant. The process build gauge has
 neither. Only the declaration that also enables `selfobs_exporter` publishes the build gauge;
 selected-set admission allows one such process writer. Without that explicit owner the build
 gauge is omitted, even for a selection with a single tenant. Tenant availability and startup do
-not depend on the owner. The two counters are monotonic cumulative sums with a stable start and
-are absent until their first observation.
+not depend on the owner. The two counters and the duration histogram are cumulative with a stable
+start and are absent until their first observation.
 
 | Instrument | Additional point attributes | Observation |
 |---|---|---|
 | `graph2otel.collector.availability` | `collector.transport`, `state`, `reason` | One current value-1 gauge per enabled logical collector. Replace, rather than retain, the prior state on a transition. |
 | `graph2otel.collector.expected_interval` | None | The resolved positive poll interval, in seconds, not the telemetry export cadence. |
 | `graph2otel.collector.watermark_timestamp` | None | The non-zero window checkpoint cursor as epoch seconds. Omit it for snapshots, byte offsets and unseen cursors. An empty drained window can advance it. |
-| `graph2otel.scrape.duration` | None | The completed run's elapsed time in seconds. |
-| `graph2otel.scrape.success` | None | `1` for `empty` or `success`, `0` for `partial` or `failure`. The ratio suffix is a unit projection, not a pre-computed window average. |
-| `graph2otel.scrape.last_timestamp` | None | The most recent run's finish time as whole epoch seconds, including unhealthy runs. |
-| `graph2otel.scrape.staleness` | None | At the last run's finish, seconds since the last healthy finish, or loop start before the first healthy run. A handled permission refusal refreshes that clock without making the run healthy. |
-| `graph2otel.scrape.budget` | None | Duration divided by resolved interval, with no cap at one. |
-| `graph2otel.scrape.errors` | `error.type` | One increment per partial or failed run, classified as `panic`, `timeout` or `error`. |
-| `graph2otel.scrape.outcomes` | `ingest_transport`, `result` | One increment per reconciled run. `ingest_transport` is explicit here; it is not the availability label. |
+| `io.m7kni.exporter.collector.duration` | `error.type` (unhealthy runs only) | Cumulative explicit-bucket histogram of completed run durations in seconds. |
+| `io.m7kni.exporter.collector.last_success.timestamp` | None | Unix epoch seconds of the collector's last healthy completion. Absent until the first healthy run; declined permissions do not stamp it. |
+| `graph2otel.collection.success` | None | `1` for `empty` or `success`, `0` for `partial` or `failure`. The ratio suffix is a unit projection, not a pre-computed window average. |
+| `graph2otel.collection.last_timestamp` | None | The most recent run's finish time as whole epoch seconds, including unhealthy runs. |
+| `graph2otel.collection.staleness` | None | At the last run's finish, seconds since the last healthy finish, or loop start before the first healthy run. A handled permission refusal refreshes that clock without making the run healthy. |
+| `graph2otel.collection.budget` | None | Duration divided by resolved interval, with no cap at one. |
+| `io.m7kni.exporter.collector.errors` | `error.type` | Cumulative error counter for unhealthy runs, classified as `panic`, `timeout` or `error`. |
+| `graph2otel.collection.outcomes` | `ingest_transport`, `result` | One increment per reconciled run. `ingest_transport` is explicit here; it is not the availability label. |
 | `graph2otel.build_info` | `version`, `go.version` | Constant `1` for the simulated exporter process. |
 
 Enable this family with `selfobs_collectors: {enabled: true}` in the graph2otel declaration.
@@ -71,13 +73,14 @@ metrics:
   - {root: graph2otel.collector.availability, type: gauge, unit: "{collector}", v: ok}
   - {root: graph2otel.collector.expected_interval, type: gauge, unit: s, v: ok}
   - {root: graph2otel.collector.watermark_timestamp, type: gauge, unit: s, v: ok}
-  - {root: graph2otel.scrape.duration, type: gauge, unit: s, v: ok}
-  - {root: graph2otel.scrape.success, type: gauge, unit: "1", v: ok}
-  - {root: graph2otel.scrape.last_timestamp, type: gauge, unit: s, v: ok}
-  - {root: graph2otel.scrape.staleness, type: gauge, unit: s, v: ok}
-  - {root: graph2otel.scrape.budget, type: gauge, unit: "1", v: ok}
-  - {root: graph2otel.scrape.errors, type: counter, unit: "1", v: ok}
-  - {root: graph2otel.scrape.outcomes, type: counter, unit: "{run}", v: ok}
+  - {root: io.m7kni.exporter.collector.duration, type: histogram, unit: s, v: ok}
+  - {root: io.m7kni.exporter.collector.last_success.timestamp, type: gauge, unit: s, v: ok}
+  - {root: graph2otel.collection.success, type: gauge, unit: "1", v: ok}
+  - {root: graph2otel.collection.last_timestamp, type: gauge, unit: s, v: ok}
+  - {root: graph2otel.collection.staleness, type: gauge, unit: s, v: ok}
+  - {root: graph2otel.collection.budget, type: gauge, unit: "1", v: ok}
+  - {root: io.m7kni.exporter.collector.errors, type: counter, unit: "{error}", v: ok}
+  - {root: graph2otel.collection.outcomes, type: counter, unit: "{run}", v: ok}
   - {root: graph2otel.build_info, type: gauge, unit: "1", v: ok}
 ```
 

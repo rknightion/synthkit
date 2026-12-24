@@ -102,7 +102,7 @@ func (e *emitter) log(transport common.Transport, record otlp.LogRecord) {
 }
 
 // eventDomain matches the explicit first-segment routing in graph2otel's
-// internal/telemetry/eventdomain.go at 752c2ae.
+// internal/telemetry/eventdomain.go at a9f64b76.
 func eventDomain(name string) string {
 	domain, _, ok := strings.Cut(name, ".")
 	if ok {
@@ -185,7 +185,7 @@ func (e *emitter) emitIntervals() {
 	}
 	points := make([]otlp.NumberPoint, 0, len(e.intervals))
 	for _, name := range slices.Sorted(maps.Keys(e.intervals)) {
-		points = append(points, otlp.NumberPoint{Time: e.now, Value: e.intervals[name].Seconds(), Attrs: map[string]any{"collector": name}})
+		points = append(points, otlp.NumberPoint{Time: e.now, Value: e.intervals[name].Seconds(), Attrs: map[string]any{"io.m7kni.exporter.collector.name": name}})
 	}
 	// Pinned graph2otel internal/collector/expectedinterval.go.
 	e.Metric(otlp.Metric{

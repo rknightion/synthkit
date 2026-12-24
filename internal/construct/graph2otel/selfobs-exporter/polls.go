@@ -31,9 +31,9 @@ type CompletedPoll struct {
 }
 
 const (
-	sourceRecords  = "graph2otel.ingest.source_records"
-	recordOutcomes = "graph2otel.record.outcomes"
-	scrapeOutcomes = "graph2otel.scrape.outcomes"
+	sourceRecords      = "graph2otel.ingest.source_records"
+	recordOutcomes     = "graph2otel.record.outcomes"
+	collectionOutcomes = "graph2otel.collection.outcomes"
 )
 
 // ObservePoll adds one scheduler completion to cumulative outcome counters.
@@ -54,8 +54,8 @@ func (p *Projection) ObservePoll(poll CompletedPoll) error {
 	// zero; individual outcomes with zero observations have no point.
 	r := poll.Records
 	add := map[counterKey]uint64{
-		{sourceRecords, a.CollectorSource, a.TrafficClass, ""}:       r.Fetched,
-		{scrapeOutcomes, a.CollectorSource, "", string(poll.Result)}: 1,
+		{sourceRecords, a.CollectorSource, a.TrafficClass, ""}:           r.Fetched,
+		{collectionOutcomes, a.CollectorSource, "", string(poll.Result)}: 1,
 	}
 	for _, outcome := range []struct {
 		name  string
