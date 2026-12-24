@@ -4,6 +4,7 @@ package blueprint
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,10 +22,10 @@ func Load(data []byte, reg *core.Registry, runtimeLimits ...RuntimeLimits) (*Res
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", err)
+		return nil, fmt.Errorf("blueprint: %w", redactYAMLDecodeError(err))
 	}
 	if err := validateGPUIntegerInput(data); err != nil {
-		return nil, fmt.Errorf("blueprint %q: %w", d.Name, err)
+		return nil, fmt.Errorf("blueprint %q: %w", d.Name, redactYAMLDecodeError(err))
 	}
 	return loadDecl(&d, data, reg, effectiveRuntimeLimits(runtimeLimits))
 }
@@ -38,7 +39,7 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", err)
+		return nil, fmt.Errorf("blueprint: %w", redactYAMLDecodeError(err))
 	}
 	if nsPrefix != "" {
 		d.Name = nsPrefix + "/" + d.Name
@@ -47,7 +48,7 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 		}
 	}
 	if err := validateGPUIntegerInput(data); err != nil {
-		return nil, fmt.Errorf("blueprint %q: %w", d.Name, err)
+		return nil, fmt.Errorf("blueprint %q: %w", d.Name, redactYAMLDecodeError(err))
 	}
 	return loadDecl(&d, data, reg, effectiveRuntimeLimits(runtimeLimits))
 }
@@ -62,7 +63,7 @@ func loadDecl(d *Decl, data []byte, reg *core.Registry, limits RuntimeLimits) (*
 	}
 	res, err := resolve(d, reg)
 	if err != nil {
-		return nil, err
+		return nil, redactYAMLDecodeError(err)
 	}
 	if err := ValidateRuntime(res, limits); err != nil {
 		return nil, err
@@ -316,9 +317,94 @@ func strictDecode(node *yaml.Node, out any, where string) error {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("%s: %w", where, err)
+		return fmt.Errorf("%s: %w", where, redactYAMLDecodeError(err))
 	}
 	return nil
+}
+
+// redactYAMLDecodeError strips backtick-quoted scalar values that gopkg.in/yaml.v3
+// embeds in decode and type errors while keeping locations, field names, tags and
+// target types intact.
+func redactYAMLDecodeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var te *yaml.TypeError
+	if errors.As(err, &te) {
+		redacted, changed := redactYAMLTypeError(te)
+		if !changed {
+			return err
+		}
+		if err == te {
+			return redacted
+		}
+		return errors.New(strings.Replace(err.Error(), te.Error(), redacted.Error(), 1))
+	}
+	msg := err.Error()
+	redacted := redactYAMLDecodeMessage(msg)
+	if redacted == msg {
+		return err
+	}
+	return errors.New(redacted)
+}
+
+func redactYAMLTypeError(te *yaml.TypeError) (*yaml.TypeError, bool) {
+	if te == nil {
+		return nil, false
+	}
+	out := make([]string, len(te.Errors))
+	changed := false
+	for i, entry := range te.Errors {
+		r := redactYAMLDecodeMessage(redactYAMLUnmarshalEntry(entry))
+		if r != entry {
+			changed = true
+		}
+		out[i] = r
+	}
+	if !changed {
+		return te, false
+	}
+	return &yaml.TypeError{Errors: out}, true
+}
+
+func redactYAMLUnmarshalEntry(entry string) string {
+	const marker = ": cannot unmarshal "
+	idx := strings.Index(entry, marker)
+	if idx < 0 {
+		return entry
+	}
+	after := entry[idx+len(marker):]
+	open := strings.Index(after, " `")
+	if open <= 0 || strings.ContainsAny(after[:open], " \t\r\n") {
+		return entry
+	}
+	close := strings.LastIndex(after, "` into ")
+	if close < open+2 {
+		return entry
+	}
+	return entry[:idx+len(marker)] + after[:open] + " into " + after[close+len("` into "):]
+}
+
+func redactYAMLDecodeMessage(msg string) string {
+	const decodeMarker = "yaml: cannot decode "
+	if idx := strings.Index(msg, decodeMarker); idx >= 0 {
+		rest := msg[idx+len(decodeMarker):]
+		open := strings.Index(rest, " `")
+		if open > 0 && !strings.ContainsAny(rest[:open], " \t\r\n") {
+			close := strings.LastIndex(rest, "` as a ")
+			if close >= open+2 {
+				target := rest[close+len("` as a "):]
+				if target != "" && !strings.ContainsAny(target, " \t\r\n") {
+					return msg[:idx+len(decodeMarker)] + rest[:open] + " as a " + target
+				}
+			}
+		}
+	}
+	const mapKeyMarker = "yaml: invalid map key: "
+	if idx := strings.Index(msg, mapKeyMarker); idx >= 0 {
+		return msg[:idx] + "yaml: invalid map key"
+	}
+	return msg
 }
 
 // ValidateSet enforces cross-blueprint identity uniqueness for everything that
