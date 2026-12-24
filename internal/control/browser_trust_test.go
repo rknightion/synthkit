@@ -54,3 +54,23 @@ func TestUnlistedBrowserOriginIsNotTrusted(t *testing.T) {
 		}
 	}
 }
+
+func TestCORSPreflightAllowsDelete(t *testing.T) {
+	st := NewStore(filepath.Join(t.TempDir(), "x.json"))
+	h := NewHandler(st, nil, "secret").SetAllowedOrigins([]string{"https://g.example.net"})
+	req := httptest.NewRequest(http.MethodOptions, "/control/incidents/rt-1", nil)
+	req.Header.Set("Origin", "https://g.example.net")
+	req.Header.Set("Access-Control-Request-Method", http.MethodDelete)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS /control/incidents/rt-1 = %d, want 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://g.example.net" {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want https://g.example.net", got)
+	}
+	methods := rec.Header().Get("Access-Control-Allow-Methods")
+	if !strings.Contains(methods, http.MethodDelete) {
+		t.Fatalf("Access-Control-Allow-Methods = %q, want %s", methods, http.MethodDelete)
+	}
+}
