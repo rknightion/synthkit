@@ -194,7 +194,7 @@ func (out *directIntervalOutput) checkIntervals(t *testing.T, tenant string, at 
 	got := make(map[string]float64)
 	for _, m := range out.metrics {
 		if m.Name != name {
-			if strings.HasPrefix(m.Name, "graph2otel.scrape.") || m.Name == "graph2otel.collector.watermark_timestamp" || m.Name == "graph2otel.collector.availability" {
+			if strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector.") || m.Name == "graph2otel.collector.watermark_timestamp" || m.Name == "graph2otel.collector.availability" {
 				t.Errorf("direct interval composition claimed collector health: %s", m.Name)
 			}
 			continue
@@ -204,7 +204,7 @@ func (out *directIntervalOutput) checkIntervals(t *testing.T, tenant string, at 
 			t.Errorf("%s has kind %v and unit %q, want gauge in seconds", name, m.Kind, m.Unit)
 		}
 		for _, point := range m.Numbers {
-			collector, ok := point.Attrs["collector"].(string)
+			collector, ok := point.Attrs["io.m7kni.exporter.collector.name"].(string)
 			if _, duplicate := got[collector]; duplicate {
 				t.Errorf("duplicate interval point for %s", collector)
 			}

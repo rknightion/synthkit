@@ -602,9 +602,14 @@ func (f *areaTenantFrame) wantTeamsArea(t *testing.T, control, baseline *areaTen
 		}
 		for _, points := range [][]*metricspb.NumberDataPoint{m.GetGauge().GetDataPoints(), m.GetSum().GetDataPoints()} {
 			for _, p := range points {
-				if !enabled && teamsAreaOf(areaAttr(p.GetAttributes(), "collector").GetStringValue()) == area {
+				if !enabled && teamsAreaOf(areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue()) == area {
 					t.Fatalf("paused %s still exported collector health in %s at %s", area, name, f.now)
 				}
+			}
+		}
+		for _, p := range m.GetHistogram().GetDataPoints() {
+			if !enabled && teamsAreaOf(areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue()) == area {
+				t.Fatalf("paused %s still exported collector health in %s at %s", area, name, f.now)
 			}
 		}
 	}
@@ -847,14 +852,14 @@ func (f *areaTenantFrame) wantPhoneSnapshotIDs(t *testing.T, used map[string]boo
 
 func (f *areaTenantFrame) wantTeamsHealth(t *testing.T, prior *areaTenantFrame, area string, census, report, edge bool, start, lastCensus, lastReport time.Time) {
 	t.Helper()
-	outcomes := f.metrics["graph2otel.scrape.outcomes"].GetSum()
+	outcomes := f.metrics["graph2otel.collection.outcomes"].GetSum()
 	if !outcomes.GetIsMonotonic() || outcomes.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
 		t.Fatal("missing native cumulative collector outcomes")
 	}
-	last := f.metrics["graph2otel.scrape.last_timestamp"].GetGauge().GetDataPoints()
+	last := f.metrics["graph2otel.collection.last_timestamp"].GetGauge().GetDataPoints()
 	value := func(points []*metricspb.NumberDataPoint, collector string) float64 {
 		for _, p := range points {
-			if areaAttr(p.GetAttributes(), "collector").GetStringValue() == collector {
+			if areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue() == collector {
 				return p.GetAsDouble()
 			}
 		}
@@ -863,8 +868,8 @@ func (f *areaTenantFrame) wantTeamsHealth(t *testing.T, prior *areaTenantFrame, 
 	health := func(collectors map[string]string, exemplar string, due, freshWalkAllowed bool, finished time.Time) {
 		var runs, previousFinished float64
 		if prior != nil {
-			runs = value(prior.metrics["graph2otel.scrape.outcomes"].GetSum().GetDataPoints(), exemplar)
-			previousFinished = value(prior.metrics["graph2otel.scrape.last_timestamp"].GetGauge().GetDataPoints(), exemplar)
+			runs = value(prior.metrics["graph2otel.collection.outcomes"].GetSum().GetDataPoints(), exemplar)
+			previousFinished = value(prior.metrics["graph2otel.collection.last_timestamp"].GetGauge().GetDataPoints(), exemplar)
 		}
 		if due || freshWalkAllowed && value(outcomes.GetDataPoints(), exemplar) == runs+1 {
 			// Census re-observation may account one real extra walk. Never
@@ -888,7 +893,7 @@ func (f *areaTenantFrame) wantTeamsCollectorPoints(t *testing.T, collectors map[
 	seen := make(map[string]bool)
 	for _, p := range points {
 		attrs := p.GetAttributes()
-		name := areaAttr(attrs, "collector").GetStringValue()
+		name := areaAttr(attrs, "io.m7kni.exporter.collector.name").GetStringValue()
 		result, ok := collectors[name]
 		if !ok {
 			continue
@@ -907,7 +912,7 @@ func (f *areaTenantFrame) wantTeamsCollectorPoints(t *testing.T, collectors map[
 func teamsMetricPoints(t *testing.T, m *metricspb.Metric, except string) []string {
 	digests := []string{}
 	add := func(p proto.Message, attrs []*commonpb.KeyValue) {
-		if except == "" || teamsAreaOf(areaAttr(attrs, "collector").GetStringValue()) != except {
+		if except == "" || teamsAreaOf(areaAttr(attrs, "io.m7kni.exporter.collector.name").GetStringValue()) != except {
 			digests = append(digests, fmt.Sprintf("%x", b1PayloadDigest(t, p)))
 		}
 	}
@@ -1077,7 +1082,7 @@ func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, completedP
 				}
 				for _, m := range scope.GetMetrics() {
 					name := m.GetName()
-					if (!completedPolls && strings.HasPrefix(name, "graph2otel.scrape.")) || name == "graph2otel.collector.watermark_timestamp" {
+					if (!completedPolls && (strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "io.m7kni.exporter.collector."))) || name == "graph2otel.collector.watermark_timestamp" {
 						t.Fatalf("collector invented %s", name)
 					}
 					if name == "graph2otel.series.total" || name == "graph2otel.build_info" {
@@ -1121,7 +1126,7 @@ func (f *areaTenantFrame) wantAbsent(t *testing.T, metricPrefix, logPrefix strin
 		}
 	}
 	for _, p := range f.metrics["graph2otel.collector.expected_interval"].GetGauge().GetDataPoints() {
-		if collector := areaAttr(p.GetAttributes(), "collector").GetStringValue(); strings.HasPrefix(collector, logPrefix) {
+		if collector := areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue(); strings.HasPrefix(collector, logPrefix) {
 			t.Fatalf("paused collector %s still published its interval at %s", collector, f.now)
 		}
 	}

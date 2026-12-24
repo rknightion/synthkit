@@ -198,13 +198,13 @@ integrations:
 						}
 					}
 					for _, p := range m.GetSum().GetDataPoints() {
-						if m.Name == "graph2otel.scrape.outcomes" {
-							outcomes[[2]string{teamsCadenceAttr(p.Attributes, "tenant_id"), teamsCadenceAttr(p.Attributes, "collector")}] += p.GetAsDouble()
+						if m.Name == "graph2otel.collection.outcomes" {
+							outcomes[[2]string{teamsCadenceAttr(p.Attributes, "tenant_id"), teamsCadenceAttr(p.Attributes, "io.m7kni.exporter.collector.name")}] += p.GetAsDouble()
 						}
 					}
-					if m.Name == "graph2otel.scrape.last_timestamp" {
+					if m.Name == "graph2otel.collection.last_timestamp" {
 						for _, p := range m.GetGauge().GetDataPoints() {
-							finished[[2]string{teamsCadenceAttr(p.Attributes, "tenant_id"), teamsCadenceAttr(p.Attributes, "collector")}] = p.GetAsDouble()
+							finished[[2]string{teamsCadenceAttr(p.Attributes, "tenant_id"), teamsCadenceAttr(p.Attributes, "io.m7kni.exporter.collector.name")}] = p.GetAsDouble()
 						}
 					}
 				}

@@ -46,7 +46,7 @@ func TestGraph2otelReportWatermarkAcrossSourceGap(t *testing.T) {
 		got := tick(t.Context(), at)
 		for _, collector := range []string{"teams.pstn_calls", "teams.direct_routing_calls"} {
 			got.want(t, collector, at, at.Add(-15*time.Minute), "", 0)
-			if healthy := got[reportMetricKey{collector, "graph2otel.scrape.outcomes", "success"}] + got[reportMetricKey{collector, "graph2otel.scrape.outcomes", "empty"}]; healthy != 3+at.Sub(recovered).Minutes()/5 {
+			if healthy := got[reportMetricKey{collector, "graph2otel.collection.outcomes", "success"}] + got[reportMetricKey{collector, "graph2otel.collection.outcomes", "empty"}]; healthy != 3+at.Sub(recovered).Minutes()/5 {
 				t.Errorf("%s at %s: healthy poll count %v includes incomplete scans or misses recovery", collector, at, healthy)
 			}
 		}
@@ -86,14 +86,14 @@ type reportMetrics map[reportMetricKey]float64
 
 func (got reportMetrics) want(t *testing.T, collector string, finished, cursor time.Time, result string, count float64) {
 	t.Helper()
-	if finish := got[reportMetricKey{collector, "graph2otel.scrape.last_timestamp", ""}]; finish != float64(finished.Unix()) {
+	if finish := got[reportMetricKey{collector, "graph2otel.collection.last_timestamp", ""}]; finish != float64(finished.Unix()) {
 		t.Errorf("%s: last poll finished at %v, want %s", collector, finish, finished)
 	}
 	if watermark, present := got[reportMetricKey{collector, "graph2otel.collector.watermark_timestamp", ""}]; present != !cursor.IsZero() || present && watermark != float64(cursor.Unix()) {
 		t.Errorf("%s at %s: watermark = %v (present %t), want %s (zero means absent)", collector, finished, watermark, present, cursor)
 	}
 	if result != "" {
-		if n := got[reportMetricKey{collector, "graph2otel.scrape.outcomes", result}]; n != count {
+		if n := got[reportMetricKey{collector, "graph2otel.collection.outcomes", result}]; n != count {
 			t.Errorf("%s at %s: %s count = %v, want %v", collector, finished, result, n, count)
 		}
 	}
@@ -153,7 +153,7 @@ func graph2otelReportWatermarkRunner(t *testing.T, reportConsumer bool) func(con
 		for _, resource := range captured[seen:] {
 			for _, metric := range resource.Metrics {
 				for _, point := range metric.Numbers {
-					collector, _ := point.Attrs["collector"].(string)
+					collector, _ := point.Attrs["io.m7kni.exporter.collector.name"].(string)
 					if collector != "teams.pstn_calls" && collector != "teams.direct_routing_calls" {
 						continue
 					}

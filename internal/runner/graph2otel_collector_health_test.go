@@ -39,7 +39,7 @@ func TestGraph2otelCollectorHealthSelectedSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
+	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z0-9_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
 	if parts == nil {
 		t.Fatalf("unexpected Teams tenant variable query: %q", query)
 	}
@@ -153,16 +153,16 @@ func TestGraph2otelCollectorHealthSelectedSet(t *testing.T) {
 					hasBuild := false
 					for _, m := range sm[0].Metrics {
 						switch m.Name {
-						case "graph2otel.collector.watermark_timestamp", "graph2otel.scrape.errors":
+						case "graph2otel.collector.watermark_timestamp", "io.m7kni.exporter.collector.errors":
 							t.Fatalf("successful snapshots must not publish errors or a watermark: %v", m)
-						case "graph2otel.scrape.outcomes":
+						case "graph2otel.collection.outcomes":
 							sum := m.GetSum()
 							if m.Unit != "{run}" || !sum.GetIsMonotonic() || sum.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE || len(sum.GetDataPoints()) == 0 {
 								t.Fatalf("incorrect cumulative outcomes instrument: %v", m)
 							}
 							for _, p := range sum.DataPoints {
 								a, at := p.Attributes, p.TimeUnixNano
-								check(m.Name, graph2otelString(a, "tenant_id"), graph2otelString(a, "collector"), at)
+								check(m.Name, graph2otelString(a, "tenant_id"), graph2otelString(a, "io.m7kni.exporter.collector.name"), at)
 								n := 1.0
 								if finished[at].Equal(due) {
 									n = 2
@@ -171,16 +171,32 @@ func TestGraph2otelCollectorHealthSelectedSet(t *testing.T) {
 									t.Fatalf("incorrect snapshot outcome: %v", p)
 								}
 							}
+						case "io.m7kni.exporter.collector.duration":
+							hist := m.GetHistogram()
+							if m.Unit != "s" || hist.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE || len(hist.GetDataPoints()) == 0 {
+								t.Fatalf("incorrect cumulative duration histogram: %v", m)
+							}
+							for _, p := range hist.DataPoints {
+								a, at := p.Attributes, p.TimeUnixNano
+								d := check(m.Name, graph2otelString(a, "tenant_id"), graph2otelString(a, "io.m7kni.exporter.collector.name"), at)
+								n := uint64(1)
+								if finished[at].Equal(due) {
+									n = 2
+								}
+								if len(a) != 2 || p.StartTimeUnixNano != uint64(start.UnixNano()) || p.GetCount() != n || p.GetSum() != float64(n)*d {
+									t.Fatalf("incorrect duration histogram point: %v", p)
+								}
+							}
 						default:
-							if strings.HasPrefix(m.Name, "graph2otel.scrape.") {
-								gauge, ok := graph2otelNetworkScrapeGauges[m.Name]
+							if strings.HasPrefix(m.Name, "graph2otel.collection.") || m.Name == "io.m7kni.exporter.collector.last_success.timestamp" {
+								gauge, ok := graph2otelNetworkCollectionGauges[m.Name]
 								points := m.GetGauge().GetDataPoints()
 								if !ok || m.Unit != gauge.unit || len(points) == 0 {
-									t.Fatalf("unexpected scrape instrument: %v", m)
+									t.Fatalf("unexpected collection instrument: %v", m)
 								}
 								for _, p := range points {
 									a, at := p.Attributes, p.TimeUnixNano
-									d := check(m.Name, graph2otelString(a, "tenant_id"), graph2otelString(a, "collector"), at)
+									d := check(m.Name, graph2otelString(a, "tenant_id"), graph2otelString(a, "io.m7kni.exporter.collector.name"), at)
 									if len(a) != 2 || p.StartTimeUnixNano != 0 || p.GetAsDouble() != gauge.value(d, finished[at]) {
 										t.Fatalf("incorrect %s point: %v", m.Name, p)
 									}
@@ -212,12 +228,20 @@ func TestGraph2otelCollectorHealthSelectedSet(t *testing.T) {
 						}
 						for _, point := range m.GetGauge().GetDataPoints() {
 							attrs, at := point.Attributes, point.TimeUnixNano
-							check(m.Name, graph2otelString(attrs, "tenant_id"), graph2otelString(attrs, "collector"), at)
+							check(m.Name, graph2otelString(attrs, "tenant_id"), graph2otelString(attrs, "io.m7kni.exporter.collector.name"), at)
 							if m.Unit != "{collector}" || len(attrs) != 5 || point.StartTimeUnixNano != 0 || point.GetAsDouble() != 1 || graph2otelString(attrs, "collector.transport") != "teams_admin" || graph2otelString(attrs, "state") != "healthy" || graph2otelString(attrs, "reason") != "success" {
 								t.Fatalf("incorrect availability point: %v", point)
 							}
-							id := graph2otelString(attrs, parts[4])
-							if name != parts[1] || id == "" || !filter.MatchString(graph2otelString(attrs, parts[2])) {
+							promAttr := func(key string) string {
+								for _, a := range attrs {
+									if strings.ReplaceAll(a.GetKey(), ".", "_") == key {
+										return a.GetValue().GetStringValue()
+									}
+								}
+								return ""
+							}
+							id := promAttr(parts[4])
+							if name != parts[1] || id == "" || !filter.MatchString(promAttr(parts[2])) {
 								continue
 							}
 							if picker[at] == nil {
@@ -231,7 +255,7 @@ func TestGraph2otelCollectorHealthSelectedSet(t *testing.T) {
 					}
 				}
 			}
-			instruments := append(slices.Collect(maps.Keys(graph2otelNetworkScrapeGauges)), "graph2otel.collector.availability", "graph2otel.scrape.outcomes")
+			instruments := append(slices.Collect(maps.Keys(graph2otelNetworkCollectionGauges)), "graph2otel.collector.availability", "graph2otel.collection.outcomes", "io.m7kni.exporter.collector.duration")
 			for _, now := range times {
 				at := uint64(now.UnixNano())
 				for id := range want {

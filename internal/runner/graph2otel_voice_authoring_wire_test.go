@@ -217,7 +217,7 @@ func TestGraph2otelCallsVoiceAreaNativeWire(t *testing.T) {
 		for _, m := range graph2otelWireMetrics(t, payloads) {
 			checkPoint := func(attrs []*commonpb.KeyValue) string {
 				tenant := graph2otelString(attrs, "tenant_id")
-				collector := graph2otelString(attrs, "collector")
+				collector := graph2otelString(attrs, "io.m7kni.exporter.collector.name")
 				phonePoint := strings.HasPrefix(m.GetName(), "m365.teams.") ||
 					slices.Contains([]string{"teams.phone_numbers", "teams.user_configuration", "teams.sip_devices"}, collector)
 				if (tenant == metricsTenant && !metricsOn) || (tenant == voiceTenant && !voiceOn && !phonePoint) {

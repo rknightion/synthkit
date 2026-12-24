@@ -8,17 +8,18 @@
       "entra.graph_activity.requests": [3, "ab1c119eb76be5d2"],
       "entra.graph_activity.response.size": [1, "2ce5d91945186004"],
       "entra.signin.count": [2, "6418ca466441581e"],
-      "graph2otel.build_info": [1, "9c197b620e5279a0"],
-      "graph2otel.collector.availability": [29, "3494d91c75a5ed10"],
-      "graph2otel.collector.expected_interval": [29, "139ba06d19f769a5"],
-      "graph2otel.collector.watermark_timestamp": [3, "be02723c8ae76be3"],
-      "graph2otel.scrape.budget": [17, "86346be9cbf1626c"],
-      "graph2otel.scrape.duration": [17, "5e1037252ce79d79"],
-      "graph2otel.scrape.last_timestamp": [17, "6e1453287c8404cc"],
-      "graph2otel.scrape.outcomes": [17, "0288efbf6157e4c1"],
-      "graph2otel.scrape.staleness": [17, "882563c660a07c1c"],
-      "graph2otel.scrape.success": [17, "ab071c2aaada9c19"],
-      "graph2otel.series.total": [1, "9cc98b073f7cb881"],
+      "graph2otel.build_info": [1, "2c1a6e5d8370c46e"],
+      "graph2otel.collection.budget": [17, "73e845fd8334adc3"],
+      "graph2otel.collection.last_timestamp": [17, "88c2bb47be7c968b"],
+      "graph2otel.collection.outcomes": [17, "93f992fec0edc1bc"],
+      "graph2otel.collection.staleness": [17, "052db4618fcf0bcb"],
+      "graph2otel.collection.success": [17, "0494ceffaf9c87c8"],
+      "graph2otel.collector.availability": [29, "36472750b05e3866"],
+      "graph2otel.collector.expected_interval": [29, "0ece174d79b26ea0"],
+      "graph2otel.collector.watermark_timestamp": [3, "b92933409a113e5a"],
+      "graph2otel.series.total": [1, "235ad8f97c3ae6e3"],
+      "io.m7kni.exporter.collector.duration": [17, "3b9e110049da1d83"],
+      "io.m7kni.exporter.collector.last_success.timestamp": [17, "c2fe21c4f05cad58"],
       "m365.collaboration_activity.actions": [14, "b3fd15ccab418445"],
       "m365.collaboration_activity.shared_externally": [2, "24678ff54bcfef41"],
       "m365.collaboration_activity.users": [9, "063cc75bf90265c3"],
@@ -54,7 +55,7 @@
       "teams.pstn_gateway.count": [1, "2cf2227156bdbeb8"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [734, "622384f369019688"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [734, "09eab5161608b85c"]
     }
   }
 }

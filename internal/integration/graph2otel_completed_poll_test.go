@@ -242,7 +242,7 @@ func loadPollProofPicker(t *testing.T) func(*metricspb.Metric, []*commonpb.KeyVa
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
+	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z0-9_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
 	if parts == nil {
 		t.Fatalf("unrecognised Teams picker: %q", query)
 	}
@@ -250,15 +250,23 @@ func loadPollProofPicker(t *testing.T) func(*metricspb.Metric, []*commonpb.KeyVa
 	// Project the count instrument with its pinned unit, then apply just the
 	// label_values selector. This is not a receiver or Prometheus simulation.
 	return func(m *metricspb.Metric, attrs []*commonpb.KeyValue) (string, bool) {
-		return pollProofLabel(attrs, parts[4]), m.GetUnit() == "{collector}" && strings.ReplaceAll(m.GetName(), ".", "_") == parts[1] && filter.MatchString(pollProofLabel(attrs, parts[2]))
+		promLabel := func(name string) string {
+			for _, attr := range attrs {
+				if strings.ReplaceAll(attr.GetKey(), ".", "_") == name {
+					return attr.GetValue().GetStringValue()
+				}
+			}
+			return ""
+		}
+		return promLabel(parts[4]), m.GetUnit() == "{collector}" && strings.ReplaceAll(m.GetName(), ".", "_") == parts[1] && filter.MatchString(promLabel(parts[2]))
 	}
 }
 
 func assertPollProofExport(t *testing.T, resources []*metricspb.ResourceMetrics, times []time.Time, i int, want map[string]map[string]pollProofSchedule, fullID, smallID string, matchPicker func(*metricspb.Metric, []*commonpb.KeyValue) (string, bool)) {
 	t.Helper()
 	const availability = "graph2otel.collector.availability"
-	const outcomes = "graph2otel.scrape.outcomes"
-	const last = "graph2otel.scrape.last_timestamp"
+	const outcomes = "graph2otel.collection.outcomes"
+	const last = "graph2otel.collection.last_timestamp"
 	const interval = "graph2otel.collector.expected_interval"
 	serviceHealthIntervals := map[string]int{}
 	picker := map[string]bool{}
@@ -278,7 +286,7 @@ func assertPollProofExport(t *testing.T, resources []*metricspb.ResourceMetrics,
 			}
 			for _, m := range sm.GetMetrics() {
 				name := m.GetName()
-				if name == "graph2otel.collector.watermark_timestamp" || name == "graph2otel.scrape.errors" {
+				if name == "graph2otel.collector.watermark_timestamp" || name == "io.m7kni.exporter.collector.errors" {
 					t.Errorf("export %d: healthy snapshot reported %s", i, name)
 				}
 				if (name == availability && m.GetUnit() != "{collector}") || (name == last && m.GetUnit() != "s") {
@@ -294,7 +302,7 @@ func assertPollProofExport(t *testing.T, resources []*metricspb.ResourceMetrics,
 				}
 				for _, p := range points {
 					a := p.GetAttributes()
-					id, collector := pollProofLabel(a, "tenant_id"), pollProofLabel(a, "collector")
+					id, collector := pollProofLabel(a, "tenant_id"), pollProofLabel(a, "io.m7kni.exporter.collector.name")
 					// OTLP may split the same resource across requests. The collision
 					// boundary is a series under that resource and scope, not the frame.
 					labels := make([]string, 0, len(a))
@@ -307,11 +315,11 @@ func assertPollProofExport(t *testing.T, resources []*metricspb.ResourceMetrics,
 						t.Fatalf("export %d: duplicate or mis-timed %s point: %v", i, name, p)
 					}
 					series[identity] = true
-					if !strings.HasPrefix(name, "graph2otel.") {
+					if !strings.HasPrefix(name, "graph2otel.") && !strings.HasPrefix(name, "io.m7kni.exporter.") {
 						business[[2]string{id, name}] = true
 						continue
 					}
-					if name == availability || strings.HasPrefix(name, "graph2otel.scrape.") {
+					if name == availability || strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "io.m7kni.exporter.collector.") {
 						if _, ok := want[id][collector]; !ok {
 							t.Fatalf("export %d: unselected tenant or collector for %s: %v", i, name, p)
 						}

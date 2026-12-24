@@ -265,12 +265,12 @@ integrations:
 
 func assertGraph2otelM365Polls(t *testing.T, metrics map[string]*metricspb.Metric, collection []time.Time, i int, tenantID string, emptyReport bool) {
 	t.Helper()
-	for _, name := range []string{"graph2otel.collector.watermark_timestamp", "graph2otel.scrape.errors"} {
+	for _, name := range []string{"graph2otel.collector.watermark_timestamp", "io.m7kni.exporter.collector.errors"} {
 		if metrics[name] != nil {
 			t.Fatalf("snapshot fixture unexpectedly emitted %s", name)
 		}
 	}
-	outcomes := metrics["graph2otel.scrape.outcomes"].GetSum()
+	outcomes := metrics["graph2otel.collection.outcomes"].GetSum()
 	if outcomes == nil {
 		t.Fatal("no completed-poll outcomes for the three M365 collectors")
 	}
@@ -290,7 +290,7 @@ func assertGraph2otelM365Polls(t *testing.T, metrics map[string]*metricspb.Metri
 			t.Helper()
 			var found *metricspb.NumberDataPoint
 			for _, p := range points {
-				if graph2otelString(p.GetAttributes(), "collector") == want.name {
+				if graph2otelString(p.GetAttributes(), "io.m7kni.exporter.collector.name") == want.name {
 					if found != nil {
 						t.Fatalf("duplicate %s for %s", name, want.name)
 					}
@@ -325,15 +325,22 @@ func assertGraph2otelM365Polls(t *testing.T, metrics map[string]*metricspb.Metri
 		if a.GetAsDouble() != 1 || graph2otelString(a.GetAttributes(), "state") != state || graph2otelString(a.GetAttributes(), "reason") != result || graph2otelString(a.GetAttributes(), "collector.transport") != "graph" {
 			t.Fatalf("%s wrong availability: %v", want.name, a)
 		}
-		duration := gauge("graph2otel.scrape.duration").GetAsDouble()
-		if duration <= 0 || duration > 10 {
-			t.Fatalf("%s duration %g s is not a small operation", want.name, duration)
+		var durPoint *metricspb.HistogramDataPoint
+		for _, p := range metrics["io.m7kni.exporter.collector.duration"].GetHistogram().GetDataPoints() {
+			if graph2otelString(p.GetAttributes(), "io.m7kni.exporter.collector.name") == want.name {
+				durPoint = p
+			}
 		}
+		if durPoint == nil || durPoint.GetCount() != uint64(runs) || durPoint.GetSum() <= 0 || durPoint.GetSum()/float64(runs) > 10 {
+			t.Fatalf("export %d: %s invalid duration histogram: %v", i, want.name, durPoint)
+		}
+		duration := durPoint.GetSum() / float64(runs)
 		for name, value := range map[string]float64{
-			"graph2otel.collector.expected_interval": want.interval,
-			"graph2otel.scrape.budget":               duration / want.interval,
-			"graph2otel.scrape.success":              1,
-			"graph2otel.scrape.last_timestamp":       float64(finish.Unix()),
+			"graph2otel.collector.expected_interval":             want.interval,
+			"graph2otel.collection.budget":                       duration / want.interval,
+			"graph2otel.collection.success":                      1,
+			"graph2otel.collection.last_timestamp":               float64(finish.Unix()),
+			"io.m7kni.exporter.collector.last_success.timestamp": float64(finish.Unix()),
 		} {
 			if p := gauge(name); p.GetAsDouble() != value {
 				t.Fatalf("export %d: %s %s = %g, want %g", i, want.name, name, p.GetAsDouble(), value)

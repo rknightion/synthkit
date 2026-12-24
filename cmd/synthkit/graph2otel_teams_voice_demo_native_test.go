@@ -539,7 +539,12 @@ func demoVoiceAssertMuted(t *testing.T, f *areaTenantFrame) {
 			t.Errorf("muted %s leaked metric %s", f.now, name)
 		}
 		for _, p := range slices.Concat(m.GetGauge().GetDataPoints(), m.GetSum().GetDataPoints()) {
-			if collector := areaAttr(p.GetAttributes(), "collector").GetStringValue(); slices.Contains(demoVoiceCollectors, collector) {
+			if collector := areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue(); slices.Contains(demoVoiceCollectors, collector) {
+				t.Errorf("muted %s leaked collector %s on %s", f.now, collector, name)
+			}
+		}
+		for _, p := range m.GetHistogram().GetDataPoints() {
+			if collector := areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue(); slices.Contains(demoVoiceCollectors, collector) {
 				t.Errorf("muted %s leaked collector %s on %s", f.now, collector, name)
 			}
 		}
@@ -1022,7 +1027,7 @@ func demoVoiceCollectorValues(f *areaTenantFrame, name, collector string) []*met
 	m := f.metrics[name]
 	var out []*metricspb.NumberDataPoint
 	for _, p := range slices.Concat(m.GetGauge().GetDataPoints(), m.GetSum().GetDataPoints()) {
-		if areaAttr(p.GetAttributes(), "collector").GetStringValue() == collector {
+		if areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue() == collector {
 			out = append(out, p)
 		}
 	}
@@ -1038,12 +1043,12 @@ func demoVoiceWarmCollector(t *testing.T, got, due, visible *areaTenantFrame) {
 		}
 	}
 	for _, collector := range []string{"teams.pstn_calls", "teams.direct_routing_calls", "teams.voice_apps"} {
-		name := "graph2otel.scrape.last_timestamp"
+		name := "graph2otel.collection.last_timestamp"
 		a, b := demoVoiceCollectorValues(got, name, collector), demoVoiceCollectorValues(due, name, collector)
 		if len(a) != 1 || len(b) != 1 || a[0].GetAsDouble() != float64(due.now.Unix()) || a[0].GetAsDouble() != b[0].GetAsDouble() {
 			t.Fatalf("resume lost warm completion time for %s", collector)
 		}
-		name = "graph2otel.scrape.outcomes"
+		name = "graph2otel.collection.outcomes"
 		a, b = demoVoiceCollectorValues(got, name, collector), demoVoiceCollectorValues(visible, name, collector)
 		if len(a) == 0 || !maps.EqualFunc(demoVoiceNumbers(t, got, a), demoVoiceNumbers(t, visible, b), demoVoiceEqualNumber) {
 			t.Fatalf("resume exposed hidden poll counts for %s", collector)

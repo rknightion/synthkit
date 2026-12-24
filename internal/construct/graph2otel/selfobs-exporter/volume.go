@@ -41,7 +41,7 @@ func (c CollectorSource) valid() bool {
 }
 
 func (c CollectorSource) attrs() map[string]any {
-	return map[string]any{"tenant_id": c.TenantID, "collector": c.Collector, "ingest_transport": string(c.Transport)}
+	return map[string]any{"tenant_id": c.TenantID, "io.m7kni.exporter.collector.name": c.Collector, "ingest_transport": string(c.Transport)}
 }
 
 func (a Attribution) valid() bool {
@@ -149,7 +149,7 @@ func (k counterKey) attrs() map[string]any {
 		attrs["signal"] = k.dimension
 	case recordOutcomes:
 		attrs["outcome"] = k.dimension
-	case scrapeOutcomes:
+	case collectionOutcomes:
 		attrs["result"] = k.dimension
 	}
 	return attrs
@@ -165,7 +165,7 @@ func counterMetric(name string) otlp.Metric {
 		m.Unit, m.Description = "{record}", "Count of logical source records fetched by completed collector runs, classified by traffic phase."
 	case recordOutcomes:
 		m.Unit, m.Description = "{record}", "Count of source records by processing outcome."
-	case scrapeOutcomes:
+	case collectionOutcomes:
 		m.Unit, m.Description = "{run}", "Count of collector runs by reconciled record outcome."
 	}
 	return m

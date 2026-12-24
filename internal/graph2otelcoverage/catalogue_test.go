@@ -8,12 +8,12 @@ import (
 )
 
 func TestPinnedCatalogueAssignment(t *testing.T) {
-	data := pinned(t, "signal-catalog.json", "21c545dd480cc15b1310b6d75e75758878c8d962c61ee6d2956b73645f3f30f9")
+	data := pinned(t, "signal-catalog.json", "afc312fe992cda9b67aec3be5928e7d758474698399d2d9a881f963e20b0fd07")
 	c, err := readCatalogue(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.metrics) != 445 || len(c.logs) != 197 || len(c.prom) != 481 {
+	if len(c.metrics) != 450 || len(c.logs) != 197 || len(c.prom) != 490 {
 		t.Fatalf("got %d metrics, %d events, %d translated series", len(c.metrics), len(c.logs), len(c.prom))
 	}
 	for series, want := range map[string]string{

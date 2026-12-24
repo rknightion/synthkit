@@ -90,7 +90,7 @@ func TestReportConcealmentNeedsBranchEvidence(t *testing.T) {
 				Numbers: []otlp.NumberPoint{{Time: now, Attrs: map[string]any{"tenant_id": fixtureTenant}}}},
 			{Name: "graph2otel.collector.availability", Kind: otlp.MetricGauge, Unit: "{collector}",
 				Numbers: []otlp.NumberPoint{{Time: now, Value: 1, Attrs: map[string]any{
-					"tenant_id": fixtureTenant, "collector": "m365.teams_usage", "collector.transport": "graph", "state": "healthy", "reason": "success",
+					"tenant_id": fixtureTenant, "io.m7kni.exporter.collector.name": "m365.teams_usage", "collector.transport": "graph", "state": "healthy", "reason": "success",
 				}}}},
 		},
 	}}

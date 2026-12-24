@@ -6,11 +6,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"time"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
+
+const attrCollector = "io.m7kni.exporter.collector.name"
+
+// Pinned graph2otel internal/collector/selfobs.go collectorDurationBounds.
+var collectorDurationBounds = [...]float64{0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 900, 1800, 3600}
+
+type durationSeries struct {
+	buckets       [len(collectorDurationBounds) + 1]uint64
+	count         uint64
+	sum, min, max float64
+}
 
 type collectorSpec struct {
 	name, transport string
@@ -19,16 +32,18 @@ type collectorSpec struct {
 
 type collectorState struct {
 	collectorSpec
-	lastSuccess time.Time
-	finished    time.Time
-	watermark   time.Time
-	duration    time.Duration
-	staleness   time.Duration
-	success     float64
-	state       string
-	reason      string
-	outcomes    map[string]uint64
-	errors      map[string]uint64
+	lastSuccess   time.Time
+	lastSucceeded time.Time
+	finished      time.Time
+	watermark     time.Time
+	duration      time.Duration
+	staleness     time.Duration
+	success       float64
+	state         string
+	reason        string
+	durations     map[string]durationSeries
+	outcomes      map[string]uint64
+	errors        map[string]uint64
 }
 
 // projection consumes scheduled completion and checkpoint observations, not
@@ -49,7 +64,7 @@ func newProjection(tenant string, started time.Time, specs []collectorSpec) *pro
 		}
 		c := &collectorState{
 			collectorSpec: spec, lastSuccess: started, state: "starting", reason: "no_completed_run",
-			outcomes: make(map[string]uint64), errors: make(map[string]uint64),
+			durations: make(map[string]durationSeries), outcomes: make(map[string]uint64), errors: make(map[string]uint64),
 		}
 		p.byName[spec.name] = c
 		p.collectors = append(p.collectors, c)
@@ -88,16 +103,33 @@ func (p *projection) observePoll(now time.Time, poll common.CompletedPoll, activ
 	if !healthy {
 		c.success = 0
 	}
-	// Latest health follows every real completion. Lifetime sums record only
-	// completions from collectors with an active contributor on this tick.
+	// Latest health follows every real completion. Lifetime cumulative series
+	// record only completions from collectors with an active contributor on this tick.
 	if active {
 		c.outcomes[string(poll.Result)]++
+		errorType := ""
 		if !healthy {
-			c.errors[scrapeErrorType(poll)]++
+			errorType = collectionErrorType(poll)
+			c.errors[errorType]++
 		}
+		sec := poll.Duration.Seconds()
+		h := c.durations[errorType]
+		if h.count == 0 {
+			h.min, h.max = sec, sec
+		} else {
+			h.min, h.max = min(h.min, sec), max(h.max, sec)
+		}
+		h.buckets[sort.SearchFloat64s(collectorDurationBounds[:], sec)]++
+		h.count++
+		h.sum += sec
+		c.durations[errorType] = h
 	}
-	// A source refusal handled without a run error is still unhealthy but not
-	// stale. An unhandled refusal must not clear the staleness clock.
+	// The shared last-success timestamp tracks only real healthy completions.
+	// A source refusal handled without a run error refreshes the staleness clock
+	// without making the run healthy or claiming a last success.
+	if healthy {
+		c.lastSucceeded = poll.Finished
+	}
 	if healthy || (reason == "permission_denied" && poll.Err == nil && !poll.Panicked) {
 		c.lastSuccess = poll.Finished
 	}
@@ -117,11 +149,11 @@ func availabilityReason(cause string) string {
 	}
 }
 
-func scrapeErrorType(poll common.CompletedPoll) string {
+func collectionErrorType(poll common.CompletedPoll) string {
 	switch {
 	case poll.Panicked:
 		return "panic"
-	case errors.Is(poll.Err, context.DeadlineExceeded):
+	case errors.Is(poll.Err, context.DeadlineExceeded) || (poll.Err == nil && poll.Cause == "timeout"):
 		return "timeout"
 	default:
 		return "error"
@@ -132,6 +164,7 @@ const (
 	availabilityMetric = iota
 	watermarkMetric
 	durationMetric
+	lastSuccessMetric
 	successMetric
 	lastTimestampMetric
 	stalenessMetric
@@ -144,27 +177,31 @@ func (p *projection) metrics(now time.Time, active func(string) bool) []otlp.Met
 	batch := []otlp.Metric{
 		availabilityMetric:  {Name: "graph2otel.collector.availability", Unit: "{collector}", Description: "Current bounded availability state for each logical collector."},
 		watermarkMetric:     {Name: "graph2otel.collector.watermark_timestamp", Unit: "s", Description: "Unix epoch seconds of each window collector's durable checkpoint watermark."},
-		durationMetric:      {Name: "graph2otel.scrape.duration", Unit: "s", Description: "Wall-clock duration of the last scrape, per collector."},
-		successMetric:       {Name: "graph2otel.scrape.success", Unit: "1", Description: "1 if the last scrape result was empty or success; 0 for partial or failure."},
-		lastTimestampMetric: {Name: "graph2otel.scrape.last_timestamp", Unit: "s", Description: "Unix time, in seconds, at which the most recent scrape finished."},
-		stalenessMetric:     {Name: "graph2otel.scrape.staleness", Unit: "s", Description: "Seconds elapsed since this collector's last successful scrape."},
-		budgetMetric:        {Name: "graph2otel.scrape.budget", Unit: "1", Description: "Last scrape's duration as a fraction of the collector's poll interval."},
-		errorsMetric:        {Name: "graph2otel.scrape.errors", Unit: "1", Description: "Count of failed scrapes, per collector, classified by error.type.", Kind: otlp.MetricSum, Monotonic: true},
-		outcomesMetric:      {Name: "graph2otel.scrape.outcomes", Unit: "{run}", Description: "Count of collector runs by reconciled record outcome.", Kind: otlp.MetricSum, Monotonic: true},
+		durationMetric:      {Name: "io.m7kni.exporter.collector.duration", Unit: "s", Description: "Time one collection took, whether it succeeded or failed.", Kind: otlp.MetricHistogram, Temporality: otlp.TemporalityCumulative},
+		lastSuccessMetric:   {Name: "io.m7kni.exporter.collector.last_success.timestamp", Unit: "s", Description: "Unix time at which the collector last finished a collection without failing."},
+		successMetric:       {Name: "graph2otel.collection.success", Unit: "1", Description: "1 if the last collection result was empty or success; 0 for partial or failure."},
+		lastTimestampMetric: {Name: "graph2otel.collection.last_timestamp", Unit: "s", Description: "Unix time, in seconds, at which the most recent collection finished."},
+		stalenessMetric:     {Name: "graph2otel.collection.staleness", Unit: "s", Description: "Seconds elapsed since this collector's last successful collection."},
+		budgetMetric:        {Name: "graph2otel.collection.budget", Unit: "1", Description: "Last collection's duration as a fraction of the collector's poll interval."},
+		errorsMetric:        {Name: "io.m7kni.exporter.collector.errors", Unit: "{error}", Description: "Errors a collector met, including those that did not fail the whole collection.", Kind: otlp.MetricSum, Monotonic: true},
+		outcomesMetric:      {Name: "graph2otel.collection.outcomes", Unit: "{run}", Description: "Count of collector runs by reconciled record outcome.", Kind: otlp.MetricSum, Monotonic: true},
 	}
 	for _, c := range p.collectors {
 		if active != nil && !active(c.name) {
 			continue
 		}
-		add := func(index int, value float64, attrs map[string]any) {
-			if attrs == nil {
-				attrs = make(map[string]any, 2)
+		baseAttrs := func(extra map[string]any) map[string]any {
+			if extra == nil {
+				extra = make(map[string]any, 2)
 			}
-			attrs["collector"] = c.name
+			extra[attrCollector] = c.name
 			if p.tenant != "" {
-				attrs["tenant_id"] = p.tenant
+				extra["tenant_id"] = p.tenant
 			}
-			point := otlp.NumberPoint{Attrs: attrs, Time: now, Value: value}
+			return extra
+		}
+		add := func(index int, value float64, attrs map[string]any) {
+			point := otlp.NumberPoint{Attrs: baseAttrs(attrs), Time: now, Value: value}
 			if batch[index].Kind == otlp.MetricSum {
 				point.Start = p.started
 			}
@@ -177,7 +214,24 @@ func (p *projection) metrics(now time.Time, active func(string) bool) []otlp.Met
 		if c.finished.IsZero() {
 			continue
 		}
-		add(durationMetric, c.duration.Seconds(), nil)
+		for _, kind := range [...]string{"", "error", "panic", "timeout"} {
+			h, ok := c.durations[kind]
+			if !ok || h.count == 0 {
+				continue
+			}
+			var extra map[string]any
+			if kind != "" {
+				extra = map[string]any{"error.type": kind}
+			}
+			batch[durationMetric].Histograms = append(batch[durationMetric].Histograms, otlp.HistogramPoint{
+				Attrs: baseAttrs(extra), Start: p.started, Time: now, Count: h.count, Sum: h.sum,
+				Bounds: slices.Clone(collectorDurationBounds[:]), BucketCounts: slices.Clone(h.buckets[:]),
+				Min: h.min, Max: h.max, HasMinMax: true,
+			})
+		}
+		if !c.lastSucceeded.IsZero() {
+			add(lastSuccessMetric, float64(c.lastSucceeded.Unix()), nil)
+		}
 		add(successMetric, c.success, nil)
 		add(lastTimestampMetric, float64(c.finished.Unix()), nil)
 		add(stalenessMetric, c.staleness.Seconds(), nil)
@@ -197,7 +251,7 @@ func (p *projection) metrics(now time.Time, active func(string) bool) []otlp.Met
 	}
 	out := batch[:0]
 	for _, m := range batch {
-		if len(m.Numbers) > 0 {
+		if len(m.Numbers) > 0 || len(m.Histograms) > 0 {
 			out = append(out, m)
 		}
 	}

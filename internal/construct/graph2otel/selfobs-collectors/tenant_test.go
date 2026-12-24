@@ -28,7 +28,7 @@ func TestTeamsTenantPickerFromOTLP(t *testing.T) {
 	// This is the pinned Grafana label-values query, not a PromQL engine.
 	// Parse its metric, regex selector and returned label independently of
 	// the emitter; rejecting a changed query shape is intentional.
-	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
+	parts := regexp.MustCompile("^label_values\\(([a-z0-9_]+)\\{([a-z0-9_]+)=~`([^`]+)`\\}, ([a-z_]+)\\)$").FindStringSubmatch(strings.TrimSpace(string(query)))
 	if parts == nil {
 		t.Fatalf("unsupported tenant variable query: %s", query)
 	}

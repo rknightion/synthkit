@@ -63,9 +63,9 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 					if gotIntervals[id] == nil {
 						t.Fatalf("interval for undeclared tenant: %v", p.Attrs)
 					}
-					gotIntervals[id][p.Attrs["collector"].(string)] = p.Value
+					gotIntervals[id][p.Attrs["io.m7kni.exporter.collector.name"].(string)] = p.Value
 				}
-			case strings.HasPrefix(m.Name, "graph2otel.scrape."):
+			case strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector."):
 				t.Errorf("advertising an interval invented a completed poll: %s", m.Name)
 			case strings.HasPrefix(m.Name, "entra."):
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) {

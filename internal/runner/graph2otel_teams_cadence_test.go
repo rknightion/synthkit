@@ -174,13 +174,13 @@ func teamsStandingSamples(t *testing.T, frames []*metricspb.ResourceMetrics, at 
 						}
 						points[key] = p.GetAsDouble()
 					}
-				case m.Name == "graph2otel.scrape.outcomes":
+				case m.Name == "graph2otel.collection.outcomes":
 					for _, p := range m.GetSum().GetDataPoints() {
-						counts[graph2otelString(p.Attributes, "collector")] += p.GetAsDouble()
+						counts[graph2otelString(p.Attributes, "io.m7kni.exporter.collector.name")] += p.GetAsDouble()
 					}
-				case m.Name == "graph2otel.scrape.last_timestamp":
+				case m.Name == "graph2otel.collection.last_timestamp":
 					for _, p := range m.GetGauge().GetDataPoints() {
-						finished[graph2otelString(p.Attributes, "collector")] = p.GetAsDouble()
+						finished[graph2otelString(p.Attributes, "io.m7kni.exporter.collector.name")] = p.GetAsDouble()
 					}
 				}
 			}

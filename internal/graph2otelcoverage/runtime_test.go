@@ -217,14 +217,14 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	})
 
 	t.Run("actual_completed_source_and_startup_removal", func(t *testing.T) {
-		without, err := observed(catalogue, fixtureTenant, withoutMetric(metricFrames, "graph2otel.scrape.outcomes"),
+		without, err := observed(catalogue, fixtureTenant, withoutMetric(metricFrames, "graph2otel.collection.outcomes"),
 			withoutEvent(withoutEvent(logFrames, "graph2otel.startup"), "m365.service_health_post"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		problems := checkPending(pending, reqs, jointWitness(healthWitnessFor(without), voiceWitness))
 		want := []string{
-			"catalogue/metric/graph2otel.scrape.outcomes",
+			"catalogue/metric/graph2otel.collection.outcomes",
 			"catalogue/log/graph2otel.startup",
 			"dashboard/teams/panel-1041/A/log/graph2otel.startup (graph2otel process starts)",
 			"dashboard/teams/panel-4114/A/log/m365.service_health_post (Service health issue posts)",
@@ -287,12 +287,12 @@ func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.M
 		seen := map[time.Time]bool{}
 		for _, frame := range metrics {
 			for _, metric := range frame.Metrics {
-				if metric.Name != "graph2otel.scrape.outcomes" {
+				if metric.Name != "graph2otel.collection.outcomes" {
 					continue
 				}
 				for _, p := range metric.Numbers {
 					count, due := want[p.Time]
-					if !due || p.Attrs["collector"] != source.collector {
+					if !due || p.Attrs["io.m7kni.exporter.collector.name"] != source.collector {
 						continue
 					}
 					if seen[p.Time] || p.Value != count || !p.Start.Equal(start) || p.Attrs["result"] != "success" || p.Attrs["ingest_transport"] != source.transport {

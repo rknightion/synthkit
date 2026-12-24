@@ -8,15 +8,16 @@
       "entra.graph_activity.requests": [7, "66dd83f30a469971"],
       "entra.graph_activity.response.size": [2, "d66138a2708c57c5"],
       "entra.signin.count": [3, "e5ce7ec122733511"],
-      "graph2otel.collector.availability": [29, "f67422da55073fd5"],
-      "graph2otel.collector.expected_interval": [29, "d0d4eb9d614610d9"],
-      "graph2otel.collector.watermark_timestamp": [3, "a559eaa4a4b10ae4"],
-      "graph2otel.scrape.budget": [17, "d16b3c7fa62a0543"],
-      "graph2otel.scrape.duration": [17, "a61e5869b1a5b7bd"],
-      "graph2otel.scrape.last_timestamp": [17, "ea281b9c4c3b2c82"],
-      "graph2otel.scrape.outcomes": [17, "038b2fe281440de3"],
-      "graph2otel.scrape.staleness": [17, "a8a21171ddd6dd1c"],
-      "graph2otel.scrape.success": [17, "9e94821f68cad4cf"],
+      "graph2otel.collection.budget": [17, "36d5cc19272ad5d4"],
+      "graph2otel.collection.last_timestamp": [17, "1b738691bf720398"],
+      "graph2otel.collection.outcomes": [17, "c12ab27c3261af74"],
+      "graph2otel.collection.staleness": [17, "57a856d4d863bc0f"],
+      "graph2otel.collection.success": [17, "73a7d46e621cf7ec"],
+      "graph2otel.collector.availability": [29, "09ec7e58d7878f13"],
+      "graph2otel.collector.expected_interval": [29, "c4c80d8c85a90134"],
+      "graph2otel.collector.watermark_timestamp": [3, "e8c2326cb51c37f4"],
+      "io.m7kni.exporter.collector.duration": [17, "c16fccd7ad5a3d64"],
+      "io.m7kni.exporter.collector.last_success.timestamp": [17, "46ac73865db06976"],
       "m365.collaboration_activity.actions": [14, "ddcbc1b009f29388"],
       "m365.collaboration_activity.shared_externally": [2, "06bceaa1935da743"],
       "m365.collaboration_activity.users": [9, "1a53ce401b266381"],
@@ -52,7 +53,7 @@
       "teams.pstn_gateway.count": [1, "3f089b8fba2f63c0"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [148812, "75f661d470f388d9"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [148812, "6c531e8d087c231f"]
     }
   }
 }
