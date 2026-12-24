@@ -261,3 +261,106 @@ jobs:
         run: |
           just notices
           gh release upload "${RELEASE_TAG}" THIRD_PARTY_NOTICES.md --clobber
+
+  # Open or update one tracking issue when an edge publish on main fails.
+  # Check contains(needs.*.result, 'failure') under always() so a failure in
+  # `identity` (which leaves `image` and `skcapture-image` skipped) still reports,
+  # while superseded edge builds cancelled by container-publish concurrency do not.
+  report-failure:
+    needs: [identity, image, skcapture-image]
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      contains(needs.*.result, 'failure')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: publish-failure-report
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open or update publish failure issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          RESULT_IDENTITY: ${{ needs.identity.result }}
+          RESULT_IMAGE: ${{ needs.image.result }}
+          RESULT_SKCAPTURE: ${{ needs.skcapture-image.result }}
+          ISSUE_TITLE: 'Publish workflow failing on main'
+        run: |
+          set -euo pipefail
+
+          runs_json="$(gh run list \
+            --repo "${GH_REPO}" \
+            --workflow publish.yml \
+            --branch main \
+            --event push \
+            --limit 30 \
+            --json databaseId,status,conclusion,headSha,createdAt,url)"
+
+          streak_json="$(printf '%s' "${runs_json}" | jq -c \
+            --argjson current_id "${RUN_ID}" \
+            --arg current_url "${RUN_URL}" \
+            --arg current_sha "${HEAD_SHA}" \
+            '
+            reduce (sort_by(.createdAt) | reverse | .[] | select(.databaseId != $current_id and .status == "completed" and .conclusion != "cancelled")) as $r (
+              {
+                stopped: false,
+                failures: [{id: $current_id, url: $current_url, sha: $current_sha, created_at: "current run"}],
+                last_success: null
+              };
+              if .stopped then .
+              elif $r.conclusion == "success" then .stopped = true | .last_success = $r
+              else .failures += [{id: $r.databaseId, url: $r.url, sha: $r.headSha, created_at: $r.createdAt}]
+              end
+            )
+            ')"
+
+          streak="$(printf '%s' "${streak_json}" | jq -r '.failures | length')"
+          truncated="$(printf '%s' "${streak_json}" | jq -r 'if .last_success == null then "true" else "false" end')"
+
+          body="${RUNNER_TEMP}/publish-failure-issue.md"
+          # shellcheck disable=SC2016 # backticks here are literal markdown, not command substitution
+          {
+            printf 'Consecutive `publish.yml` failures on `main`: **%s**' "${streak}"
+            if [ "${truncated}" = "true" ]; then
+              printf ' (no passing push run in the last 30 runs)'
+            fi
+            printf '\n\n'
+            printf 'Latest failed run: [%s](%s) (`%s`)\n' "${RUN_ID}" "${RUN_URL}" "${HEAD_SHA:0:12}"
+            printf 'Updated: %s\n\n' "$(date -u '+%Y-%m-%d %H:%M UTC')"
+            printf '## Job results (latest run)\n\n'
+            printf '| Job | Result |\n'
+            printf '| --- | --- |\n'
+            printf '| `identity` | `%s` |\n' "${RESULT_IDENTITY}"
+            printf '| `image` | `%s` |\n' "${RESULT_IMAGE}"
+            printf '| `skcapture-image` | `%s` |\n\n' "${RESULT_SKCAPTURE}"
+            printf '## Consecutive failed runs\n\n'
+            printf '%s' "${streak_json}" | jq -r '.failures[] | "- [\(.id)](\(.url)) (`\(.sha[0:12])`, \(.created_at))"'
+            if [ "${truncated}" = "false" ]; then
+              printf '\nLast successful `push` publish on `main`: '
+              printf '%s' "${streak_json}" | jq -r '"[\(.last_success.databaseId)](\(.last_success.url)) (`\(.last_success.headSha[0:12])`, \(.last_success.createdAt))"'
+            fi
+            printf '\n'
+          } > "${body}"
+
+          existing="$(gh api --paginate --slurp "repos/${GH_REPO}/issues?state=open&per_page=100" | \
+            jq -r --arg title "${ISSUE_TITLE}" '[.[][] | select(.pull_request == null and .title == $title)][0].number // empty')"
+
+          if [ -n "${existing}" ]; then
+            gh issue edit "${existing}" --repo "${GH_REPO}" --body-file "${body}"
+          else
+            gh issue create \
+              --repo "${GH_REPO}" \
+              --title "${ISSUE_TITLE}" \
+              --label needs-triage \
+              --label "area:ci" \
+              --label "area:release" \
+              --body-file "${body}"
+          fi
