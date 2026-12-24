@@ -1127,7 +1127,8 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 			}
 		})).ServeHTTP(w, r)
 	})
-	h.mux = h.withDemoSetup(token, browserTrust(func() []string { return h.allowedOrigins }, protectControlReads(token, admission)))
+	// ServeHTTP already strips h.basePath before h.mux runs.
+	h.mux = h.withDemoSetup(token, browserTrust(func() []string { return h.allowedOrigins }, "", protectControlReads(token, admission)))
 	return h
 }
 

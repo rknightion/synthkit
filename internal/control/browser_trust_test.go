@@ -54,3 +54,61 @@ func TestUnlistedBrowserOriginIsNotTrusted(t *testing.T) {
 		}
 	}
 }
+
+func TestCORSPreflightAllowsDelete(t *testing.T) {
+	st := NewStore(filepath.Join(t.TempDir(), "x.json"))
+	h := NewHandler(st, nil, "secret").SetAllowedOrigins([]string{"https://g.example.net"})
+	req := httptest.NewRequest(http.MethodOptions, "/control/incidents/rt-1", nil)
+	req.Header.Set("Origin", "https://g.example.net")
+	req.Header.Set("Access-Control-Request-Method", http.MethodDelete)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS /control/incidents/rt-1 = %d, want 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://g.example.net" {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want https://g.example.net", got)
+	}
+	methods := rec.Header().Get("Access-Control-Allow-Methods")
+	if !strings.Contains(methods, http.MethodDelete) {
+		t.Fatalf("Access-Control-Allow-Methods = %q, want %s", methods, http.MethodDelete)
+	}
+}
+
+func TestCORSPreflightAllowsPrefixedPublicProbes(t *testing.T) {
+	var reached int
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			t.Fatalf("preflight %s must not reach next", r.URL.Path)
+		}
+		reached++
+		w.WriteHeader(http.StatusOK)
+	})
+	h := BrowserTrust(nil, "/proxy", next)
+	for _, tc := range []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{http.MethodOptions, "/proxy/control/readiness", "https://other.example"},
+		{http.MethodOptions, "/proxy/control/startup", "https://other.example"},
+		{http.MethodOptions, "/control/readiness", "https://other.example"},
+		{http.MethodGet, "/proxy/control/readiness", "https://other.example"},
+		{http.MethodOptions, "/other/control/readiness", ""},
+		{http.MethodOptions, "/proxy/control/state", ""},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Origin", "https://other.example")
+		if tc.method == http.MethodOptions {
+			req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tc.want {
+			t.Errorf("%s %s Access-Control-Allow-Origin = %q, want %q", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if reached != 1 {
+		t.Errorf("non-preflight GET reached next %d times, want 1", reached)
+	}
+}
