@@ -2,6 +2,30 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [2.1.0](https://github.com/rknightion/synthkit/compare/v2.0.2...v2.1.0) (2026-12-24)
+
+
+### Features
+
+* **graph2otel:** migrate self-observability to v3.0.0 and refresh pinned dashboards ([#1318](https://github.com/rknightion/synthkit/issues/1318)) ([c248e06](https://github.com/rknightion/synthkit/commit/c248e062a22aec03681a6f0ccee441336cfff252))
+
+
+### Bug Fixes
+
+* **blueprint:** redact rejected YAML scalar values in decode diagnostics ([#1312](https://github.com/rknightion/synthkit/issues/1312)) ([bc208a8](https://github.com/rknightion/synthkit/commit/bc208a8f3b73437f2d528629b60e4529e05faa7d))
+* **control:** allow DELETE CORS preflight and base-path prefixed public probes ([#1313](https://github.com/rknightion/synthkit/issues/1313)) ([b66aa77](https://github.com/rknightion/synthkit/commit/b66aa772d2f221309360118284f5b3dacdb4a598))
+
+
+### Documentation
+
+* refresh documentation for changes since 139b0bd2b339 ([#1317](https://github.com/rknightion/synthkit/issues/1317)) ([254f8c8](https://github.com/rknightion/synthkit/commit/254f8c8707e8971eb3ebacf4cf0b9a30c01d87d9))
+* refresh documentation for changes since v2.0.2 ([#1315](https://github.com/rknightion/synthkit/issues/1315)) ([139b0bd](https://github.com/rknightion/synthkit/commit/139b0bd2b339cbab29c3c30147fb6aab90f561b7))
+
+
+### Build & CI
+
+* **publish:** report main publish failures in one tracked issue ([#1311](https://github.com/rknightion/synthkit/issues/1311)) ([fdf6669](https://github.com/rknightion/synthkit/commit/fdf666992063e558848f7dbd8dc73da653b8028e))
+
 ## [2.0.2](https://github.com/rknightion/synthkit/compare/v2.0.1...v2.0.2) (2026-12-23)
 
 
