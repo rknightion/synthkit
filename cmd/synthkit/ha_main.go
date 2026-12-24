@@ -784,7 +784,7 @@ func runHALifecycle(cfg *config.Config, once bool, terminate <-chan struct{}, de
 		})).ServeHTTP(w, r)
 	})
 	// Control routes get the browser policy here too, so refusals made by this router carry it.
-	controlRouter := control.BrowserTrust(cfg.ControlAllowedOrigins, router)
+	controlRouter := control.BrowserTrust(cfg.ControlAllowedOrigins, cfg.ControlBasePath, router)
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/control/") || strings.HasPrefix(r.URL.Path, cfg.ControlBasePath+"/control/") {
 			controlRouter.ServeHTTP(w, r)

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/rknightion/synthkit/internal/config"
 )
 
 // SetAllowedOrigins names the other browser origins (CONTROL_ALLOWED_ORIGINS, already
@@ -19,19 +21,22 @@ func (h *Handler) SetAllowedOrigins(origins []string) *Handler {
 // BrowserTrust applies the control plane's browser policy in front of next. The server's own
 // origin and the allowed origins get CORS headers and may send changes. Other browser origins
 // get neither. Requests without browser headers (command line, server-side datasources) pass.
-// The public readiness and startup probes stay readable from any origin.
-func BrowserTrust(allowed []string, next http.Handler) http.Handler {
-	return browserTrust(func() []string { return allowed }, next)
+// The public readiness and startup probes stay readable from any origin, including under basePath.
+func BrowserTrust(allowed []string, basePath string, next http.Handler) http.Handler {
+	if err := config.ValidateControlBasePath(basePath); err != nil {
+		panic(err)
+	}
+	return browserTrust(func() []string { return allowed }, basePath, next)
 }
 
 // browserTrust echoes the requested headers for trusted origins (I26: Grafana's fetch adds
 // x-grafana-device-id, which a fixed header list would reject).
-func browserTrust(allowed func() []string, next http.Handler) http.Handler {
+func browserTrust(allowed func() []string, basePath string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		read := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
 		trusted := trustedRequest(r, allowed())
-		public := read && (r.URL.Path == "/control/readiness" || r.URL.Path == "/control/startup")
+		public := read && isPublicProbePath(r.URL.Path, basePath)
 		if origin != "" {
 			w.Header().Set("Vary", "Origin")
 			if trusted || public {
@@ -41,7 +46,7 @@ func browserTrust(allowed func() []string, next http.Handler) http.Handler {
 				}
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -52,6 +57,13 @@ func browserTrust(allowed func() []string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isPublicProbePath(path, basePath string) bool {
+	if path == "/control/readiness" || path == "/control/startup" {
+		return true
+	}
+	return basePath != "" && (path == basePath+"/control/readiness" || path == basePath+"/control/startup")
 }
 
 func trustedRequest(r *http.Request, allowed []string) bool {
