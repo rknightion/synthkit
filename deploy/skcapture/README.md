@@ -82,7 +82,7 @@ estimate and adjust `min`/`max`/`desired` to match the customer's actual fleet s
 The in-cluster Job uses the `skcapture` ServiceAccount and never requires kubeconfig credentials
 to leave the cluster. The checked-in Job pins both containers to the stable image published from
 `Dockerfile.skcapture` by the shared container-publish reusable:
-`ghcr.io/rknightion/synthkit-skcapture:2.0.2`. A Git release tag named `vX.Y.Z` publishes the <!-- x-release-please-version -->
+`ghcr.io/rknightion/synthkit-skcapture:2.1.0`. A Git release tag named `vX.Y.Z` publishes the <!-- x-release-please-version -->
 image as `ghcr.io/rknightion/synthkit-skcapture:<X.Y.Z>` without the leading `v`. Release
 `v1.4.0` verified both image signatures and provenance on 2026-09-06. For development against `main`,
 use the edge override form `ghcr.io/rknightion/synthkit-skcapture:main-<shortsha>`. The local
