@@ -125,10 +125,13 @@ When `CONTROL_TOKEN` is set:
 
 Browsers may read and change `/control/` routes from the control plane's own origin. Another site
 must be listed in `CONTROL_ALLOWED_ORIGINS` (comma-separated exact origins, for example
-`https://my-stack.grafana.net`); otherwise it gets no CORS headers and its changes are refused
-with `403`. This applies with or without `CONTROL_TOKEN`. It is needed for `fetch`-mode dashboard
+`https://my-stack.grafana.net`); otherwise the browser cannot read protected routes or make
+changes. Synthkit refuses untrusted mutations with `403`. This applies with or without
+`CONTROL_TOKEN`. It is needed for `fetch`-mode dashboard
 action buttons that point at synthkit with `-write-base-url`. Command-line clients, the Infinity
 datasource and `infinity`-mode actions send no browser origin and are not affected.
+For trusted origins, CORS preflight permits `GET`, `POST`, `DELETE` and `OPTIONS`.
+The requested route still enforces its own authentication and method rules.
 
 Enter each origin as `http://host[:port]` or `https://host[:port]`, without a path, credentials,
 query, fragment or wildcard. A trailing slash is accepted. Invalid entries prevent startup. The
@@ -371,9 +374,10 @@ each loaded blueprint is enabled and scheduled to tick, not whether telemetry wa
   port. Expose the port accordingly, for example only on a trusted network or behind a proxy that
   limits `/control/readiness`. A test pins that keys are plain loaded names and that names in the
   disabled list but not loaded never appear.
-- **Browser reach.** `/control/readiness` and `/control/startup` echo any request `Origin`. With
-  the setting on, a web page opened in a browser that can reach the port can therefore read the
-  blueprint names cross-origin, not only a process on that network. A trusted-network exposure must
+- **Browser reach.** `GET`, `HEAD` and `OPTIONS` requests to `/control/readiness` and
+  `/control/startup` echo any request `Origin`, including at the configured `CONTROL_BASE_PATH`
+  mount. With the setting on, a web page opened in a browser that can reach the port can therefore
+  read the blueprint names cross-origin, not only a process on that network. A trusted-network exposure must
   account for that, for example by keeping the port off networks that run untrusted browsers or by
   limiting `/control/readiness` at a proxy. CORS behaviour is unchanged by this setting.
 - **Limits of the construct test.** It reads the control schema's construct list, which has no
