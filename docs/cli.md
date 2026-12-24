@@ -67,6 +67,10 @@ vary or be absent in that cycle. `cardinality: -1` means the projection was unav
 control overrides are not applied. Validation takes precedence over other mode flags except
 `-startupcheck`, which refuses combinations with any other mode.
 
+Blueprint loader YAML decode and type errors omit backtick-quoted rejected scalar values and
+invalid map-key contents. Check your input for an omitted value. Other diagnostics can include
+blueprint values, so review the output before sharing it.
+
 **What `-dump` output is deterministic, and what isn't.** The authoritative section of a
 `-dump` — each sink's `<name> {[sorted label/attribute keys]}` inventory block — is the
 structural contract: series names, label/attribute key sets, and (for sigil) the ingest-kind →
