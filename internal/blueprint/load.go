@@ -335,7 +335,7 @@ func redactYAMLDecodeError(err error) error {
 		if !changed {
 			return err
 		}
-		if err == te {
+		if err.Error() == te.Error() {
 			return redacted
 		}
 		return errors.New(strings.Replace(err.Error(), te.Error(), redacted.Error(), 1))
