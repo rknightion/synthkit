@@ -2,6 +2,22 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [3.0.0](https://github.com/rknightion/synthkit/compare/v2.1.0...v3.0.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **control:** answer to known host names without a token and send a console content policy ([#1340](https://github.com/rknightion/synthkit/issues/1340))
+
+### Bug Fixes
+
+* **control:** answer to known host names without a token and send a console content policy ([#1340](https://github.com/rknightion/synthkit/issues/1340)) ([bc92925](https://github.com/rknightion/synthkit/commit/bc929258f15e389cb7018648128650e1410ab02c))
+
+
+### Documentation
+
+* refresh documentation for changes since v2.1.0 ([#1343](https://github.com/rknightion/synthkit/issues/1343)) ([acba2e9](https://github.com/rknightion/synthkit/commit/acba2e97f6d9796909d25fcd70b315488ef218fc))
+
 ## [2.1.0](https://github.com/rknightion/synthkit/compare/v2.0.2...v2.1.0) (2026-12-24)
 
 
