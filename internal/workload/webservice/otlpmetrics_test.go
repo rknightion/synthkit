@@ -16,6 +16,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/core/coretest"
 	"github.com/rknightion/synthkit/internal/fixture"
+	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
@@ -153,6 +154,56 @@ func TestTickOTLPMetricsEmitsDurationAndActive(t *testing.T) {
 	}
 	if got := active.Numbers[0].Attrs["url.scheme"]; got != "https" {
 		t.Errorf("active_requests url.scheme = %v, want https", got)
+	}
+}
+
+func TestNativeHTTPDurationStatusCodes(t *testing.T) {
+	now := time.Date(2026, 6, 17, 12, 0, 0, 0, time.UTC)
+	for _, mode := range []string{"configured", "burst", "active"} {
+		t.Run(mode, func(t *testing.T) {
+			endpoints := []Endpoint{{Route: "GET /request", ErrorRate: .5, P95ms: 120}}
+			w, world, captured := nativeModelWorkload(t, "native-status", 30, endpoints, "status")
+			// At 30 requests/s for a minute, half fail. The minter splits
+			// failures into 50% server, 30% client and 20% throttled.
+			want := map[int]uint64{200: 900, 400: 270, 429: 180, 500: 450}
+			switch mode {
+			case "burst":
+				world.Shape.Live = func(mode string) []shape.LiveFailure {
+					if mode != "error_burst" {
+						return nil
+					}
+					return []shape.LiveFailure{{Enabled: true, Intensity: 1, Scope: "native-status"}}
+				}
+				want = map[int]uint64{200: 450, 400: 405, 429: 270, 500: 675}
+			case "active":
+				// Project ten seconds of actual trace statuses onto a minute of calls.
+				world.Ledger = ledger.New(world.Shape, 0, 0)
+				world.Ledger.SetTickSeconds(10)
+				world.Ledger.AddMinter(w.m)
+				want = map[int]uint64{}
+				for _, req := range world.Ledger.Mint(now) {
+					want[req.StatusCode] += 6
+				}
+				if want[400] == 0 || want[429] == 0 {
+					t.Fatalf("missing client outcomes in trace fixture: %v", want)
+				}
+			}
+			if err := w.Tick(context.Background(), now, world); err != nil {
+				t.Fatal(err)
+			}
+			got := map[int]uint64{}
+			for _, point := range nativeDuration(t, captured.got[0]).Histograms {
+				value := point.Attrs["http.response.status_code"]
+				code, ok := value.(int)
+				if !ok {
+					t.Errorf("native status must be an integer, got %T", value)
+				}
+				got[code] += point.Count
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("native duration status counts = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
