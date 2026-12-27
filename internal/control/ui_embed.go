@@ -15,6 +15,11 @@ import (
 //go:embed all:ui/dist
 var uiDist embed.FS
 
+// uiContentSecurityPolicy lets the console load only its own files and call only its own origin.
+// Views carry their own <style> blocks and Vite inlines small icons as data: images.
+const uiContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
 // spaHandler serves the embedded SolidJS build under /control/ui/. Real asset paths are
 // served from the embedded FS; everything else (client-side routes) falls back to index.html.
 // When no build is present (clean checkout — only dist/.gitkeep), it serves a "not built" page
@@ -54,6 +59,7 @@ func spaHandlerWithBase(basePath func() string, managedFeatures func() map[strin
 		_, _ = w.Write([]byte(strings.Replace(string(page), "<head>", "<head>"+runtime, 1)))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", uiContentSecurityPolicy)
 		p := strings.TrimPrefix(r.URL.Path, "/control/ui/")
 		if p == "" || p == "index.html" {
 			serveIndex(w)

@@ -312,6 +312,16 @@ func exerciseHALeaseFileLifecycle(t *testing.T, expire, incompleteHeaders bool) 
 	if resp.StatusCode != 503 {
 		t.Fatal("standby HTTP mutation not rejected")
 	}
+	req, _ = http.NewRequest("GET", endpoint+"/control/state", nil)
+	req.Host = "other.example"
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("token-free control read with another Host = %d, want 403", resp.StatusCode)
+	}
 	after, err := os.ReadFile(statePath)
 	if err != nil || string(after) != string(before) {
 		t.Fatal("standby persisted control state", err)

@@ -171,6 +171,41 @@ func TestRuntimeManagedFeatures(t *testing.T) {
 	}
 }
 
+// TestConsoleContentSecurityPolicy checks the header and that the page needs no inline script,
+// which the policy does not run.
+func TestConsoleContentSecurityPolicy(t *testing.T) {
+	h := NewHandler(NewStore(""), nil, "").SetBasePath("/x/y")
+	source, err := os.ReadFile("ui/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := map[string]string{"source": string(source)}
+	for _, path := range []string{"/control/ui/", "/x/y/control/ui/incidents"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		pages[path] = rec.Body.String()
+		policy := map[string]string{}
+		for _, directive := range strings.Split(rec.Header().Get("Content-Security-Policy"), ";") {
+			name, sources, _ := strings.Cut(strings.TrimSpace(directive), " ")
+			policy[name] = sources
+		}
+		for name, want := range map[string]string{
+			"default-src": "'none'", "script-src": "'self'", "connect-src": "'self'", "base-uri": "'self'", "frame-ancestors": "'self'",
+		} {
+			if policy[name] != want {
+				t.Errorf("%s: %s = %q, want %q", path, name, policy[name], want)
+			}
+		}
+	}
+	for name, page := range pages {
+		for _, tag := range regexp.MustCompile(`<script[^>]*>`).FindAllString(page, -1) {
+			if !strings.Contains(tag, " src=") {
+				t.Errorf("%s: inline script %s", name, tag)
+			}
+		}
+	}
+}
+
 func TestSPAHandlerServesIndexAndClientRouteFallback(t *testing.T) {
 	h := spaHandler()
 	for _, path := range []string{"/control/ui/", "/control/ui/incidents", "/control/ui/bp/foo"} {

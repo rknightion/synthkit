@@ -3,6 +3,7 @@
 package control
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,6 +28,26 @@ func BrowserTrust(allowed []string, basePath string, next http.Handler) http.Han
 		panic(err)
 	}
 	return browserTrust(func() []string { return allowed }, basePath, next)
+}
+
+// LoopbackHost serves next only when the request's Host is localhost, a loopback address or the
+// host of an allowed origin. The port is not compared, so tunnels and remapped ports work. The
+// public readiness and startup probes answer to any name, because health checks use container and
+// Pod names. The composition root applies it to a control plane that has no token.
+func LoopbackHost(allowed []string, basePath string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := (&url.URL{Host: r.Host}).Hostname()
+		ip := net.ParseIP(host)
+		if strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()) ||
+			isPublicProbePath(r.URL.Path, basePath) || slices.ContainsFunc(allowed, func(origin string) bool {
+			u, err := url.Parse(origin)
+			return err == nil && host != "" && strings.EqualFold(u.Hostname(), host)
+		}) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "host not allowed (see CONTROL_ALLOWED_ORIGINS)", http.StatusForbidden)
+	})
 }
 
 // browserTrust echoes the requested headers for trusted origins (I26: Grafana's fetch adds

@@ -1036,7 +1036,8 @@ Ops
 - **I24** Control-plane JSON round-trips zero/false — NO `omitempty` on knobs; regression test.
 - **I25** Docker state mount = DIRECTORY bind, owned by uid 65532.
 - **I26** Control CORS echoes request headers for trusted browser origins only (own origin plus
-  `CONTROL_ALLOWED_ORIGINS`); GETs side-effect-free.
+  `CONTROL_ALLOWED_ORIGINS`); GETs side-effect-free. Without a token, `/control/` answers only to
+  loopback names and the hosts of those origins (public probes excepted).
 - **I27** `.env` parser strips inline `# comments`.
 - **I28** Generators write artifacts to explicit `--out` paths, never via stdout redirect.
 - **I29** Container restart = counter reset = clean rate() window (no counter state volume);
