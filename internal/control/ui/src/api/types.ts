@@ -189,6 +189,7 @@ export interface ReadinessReport {
   persisted_state: { writable: boolean; error: string };
   lanes: LaneStatus[];
   reasons: string[];
+  reason_codes?: string[];
 }
 
 // ── GET /control/diagnostics (control.Diagnostic) ─────────────────────────────

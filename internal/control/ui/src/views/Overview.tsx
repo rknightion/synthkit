@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { useStore } from "../store/store";
 import { postJSON, ApiError } from "../api/client";
@@ -44,6 +44,20 @@ export function Overview(): JSX.Element {
   const diagnostics = (): Diagnostic[] => s().diagnostics ?? [];
   const selfObsURL = () => selfObsDashboardURL(s().config);
   const readiness = () => status()?.readiness;
+  const preview = () => {
+    const rd = readiness();
+    return status()?.dry_run === true && rd?.ready === false &&
+      rd.reason_codes?.length === 1 && rd.reason_codes[0] === "live_delivery_disabled";
+  };
+
+  const diagnosticErrors = createMemo(() => diagnostics().filter((d) => d.level === "error").length);
+  const diagnosticWarnings = () => diagnostics().length - diagnosticErrors();
+  const hasLoadError = createMemo(() => diagnosticErrors() > 0);
+  const diagnosticsId = createUniqueId();
+  const [diagnosticsExpanded, setDiagnosticsExpanded] = createSignal(hasLoadError());
+  createEffect(() => {
+    if (hasLoadError()) setDiagnosticsExpanded(true);
+  });
 
   const disabledSet = () => new Set(state()?.disabled_blueprints ?? []);
 
@@ -68,7 +82,6 @@ export function Overview(): JSX.Element {
   // ── action error (mutation failures surface here, not silently swallowed) ────
   const [actionErr, setActionErr] = createSignal<string>();
 
-  // ── verdict banner (mirrors the legacy reason-collection + level logic) ──────
   const reasons = createMemo((): string[] => {
     const out: string[] = [];
     const st = status();
@@ -87,8 +100,6 @@ export function Overview(): JSX.Element {
       }
       if (st.persist?.last_error) out.push("persist error: " + st.persist.last_error);
     }
-    const rd = readiness();
-    if (rd && !rd.ready) out.push(...rd.reasons);
     const h = s().health;
     if (h) {
       let dropped = 0;
@@ -100,24 +111,19 @@ export function Overview(): JSX.Element {
     }
     const dis = disabledSet();
     if (dis.size > 0) out.push([...dis].join(", ") + " blueprint" + (dis.size === 1 ? "" : "s") + " disabled");
-    const diags = diagnostics();
-    if (diags.length) {
-      const errs = diags.filter((d) => d.level === "error").length;
-      const warns = diags.length - errs;
-      const parts: string[] = [];
-      if (errs) parts.push(errs + " blueprint" + (errs === 1 ? "" : "s") + " failed to load");
-      if (warns) parts.push(warns + " config warning" + (warns === 1 ? "" : "s"));
-      if (parts.length) out.push(parts.join(", ") + " — see Diagnostics below");
-    }
+    const errors = diagnosticErrors();
+    const warnings = preview() ? 0 : diagnosticWarnings();
+    const parts: string[] = [];
+    if (errors) parts.push(errors + " blueprint" + (errors === 1 ? "" : "s") + " failed to load");
+    if (warnings) parts.push(warnings + " config warning" + (warnings === 1 ? "" : "s"));
+    if (parts.length) out.push(parts.join(", ") + " — see Diagnostics below");
     return out;
   });
 
   const level = (): Verdict => {
-    const rs = reasons();
-    // A blueprint that failed to load is never "minor" — escalate straight to red.
-    const hadLoadError = diagnostics().some((d) => d.level === "error");
-    if (rs.length === 0) return "green";
-    return hadLoadError || rs.length > 2 ? "red" : "amber";
+    if (hasLoadError() || (readiness()?.ready === false && !preview())) return "red";
+    if (reasons().length === 0) return "green";
+    return reasons().length > 2 ? "red" : "amber";
   };
   const ICONS: Record<Verdict, IconName> = { green: "check-circle", amber: "warning", red: "warning-octagon" };
   const TITLES: Record<Verdict, string> = {
@@ -168,23 +174,31 @@ export function Overview(): JSX.Element {
         }
       >
         {/* verdict banner */}
-        <div class={`verdict ${level()}`}>
-          <Icon class="vicon" name={ICONS[level()]} />
-          <div class="vbody">
-            <div class="vtitle">{TITLES[level()]}</div>
-            <Show when={reasons().length > 0}>
-              <ul class="vreasons">
-                <For each={reasons()}>{(r) => <li>{r}</li>}</For>
-              </ul>
-            </Show>
+        <Show when={!preview() || level() !== "green"}>
+          <div class={`verdict ${level()}`}>
+            <Icon class="vicon" name={ICONS[level()]} />
+            <div class="vbody">
+              <div class="vtitle">{TITLES[level()]}</div>
+              <Show when={reasons().length > 0}>
+                <ul class="vreasons">
+                  <For each={reasons()}>{(r) => <li>{r}</li>}</For>
+                </ul>
+              </Show>
+            </div>
           </div>
-        </div>
+        </Show>
 
         <Show when={readiness()}>
           {(rd) => (
-            <section class={`readiness-summary${rd().setup_required ? " setup" : ""}`} data-testid="overview-readiness">
+            <section
+              class="readiness-summary"
+              classList={{ setup: rd().setup_required, preview: preview() }}
+              data-testid="overview-readiness"
+            >
               <div class="readiness-summary-title">
-                Deployment readiness: {rd().setup_required ? "Setup required" : rd().ready ? "Ready" : "Not ready"}
+                {preview() ? "Dry-run preview" : (
+                  <>Deployment readiness: {rd().setup_required ? "Setup required" : rd().ready ? "Ready" : "Not ready"}</>
+                )}
               </div>
               <div class="readiness-summary-meta">
                 {rd().blueprints.loaded} loaded · {rd().blueprints.skipped} skipped · {rd().blueprints.active} active
@@ -219,32 +233,6 @@ export function Overview(): JSX.Element {
           testid="overview-action-error"
           onDismiss={() => setActionErr(undefined)}
         />
-
-        {/* load-time diagnostics (only when present) */}
-        <Show when={diagnostics().length > 0}>
-          <section class="sec">
-            <div class="sec-label">
-              Diagnostics
-              <span class="meta">
-                {diagnostics().length} load-time {diagnostics().length === 1 ? "issue" : "issues"}
-              </span>
-            </div>
-            <div class="ov-diaglist">
-              <For each={diagnostics()}>
-                {(d) => (
-                  <div class={`ov-diag ${d.level === "error" ? "err" : "warn"}`}>
-                    <span class="ov-diag-lvl">{d.level === "error" ? "ERROR" : "WARN"}</span>
-                    <span class="ov-diag-src">
-                      {d.source}
-                      {d.category ? " · " + d.category : ""}
-                    </span>
-                    <span class="ov-diag-msg">{d.message}</span>
-                  </div>
-                )}
-              </For>
-            </div>
-          </section>
-        </Show>
 
         {/* per-blueprint emission grid: loading → error → empty → grid */}
         <Show
@@ -353,6 +341,38 @@ export function Overview(): JSX.Element {
             </div>
           </section>
         </Show>
+
+        <Show when={diagnostics().length > 0}>
+          <section class="sec ov-diagnostics">
+            <button
+              class="sec-label ov-diag-toggle"
+              type="button"
+              aria-expanded={diagnosticsExpanded()}
+              aria-controls={diagnosticsId}
+              onClick={() => setDiagnosticsExpanded((open) => !open)}
+            >
+              <span>Diagnostics</span>
+              <span class="meta">
+                {diagnosticErrors()} {diagnosticErrors() === 1 ? "error" : "errors"}
+                {" · "}{diagnosticWarnings()} {diagnosticWarnings() === 1 ? "warning" : "warnings"}
+              </span>
+            </button>
+            <div class="ov-diaglist" id={diagnosticsId} hidden={!diagnosticsExpanded()}>
+              <For each={diagnostics()}>
+                {(d) => (
+                  <div class={`ov-diag ${d.level === "error" ? "err" : "warn"}`}>
+                    <span class="ov-diag-lvl">{d.level === "error" ? "ERROR" : "WARN"}</span>
+                    <span class="ov-diag-src">
+                      {d.source}
+                      {d.category ? " · " + d.category : ""}
+                    </span>
+                    <span class="ov-diag-msg">{d.message}</span>
+                  </div>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
       </Show>
     </section>
   );
@@ -375,11 +395,13 @@ const VIEW_CSS = `
   padding:6px 0 12px; margin-bottom:12px; border-bottom:1px solid var(--bd); font-size:var(--fs-sm);
 }
 .readiness-summary.setup { padding:12px; background:var(--warnbg); border-radius:var(--r-group); }
+.readiness-summary.preview { padding:12px; background:var(--sk-info-bg); color:var(--sk-info); border-radius:var(--r-group); }
 .readiness-summary-title { font-weight:700; }
 .readiness-summary-meta { color:var(--dim); }
 .readiness-summary-lanes { display:flex; flex-wrap:wrap; gap:6px 12px; margin-left:auto; }
 .readiness-summary-reasons { flex-basis:100%; margin:4px 0 0; padding-left:16px; color:var(--err); }
 .readiness-summary.setup .readiness-summary-reasons { color:var(--warn); }
+.readiness-summary.preview .readiness-summary-reasons { color:inherit; }
 
 .selfobs-link { display:inline-flex; align-items:center; gap:6px; font:600 12px system-ui;
   color:var(--acc); text-decoration:none; border:1px solid var(--accbd); background:var(--acc2);
@@ -413,14 +435,26 @@ const VIEW_CSS = `
   border-top-color:var(--acc); animation:ov-spin .7s linear infinite; flex:none; }
 @keyframes ov-spin { to { transform:rotate(360deg); } }
 
-.ov-diaglist { display:flex; flex-direction:column; gap:6px; }
+.ov-diagnostics { container-type:inline-size; }
+.ov-diag-toggle { align-items:center; flex-wrap:wrap; min-height:var(--sk-control-small-min-height);
+  padding:4px 10px; border:1px solid var(--bd); border-radius:6px; background:var(--panel2); cursor:pointer; }
+.ov-diag-toggle:hover { border-color:var(--acc); }
+.ov-diag-toggle::before { content:""; width:0; height:0; border:4px solid transparent;
+  border-left-color:currentColor; transform:translateX(2px); }
+.ov-diag-toggle[aria-expanded="true"]::before { transform:translateY(2px) rotate(90deg); }
+.ov-diaglist:not([hidden]) { display:flex; flex-direction:column; gap:6px; }
 .ov-diag { display:flex; gap:10px; align-items:baseline; padding:8px 10px; border-radius:6px;
   background:var(--panel2); border-left:3px solid var(--warn); }
 .ov-diag.err { border-left-color:var(--err); }
 .ov-diag-lvl { font:600 11px system-ui; letter-spacing:.04em; color:var(--warn); flex:none; }
 .ov-diag.err .ov-diag-lvl { color:var(--err); }
-.ov-diag-src { font:11.5px var(--mono); color:var(--dim); flex:none; }
-.ov-diag-msg { flex:1; color:var(--tx); font-weight:500; }
+.ov-diag-src { font:11.5px var(--mono); color:var(--dim); max-width:35%; overflow-wrap:anywhere; }
+.ov-diag-msg { flex:1; min-width:0; overflow-wrap:anywhere; color:var(--tx); font-weight:500; }
+@container (max-width: 560px) {
+  .ov-diag { flex-wrap:wrap; gap:4px 10px; }
+  .ov-diag-src { flex:1; min-width:0; max-width:none; }
+  .ov-diag-msg { flex:0 0 100%; }
+}
 
 .bpgrid {
   border:1px solid var(--bd);
