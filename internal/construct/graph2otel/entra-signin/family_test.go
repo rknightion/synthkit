@@ -569,3 +569,76 @@ func key(attrs map[string]any, keys ...string) string {
 	}
 	return strings.Join(parts, "|")
 }
+
+func TestEntraCompletedPolls(t *testing.T) {
+	world, err := common.NewWorld("signin-polls", common.TenantConfig{UserCount: new(2000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range world.Sites {
+		world.Sites[i].Location = time.UTC
+	}
+	family, err := (entrasignin.Config{Enabled: true}).BuildProjection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 7, 13, 0, 17, 0, time.UTC)
+	for _, step := range []struct {
+		minute int
+		mode   common.AreaMode
+		volume float64
+		want   common.PollResult
+	}{
+		{0, common.AreaNormal, 1, common.PollSuccess},
+		{5, common.AreaMuted, 0, common.PollEmpty},
+		{6, common.AreaResumed, 1, ""},
+		{10, common.AreaNormal, 0, common.PollEmpty},
+		{10, common.AreaNormal, 1, ""},
+	} {
+		now := base.Add(time.Duration(step.minute) * time.Minute)
+		engine := &shape.Engine{}
+		engine.SetVolumeMultiplier(step.volume)
+		out := &capture{metrics: make(map[string]otlp.Metric)}
+		polls := &common.PollBatch{}
+		if err := family.Emit(t.Context(), &common.Tick{World: world, Now: now, Shape: engine, AreaMode: step.mode, Emitter: out, Polls: polls}); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{}
+		if step.want != "" {
+			want = map[string]bool{
+				"entra.signins.interactive":                 true,
+				"entra.signins.non_interactive.blob":        false,
+				"entra.signins.service_principal.blob":      false,
+				"entra.signins.managed_identity.blob":       false,
+				"entra.signins.microsoft_service_principal": false,
+				"entra.graph_activity":                      false,
+			}
+		}
+		var latest time.Time
+		for _, rec := range out.logs {
+			if rec.source == common.TransportGraph && rec.Time.After(latest) {
+				latest = rec.Time
+			}
+		}
+		if step.want == common.PollSuccess && latest.IsZero() {
+			t.Fatal("expected interactive sign-ins in the populated window")
+		}
+		if latest.IsZero() {
+			latest = now.Add(-15*time.Minute - 17*time.Second) // Scheduled window end.
+		}
+		cursor := latest.Add(-15 * time.Minute) // Pinned logpipeline safety lag.
+		for _, p := range polls.Completed() {
+			window, ok := want[p.Collector]
+			delete(want, p.Collector)
+			if !ok || p.Result != step.want || !p.Finished.Equal(now) || p.Duration <= 0 {
+				t.Errorf("%v unexpected completion %+v", now, p)
+			}
+			if window != (p.Watermark != nil) || (window && !p.Watermark.Equal(cursor)) {
+				t.Errorf("%v wrong cursor for %s: %v", now, p.Collector, p.Watermark)
+			}
+		}
+		if len(want) != 0 {
+			t.Errorf("missing Entra completed polls at %v: %v", now, want)
+		}
+	}
+}
