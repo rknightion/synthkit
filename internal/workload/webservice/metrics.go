@@ -115,7 +115,7 @@ func (w *Workload) Tick(ctx context.Context, now time.Time, world *core.World) e
 	// default OFF). OFF ⇒ defer to Grafana Cloud metrics-generator / beyla (which then also own those
 	// families' exemplars). gen_ai is NOT gated — metrics-generator/beyla never produce it.
 	if world.EmitSpanMetrics {
-		w.tickSpanMetrics(now, totalCalls, routes, world.Shape, samples)
+		w.tickSpanMetrics(now, totalCalls, routes, world, samples)
 		// The service graph reads the stable resolved call TEMPLATE (w.m.calls): ParentHop is an
 		// index into it, so nested AI chains (e.g. llm via gateway) emit the correct parent→child
 		// edges. (Per-request hop sets are identical to the template — the minter mints it whole.)
@@ -143,14 +143,6 @@ func (w *Workload) activeRoutes(now time.Time, world *core.World) []routeStat {
 				stats[r.Route] = rs
 			}
 			rs.total++
-			for i := range r.Calls {
-				if i < len(w.m.calls) && callStatus(r.Calls[i]) == otlp.StatusError {
-					if rs.hopErrors == nil {
-						rs.hopErrors = make([]int, len(w.m.calls))
-					}
-					rs.hopErrors[i]++
-				}
-			}
 			if spanStatus(r.Outcome) == otlp.StatusError {
 				rs.errors++
 			}
@@ -182,7 +174,6 @@ type routeStat struct {
 	route     string
 	total     int
 	errors    int
-	hopErrors []int
 	errorRate float64
 }
 
@@ -341,7 +332,8 @@ func pruneEmpty(m map[string]string) map[string]string {
 
 // tickSpanMetrics emits traces_spanmetrics_calls_total / _latency / _size_total for the
 // backend SERVER span and one CLIENT row per downstream hop. Volume is split across routes.
-func (w *Workload) tickSpanMetrics(now time.Time, totalCalls int, routes []routeStat, shp *shape.Engine, samples []reqSample) {
+func (w *Workload) tickSpanMetrics(now time.Time, totalCalls int, routes []routeStat, world *core.World, samples []reqSample) {
+	shp := world.Shape
 	if len(routes) == 0 {
 		return
 	}
@@ -384,9 +376,10 @@ func (w *Workload) tickSpanMetrics(now time.Time, totalCalls int, routes []route
 		}
 	}
 
+	hops := w.activeHops(now, world)
 	for i, cs := range w.m.calls {
 		name := clientSpanName(cs)
-		for _, split := range clientSplits(i, totalCalls, routes) {
+		for _, split := range hops[i].splits(totalCalls) {
 			if split.calls <= 0 {
 				continue
 			}
@@ -426,21 +419,34 @@ type clientSplit struct {
 	observations int
 }
 
-// Every request traverses the same template. Weight the observed failures by
-// request count across routes, independently of the smaller exemplar sample.
-// With no ledger evidence there is no failed hop to attribute.
-func clientSplits(i, totalCalls int, routes []routeStat) [2]clientSplit {
-	var total, failed int
-	for _, rs := range routes {
-		total += rs.total
-		if i < len(rs.hopErrors) {
-			failed += rs.hopErrors[i]
+type hopStat struct {
+	total, failed int
+}
+
+// The minter stamps each request in template order. Read the entire active
+// window, independently of the smaller exemplar sample and server outcomes.
+func (w *Workload) activeHops(now time.Time, world *core.World) []hopStat {
+	hops := make([]hopStat, len(w.m.calls))
+	if len(hops) == 0 || world.Ledger == nil {
+		return hops
+	}
+	for _, r := range world.Ledger.ActiveFor(w.name, now, interval) {
+		for i := range min(len(hops), len(r.Calls)) {
+			hops[i].total++
+			if callStatus(r.Calls[i]) == otlp.StatusError {
+				hops[i].failed++
+			}
 		}
 	}
+	return hops
+}
+
+// With no ledger evidence there is no failed hop to attribute.
+func (h hopStat) splits(totalCalls int) [2]clientSplit {
 	// Keep the previous per-hop latency draw budget across both statuses.
 	n := boundedN(float64(totalCalls))
-	failedCalls := float64(totalCalls) * float64(failed) / float64(max(total, 1))
-	failedN := int(math.Round(float64(n) * float64(failed) / float64(max(total, 1))))
+	failedCalls := float64(totalCalls) * float64(h.failed) / float64(max(h.total, 1))
+	failedN := int(math.Round(float64(n) * float64(h.failed) / float64(max(h.total, 1))))
 	return [2]clientSplit{
 		{spanMetricStatus(callStatus(ledger.Call{Failed: false})), float64(totalCalls) - failedCalls, n - failedN},
 		{spanMetricStatus(callStatus(ledger.Call{Failed: true})), failedCalls, failedN},

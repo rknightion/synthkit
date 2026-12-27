@@ -133,7 +133,7 @@ func TestSpanMetricSuccessStatusMatchesTraceLane(t *testing.T) {
 func TestSpanMetricLatencyAndSizeSplitByTraceStatus(t *testing.T) {
 	w, _ := buildWS(t, nil)
 	now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
-	w.tickSpanMetrics(now, 10, []routeStat{{route: "GET /split", errorRate: 0.4}}, shape.New("", nil), nil)
+	w.tickSpanMetrics(now, 10, []routeStat{{route: "GET /split", errorRate: 0.4}}, &core.World{Shape: shape.New("", nil)}, nil)
 
 	series := w.st.Collect(now)
 	wantStatus := map[string]bool{
