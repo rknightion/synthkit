@@ -3,6 +3,8 @@
 package m365audit
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -46,29 +48,13 @@ func auditWorld(t *testing.T) *common.World {
 	return topology.NewWorld()
 }
 
-func TestBuildKeepsAuditProjectionInactive(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		family, err := (Config{Enabled: enabled}).Build()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !enabled {
-			if len(family.Collectors) != 0 || len(family.Signals) != 0 || family.Emit != nil || family.AccountPolls != nil || family.AfterPolls != nil {
-				t.Fatal("disabled audit family owns metadata or callbacks")
-			}
-			continue
-		}
-		collector := common.Collector{Name: "m365.unified_audit", Transport: common.TransportAuditQuery, Interval: 30 * time.Minute}
-		if !slices.Equal(family.Collectors, []common.Collector{collector}) || !slices.Equal(family.Signals, []core.SignalClass{core.OTLPMetrics}) || family.Emit == nil || family.AccountPolls != nil || family.AfterPolls != nil {
-			t.Fatal("public Build must expose only the existing interval stub")
-		}
-		out := &auditCapture{t: t, transport: collector.Transport}
-		err = family.Emit(t.Context(), &common.Tick{
-			Now: time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC), World: auditWorld(t), Shape: shape.New("UTC", nil), Emitter: out,
-		})
-		if err != nil || len(out.records) != 0 || !slices.Equal(out.intervals, []common.Collector{collector}) {
-			t.Fatalf("public Build emission changed: logs=%d intervals=%v err=%v", len(out.records), out.intervals, err)
-		}
+func TestBuildDisabledAudit(t *testing.T) {
+	family, err := (Config{}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(family.Collectors) != 0 || len(family.Signals) != 0 || family.Emit != nil || family.AccountPolls != nil || family.AfterPolls != nil {
+		t.Fatal("disabled audit family owns metadata or callbacks")
 	}
 }
 
@@ -78,8 +64,33 @@ func TestAuditQueryNativeRecords(t *testing.T) {
 	}, time.Hour)
 }
 
+func TestCancelledEmptyAuditWindowCanRetry(t *testing.T) {
+	family, err := (Config{Enabled: true, Transport: common.TransportAuditQuery}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := &common.Tick{
+		Now:   time.Date(2026, 12, 7, 13, 1, 0, 0, time.UTC),
+		World: &common.World{}, Shape: shape.New("UTC", nil),
+		Emitter: &auditCapture{t: t, transport: common.TransportAuditQuery}, Polls: &common.PollBatch{},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := family.Emit(ctx, tick); !errors.Is(err, context.Canceled) || len(tick.Polls.Completed()) != 0 {
+		t.Fatalf("cancelled poll: err=%v completions=%v", err, tick.Polls.Completed())
+	}
+	if err := family.Emit(t.Context(), tick); err != nil {
+		t.Fatal(err)
+	}
+	polls := tick.Polls.Completed()
+	if len(polls) != 1 || polls[0].Result != common.PollEmpty || polls[0].Watermark == nil ||
+		!polls[0].Watermark.Equal(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)) {
+		t.Fatalf("retry should complete the same scheduled empty window: %+v", polls)
+	}
+}
+
 func TestProjectionRejectsOtherTransports(t *testing.T) {
-	if _, err := NewProjection(common.TransportGraph); err == nil {
+	if _, err := (Config{Enabled: true, Transport: common.TransportGraph}).Build(); err == nil {
 		t.Fatal("generic Graph transport accepted as audit evidence")
 	}
 }
@@ -92,11 +103,11 @@ func TestActivityNativeRecords(t *testing.T) {
 
 func verifyStream(t *testing.T, transport common.Transport, collector common.Collector, lag time.Duration) {
 	t.Helper()
-	family, err := NewProjection(transport)
+	family, err := (Config{Enabled: true, Transport: transport}).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(family.Collectors, []common.Collector{collector}) {
+	if family.Emit == nil || family.AccountPolls != nil || family.AfterPolls != nil || !slices.Equal(family.Collectors, []common.Collector{collector}) {
 		t.Fatalf("collector registration = %+v, want %+v", family.Collectors, collector)
 	}
 	world := auditWorld(t)
@@ -107,15 +118,25 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 	capture := &auditCapture{t: t, transport: collector.Transport}
 	eng := shape.New("UTC", nil)
 	tick := &common.Tick{World: world, Shape: eng, Emitter: capture}
-	emit := func(now time.Time) []otlp.LogRecord {
+	emit := func(now time.Time, want common.PollResult) []otlp.LogRecord {
 		t.Helper()
 		tick.Now = now
+		tick.Polls = &common.PollBatch{}
 		capture.records, capture.intervals = nil, nil
 		if err := family.Emit(t.Context(), tick); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(capture.intervals, []common.Collector{collector}) {
 			t.Fatalf("audit intervals at %s = %v, want only %+v", now, capture.intervals, collector)
+		}
+		polls := tick.Polls.Completed()
+		if want == "" {
+			if len(polls) != 0 {
+				t.Fatalf("intervening tick completed polls: %+v", polls)
+			}
+		} else if len(polls) != 1 || polls[0].Collector != collector.Name || polls[0].Result != want ||
+			polls[0].Finished != now || polls[0].Duration <= 0 || polls[0].Watermark == nil || !polls[0].Watermark.Equal(now.Add(-lag)) {
+			t.Fatalf("polls at %s = %+v, want one %s with watermark %s", now, polls, want, now.Add(-lag))
 		}
 		return capture.records
 	}
@@ -125,7 +146,7 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 	seenWorkload := map[string]bool{}
 	guid := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	for range 4 {
-		records := emit(poll)
+		records := emit(poll, common.PollSuccess)
 		if len(records) == 0 {
 			t.Fatalf("no m365.audit records on business-hours poll %s", poll)
 		}
@@ -178,7 +199,7 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 			}
 		}
 		for _, repeat := range []time.Time{poll, poll.Add(time.Minute)} {
-			if got := emit(repeat); len(got) != 0 {
+			if got := emit(repeat, ""); len(got) != 0 {
 				t.Fatalf("repeated or intervening tick %s re-emitted %d events", repeat, len(got))
 			}
 		}
@@ -192,7 +213,7 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 		t.Fatalf("missing ordinary workloads: got %v, want %d kinds", seenWorkload, wantWorkloads)
 	}
 	eng.SetVolumeMultiplier(0)
-	if got := emit(poll); len(got) != 0 {
+	if got := emit(poll, common.PollEmpty); len(got) != 0 {
 		t.Fatalf("volume pause still emitted %d events", len(got))
 	}
 	if !slices.Equal(family.Signals, []core.SignalClass{core.OTLPMetrics, core.OTLPLogs}) {
