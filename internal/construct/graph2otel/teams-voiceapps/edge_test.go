@@ -14,7 +14,7 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
+func TestVoiceResumeProjectsReadyCalls(t *testing.T) {
 	at := time.Date(2031, 1, 3, 10, 0, 0, 0, time.UTC)
 	w := voiceWorld(t)
 	site := w.Sites[0].ID
@@ -95,9 +95,9 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 		aa.Attrs["start_date_time"] != fresh.Start.Format(time.RFC3339Nano) || aa.Attrs["call_duration"] != float64(6) ||
 		!cq.Time.Equal(fresh.End) || cq.Attrs["start_date_time"] != aaEnd.Format(time.RFC3339Nano) || cq.Attrs["call_duration"] != float64(54) ||
 		cq.Attrs["conference_id"] != aa.Attrs["conference_id"] || cq.Attrs["first_is_caller"] != false ||
-		cq.Attrs["queue"] != route.Queue.ID || cq.Attrs["agent_name"] != w.Users[1].UPN || cq.Attrs["call_queue_agent_opt_in_count"] != int64(2) ||
+		cq.Attrs["queue"] != route.Queue.ID || cq.Attrs["agent_name"] != w.Users[2].UPN || cq.Attrs["call_queue_agent_opt_in_count"] != int64(2) ||
 		cq.Attrs["result"] != "agent_joined_conference" || cq.Attrs["call_queue_duration_seconds"] != float64(2) {
-		t.Fatalf("wrong isolated raw legs: AA=%+v CQ=%+v", aa, cq)
+		t.Fatalf("wrong switch-on raw legs: AA=%+v CQ=%+v", aa, cq)
 	}
 	want := knownVoiceBatch(1, 0)
 	want["queue"] = route.Queue.ID
@@ -150,9 +150,12 @@ func TestVoiceResumeProjectsIsolatedReadyCalls(t *testing.T) {
 	if len(released.logs) != 5 || len(polls) != 1 || polls[0].Result != common.PollSuccess || polls[0].Watermark == nil || !polls[0].Watermark.Equal(at.Add(10*time.Minute)) {
 		t.Fatalf("ordinary queue did not release on its own cadence: %+v, %+v", released.logs, polls)
 	}
+	// The switch-on call holds the second agent through ordinary.End.
+	// The first agent can take the earlier call, then the final second
+	// of the ordinary call once that earlier reservation expires.
 	for i, c := range []*callfacts.Call{earlier, ordinary} {
 		leg := reportByKey(released.logs, cqCall, "dialog_id", c.Phone.VoiceApp.DialogID)
-		if !leg.Time.Equal(c.End) || leg.Attrs["result"] != "agent_joined_conference" || leg.Attrs["call_queue_duration_seconds"] != float64(2) || leg.Attrs["agent_name"] != w.Users[2-i].UPN {
+		if !leg.Time.Equal(c.End) || leg.Attrs["result"] != "agent_joined_conference" || leg.Attrs["call_queue_duration_seconds"] != []float64{2, 53}[i] || leg.Attrs["agent_name"] != w.Users[1].UPN {
 			t.Fatalf("not assigned in ordinary source order: %+v", leg)
 		}
 	}
