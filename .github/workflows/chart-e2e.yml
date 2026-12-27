@@ -25,7 +25,7 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-go@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
+      - uses: rknightion/.github/.github/actions/setup-go@cff40208a9ed509eeb4c02535f7557d5cfbc03c2 # v1.69.5
         with:
           scope: test
       - name: Install pinned cluster tools
