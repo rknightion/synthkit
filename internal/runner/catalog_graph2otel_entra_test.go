@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/blueprint"
+	"github.com/rknightion/synthkit/internal/control"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -53,6 +54,29 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// An empty source window is still a healthy, completed run.
+	state := control.DefaultState()
+	state.VolumeMultiplier = 0
+	run.ApplyControl(state)
+	emptyAt := start.Add(65 * time.Minute)
+	if err := run.RunOnce(t.Context(), emptyAt); err != nil {
+		t.Fatal(err)
+	}
+	wantActive := map[string]float64{
+		"entra.signins.interactive": 300, "entra.signins.non_interactive.blob": 300,
+		"entra.signins.service_principal.blob": 300, "entra.signins.managed_identity.blob": 300,
+		"entra.signins.microsoft_service_principal": 300, "entra.graph_activity": 300,
+	}
+	empty := map[string]bool{}
+	emptyOutcomes := map[string]float64{}
+	checkActive := func(attrs map[string]any) string {
+		t.Helper()
+		name, _ := attrs["io.m7kni.exporter.collector.name"].(string)
+		if attrs["tenant_id"] != active || wantActive[name] == 0 {
+			t.Fatalf("completed poll outside selected Entra collectors: %v", attrs)
+		}
+		return name
+	}
 	gotIntervals := map[string]map[string]float64{active: {}, held: {}}
 	for _, res := range metrics.Captured() {
 		for _, m := range res.Metrics {
@@ -65,8 +89,30 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 					}
 					gotIntervals[id][p.Attrs["io.m7kni.exporter.collector.name"].(string)] = p.Value
 				}
-			case strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector."):
-				t.Errorf("advertising an interval invented a completed poll: %s", m.Name)
+			case m.Name == "graph2otel.collector.availability":
+				for _, p := range m.Numbers {
+					if p.Attrs["tenant_id"] == held {
+						if p.Attrs["state"] != "starting" || p.Attrs["reason"] != "no_completed_run" {
+							t.Errorf("held collector claimed a run: %v", p.Attrs)
+						}
+					} else if p.Time.Equal(emptyAt) {
+						name := checkActive(p.Attrs)
+						empty[name] = p.Attrs["state"] == "healthy_empty" && p.Attrs["reason"] == "empty"
+					}
+				}
+			case m.Name == "graph2otel.collector.watermark_timestamp" || strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector."):
+				for _, p := range m.Numbers {
+					name := checkActive(p.Attrs)
+					if m.Name == "graph2otel.collection.outcomes" && p.Time.Equal(emptyAt) && p.Attrs["result"] == "empty" {
+						emptyOutcomes[name] = p.Value
+					}
+				}
+				for _, p := range m.Histograms {
+					checkActive(p.Attrs)
+				}
+				for _, p := range m.ExpHistograms {
+					checkActive(p.Attrs)
+				}
 			case strings.HasPrefix(m.Name, "entra."):
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) {
 					t.Errorf("Entra metric resource attributes: %v", res.Attrs)
@@ -87,10 +133,10 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			}
 		}
 	}
-	wantActive := map[string]float64{
-		"entra.signins.interactive": 300, "entra.signins.non_interactive.blob": 300,
-		"entra.signins.service_principal.blob": 300, "entra.signins.managed_identity.blob": 300,
-		"entra.signins.microsoft_service_principal": 300, "entra.graph_activity": 300,
+	for name := range wantActive {
+		if !empty[name] || emptyOutcomes[name] < 1 {
+			t.Errorf("%s missing healthy empty poll at %v", name, emptyAt)
+		}
 	}
 	wantHeld := map[string]float64{
 		"entra.risk": 900, "entra.organization": 900, "entra.app_ownership": 21600,
