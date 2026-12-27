@@ -72,6 +72,9 @@ func (c *Config) job() string {
 
 // ResolveIntegration rejects collisions and unsupported walks during blueprint loading.
 func (c *Config) ResolveIntegration(fx *fixture.Set) error {
+	if fx != nil && fx.GPU != nil {
+		return fmt.Errorf("snmp_exporter devices cannot consume GPU selectors")
+	}
 	if fx != nil && fx.Env != nil {
 		return fmt.Errorf("snmp_exporter does not support environment fan-out")
 	}

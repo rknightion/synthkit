@@ -122,3 +122,27 @@ incidents:
 		t.Fatalf("scoped incident returned up=%v", up)
 	}
 }
+
+// Explicit SNMP devices must neither claim a GPU pool nor exempt other
+// integrations in the same blueprint from selecting their own pool.
+func TestSNMPGPUAdmission(t *testing.T) {
+	data, err := os.ReadFile("../../e2e/fixtures/dcgm-hgx.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined := string(data) + `
+  snmp_exporter:
+    devices: [{id: leaf-01, modules: [if_mib]}]
+`
+	reg := Catalog()
+	if _, err := blueprint.Load([]byte(combined), reg); err != nil {
+		t.Fatal(err)
+	}
+	const pool = "    gpu_pools: [hgx-pool-a]\n"
+	if _, err := blueprint.Load([]byte(strings.Replace(combined, pool, "", 1)), reg); err == nil || !strings.Contains(err.Error(), "requires at least one selector") {
+		t.Fatalf("unselected dcgm: %v", err)
+	}
+	if _, err := blueprint.Load([]byte(combined+pool), reg); err == nil || !strings.Contains(err.Error(), "cannot consume GPU selectors") {
+		t.Fatalf("mixed SNMP targets and GPU selectors: %v", err)
+	}
+}
