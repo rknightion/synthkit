@@ -35,7 +35,7 @@ func (c *capture) Metric(metric otlp.Metric)        { c.metrics = append(c.metri
 func (*capture) CollectorInterval(common.Collector) {}
 
 func TestDiscoveryPolls(t *testing.T) {
-	if off, err := (mdca.Config{}).Build(); err != nil || off.Emit != nil || len(off.Collectors)+len(off.Signals) != 0 {
+	if off, err := (mdca.Config{}).Build(""); err != nil || off.Emit != nil || len(off.Collectors)+len(off.Signals) != 0 {
 		t.Fatalf("disabled family contributed signals or collectors: %+v, %v", off, err)
 	}
 	users := 120
@@ -43,7 +43,7 @@ func TestDiscoveryPolls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	on, err := mdca.NewPassiveProjection(world.TenantID)
+	on, err := (mdca.Config{Enabled: true}).Build(world.TenantID)
 	if err != nil {
 		t.Fatal(err)
 	}

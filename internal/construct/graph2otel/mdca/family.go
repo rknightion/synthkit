@@ -3,11 +3,7 @@
 // Package mdca owns the graph2otel mdca family.
 package mdca
 
-import (
-	"time"
-
-	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
-)
+import common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 
 // Config gates the mdca family.
 type Config struct {
@@ -16,8 +12,9 @@ type Config struct {
 }
 
 // Build returns the per-tenant mdca family.
-func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "mdca.cloud_discovery", Transport: common.TransportGraph, Interval: 1 * time.Hour,
-	}), nil
+func (c Config) Build(tenantID string) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	return NewPassiveProjection(tenantID)
 }
