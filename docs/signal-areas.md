@@ -82,6 +82,7 @@ The catalogue is organised into groups below. The **Scope** column is `blueprint
 
 | Area file | What it models | Scope | Sink(s) |
 |---|---|---|---|
+| [`signals/snmpexporter.md`](https://github.com/rknightion/synthkit/blob/main/signals/snmpexporter.md) | SNMP exporter target and walk health, IF-MIB ports and InfraPower rack metering. | substrate | promrw |
 | [`signals/nettopo.md`](https://github.com/rknightion/synthkit/blob/main/signals/nettopo.md) | SNMP-based network topology exporter (`github.com/colinedwardwood/network-topology-exporter`): device inventory (`nettopo_device_info`), reconciled topology edges, edge-change/conflict events, discovery health, freshness gauges, exporter self-observability. Gated sub-families: session-pool metrics, federation hub/spoke metrics, OTLP-push metrics. Plus a structured log stream. Substrate-scoped; disambiguated by device and topology identity labels. The `model` label is absent (no ENTITY-MIB upstream); uptime is bounded to < 497 days. | substrate | promrw + loki |
 
 ---

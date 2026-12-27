@@ -93,6 +93,7 @@ var otlpScrapeOnlyForbidden = map[string]bool{
 	"portkey_poller":           true,
 	"qualification_pipeline":   true,
 	"network_topology":         true,
+	"snmp_exporter":            true,
 	"k8s_profiling":            true,
 }
 
