@@ -143,3 +143,44 @@ func TestSnapshotSortedBySink(t *testing.T) {
 		t.Fatalf("not sorted: %+v", snap)
 	}
 }
+
+func TestDeliveredShardBursts(t *testing.T) {
+	s := NewStore()
+	observe := s.Observer()
+	check := func(wantRate float64, wantTotal int64) {
+		t.Helper()
+		sink := s.Snapshot()[0]
+		bp := s.SnapshotByBlueprint()["example"]
+		if sink.RatePerMin != wantRate || bp.RatePerMin != wantRate {
+			t.Errorf("sink and blueprint rates = %g and %g, want %g", sink.RatePerMin, bp.RatePerMin, wantRate)
+		}
+		if sink.TotalItems != wantTotal || bp.TotalItems != wantTotal {
+			t.Errorf("sink and blueprint totals = %d and %d, want %d", sink.TotalItems, bp.TotalItems, wantTotal)
+		}
+	}
+
+	// Eight shards deliver 10 items each every five seconds. Five ticks
+	// overflow the sparkline midway through a burst.
+	for tick := range 5 {
+		s.now = fixedNow(int64(tick) * 5000)
+		for range 8 {
+			observe(t.Context(), pushhook.Event{Sink: "loki", Blueprint: "example", Items: 10, Status: 204})
+		}
+	}
+	check(960, 400)
+
+	// Failed sends still update attempt diagnostics, even during a stall.
+	s.now = fixedNow(40_000)
+	for range 2 {
+		observe(t.Context(), pushhook.Event{Sink: "loki", Blueprint: "example", Items: 75, Status: 429, ErrorCode: operationalerr.CodeRateLimited})
+	}
+	check(480, 400)
+	sink := s.Snapshot()[0]
+	if sink.Pushes != 42 || sink.Failures != 2 || sink.LastItems != 75 || sink.LastStatus != 429 || sink.Spark[len(sink.Spark)-1] != 10 {
+		t.Errorf("unexpected attempt or delivery history: %+v", sink)
+	}
+	s.now = fixedNow(65_000)
+	check(240, 400)
+	s.now = fixedNow(80_000)
+	check(0, 400)
+}
