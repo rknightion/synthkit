@@ -44,37 +44,141 @@ func (s *snapshot) CollectorInterval(c common.Collector) {
 	s.intervals = append(s.intervals, c)
 }
 
-func TestPurviewStub(t *testing.T) {
-	want := common.Collector{Name: "purview.dlp_policies", Transport: common.TransportGraph, Interval: time.Hour}
-	for _, tc := range []struct {
-		name string
-		cfg  purview.Config
-	}{
-		{"default", purview.Config{}},
-		{"explicit", purview.Config{Enabled: true}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			family, err := tc.cfg.Build()
-			if err != nil || family.AccountPolls != nil || family.AfterPolls != nil {
-				t.Fatalf("stub installed a poll pipeline or returned an error: %v", err)
+func TestPurviewSnapshots(t *testing.T) {
+	disabled, err := (purview.Config{}).Build()
+	if err != nil || len(disabled.Collectors)+len(disabled.Signals) != 0 || disabled.Emit != nil || disabled.AccountPolls != nil || disabled.AfterPolls != nil {
+		t.Fatalf("default family not inert: %+v, %v", disabled, err)
+	}
+	var want []common.Collector
+	for _, name := range []string{"purview.dlp_policies", "purview.ediscovery_cases", "purview.ediscovery_case_health", "purview.retention_labels", "purview.sensitivity_labels"} {
+		want = append(want, common.Collector{Name: name, Transport: common.TransportGraph, Interval: time.Hour})
+	}
+	start := time.Date(2026, 7, 1, 9, 7, 0, 0, time.UTC)
+	for _, result := range []common.PollResult{common.PollEmpty, common.PollSuccess} {
+		t.Run(string(result), func(t *testing.T) {
+			world := &common.World{TenantID: "tenant", Domain: "tenant.example.com"}
+			if result == common.PollSuccess {
+				world.Users = []common.User{{ID: "member", DisplayName: "Fictional Member", UPN: "member@tenant.example.com"}}
 			}
-			if !tc.cfg.Enabled {
-				if len(family.Collectors)+len(family.Signals) != 0 || family.Emit != nil {
-					t.Fatal("default Purview family is not inert")
+			family, err := (purview.Config{Enabled: true}).Build()
+			if err != nil || !slices.Equal(family.Collectors, want) || !slices.Equal(family.Signals, []core.SignalClass{core.OTLPLogs, core.OTLPMetrics}) || family.Emit == nil || family.AccountPolls != nil || family.AfterPolls != nil {
+				t.Fatalf("wrong registration: %+v, %v", family, err)
+			}
+			observe := func(at time.Time, due bool) *snapshot {
+				t.Helper()
+				s := capture()
+				polls := &common.PollBatch{}
+				if err := family.Emit(t.Context(), &common.Tick{Now: at, World: world, Emitter: s, Polls: polls}); err != nil {
+					t.Fatal(err)
+				}
+				var completions []common.CompletedPoll
+				if due {
+					for _, c := range want {
+						completions = append(completions, common.CompletedPoll{Collector: c.Name, Finished: at, Result: result})
+					}
+				}
+				if !slices.Equal(s.intervals, want) || !slices.Equal(polls.Completed(), completions) {
+					t.Fatalf("wrong intervals or completions at %v: %+v %+v", at, s.intervals, polls.Completed())
+				}
+				if (!due || result == common.PollEmpty) && len(s.logs) != 0 {
+					t.Fatalf("unexpected twins at %v: %+v", at, s.logs)
+				}
+				for _, m := range s.metrics {
+					for _, p := range m.Numbers {
+						if p.Time != at {
+							t.Errorf("stale point: %+v", p)
+						}
+					}
+				}
+				return s
+			}
+			first := observe(start, true)
+			middle := observe(start.Add(59*time.Minute), false)
+			next := observe(start.Add(time.Hour), true)
+			if !reflect.DeepEqual(first.logs, next.logs) {
+				t.Fatal("inventory twins changed between polls")
+			}
+			if result == common.PollEmpty {
+				for _, s := range []*snapshot{first, middle, next} {
+					if len(s.metrics) != 3 {
+						t.Fatalf("unexpected empty gauges: %+v", s.metrics)
+					}
+					for _, name := range []string{"retention.event_types.count", "ediscovery.case_health.cases_total", "ediscovery.case_health.cases_covered"} {
+						assertScalar(t, s, name, 0)
+					}
 				}
 				return
 			}
-			if !slices.Equal(family.Collectors, []common.Collector{want}) || !slices.Equal(family.Signals, []core.SignalClass{core.OTLPMetrics}) || family.Emit == nil {
-				t.Fatalf("explicit declaration changed the stub: %+v", family)
+			if len(first.logs) != 9 || len(first.metrics) != 15 || len(middle.metrics) != 15 || len(next.metrics) != 15 {
+				t.Fatal("incomplete Purview inventory")
 			}
-			s := capture()
-			if err := family.Emit(t.Context(), &common.Tick{Now: time.Unix(200, 0), Emitter: s}); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(s.intervals, []common.Collector{want}) || len(s.logs)+len(s.metrics) != 0 {
-				t.Fatalf("explicit stub is not interval-only: %+v", s)
-			}
+			assertScalar(t, first, "dlp.policy.last_changed_age", 605220)
+			assertScalar(t, middle, "dlp.policy.last_changed_age", 605220)
+			assertScalar(t, next, "dlp.policy.last_changed_age", 608820)
+			assertScalar(t, first, "ediscovery.case_health.cases_total", 2)
+			assertScalar(t, first, "ediscovery.case_health.cases_covered", 2)
+			assertScalar(t, first, "ediscovery.custodians", 0)
+			assertScalar(t, first, "ediscovery.noncustodial_data_sources", 0)
+			first.checkJoins(t, world.Users[0])
 		})
+	}
+}
+
+func assertScalar(t *testing.T, s *snapshot, name string, want float64) {
+	t.Helper()
+	m := s.metrics["purview."+name]
+	if m.Kind != otlp.MetricGauge || len(m.Numbers) != 1 || m.Numbers[0].Value != want || len(m.Numbers[0].Attrs) != 0 {
+		t.Errorf("want %s = %v, got %+v", name, want, m)
+	}
+}
+
+func (s *snapshot) checkJoins(t *testing.T, user common.User) {
+	t.Helper()
+	policy := s.logs["purview.dlp_policy"][0]
+	rule := s.logs["purview.dlp_rule"][0]
+	if policy.Severity != otlp.SeverityWarn || rule.Severity != otlp.SeverityInfo || rule.Attrs["policy_id"] != policy.Attrs["policy_id"] || rule.Attrs["enforcement_mode"] != "AuditAndNotify" || rule.Attrs["min_confidence"] != int64(85) || len(s.metrics["purview.dlp.rules"].Numbers) != 4 {
+		t.Fatalf("wrong DLP projection: %+v %+v", policy, rule)
+	}
+	if id, ok := rule.Attrs["sensitive_info_type_ids"].(string); !ok || id == "" {
+		t.Fatalf("classification must be a CSV string: %+v", rule)
+	}
+	caseID := s.logs["purview.ediscovery_case"][0].Attrs["id"]
+	hold := s.logs["purview.ediscovery_legal_hold"][0].Attrs
+	op := s.logs["purview.ediscovery_case_operation"][0].Attrs
+	sources := s.logs["purview.ediscovery_hold_source"]
+	if caseID == nil || hold["case_id"] != caseID || op["case_id"] != caseID || op["percent_progress"] != 100.0 || hold["enabled"] != "true" || hold["error_count"] != 0.0 || len(sources) != 2 {
+		t.Fatalf("wrong case health: %+v %+v %+v", hold, op, sources)
+	}
+	for _, row := range sources {
+		if row.Attrs["case_id"] != caseID || row.Attrs["hold_id"] != hold["id"] || !row.Time.IsZero() {
+			t.Errorf("detached or dated source: %+v", row)
+		}
+	}
+	if sources[0].Attrs["user_principal_name"] != user.UPN || sources[0].Attrs["site_web_url"] != nil || sources[1].Attrs["user_principal_name"] != nil || sources[1].Attrs["site_web_url"] != "https://tenant.example.com/personal/member" {
+		t.Fatalf("incorrect source identities: %+v", sources)
+	}
+}
+
+func TestPurviewDetailLimitAndOmissions(t *testing.T) {
+	s := capture()
+	cases := make([]purview.Case, 51)
+	n := 3
+	cases[0].Custodians = &n
+	cases[0].Operations = []purview.Operation{{Action: "holdPolicySync", Status: "running"}}
+	cases[50].NoncustodialSources = &n
+	cases[50].Holds = []purview.Hold{{ID: "not-covered"}}
+	purview.ProjectInventory(&common.Tick{Now: time.Unix(200, 0), Emitter: s}, purview.Inventory{Cases: cases, CaseHealth: true, Policies: []purview.Policy{{ID: "policy", Mode: "Enforce"}}})
+	assertScalar(t, s, "ediscovery.case_health.cases_total", 51)
+	assertScalar(t, s, "ediscovery.case_health.cases_covered", 50)
+	assertScalar(t, s, "ediscovery.custodians", 3)
+	for _, name := range []string{"purview.ediscovery.noncustodial_data_sources", "purview.ediscovery.legal_holds", "purview.dlp.policy.last_changed_age"} {
+		if _, ok := s.metrics[name]; ok {
+			t.Errorf("unobserved %s", name)
+		}
+	}
+	op := s.logs["purview.ediscovery_case_operation"][0].Attrs
+	if len(s.logs["purview.ediscovery_case"]) != 51 || len(s.logs["purview.ediscovery_legal_hold"]) != 0 || op["percent_progress"] != nil || op["completed_date_time"] != nil || op["action"] != "holdPolicySync" {
+		t.Fatalf("case detail limit or omission failed: %+v", op)
 	}
 }
 
