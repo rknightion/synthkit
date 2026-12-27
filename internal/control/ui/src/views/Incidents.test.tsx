@@ -248,12 +248,12 @@ test.each([
 
   getByTestId(`incidents-${form}-inject`).focus();
   await user.tab();
-  const action = getByRole("button", { name: "disable", exact: true });
+  const action = getByRole("button", { name: /^disable$/ });
   expect(action).toHaveFocus();
 
   await user.keyboard("{Enter}");
   expect(f.bodyFor("failures")).toEqual({ latency: { enabled: false, intensity: 0.4, scope } });
-  expect(await findByRole("button", { name: "re-enable", exact: true })).toHaveFocus();
+  expect(await findByRole("button", { name: /^re-enable$/ })).toHaveFocus();
 
   f.fn.mockClear();
   await user.keyboard(" ");
