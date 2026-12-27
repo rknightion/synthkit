@@ -179,6 +179,10 @@ ssh -L 8088:localhost:8088 <host>
 
 **Fix (reach from Grafana Cloud):** Configure a PDC Tailscale connection so Grafana Cloud can reach the Tailscale IP directly without public exposure.
 
+**Cause (HTTP 403, `host not allowed`):** A token-free control plane received a request with an
+unrecognised `Host`. See [host names without a token](control-plane.md#host-names-without-a-token)
+for the accepted names and how to configure a proxy or container name.
+
 ---
 
 <!-- troubleshooting-symptom: TS-08 -->

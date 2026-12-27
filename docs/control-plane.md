@@ -131,11 +131,14 @@ Other names get `403`. The public readiness and startup probes answer to any nam
 If you open a token-free console through a proxy such as `tailscale serve`, or call `/control/` by
 a container name, add that address (for example `https://my-host.example.com` or
 `http://synthkit:8088`) to `CONTROL_ALLOWED_ORIGINS` or set `CONTROL_TOKEN` before upgrading.
+If the proxy rewrites `Host` to a non-loopback name, list the host it forwards to synthkit.
 
 ### Content security policy
 
 The console sends a `Content-Security-Policy` header. It loads scripts and fonts only from its own
 origin, calls only its own API and can be framed only by a page on the same origin.
+After upgrading, a browser blocks the console in a frame on another origin. Open the console
+directly or serve the framing page from the console's origin.
 
 ### Browser origins
 
