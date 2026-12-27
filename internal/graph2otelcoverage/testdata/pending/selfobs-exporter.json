@@ -145,7 +145,5 @@
   "dashboard/main/panel-547/A/metric/graph2otel.annotation.degraded",
   "dashboard/main/panel-548/A/metric/graph2otel.annotation.published",
   "dashboard/main/panel-548/B/metric/graph2otel.annotation.dropped",
-  "dashboard/main/panel-550/A/log/graph2otel.blob_category",
-  "dashboard/teams/panel-132/A/metric/graph2otel.throttle.count",
-  "dashboard/teams/panel-4115/A/metric/graph2otel.tenant.license_tier"
+  "dashboard/main/panel-550/A/log/graph2otel.blob_category"
 ]

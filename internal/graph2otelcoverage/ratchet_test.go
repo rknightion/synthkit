@@ -78,9 +78,13 @@ func checkPending(pending fs.FS, reqs []requirement, witness func(requirement) (
 		switch {
 		case err != nil:
 			problems = append(problems, fmt.Errorf("%s: %w", label, err))
+		case r.explained && listed[r.id]:
+			problems = append(problems, fmt.Errorf("%s: pending and explained", label))
+		case r.explained && covered:
+			problems = append(problems, fmt.Errorf("%s: covered but still explained", label))
 		case covered && listed[r.id]:
 			problems = append(problems, fmt.Errorf("%s: covered but still listed in %s.json", label, r.signal.family))
-		case !covered && !listed[r.id]:
+		case !covered && !listed[r.id] && !r.explained:
 			problems = append(problems, fmt.Errorf("%s: uncovered and not pending in %s.json", label, r.signal.family))
 		}
 	}
