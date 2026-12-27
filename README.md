@@ -7,19 +7,13 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rknightion/synthkit/badge)](https://scorecard.dev/viewer/?uri=github.com/rknightion/synthkit)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-lightgrey)](./LICENSE)
 
-**Get a realistic, Grafana-visible metrics, traces, logs, profiles and RUM environment from one YAML blueprint - without deploying a real application.**
+synthkit generates correlated metrics, traces and logs from YAML blueprints. Use the data to
+demonstrate Grafana dashboards, exercise alerts and follow a request through multiple services
+without deploying the infrastructure you want to model. Blueprints can also emit Pyroscope
+profiles, Faro RUM and Sigil AI generations.
 
-**[Documentation](https://m7kni.io/synthkit/)** - installation, blueprint reference and the signal catalogue.
-
-synthkit is a composable synthetic telemetry generator written in Go. Declare the infrastructure
-and applications you want to model in one YAML **blueprint** - synthkit does not deploy those
-applications or infrastructure - and it emits correlated synthetic metrics, traces and logs (plus
-optional Pyroscope profiles, Faro RUM and Sigil AI generations) using the real technology-native
-metric, label and field names of each system it models: EKS and the k8s-monitoring substrate, AWS
-CloudWatch (EC2, ALB, NAT Gateway, EBS, S3, RDS, ElastiCache), Database Observability (MySQL and
-PostgreSQL), Azure and GCP cloud services, Cloudflare, AI and Agent Observability, Synthetic
-Monitoring, Fleet Management, and correlated request workloads (`web_service` and multi-service
-`app` graphs sharing one end-to-end correlation ID per request).
+Use the [Docker Compose quick start](docs/quickstart.md) to preview a blueprint offline,
+or browse the [signal catalogue](docs/signals.md) for the systems you can model.
 
 Unlike throughput-focused load generators (`telemetrygen`, `avalanche`), synthkit optimises for
 real technology-native signal fidelity and cross-signal correlation rather than raw volume per CPU -
