@@ -74,7 +74,11 @@ func ProjectSources(st State) []SourceView {
 
 func (s *Store) ReconcileDeclaredSources(ctx context.Context, desired []DeclaredSource) error {
 	desired = append([]DeclaredSource{}, desired...)
-	if reflect.DeepEqual(s.Snapshot().DeclaredBlueprintSources, desired) {
+	// Wait for a pending write before deciding reconciliation is a no-op.
+	s.writeMu.Lock()
+	current := s.Snapshot().DeclaredBlueprintSources
+	s.writeMu.Unlock()
+	if reflect.DeepEqual(current, desired) {
 		return nil
 	}
 	var refused error
