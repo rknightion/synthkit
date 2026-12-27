@@ -193,11 +193,13 @@ func TestMySQLBoundTick(t *testing.T) {
 						if op != "query_sample" {
 							key = "wait_time"
 						}
-						bd, err := time.ParseDuration(parseLogfmtField(baseLine.Body, key))
+						baseFields := decodeLine(t, op, baseLine.Body)
+						fields := decodeLine(t, op, line.Body)
+						bd, err := time.ParseDuration(baseFields[key])
 						if err != nil {
 							t.Fatal(err)
 						}
-						fd, err := time.ParseDuration(parseLogfmtField(line.Body, key))
+						fd, err := time.ParseDuration(fields[key])
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -205,14 +207,14 @@ func TestMySQLBoundTick(t *testing.T) {
 							t.Fatalf("%s not coherently scaled: %s", op, line.Body)
 						}
 						if op == "query_sample" {
-							if parseLogfmtField(line.Body, "elapsed_time") != parseLogfmtField(line.Body, "elapsed_time_ms") {
+							if fields["elapsed_time"] != fields["elapsed_time_ms"] {
 								t.Fatal("elapsed fields differ")
 							}
 							want := at.Add(-fd).Add(-time.Duration(li%4) * 15 * time.Second)
 							if line.T.Sub(want) > time.Nanosecond || want.Sub(line.T) > time.Nanosecond {
 								t.Fatalf("query start %v want %v", line.T, want)
 							}
-							digest := parseLogfmtField(line.Body, "digest")
+							digest := fields["digest"]
 							found := false
 							for _, s := range fm.Find("mysql_perf_schema_events_statements_seconds_total") {
 								if s.Labels["digest"] == digest {
@@ -223,7 +225,7 @@ func TestMySQLBoundTick(t *testing.T) {
 								t.Fatal("metric/log digest join missing")
 							}
 						} else {
-							if parseLogfmtField(line.Body, "wait_event_name") != parseLogfmtField(baseLine.Body, "wait_event_name") {
+							if fields["wait_event_name"] != baseFields["wait_event_name"] {
 								t.Fatal("binding reclassified acquisition wait as server wait")
 							}
 						}
