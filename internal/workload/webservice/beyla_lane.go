@@ -300,10 +300,15 @@ func (l *beylaLaneHelper) tickSpanMetrics(totalCalls int, routes []routeStat, sh
 		l.emitSpanCalls(spanKindServer, rs.route, statusCodeError, perRoute*rs.errorRate)
 		l.observeSpanLatency(l.spanLabels(spanKindServer, rs.route, statusCodeOK), perRoute, shp)
 	}
-	for _, cs := range w.m.calls {
+	for i, cs := range w.m.calls {
 		name := clientSpanName(cs)
-		l.emitSpanCalls(spanKindClient, name, statusCodeOK, float64(totalCalls))
-		l.observeSpanLatency(l.spanLabels(spanKindClient, name, statusCodeOK), float64(totalCalls), shp)
+		for _, split := range clientSplits(i, totalCalls, routes) {
+			if split.calls <= 0 {
+				continue
+			}
+			l.emitSpanCalls(spanKindClient, name, split.status, split.calls)
+			l.observeSpanLatency(l.spanLabels(spanKindClient, name, split.status), float64(split.observations), shp)
+		}
 	}
 }
 

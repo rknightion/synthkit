@@ -4,6 +4,7 @@ package webservice
 
 import (
 	"context"
+	"math"
 	"sort"
 	"time"
 
@@ -142,6 +143,14 @@ func (w *Workload) activeRoutes(now time.Time, world *core.World) []routeStat {
 				stats[r.Route] = rs
 			}
 			rs.total++
+			for i := range r.Calls {
+				if i < len(w.m.calls) && callStatus(r.Calls[i]) == otlp.StatusError {
+					if rs.hopErrors == nil {
+						rs.hopErrors = make([]int, len(w.m.calls))
+					}
+					rs.hopErrors[i]++
+				}
+			}
 			if spanStatus(r.Outcome) == otlp.StatusError {
 				rs.errors++
 			}
@@ -173,6 +182,7 @@ type routeStat struct {
 	route     string
 	total     int
 	errors    int
+	hopErrors []int
 	errorRate float64
 }
 
@@ -193,6 +203,7 @@ type reqSample struct {
 	start   time.Time
 	route   string
 	status  string
+	calls   []ledger.Call
 }
 
 // sampleRequests pulls the NEWEST real requests from this workload's ledger window for
@@ -214,6 +225,7 @@ func (w *Workload) sampleRequests(now time.Time, world *core.World) []reqSample 
 			start:   r.Start,
 			route:   r.Route,
 			status:  spanMetricStatus(spanStatus(r.Outcome)),
+			calls:   r.Calls,
 		})
 	}
 	// newest first; ActiveFor returns ring order (oldest-first), so sort by Start desc.
@@ -372,21 +384,66 @@ func (w *Workload) tickSpanMetrics(now time.Time, totalCalls int, routes []route
 		}
 	}
 
-	// CLIENT rows for downstream db/cache hops (one span_name per hop). Every request
-	// traverses the hop template, so client-hop latency uses ALL samples (no route filter).
-	for _, cs := range w.m.calls {
-		clientName := clientSpanName(cs)
-		clientStatus := spanMetricStatus(callStatus(ledger.Call{}))
-		w.emitCallsRow(spanKindClient, clientName, clientStatus, backendSDKLanguage, float64(totalCalls))
-		w.observeWithExemplars("traces_spanmetrics_latency", w.spanLabels(spanKindClient, clientName, clientStatus), totalCalls, apmLatencyBuckets, state.LEDotZero, samples, latVal, true)
-		w.addSize(spanKindClient, clientName, clientStatus, float64(totalCalls))
-		if len(samples) > 0 {
-			sl := w.spanLabels(spanKindClient, clientName, clientStatus)
-			cll := w.spanLabels(spanKindClient, clientName, clientStatus)
-			cll["telemetry_sdk_language"] = backendSDKLanguage
-			w.st.CounterExemplar("traces_spanmetrics_calls_total", cll, map[string]string{"trace_id": samples[0].traceID}, 1, samples[0].start)
-			w.st.CounterExemplar("traces_spanmetrics_size_total", sl, map[string]string{"trace_id": samples[0].traceID}, 1, samples[0].start)
+	for i, cs := range w.m.calls {
+		name := clientSpanName(cs)
+		for _, split := range clientSplits(i, totalCalls, routes) {
+			if split.calls <= 0 {
+				continue
+			}
+			status := split.status
+			matching := samplesForHop(samples, i, status)
+			w.emitCallsRow(spanKindClient, name, status, backendSDKLanguage, split.calls)
+			sl := w.spanLabels(spanKindClient, name, status)
+			w.observeWithExemplars("traces_spanmetrics_latency", sl, split.observations, apmLatencyBuckets, state.LEDotZero, matching, latVal, true)
+			w.addSize(spanKindClient, name, status, split.calls)
+			if len(matching) > 0 {
+				cll := w.spanLabels(spanKindClient, name, status)
+				cll["telemetry_sdk_language"] = backendSDKLanguage
+				w.st.CounterExemplar("traces_spanmetrics_calls_total", cll, map[string]string{"trace_id": matching[0].traceID}, 1, matching[0].start)
+				w.st.CounterExemplar("traces_spanmetrics_size_total", sl, map[string]string{"trace_id": matching[0].traceID}, 1, matching[0].start)
+			}
 		}
+	}
+}
+
+// A successful hop can belong to a failed request.
+func samplesForHop(samples []reqSample, i int, status string) []reqSample {
+	var matching []reqSample
+	for _, sample := range samples {
+		if i < len(sample.calls) && spanMetricStatus(callStatus(sample.calls[i])) == status {
+			matching = append(matching, sample)
+			if len(matching) == maxExemplars {
+				break
+			}
+		}
+	}
+	return matching
+}
+
+type clientSplit struct {
+	status       string
+	calls        float64
+	observations int
+}
+
+// Every request traverses the same template. Weight the observed failures by
+// request count across routes, independently of the smaller exemplar sample.
+// With no ledger evidence there is no failed hop to attribute.
+func clientSplits(i, totalCalls int, routes []routeStat) [2]clientSplit {
+	var total, failed int
+	for _, rs := range routes {
+		total += rs.total
+		if i < len(rs.hopErrors) {
+			failed += rs.hopErrors[i]
+		}
+	}
+	// Keep the previous per-hop latency draw budget across both statuses.
+	n := boundedN(float64(totalCalls))
+	failedCalls := float64(totalCalls) * float64(failed) / float64(max(total, 1))
+	failedN := int(math.Round(float64(n) * float64(failed) / float64(max(total, 1))))
+	return [2]clientSplit{
+		{spanMetricStatus(callStatus(ledger.Call{Failed: false})), float64(totalCalls) - failedCalls, n - failedN},
+		{spanMetricStatus(callStatus(ledger.Call{Failed: true})), failedCalls, failedN},
 	}
 }
 
@@ -687,16 +744,6 @@ func (w *Workload) resourceIdentity(browser bool) (svc, ns, pod, dep, lang strin
 
 // browserServiceName is the frontend/RUM service.name (the backend name + "-frontend").
 func (w *Workload) browserServiceName() string { return w.name + "-frontend" }
-
-// clientSpanName is the CLIENT span name. AI hops use the gen_ai "{op} {subject}" form
-// (e.g. "chat gpt-4o", "invoke_agent planner") — NEVER the db "SELECT <model>" form (C2);
-// db/cache hops use the db semconv "{op} {target}" form.
-func clientSpanName(cs callSpec) string {
-	if cs.AI != nil {
-		return genai.SpanName(genaiOp(cs.AI), genaiSubject(cs.AI))
-	}
-	return dbOperation(cs) + " " + cs.Target
-}
 
 // dbOperation returns a plausible db/cache operation verb for the hop.
 func dbOperation(cs callSpec) string {
