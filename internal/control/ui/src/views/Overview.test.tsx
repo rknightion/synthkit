@@ -161,6 +161,26 @@ test("Overview diagnostics opens for load errors and calls for attention in dry-
   expect(getByText(warnings[0].message)).toBeVisible();
 });
 
+test("Overview diagnostics distinguishes informational rows from warnings", async () => {
+  const info = {
+    ...warnings[0],
+    level: "info",
+    category: "selection",
+    message: "deselected by runtime blueprint selection",
+  };
+  const { getAllByText, getByRole, getByText } = renderOverview(fakeStore({
+    state: defaultState(),
+    diagnostics: [warnings[0], info],
+  }));
+  expect(getByText(/^1 config warning\b/)).toBeVisible();
+  const toggle = getByRole("button", { name: /Diagnostics.*0 errors.*1 warning.*1 info/i, expanded: false });
+
+  await userEvent.click(toggle);
+  expect(getByText(info.message)).toBeVisible();
+  expect(getByText("INFO", { exact: true })).toBeVisible();
+  expect(getAllByText("WARN", { exact: true })).toHaveLength(1);
+});
+
 test("Overview readiness shows one informational dry-run notice when delivery is the only gap", () => {
   const { getByTestId, getAllByText, queryByText } = renderOverview(previewSnapshot({ diagnostics: warnings }));
   const readiness = getByTestId("overview-readiness");
