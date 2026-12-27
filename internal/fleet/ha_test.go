@@ -5,13 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/rknightion/synthkit/internal/ha"
-	"github.com/rknightion/synthkit/internal/sink/httpretry"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rknightion/synthkit/internal/ha"
+	"github.com/rknightion/synthkit/internal/sink/httpretry"
 )
 
 func TestHAEveryFleetOperationRedirectAndFence(t *testing.T) {
@@ -41,9 +43,23 @@ func TestHAEveryFleetOperationRedirectAndFence(t *testing.T) {
 		}
 	}
 }
+
 func TestHAFleetAggregateCleanupSharesDeadlineAndJoins(t *testing.T) {
+	t.Run("serial", func(t *testing.T) { checkFleetCleanup(t, false) })
+	t.Run("latePeer", func(t *testing.T) { checkFleetCleanup(t, true) })
+}
+
+func checkFleetCleanup(t *testing.T, latePeer bool) {
+	// Delay only the peer's observation. The client must still finish on its deadline.
+	returned := make(chan struct{})
+	release := sync.OnceFunc(func() { close(returned) })
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if latePeer {
+			<-returned
+			requests.Add(1)
+			return
+		}
 		requests.Add(1)
 		select {
 		case <-time.After(20 * time.Millisecond):
@@ -52,17 +68,23 @@ func TestHAFleetAggregateCleanupSharesDeadlineAndJoins(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	defer release()
 	g := ha.NewGate()
 	_ = g.Activate(context.Background(), func(context.Context) error { return nil })
 	c := NewController(Config{FMURL: srv.URL, Token: "token", Delivery: httpretry.Delivery{Gate: g, HTTPTimeout: time.Second}, Bounded: ha.Bounded{Gate: g, Timeout: 50 * time.Millisecond, Margin: 100 * time.Millisecond, Crash: func() { t.Error("unjoined cleanup") }}})
 	for i := 0; i < 10; i++ {
 		c.registered[fmt.Sprint(i)] = true
 	}
-	if err := c.Cleanup(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+	err := c.Cleanup(context.Background())
+	n := requests.Load()
+	release()
+	srv.Close()
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("aggregate cleanup restarted individual deadlines", err)
 	}
-	n := requests.Load()
-	time.Sleep(30 * time.Millisecond)
+	if latePeer && (n != 0 || requests.Load() != 1) {
+		t.Fatalf("expected one delayed peer observation: before=%d after=%d", n, requests.Load())
+	}
 	if n < 1 || n >= 10 || requests.Load() != n {
 		t.Fatalf("aggregate cleanup detached workers: before=%d after=%d", n, requests.Load())
 	}
