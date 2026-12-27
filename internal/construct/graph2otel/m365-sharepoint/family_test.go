@@ -4,6 +4,7 @@ package m365sharepoint_test
 
 import (
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -146,5 +147,136 @@ func (c *capture) gauge(t *testing.T, now time.Time, name, unit string, want map
 			t.Errorf("unexpected %s point %+v, want %v", name, p, want)
 		}
 		delete(want, key)
+	}
+}
+
+type familyCapture struct {
+	*capture
+	intervals []common.Collector
+}
+
+func (c *familyCapture) CollectorInterval(collector common.Collector) {
+	c.intervals = append(c.intervals, collector)
+}
+
+func TestSharePointPolls(t *testing.T) {
+	world, err := common.NewWorld("storage", common.TenantConfig{UserCount: new(2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	family, err := (m365sharepoint.Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []common.Collector{
+		{Name: "m365.sharepoint_settings", Transport: common.TransportGraph, Interval: time.Hour},
+		{Name: "m365.storage", Transport: common.TransportGraph, Interval: 6 * time.Hour},
+	}
+	if !slices.Equal(family.Collectors, want) {
+		t.Fatalf("registered collectors = %v", family.Collectors)
+	}
+	start := time.Date(2026, 12, 12, 8, 17, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		elapsed          time.Duration
+		settings, drives int
+	}{
+		{0, 1, 3},
+		{time.Minute, 0, 0},
+		{time.Hour, 1, 0},
+		{6*time.Hour + time.Minute, 1, 3},
+		{7 * time.Hour, 1, 0},
+		{12 * time.Hour, 1, 3},
+	} {
+		out := &familyCapture{capture: newCapture(t)}
+		now := start.Add(tc.elapsed)
+		tick := &common.Tick{World: world, Now: now, Emitter: out, Polls: new(common.PollBatch)}
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(out.intervals, want) || len(out.metrics) != 13 {
+			t.Fatalf("%s: intervals %v, gauges %d", tc.elapsed, out.intervals, len(out.metrics))
+		}
+		for _, m := range out.metrics {
+			for _, p := range m.Numbers {
+				if p.Time != now {
+					t.Fatalf("%s: stale %s at %v", tc.elapsed, m.Name, p.Time)
+				}
+			}
+		}
+		polls := tick.Polls.Completed()
+		if len(polls) != tc.settings+min(tc.drives, 1) {
+			t.Fatalf("%s: unexpected completions %+v", tc.elapsed, polls)
+		}
+		for i, poll := range polls {
+			if poll.Collector != want[i].Name || poll.Result != common.PollSuccess || poll.Finished != now || poll.Watermark != nil {
+				t.Fatalf("%s: unexpected poll %+v", tc.elapsed, poll)
+			}
+		}
+		if len(out.logs) != tc.settings+tc.drives || tc.settings > 0 && out.logs[0].EventName != "m365.sharepoint_settings" {
+			t.Fatalf("%s: unexpected twins %+v", tc.elapsed, out.logs)
+		}
+		if tc.drives == 0 {
+			continue
+		}
+		owners := map[string]bool{}
+		used := map[string]float64{}
+		total := map[string]float64{}
+		counts := map[string]float64{}
+		for _, kind := range []string{"sharepoint", "onedrive"} {
+			for _, state := range []string{"normal", "nearing", "critical", "exceeded", "unknown"} {
+				counts[kind+"/"+state] = 0
+			}
+		}
+		for _, row := range out.logs[tc.settings:] {
+			a := row.Attrs
+			kind := a["drive_type"].(string)
+			if row.EventName != "m365.drive_storage" || a["last_activity_date"] != "2026-12-10" {
+				t.Fatalf("unexpected detail %+v", row)
+			}
+			if kind == "sharepoint" {
+				if a["site_id"] != world.Sites[0].ID || a["owner_principal_name"] != world.Users[0].UPN {
+					t.Fatalf("unjoined site %+v", a)
+				}
+			} else {
+				owners[a["owner_principal_name"].(string)] = true
+			}
+			used[kind] += a["storage_used_bytes"].(float64)
+			total[kind] += a["storage_allocated_bytes"].(float64)
+			counts[kind+"/"+a["quota_state"].(string)]++
+		}
+		if !owners[world.Users[0].UPN] || !owners[world.Users[1].UPN] {
+			t.Fatalf("personal owners %v", owners)
+		}
+		out.gauge(t, now, "m365.storage.used_bytes", "By", used)
+		out.gauge(t, now, "m365.storage.total_bytes", "By", total)
+		out.gauge(t, now, "m365.storage.drives.total", "{drive}", counts)
+	}
+}
+
+func TestEmptyStoragePoll(t *testing.T) {
+	world, err := common.NewWorld("empty", common.TenantConfig{UserCount: new(0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	family, err := (m365sharepoint.Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &familyCapture{capture: newCapture(t)}
+	tick := &common.Tick{World: world, Now: time.Unix(500, 0), Emitter: out, Polls: new(common.PollBatch)}
+	if err := family.Emit(t.Context(), tick); err != nil {
+		t.Fatal(err)
+	}
+	polls := tick.Polls.Completed()
+	if len(polls) != 2 || polls[0].Result != common.PollSuccess || polls[1].Collector != "m365.storage" || polls[1].Result != common.PollEmpty {
+		t.Fatalf("empty report completions %+v", polls)
+	}
+	if len(out.logs) != 1 || out.logs[0].EventName != "m365.sharepoint_settings" || len(out.metrics["m365.storage.drives.total"].Numbers) != 10 {
+		t.Fatalf("unexpected empty report %+v", out)
+	}
+	for _, name := range []string{"m365.storage.used_bytes", "m365.storage.total_bytes"} {
+		if _, ok := out.metrics[name]; ok {
+			t.Errorf("fabricated %s", name)
+		}
 	}
 }
