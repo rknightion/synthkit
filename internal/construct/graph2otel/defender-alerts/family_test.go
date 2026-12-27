@@ -39,17 +39,86 @@ func TestDefenderAlertsPublicBuild(t *testing.T) {
 		t.Fatalf("disabled Build returned output: %+v, %v", disabled, err)
 	}
 	family, err := (Config{Enabled: true}).Build()
-	want := common.Collector{Name: "defender.alert_info", Transport: common.TransportBlob, Interval: 15 * time.Minute}
-	if err != nil || family.Emit == nil || !slices.Equal(family.Collectors, []common.Collector{want}) ||
-		!slices.Equal(family.Signals, []core.SignalClass{core.OTLPMetrics}) {
-		t.Fatalf("selected Build must remain the interval-only stub: %+v, %v", family, err)
+	if err != nil || family.Emit == nil || len(family.Collectors) != 8 || !slices.Equal(family.Signals, []core.SignalClass{core.OTLPLogs, core.OTLPMetrics}) {
+		t.Fatalf("expected all eight source tables and collector metrics: %+v, %v", family, err)
 	}
-	out := &capture{collectors: make(map[string]common.Collector)}
-	if err := family.Emit(context.Background(), &common.Tick{Emitter: out}); err != nil {
+	users := 1000
+	world, err := common.NewWorld("defender census", common.TenantConfig{UserCount: &users})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !maps.Equal(out.collectors, map[string]common.Collector{want.Name: want}) || len(out.logs) != 0 {
-		t.Fatalf("selected Build emitted unexpected output: %+v", out)
+	eng := shape.New("UTC", nil)
+	eng.SetVolumeMultiplier(0)
+	out := &capture{collectors: make(map[string]common.Collector)}
+	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	tick := common.Tick{World: world, Shape: eng, Emitter: out}
+	emit := func(after time.Duration) int {
+		t.Helper()
+		tick.Now = start.Add(after)
+		tick.Polls = &common.PollBatch{}
+		out.logs = nil
+		if err := family.Emit(t.Context(), &tick); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range out.logs {
+			if row.EventName != "defender.identity_info" || !row.Time.Equal(tick.Now.Add(-2*time.Minute)) {
+				t.Fatalf("unexpected row with zero activity: %+v", row)
+			}
+		}
+		checkCompletions(t, &tick, out, 8)
+		return len(out.logs)
+	}
+	risks := map[any]any{}
+	total := 0
+	for i := range 96 {
+		n := emit(time.Duration(i) * 15 * time.Minute)
+		if i == 0 && n != users {
+			t.Fatalf("first census has %d rows, want %d", n, users)
+		}
+		total += n
+		for _, row := range out.logs {
+			id, risk := row.Attrs["account_object_id"], row.Attrs["risk_level"]
+			prior, seen := risks[id]
+			if seen != (i != 0) || risk == prior {
+				t.Fatalf("poll %d: duplicate, unknown or unchanged identity %v", i, id)
+			}
+			risks[id] = risk
+		}
+	}
+	if total != 1002 || len(risks) != users {
+		t.Fatalf("24h IdentityInfo total = %d for %d accounts, want one census and two risk transitions", total, len(risks))
+	}
+	if emit(14*24*time.Hour-15*time.Minute) != 0 || emit(14*24*time.Hour) != users || emit(14*24*time.Hour+15*time.Minute) != 0 {
+		t.Fatal("expected a single full resync at 14 days")
+	}
+	tick.Polls = &common.PollBatch{}
+	tick.Now = tick.Now.Add(15 * time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := family.Emit(ctx, &tick); err != context.Canceled || len(tick.Polls.Completed()) != 0 {
+		t.Fatalf("cancelled poll: %v, %+v", err, tick.Polls.Completed())
+	}
+}
+
+func checkCompletions(t *testing.T, tick *common.Tick, out *capture, want int) {
+	t.Helper()
+	populated := map[string]bool{}
+	for _, r := range out.logs {
+		populated[r.EventName] = true
+	}
+	seen := map[string]bool{}
+	for _, p := range tick.Polls.Completed() {
+		result := common.PollEmpty
+		if populated[p.Collector] {
+			result = common.PollSuccess
+		}
+		if out.collectors[p.Collector].Name != p.Collector || seen[p.Collector] || p.Result != result || p.Finished != tick.Now || p.Watermark != nil {
+			t.Fatalf("unexpected blob completion %+v", p)
+		}
+		seen[p.Collector] = true
+	}
+	if len(seen) != want {
+		t.Fatalf("completed collectors = %v, want %d", seen, want)
 	}
 }
 
@@ -186,7 +255,7 @@ func TestDefenderAlertsFamily(t *testing.T) {
 		"defender.identity_info":   "account_display_name account_domain account_name account_object_id account_upn change_source cloud_sid created_date_time criticality_level identity_environment identity_id is_account_enabled report_id risk_level risk_level_details source_provider source_providers type",
 		"defender.identity_logon":  "account_display_name account_domain account_name account_object_id account_upn action_type additional_fields application device_type ip_address isp last_seen_for_user location logon_type os_platform report_id",
 		"defender.cloud_app_event": "account_display_name account_id account_object_id account_type action_type activity_objects activity_type additional_fields app_instance_id application application_id audit_source city country_code ip_address ip_category ip_tags is_admin_operation is_anonymous_proxy is_external_user is_impersonated isp last_seen_for_user raw_event_data report_id",
-		"defender.url_click_event": "account_upn ip_address report_id workload",
+		"defender.url_click_event": "account_upn action_type app_name app_version ip_address is_clicked_through network_message_id report_id source_id url url_chain workload",
 	}
 	userCount := 1000
 	world, err := common.NewWorld("defender test tenant", common.TenantConfig{UserCount: &userCount})
@@ -229,6 +298,8 @@ func TestDefenderAlertsFamily(t *testing.T) {
 	emit := func(now time.Time) {
 		t.Helper()
 		tick.Now = now
+		tick.Polls = &common.PollBatch{}
+		clear(out.collectors)
 		out.logs = nil
 		if err := family.Emit(context.Background(), &tick); err != nil {
 			t.Fatal(err)
@@ -238,6 +309,7 @@ func TestDefenderAlertsFamily(t *testing.T) {
 		// Two office days, with an overnight gap to exercise the latest-window rule.
 		now := start.Add(time.Duration(i/32)*24*time.Hour + time.Duration(i%32)*15*time.Minute)
 		emit(now)
+		checkCompletions(t, &tick, out, 8)
 		identities := make(map[string]bool)
 		alerts, behaviors := make(map[string]otlp.LogRecord), make(map[string]otlp.LogRecord)
 		for _, r := range out.logs {
@@ -253,7 +325,7 @@ func TestDefenderAlertsFamily(t *testing.T) {
 			if _, ok := catalogue[r.EventName]; !ok || !r.Time.After(now.Add(-17*time.Minute)) || !r.Time.Before(now) || r.Body == "" {
 				t.Fatalf("unexpected or incorrectly dated log: %+v", r)
 			}
-			if _, ok := a["network_message_id"]; ok {
+			if _, ok := a["network_message_id"]; ok && r.EventName != "defender.url_click_event" {
 				t.Fatalf("default family invented a mail reference on %s", r.EventName)
 			}
 			if seen[r.EventName] == nil {
@@ -310,30 +382,35 @@ func TestDefenderAlertsFamily(t *testing.T) {
 					t.Fatal("cloud app attribute types differ from the pinned exporter")
 				}
 			case "defender.url_click_event":
-				if a["workload"] != "Email" {
-					t.Fatal("default passive observation lost its Email workload")
+				if r.Severity != otlp.SeverityInfo || a["workload"] != "Email" || a["action_type"] != "ClickAllowed" || a["is_clicked_through"] != "false" ||
+					a["network_message_id"] == nil || a["network_message_id"] != a["source_id"] || a["report_id"] == a["network_message_id"] ||
+					a["url"] != "https://portal.example.org/news" || a["url_chain"] != `["https://portal.example.org/news"]` ||
+					r.Body != "ClickAllowed https://portal.example.org/news by "+a["account_upn"].(string) {
+					t.Fatal("incorrect fictional Email click")
 				}
-				account, _ := a["account_upn"].(string)
-				ip, _ := a["ip_address"].(string)
-				assertPassiveURLObservation(t, r, account, ip)
 			}
 		}
-		if len(identities) != len(world.Users) {
-			t.Fatalf("snapshot covers %d users, want %d", len(identities), len(world.Users))
+		want := 0
+		if i == 0 {
+			want = len(world.Users)
+		}
+		if len(identities) != want {
+			t.Fatalf("snapshot covers %d users, want %d", len(identities), want)
 		}
 		emit(now.Add(time.Minute))
+		checkCompletions(t, &tick, out, 0)
 		if len(out.logs) != 0 || !maps.Equal(out.collectors, registered) {
 			t.Fatal("same poll replayed logs or did not publish collector intervals")
 		}
 	}
 	eng.SetVolumeMultiplier(0)
-	emit(start.Add(2 * 24 * time.Hour))
+	emit(start.Add(14 * 24 * time.Hour))
 	if len(out.logs) != len(world.Users) {
 		t.Fatal("zero event volume changed snapshot population or emitted extra records")
 	}
 	for _, r := range out.logs {
-		if r.EventName != "defender.identity_info" {
-			t.Fatalf("zero volume emitted %s", r.EventName)
+		if r.EventName != "defender.identity_info" || stable[r.Attrs["account_upn"].(string)] != r.Attrs["identity_id"] {
+			t.Fatalf("unexpected event or unstable identity on resync: %+v", r)
 		}
 	}
 	for event, fields := range catalogue {
