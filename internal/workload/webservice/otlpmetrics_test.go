@@ -214,7 +214,7 @@ func TestNativeHTTPDurationConservesConfiguredTickVolume(t *testing.T) {
 		errorRate float64
 	}{
 		{"success_cohort_above_sample_budget", 1, 0},
-		{"both_status_cohorts_above_sample_budget", 1, .5},
+		{"success_and_server_errors_above_sample_budget", 1, .5},
 		{"route_and_status_remainders", 7, .1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -238,8 +238,12 @@ func TestNativeHTTPDurationConservesConfiguredTickVolume(t *testing.T) {
 				for _, point := range metric.Histograms {
 					count += point.Count
 					routeCounts[point.Attrs["http.route"].(string)] += point.Count
-					if point.Attrs["http.response.status_code"] == "500" {
+					switch point.Attrs["http.response.status_code"] {
+					case 200:
+					case 400, 429, 500:
 						errors += point.Count
+					default:
+						t.Errorf("unexpected native HTTP status %v", point.Attrs["http.response.status_code"])
 					}
 					var buckets uint64
 					for _, n := range point.BucketCounts {
