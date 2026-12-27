@@ -293,7 +293,7 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		familyBuilder{"defender-alerts", c.DefenderAlerts.Build},
 		familyBuilder{"defender-office", c.DefenderOffice.Build},
 		familyBuilder{"defender-tvm", c.DefenderTvm.Build},
-		familyBuilder{"mdca", c.Mdca.Build},
+		familyBuilder{"mdca", func() (common.Family, error) { return c.Mdca.Build(world.TenantID) }},
 		familyBuilder{"selfobs-exporter", c.SelfobsExporter.Build},
 	); err != nil {
 		return nil, err

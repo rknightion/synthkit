@@ -272,6 +272,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		// The teams, servicemessage and collaborationactivity mappers at the same pin
 		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
 		collectionClock = true
+	case "mdca.discovery_stream", "mdca.discovered_app":
+		// At graph2otel 752c2ae, clouddiscovery streamTwin and emitApp leave Event.Timestamp unset.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("MDCA inventory snapshot requires graph transport")
+		}
+		collectionClock = true
 	case "m365.service_health_issue":
 		// servicehealth.issueTwin has no source timestamp. resolutionTwin sets the
 		// source end time on the same event name; is_resolved is a string on both.
