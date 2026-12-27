@@ -144,7 +144,7 @@ By default `SYNTHKIT_BIND=127.0.0.1` — the control plane is loopback-only and 
 |---|---|
 | Grafana Cloud Infinity datasource on a **different host** | Set a non-loopback `SYNTHKIT_BIND`, `CONTROL_TOKEN`, and the appropriate `CONTROL_EXPOSURE_ACK`; configure the datasource with Basic auth. |
 | Grafana Cloud reaching it **privately** | Use a PDC Tailscale connection — Grafana Cloud reaches the Tailscale IP directly; no public exposure needed. |
-| Browser-trusted HTTPS endpoint | Run `tailscale serve https:443 / http://127.0.0.1:8088` alongside synthkit. |
+| Browser-trusted HTTPS endpoint | Run `tailscale serve https:443 / http://127.0.0.1:8088` alongside synthkit. Set `CONTROL_TOKEN`, or list the HTTPS address in [`CONTROL_ALLOWED_ORIGINS`](control-plane.md#host-names-without-a-token). |
 | Secure remote access | SSH-tunnel: `ssh -L 8088:localhost:8088 <host>` and access `http://localhost:8088/control/ui` locally. |
 
 The compose file uses the same interpolated `${SYNTHKIT_BIND:-127.0.0.1}` for port publication and

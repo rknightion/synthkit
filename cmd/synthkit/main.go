@@ -928,7 +928,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	if setup != nil {
 		handler.SetDemoSetup(ctx, setup, cfg.ControlExposure == "tls-proxy")
 	}
-	mountControlHandler(mux, cfg.ControlBasePath, handler)
+	mountControlHandler(mux, cfg.ControlBasePath, controlHostPolicy(cfg, handler))
 	mux.Handle("/", jsonHost(r, cfg.ControlToken))
 	newSrv := func(addr string) *http.Server {
 		return &http.Server{
@@ -1021,6 +1021,15 @@ func mountControlHandler(mux *http.ServeMux, prefix string, handler http.Handler
 	if prefix != "" {
 		mux.Handle(prefix+"/control/", handler)
 	}
+}
+
+// controlHostPolicy limits the names a control plane without a token answers to.
+// validateControlExposure admits that setup only on a loopback exposure.
+func controlHostPolicy(cfg *config.Config, handler http.Handler) http.Handler {
+	if cfg.ControlToken != "" {
+		return handler
+	}
+	return control.LoopbackHost(cfg.ControlAllowedOrigins, cfg.ControlBasePath, handler)
 }
 
 func jsonHost(src jsondata.Source, token string) http.Handler {

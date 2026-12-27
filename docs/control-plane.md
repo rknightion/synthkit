@@ -121,6 +121,22 @@ When `CONTROL_TOKEN` is set:
   inherit datasource credentials; they use the browser's separate Basic challenge and therefore
   require a trusted HTTPS endpoint.
 
+### Host names without a token
+
+Without `CONTROL_TOKEN`, `/control/` routes answer only when the request's `Host` is `localhost`, a
+loopback address such as `127.0.0.1` or `[::1]`, or the host of an entry in
+`CONTROL_ALLOWED_ORIGINS`. Any port is accepted, so SSH tunnels and `kubectl port-forward` work.
+Other names get `403`. The public readiness and startup probes answer to any name.
+
+If you open a token-free console through a proxy such as `tailscale serve`, or call `/control/` by
+a container name, add that address (for example `https://my-host.example.com` or
+`http://synthkit:8088`) to `CONTROL_ALLOWED_ORIGINS` or set `CONTROL_TOKEN` before upgrading.
+
+### Content security policy
+
+The console sends a `Content-Security-Policy` header. It loads scripts and fonts only from its own
+origin, calls only its own API and can be framed only by a page on the same origin.
+
 ### Browser origins
 
 Browsers may read and change `/control/` routes from the control plane's own origin. Another site
@@ -129,7 +145,7 @@ must be listed in `CONTROL_ALLOWED_ORIGINS` (comma-separated exact origins, for 
 changes. Synthkit refuses untrusted mutations with `403`. This applies with or without
 `CONTROL_TOKEN`. It is needed for `fetch`-mode dashboard
 action buttons that point at synthkit with `-write-base-url`. Command-line clients, the Infinity
-datasource and `infinity`-mode actions send no browser origin and are not affected.
+datasource and `infinity`-mode actions send no browser origin, so this rule does not affect them.
 For trusted origins, CORS preflight permits `GET`, `POST`, `DELETE` and `OPTIONS`.
 The requested route still enforces its own authentication and method rules.
 
