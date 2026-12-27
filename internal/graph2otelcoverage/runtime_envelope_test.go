@@ -90,6 +90,8 @@ func TestCaptureM365LogClocks(t *testing.T) {
 		{event: "m365.teams_app", clock: "collection"},
 		{event: "m365.service_message", clock: "collection"},
 		{event: "m365.collaboration_activity_user", clock: "collection"},
+		{event: "m365.sharepoint_settings", clock: "collection"},
+		{event: "m365.drive_storage", clock: "collection"},
 		{event: "m365.service_health_issue", clock: "collection", resolved: "false"},
 		{event: "m365.service_health_issue", clock: "event", resolved: "true"},
 		{event: "m365.service_health_post", clock: "event"},
