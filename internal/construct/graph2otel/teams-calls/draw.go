@@ -147,7 +147,7 @@ func (s *scheduler) drawPhone(site sitePopulation, number voicefacts.Number, loc
 		p.Subscriber = local
 	}
 	// The fictional external pool (US 555-0100 through -0199) is separate
-	// from the tenant's UK drama-number reservations. Keys are never phone numbers.
+	// from the tenant's fictional number reservations. Keys are never phone numbers.
 	remote := fmt.Sprintf("+120255501%02d", s.rng.IntN(100))
 	p.From, p.To = number.E164, remote
 	if inbound {

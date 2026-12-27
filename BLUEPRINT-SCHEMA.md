@@ -1142,7 +1142,8 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `tenant.sites[].latitude` | float |  | Latitude is the office region's latitude in degrees. |
 | `tenant.sites[].longitude` | float |  | Longitude is the office region's longitude in degrees. |
 | `tenant.sites[].subnets[]` | string |  | Subnets are non-overlapping private or documentation CIDRs; omitted generates a private subnet. |
-| `tenant.sites[].phone_count` | int |  | PhoneCount allocates fictional UK drama numbers to the site. The tenant shares a pool of up to 1,000 numbers. |
+| `tenant.sites[].phone_count` | int |  | PhoneCount reserves fictional numbers for this site. Sites share each pool within a tenant. |
+| `tenant.sites[].phone_pool` | string |  | PhonePool selects a fictional range matching the site country (GB or DE, 1,000 each, or US, 100). Omitted uses GB at any site. |
 | `tenant.trunks[]` | object |  | Trunks declares calling routes by site. Omitted creates one synthetic trunk per site; an empty list creates none. |
 | `tenant.trunks[].name` | string |  | Name is the unique synthetic trunk name. |
 | `tenant.trunks[].site` | string |  | Site names the site attached to the trunk. |

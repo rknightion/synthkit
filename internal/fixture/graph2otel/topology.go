@@ -22,7 +22,6 @@ const (
 	maxSites        = 256
 	maxTrunks       = 1024
 	maxSitePrefixes = 16
-	maxPhoneNumbers = 1000 // F5's Ofcom fictional pool wraps after 1,000 indices.
 )
 
 // TenantConfig declares fictional inventory shared by all graph2otel families.
@@ -55,8 +54,10 @@ type SiteConfig struct {
 	Longitude float64 `yaml:"longitude"`
 	// Subnets are non-overlapping private or documentation CIDRs; omitted generates a private subnet.
 	Subnets []string `yaml:"subnets,omitempty"`
-	// PhoneCount allocates fictional UK drama numbers to the site. The tenant shares a pool of up to 1,000 numbers.
+	// PhoneCount reserves fictional numbers for this site. Sites share each pool within a tenant.
 	PhoneCount int `yaml:"phone_count,omitempty"`
+	// PhonePool selects a fictional range matching the site country (GB or DE, 1,000 each, or US, 100). Omitted uses GB at any site.
+	PhonePool string `yaml:"phone_pool,omitempty"`
 }
 
 // TrunkConfig describes a fictional gateway attached to one declared site.
@@ -205,7 +206,7 @@ func NewWorld(declarationSeed string, cfg TenantConfig) (*World, error) {
 func (w *World) buildSites(seed string, gen identity.Generator, configs []SiteConfig) error {
 	names := make(map[string]bool, len(configs))
 	var allSubnets []netip.Prefix
-	var numberIndex int
+	numberIndex := make(map[string]int)
 	seenNumbers := map[string]bool{}
 	for i, sc := range configs {
 		name := sc.Name
@@ -248,19 +249,29 @@ func (w *World) buildSites(seed string, gen identity.Generator, configs []SiteCo
 			}
 			allSubnets = append(allSubnets, prefix)
 		}
-		if sc.PhoneCount < 0 || sc.PhoneCount > maxPhoneNumbers-numberIndex {
-			return fmt.Errorf("tenant.sites[%d].phone_count exceeds tenant pool of %d or is negative", i, maxPhoneNumbers)
+		pool := sc.PhonePool
+		if pool == "" {
+			pool = "GB"
+		} else if pool != country {
+			return fmt.Errorf("tenant.sites[%d].phone_pool must match the site country", i)
+		}
+		numberAt, capacity := gen.PhonePool(pool)
+		if capacity == 0 {
+			return fmt.Errorf("tenant.sites[%d].phone_pool must be GB, DE or US", i)
+		}
+		if sc.PhoneCount < 0 || sc.PhoneCount > capacity-numberIndex[pool] {
+			return fmt.Errorf("tenant.sites[%d].phone_count exceeds tenant pool of %d or is negative", i, capacity)
 		}
 		if sc.PhoneCount != 0 {
 			allocation := PhoneRange{SiteID: site.ID, Numbers: make([]string, 0, sc.PhoneCount)}
 			for range sc.PhoneCount {
-				number := gen.PhoneNumber(uint64(numberIndex))
+				number := numberAt(uint64(numberIndex[pool]))
 				if seenNumbers[number] {
 					return fmt.Errorf("tenant.sites[%d].phone_count exhausted the fictional number pool", i)
 				}
 				seenNumbers[number] = true
 				allocation.Numbers = append(allocation.Numbers, number)
-				numberIndex++
+				numberIndex[pool]++
 			}
 			w.PhoneRanges = append(w.PhoneRanges, allocation)
 		}
