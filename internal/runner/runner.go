@@ -944,10 +944,17 @@ func (r *Runner) instanceMetricInterval(bp, name string, signals []core.SignalCl
 const seriesBudgetWindow = time.Minute
 
 func (bp *bpRuntime) resetBudgetWindow(now time.Time) {
-	if bp.budgetWindowStart.IsZero() || !now.Before(bp.budgetWindowStart.Add(seriesBudgetWindow)) {
-		bp.budget.reset()
+	if bp.budgetWindowStart.IsZero() {
 		bp.budgetWindowStart = now
+	} else {
+		elapsed := now.Sub(bp.budgetWindowStart)
+		if elapsed < seriesBudgetWindow {
+			return
+		}
+		// Advance to the latest full boundary so late ticks keep the original cadence.
+		bp.budgetWindowStart = bp.budgetWindowStart.Add(elapsed.Truncate(seriesBudgetWindow))
 	}
+	bp.budget.reset()
 }
 
 // phaseOffset returns a deterministic per-instance epoch phase in [0, interval) derived from the
