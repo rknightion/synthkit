@@ -219,6 +219,62 @@ func TestSchedulerDegradesMeasurementsOnlyAtIncidentSite(t *testing.T) {
 	}
 }
 
+func TestVBSSFrameRateReflectsStreamConditions(t *testing.T) {
+	start := time.Date(2026, 2, 2, 9, 0, 0, 0, time.UTC)
+	const duration = time.Minute
+	readStream := func(t *testing.T, connection, transport, platform string, site int, severity float64) (float64, any) {
+		t.Helper()
+		// Reset the seed for each stream to isolate the effect of its conditions.
+		s := newScheduler(population{seed: 42}, testMint())
+		network := Network{ConnectionType: connection, Transport: transport}
+		const label = "main-vbss"
+		measurement := s.measure(mediaKind(label), member{site: site}, network, platform, severity, duration)
+		media := Media{Label: label, CallerNetwork: network, Streams: []Stream{
+			{Direction: "callerToCallee", Measurements: measurement},
+		}}
+		segment := Segment{Start: start, End: start.Add(duration), Media: []Media{media}}
+		call := &Call{Start: start, End: segment.End, Sessions: []Session{{Segments: []Segment{segment}}}}
+		version := callfacts.Version{Call: call, Number: 1, Record: s.assess.Assess(call)}
+		for name, log := range ProjectLogs("tenant-fixture", version) {
+			if name == "teams.call_stream" {
+				fps, ok := log.Attrs["video_frame_rate"].(float64)
+				if !ok {
+					t.Fatalf("missing numeric VBSS frame rate: %v", log.Attrs["video_frame_rate"])
+				}
+				return fps, log.Attrs["stream_health"]
+			}
+		}
+		t.Fatal("missing VBSS stream log")
+		return 0, nil
+	}
+
+	// The pinned Graph2otel CQD classifier uses a 1 fps minimum for H264S VBSS.
+	baseline, health := readStream(t, "wired", "udp", "windows", 0, 0)
+	if !(baseline > 1) || health != "good" {
+		t.Fatalf("healthy wired UDP VBSS frame rate = %v fps, health = %v; want >1 fps and good", baseline, health)
+	}
+	for _, tc := range []struct {
+		name, connection, transport, platform string
+		site                                  int
+	}{
+		{"tcp", "wired", "tcp", "windows", 0},
+		{"wifi", "wifi", "udp", "windows", 0},
+		{"web", "wired", "udp", "web", 0},
+		{"worse_site", "wired", "udp", "windows", 6},
+		{"combined", "tunnel", "tcp", "web", 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fps, health := readStream(t, tc.connection, tc.transport, tc.platform, tc.site, 0)
+			if !(fps < baseline) {
+				t.Errorf("VBSS frame rate did not decrease: got %v fps, wired UDP got %v fps", fps, baseline)
+			}
+			if !(fps > 1) || health != "good" {
+				t.Errorf("healthy VBSS frame rate = %v fps, health = %v; want >1 fps and good", fps, health)
+			}
+		})
+	}
+}
+
 func TestTrunkIncidentKeepsFailedAttemptOutOfCallRecords(t *testing.T) {
 	start := time.Date(2026, 2, 2, 10, 0, 0, 0, time.UTC)
 	end := start.Add(time.Hour)
