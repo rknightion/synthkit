@@ -161,6 +161,21 @@ environments:
 `,
 		optIn: ", throttled_requests_per_second: 1",
 	},
+	"cloud.glue.extended_metrics": {
+		blueprint: `name: optin-glue
+label: optin-glue
+environments:
+  - name: prod
+    cloud:
+      provider: aws
+      account_id: "111122223333"
+      region: us-east-1
+      vpc_id: vpc-fixture
+      cloudwatch: {albs: 0, s3_buckets: 0, nlb: false, ebs: false, nat_gateway: false, eks: false, firehose: false, private_link: false}
+      glue: {jobs: [batch]OPT_IN}
+`,
+		optIn: ", extended_metrics: true",
+	},
 	"cloud.scheduler.schedules[].target_error_fraction": {
 		blueprint: `name: optin-scheduler
 label: optin-scheduler
