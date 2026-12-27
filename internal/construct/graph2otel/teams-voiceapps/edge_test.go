@@ -487,3 +487,59 @@ func assertVoiceBatch(t *testing.T, out *voiceRecording, now time.Time, want map
 		t.Fatalf("queue batch at %s: got %+v, want %v", now, got, want)
 	}
 }
+
+func TestVoiceResumeAgentTalkIntervals(t *testing.T) {
+	now := time.Date(2031, 1, 3, 10, 0, 0, 0, time.UTC)
+	w := voiceWorld(t)
+	inv := buildInventory(t, w, voicefacts.Spec{
+		Numbers: []voicefacts.NumberSpec{{E164: w.PhoneRanges[0].Numbers[0], Route: callfacts.CallingPlan, AppKey: "support"}},
+		Queues: []voicefacts.QueueSpec{{Key: "support", Name: "Support", SiteID: w.Sites[0].ID, Agents: []voicefacts.AgentSpec{
+			{UserID: w.Users[0].ID, OptedIn: true},
+		}}},
+	})
+	ingress := inv.ServiceNumbers()[0]
+	call := func(id string, start, end time.Duration) *callfacts.Call {
+		return serviceCall(ingress, ingress.Routes[0], now.Add(start), now.Add(end), id)
+	}
+	// An immediate observation fits between two ordinary calls, but only
+	// after the first agent reservation ends. All three publish out of order.
+	first := call("first", -4*time.Minute, -3*time.Minute)
+	last := call("last", -time.Minute, -time.Second)
+	fresh := call("fresh", -210*time.Second, -2*time.Minute)
+	_, project := NewProjection(inv, nil, nil)
+	out := &voiceRecording{}
+	tick := &common.Tick{World: w, Now: now.Add(-time.Minute), AreaMode: common.AreaMuted, Emitter: out}
+	if err := project(t.Context(), tick, &callfacts.Batch{Calls: []*callfacts.Call{first, last}}); err != nil {
+		t.Fatal(err)
+	}
+	tick.Now, tick.AreaMode = now, common.AreaResumed
+	if err := project(t.Context(), tick, &callfacts.Batch{Edge: &callfacts.Cohort{Calls: []*callfacts.Call{fresh}}}); err != nil {
+		t.Fatal(err)
+	}
+	if legs := voiceEvents(out, cqCall); len(legs) != 1 || legs[0].Attrs["dialog_id"] != "dialog-fresh" {
+		t.Fatalf("expected only the switch-on leg immediately, got %+v", legs)
+	}
+	tick.Now, tick.AreaMode = now.Add(15*time.Minute), common.AreaNormal
+	if err := project(t.Context(), tick, nil); err != nil {
+		t.Fatal(err)
+	}
+	var previousEnd time.Time
+	for _, c := range []*callfacts.Call{first, fresh, last} {
+		leg := reportByKey(out.logs, cqCall, "dialog_id", c.Phone.VoiceApp.DialogID)
+		if leg.Attrs["agent_name"] != w.Users[0].UPN || leg.Attrs["result"] != "agent_joined_conference" || !leg.Time.Equal(c.End) {
+			t.Fatalf("missing answer in available slot for %s: %+v", c.ID, leg)
+		}
+		start, err := time.Parse(time.RFC3339Nano, leg.Attrs["start_date_time"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := start.Add(time.Duration(leg.Attrs["call_queue_duration_seconds"].(float64) * float64(time.Second)))
+		if answer.Before(previousEnd) {
+			t.Fatalf("overlapping agent talk intervals: answer %v before previous end %v", answer, previousEnd)
+		}
+		if !answer.Before(leg.Time) || c == fresh && !answer.Equal(first.End) {
+			t.Fatalf("unexpected talk interval for %s: [%v, %v)", c.ID, answer, leg.Time)
+		}
+		previousEnd = leg.Time
+	}
+}
