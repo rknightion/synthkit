@@ -193,12 +193,11 @@ export interface ReadinessReport {
 }
 
 // ── GET /control/diagnostics (control.Diagnostic) ─────────────────────────────
-// Load-time problems (blueprints skipped on load, dropped config/incident entries),
-// errors first. Source: internal/control/diagnostics.go.
+// Load-time diagnostics, errors first. Source: internal/control/diagnostics.go.
 export interface Diagnostic {
-  level: string;     // "error" (blueprint skipped) | "warning" (entry degraded)
+  level: string;     // "error", "warning" or "info"
   source: string;    // blueprint name or source file path
-  category: string;  // "load" | "resolve" | "incident"
+  category: string;  // loader stage, such as "load", "resolve", "incident" or "selection"
   message: string;
   time: string;      // RFC3339 (UTC)
 }

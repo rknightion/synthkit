@@ -51,7 +51,8 @@ export function Overview(): JSX.Element {
   };
 
   const diagnosticErrors = createMemo(() => diagnostics().filter((d) => d.level === "error").length);
-  const diagnosticWarnings = () => diagnostics().length - diagnosticErrors();
+  const diagnosticWarnings = createMemo(() => diagnostics().filter((d) => d.level === "warning").length);
+  const diagnosticInfo = createMemo(() => diagnostics().filter((d) => d.level === "info").length);
   const hasLoadError = createMemo(() => diagnosticErrors() > 0);
   const diagnosticsId = createUniqueId();
   const [diagnosticsExpanded, setDiagnosticsExpanded] = createSignal(hasLoadError());
@@ -355,13 +356,14 @@ export function Overview(): JSX.Element {
               <span class="meta">
                 {diagnosticErrors()} {diagnosticErrors() === 1 ? "error" : "errors"}
                 {" · "}{diagnosticWarnings()} {diagnosticWarnings() === 1 ? "warning" : "warnings"}
+                <Show when={diagnosticInfo() > 0}>{" · "}{diagnosticInfo()} info</Show>
               </span>
             </button>
             <div class="ov-diaglist" id={diagnosticsId} hidden={!diagnosticsExpanded()}>
               <For each={diagnostics()}>
                 {(d) => (
-                  <div class={`ov-diag ${d.level === "error" ? "err" : "warn"}`}>
-                    <span class="ov-diag-lvl">{d.level === "error" ? "ERROR" : "WARN"}</span>
+                  <div class="ov-diag" classList={{ err: d.level === "error", warn: d.level === "warning" }}>
+                    <span class="ov-diag-lvl">{d.level === "warning" ? "WARN" : d.level.toUpperCase()}</span>
                     <span class="ov-diag-src">
                       {d.source}
                       {d.category ? " · " + d.category : ""}
@@ -444,10 +446,12 @@ const VIEW_CSS = `
 .ov-diag-toggle[aria-expanded="true"]::before { transform:translateY(2px) rotate(90deg); }
 .ov-diaglist:not([hidden]) { display:flex; flex-direction:column; gap:6px; }
 .ov-diag { display:flex; gap:10px; align-items:baseline; padding:8px 10px; border-radius:6px;
-  background:var(--panel2); border-left:3px solid var(--warn); }
+  background:var(--panel2); border-left:3px solid var(--bd2); }
 .ov-diag.err { border-left-color:var(--err); }
-.ov-diag-lvl { font:600 11px system-ui; letter-spacing:.04em; color:var(--warn); flex:none; }
+.ov-diag.warn { border-left-color:var(--warn); }
+.ov-diag-lvl { font:600 11px system-ui; letter-spacing:.04em; color:var(--dim); flex:none; }
 .ov-diag.err .ov-diag-lvl { color:var(--err); }
+.ov-diag.warn .ov-diag-lvl { color:var(--warn); }
 .ov-diag-src { font:11.5px var(--mono); color:var(--dim); max-width:35%; overflow-wrap:anywhere; }
 .ov-diag-msg { flex:1; min-width:0; overflow-wrap:anywhere; color:var(--tx); font-weight:500; }
 @container (max-width: 560px) {
