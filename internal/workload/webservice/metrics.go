@@ -447,6 +447,11 @@ func (h hopStat) splits(totalCalls int) [2]clientSplit {
 	n := boundedN(float64(totalCalls))
 	failedCalls := float64(totalCalls) * float64(h.failed) / float64(max(h.total, 1))
 	failedN := int(math.Round(float64(n) * float64(h.failed) / float64(max(h.total, 1))))
+	// Represent both observed statuses when the budget allows. A single
+	// observation follows the rounded share, and paused ticks stay empty.
+	if n >= 2 && h.failed > 0 && h.failed < h.total {
+		failedN = max(1, min(n-1, failedN))
+	}
 	return [2]clientSplit{
 		{spanMetricStatus(callStatus(ledger.Call{Failed: false})), float64(totalCalls) - failedCalls, n - failedN},
 		{spanMetricStatus(callStatus(ledger.Call{Failed: true})), failedCalls, failedN},
