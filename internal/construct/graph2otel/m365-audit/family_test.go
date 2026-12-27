@@ -220,3 +220,41 @@ func verifyStream(t *testing.T, transport common.Transport, collector common.Col
 		t.Fatalf("audit family signals = %v, want native OTLP metrics and logs", family.Signals)
 	}
 }
+
+func TestAuditActivitySubscriptions(t *testing.T) {
+	for _, tc := range []struct {
+		general, directory bool
+	}{
+		{false, false}, {true, false}, {false, true}, {true, true},
+	} {
+		cfg := Config{Enabled: true, ActivityGeneral: tc.general, ActivityDirectory: tc.directory}
+		if _, err := cfg.Build(); (err != nil) != (tc.general || tc.directory) {
+			t.Fatalf("query accepted an Activity-only option or rejected defaults: %v", err)
+		}
+		cfg.Transport = common.TransportO365Activity
+		family, err := cfg.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture := &auditCapture{t: t, transport: cfg.Transport}
+		tick := &common.Tick{
+			World: auditWorld(t), Now: time.Date(2026, 12, 1, 10, 10, 0, 0, time.UTC),
+			Shape: shape.New("UTC", nil), Emitter: capture,
+		}
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		var seenGeneral, seenDirectory bool
+		for _, r := range capture.records {
+			switch r.Attrs["workload"] {
+			case "MicrosoftTeams":
+				seenGeneral = true
+			case "AzureActiveDirectory":
+				seenDirectory = true
+			}
+		}
+		if seenGeneral != tc.general || seenDirectory != tc.directory {
+			t.Fatalf("subscriptions %+v produced general=%t directory=%t", tc, seenGeneral, seenDirectory)
+		}
+	}
+}

@@ -67,7 +67,10 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 		for _, r := range frame.Records {
 			required, ok := fields[r.EventName]
 			if !ok {
-				if r.EventName == "m365.audit" || r.Attrs["ingest_transport"] == "exchange_online" {
+				if r.EventName == "m365.audit" && r.Attrs["ingest_transport"] != "audit_query" {
+					t.Error("audit event outside the configured Audit Query feed")
+				}
+				if r.Attrs["ingest_transport"] == "exchange_online" {
 					t.Errorf("held event emitted: %s", r.EventName)
 				}
 				continue

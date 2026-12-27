@@ -17,6 +17,11 @@ import (
 // NewProjection prepares one tenant's offline audit projection. An empty
 // transport selects Audit Query.
 func NewProjection(transport common.Transport) (common.Family, error) {
+	return Config{Transport: transport}.projection()
+}
+
+func (c Config) projection() (common.Family, error) {
+	transport := c.Transport
 	var collector common.Collector
 	var lag, duration time.Duration
 	switch transport {
@@ -46,7 +51,7 @@ func NewProjection(transport common.Transport) (common.Family, error) {
 			if !to.After(lastEnd) {
 				return nil
 			}
-			result, err := emitWindow(ctx, tick, collector.Transport, from, to)
+			result, err := c.emitWindow(ctx, tick, collector.Transport, from, to)
 			if err != nil {
 				return err
 			}
@@ -63,9 +68,13 @@ func NewProjection(transport common.Transport) (common.Family, error) {
 	}, nil
 }
 
-func emitWindow(ctx context.Context, tick *common.Tick, transport common.Transport, from, to time.Time) (common.PollResult, error) {
+func (c Config) emitWindow(ctx context.Context, tick *common.Tick, transport common.Transport, from, to time.Time) (common.PollResult, error) {
 	if tick.Shape.Paused() || len(tick.World.Users) == 0 {
 		return common.PollEmpty, nil
+	}
+	variants, err := c.variants(tick.World, from, to)
+	if err != nil {
+		return "", err
 	}
 	usersBySite := make(map[string][]common.User, len(tick.World.Sites))
 	for _, user := range tick.World.Users {
@@ -99,6 +108,13 @@ func emitWindow(ctx context.Context, tick *common.Tick, transport common.Transpo
 			action := chooseAction(rng, transport)
 			tick.Emitter.Log(transport, auditRecord(tick.World.TenantID, transport, user, action, eventTime))
 		}
+	}
+	for _, record := range variants {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		tick.Emitter.Log(transport, record)
+		result = common.PollSuccess
 	}
 	return result, nil
 }
