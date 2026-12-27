@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,30 +72,44 @@ type pendingExport struct {
 // sessionCollector is a self-observability OTLP receiver fronted by a gateway
 // that can buffer exports and deliver them later, as a real gateway might.
 type sessionCollector struct {
-	t            *testing.T
+	t interface {
+		Errorf(string, ...any)
+		Logf(string, ...any)
+	}
 	api          *namedLeaseRecorder
 	mu           sync.Mutex
 	process      string
+	stopping     bool
 	buffering    bool
 	pending      []pendingExport
 	observations []sessionObservation
 }
 
 func (c *sessionCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var reader io.Reader = r.Body
+	// Finish reading the HTTP body before decoding it so an incomplete
+	// upload cannot be mistaken for a fully received, malformed gzip stream.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		c.mu.Lock()
+		process, stopping, buffering := c.process, c.stopping, c.buffering
+		c.mu.Unlock()
+		detail := fmt.Sprintf("path=%s phase=body-read process=%s stopping=%t buffering=%t context=%v bytes=%d content_length=%d: %v",
+			r.URL.Path, process, stopping, buffering, r.Context().Err(), len(body), r.ContentLength, err)
+		if errors.Is(err, io.ErrUnexpectedEOF) || int64(len(body)) < r.ContentLength {
+			c.t.Logf("interrupted OTLP upload %s", detail)
+		} else {
+			c.t.Errorf("read OTLP upload %s", detail)
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	if r.Header.Get("Content-Encoding") == "gzip" {
-		gz, err := gzip.NewReader(r.Body)
+		body, err = gunzipSessionUpload(body)
 		if err != nil {
-			c.t.Error(err)
+			c.t.Errorf("decode gzip on %s: %v", r.URL.Path, err)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		defer gz.Close()
-		reader = gz
-	}
-	body, err := io.ReadAll(reader)
-	if err != nil {
-		c.t.Error(err)
-		return
 	}
 	c.mu.Lock()
 	process := c.process
@@ -107,6 +122,15 @@ func (c *sessionCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Unlock()
 	c.deliver(process, r.URL.Path, body)
 	w.WriteHeader(http.StatusOK)
+}
+
+func gunzipSessionUpload(body []byte) ([]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	return io.ReadAll(gz)
 }
 
 // holder is the Lease holder an observer may treat as current: a recorded
@@ -132,7 +156,8 @@ func (c *sessionCollector) deliver(process, path string, body []byte) {
 	case "/v1/metrics":
 		var req metrics.ExportMetricsServiceRequest
 		if err := proto.Unmarshal(body, &req); err != nil {
-			c.t.Error(err)
+			c.t.Errorf("decode protobuf on %s: %v", path, err)
+			return
 		}
 		for _, rm := range req.ResourceMetrics {
 			starts := map[string]uint64{}
@@ -150,7 +175,8 @@ func (c *sessionCollector) deliver(process, path string, body []byte) {
 	case "/v1/traces":
 		var req traces.ExportTraceServiceRequest
 		if err := proto.Unmarshal(body, &req); err != nil {
-			c.t.Error(err)
+			c.t.Errorf("decode protobuf on %s: %v", path, err)
+			return
 		}
 		for _, rs := range req.ResourceSpans {
 			sets = append(sets, resourceSet{attrs: rs.Resource.Attributes})
@@ -158,7 +184,8 @@ func (c *sessionCollector) deliver(process, path string, body []byte) {
 	case "/v1/logs":
 		var req logs.ExportLogsServiceRequest
 		if err := proto.Unmarshal(body, &req); err != nil {
-			c.t.Error(err)
+			c.t.Errorf("decode protobuf on %s: %v", path, err)
+			return
 		}
 		for _, rl := range req.ResourceLogs {
 			sets = append(sets, resourceSet{attrs: rl.Resource.Attributes})
@@ -259,7 +286,7 @@ func TestHALeadershipSessionAcrossRestart(t *testing.T) {
 	}
 	start := func(process string) child {
 		collector.mu.Lock()
-		collector.process = process
+		collector.process, collector.stopping = process, false
 		collector.mu.Unlock()
 		cfg.HTTPAddr = childHTTPAddr
 		path := filepath.Join(root, process+".json")
@@ -279,6 +306,9 @@ func TestHALeadershipSessionAcrossRestart(t *testing.T) {
 		return c
 	}
 	stop := func(c child) {
+		collector.mu.Lock()
+		collector.stopping = true
+		collector.mu.Unlock()
 		if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
 		}
