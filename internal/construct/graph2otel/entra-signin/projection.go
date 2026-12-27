@@ -157,7 +157,21 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 			continue
 		}
 		s.lastPoll[i] = poll
-		full[i] = s.collect(tick, src, from, to, poll) == maxPollRows
+		rows, newest := s.collect(tick, src, from, to, poll)
+		full[i] = rows == maxPollRows
+		// Model one second per logical source read, including an empty scan.
+		run := common.CompletedPoll{Collector: src.Name, Finished: tick.Now, Duration: time.Second, Result: common.PollSuccess}
+		if rows == 0 {
+			run.Result = common.PollEmpty
+			newest = to
+		}
+		if src.kind == interactive {
+			// Pinned logpipeline.Poll applies DefaultSafetyLag separately
+			// from the scheduler lag. Blob cursors are byte offsets.
+			cursor := newest.Add(-15 * time.Minute)
+			run.Watermark = &cursor
+		}
+		tick.RecordCompletedPoll(run)
 	}
 	if tick.AreaMode == common.AreaResumed {
 		for i, src := range sources {
@@ -177,15 +191,16 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 	return nil
 }
 
-func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) int {
+func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) (int, time.Time) {
 	kind := src.kind
 	// A private stream/window RNG leaves the shared shape RNG and other
 	// collectors' event selection unchanged. Request IDs remain fresh.
 	rng := rand.New(rand.NewPCG(s.seed^uint64(kind+1), uint64(poll.Unix())))
 	volume := tick.Shape.VolumeMultiplier()
 	if volume <= 0 || math.IsNaN(volume) {
-		return 0
+		return 0, time.Time{}
 	}
+	var newest time.Time
 	// Keep the synthetic log batch bounded at extreme volume. This is a
 	// ceiling on modelled arrivals, not a claim of dropped upstream records.
 	remaining := maxPollRows
@@ -201,13 +216,16 @@ func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Tim
 				// A slower blob cohort can cross the 20m metric recency cut-off.
 				at = at.Add(-8 * time.Minute)
 			}
+			if at.After(newest) {
+				newest = at
+			}
 			s.drawAt(tick, rng, src, office, business, rate, at)
 		}
 		if remaining == 0 {
 			break
 		}
 	}
-	return maxPollRows - remaining
+	return maxPollRows - remaining, newest
 }
 
 func (s *streams) collectEdge(tick *common.Tick, src source) {

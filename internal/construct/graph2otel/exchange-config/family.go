@@ -27,6 +27,7 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		return common.Family{}, fmt.Errorf("a materialised tenant world is required")
 	}
 	const interval = time.Hour
+	const mailboxes = "m365.exchange_mailboxes"
 	// The pinned Graph2otel default OTLP reader observes snapshots every minute,
 	// independently of the hourly Exchange collectors (internal/telemetry/provider.go).
 	const metricInterval = time.Minute
@@ -36,7 +37,7 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		{Name: "m365.exchange_audit_config", Transport: common.TransportExchangeOnline, Interval: interval},
 		{Name: "m365.exchange_org_config", Transport: common.TransportExchangeOnline, Interval: interval},
 		{Name: "m365.exchange_connectors", Transport: common.TransportExchangeOnline, Interval: interval},
-		{Name: "m365.exchange_mailboxes", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: mailboxes, Transport: common.TransportExchangeOnline, Interval: interval},
 	}
 	facts := fictionalInventory(world)
 	gauges := inventoryGauges(world)
@@ -59,6 +60,18 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			pollDue := !tick.Now.Before(nextPoll)
 			if pollDue {
 				nextPoll = tick.Now.Add(interval)
+				// The snapshot reads immutable source facts even when muted.
+				// Only the mailbox census can be empty. Model one second per
+				// logical inventory read, independent of rendering and export.
+				for _, collector := range collectors {
+					result := common.PollSuccess
+					if collector.Name == mailboxes && len(world.Users) == 0 {
+						result = common.PollEmpty
+					}
+					tick.RecordCompletedPoll(common.CompletedPoll{
+						Collector: collector.Name, Finished: tick.Now, Duration: time.Second, Result: result,
+					})
+				}
 			}
 			observationDue := !tick.Now.Before(nextObservation)
 			if observationDue {
@@ -68,8 +81,6 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 				// Keep the reader's phase on odd ticks and skip missed exports.
 				nextObservation = tick.Now.Add(metricInterval - tick.Now.Sub(nextObservation)%metricInterval)
 			}
-			// Both clocks advance while muted. The source facts are already built;
-			// there is no poll result to ingest or maintain by rendering them.
 			if tick.AreaMode == common.AreaMuted {
 				return nil
 			}

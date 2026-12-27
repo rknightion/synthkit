@@ -5,7 +5,17 @@ This passive fictional projection models interactive sign-ins via Graph, sign-in
 and Graph activity via Blob. The transport
 labels describe synthetic source routes, not requests to a live tenant or storage account. The
 [collector registry](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/docs/collectors.md)
-provides the collector names and intervals. A registered interval does not prove a completed poll.
+provides the collector names and intervals.
+
+Each scheduled source scan reports one [collector completion](graph2otel-selfobs-collectors.md)
+at the observation tick. A scan with no rows reports `empty`. A switch-on sample alone never
+counts as a scan. Synthkit models one second per source read.
+
+Only interactive Graph sign-ins report a time watermark. The
+[pinned log pipeline](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/logpipeline/logpipeline.go)
+subtracts its 15-minute safety lag from the newest sign-in or, for an empty scan, from the
+scheduled window end. This lag applies after the scheduler's publication lag. Blob collectors
+use byte offsets and omit the timestamp.
 
 The pinned [Graph sign-in mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/signins/signins.go),
 [Blob sign-in mapper](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/signins/blob.go), and
