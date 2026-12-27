@@ -27,7 +27,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		}
 	}
 	selected := loadGraph2otelCase(t, reg, "signin-selected", active, "    entra_signin: {enabled: true}\n    selfobs_collectors: {enabled: true}\n")
-	control := loadGraph2otelCase(t, reg, "signin-disabled", held, `    entra_signin: {enabled: false}
+	disabled := loadGraph2otelCase(t, reg, "signin-disabled", held, `    entra_signin: {enabled: false}
     entra_risk: {enabled: true}
     entra_directory: {enabled: true}
     entra_apps: {enabled: true}
@@ -43,7 +43,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		defer cancel()
 		run.DrainQueues(ctx)
 	})
-	for _, bp := range []*blueprint.Resolved{selected, control} {
+	for _, bp := range []*blueprint.Resolved{selected, disabled} {
 		if err := run.AddBlueprint(bp); err != nil {
 			t.Fatal(err)
 		}
