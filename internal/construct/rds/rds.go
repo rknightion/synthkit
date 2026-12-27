@@ -138,7 +138,11 @@ func Build(cfg any, fx *fixture.Set) (core.Construct, error) {
 		st:    state.NewState(),
 	}
 	if rc, ok := cfg.(*Config); ok && rc != nil && rc.resource != "" {
-		r, err := resolveBinding(rc, fx)
+		env := ""
+		if fx.Env != nil {
+			env = fx.Env.Name
+		}
+		r, err := rc.set.ResolveDatabaseBinding("rds", fx.DB.Name, rc.resource, env)
 		if err != nil {
 			return nil, err
 		}
@@ -149,27 +153,6 @@ func Build(cfg any, fx *fixture.Set) (core.Construct, error) {
 		c.model, c.resource, c.pool = m, r.Name, r.Kind == causal.KindPool
 	}
 	return c, nil
-}
-
-// resolveBinding checks one bound instance against the injected causal set and returns the
-// resource it resolved. The resource is resolved the db_instance way: "<name>-<lower(env)>"
-// first, then the exact name; the model is addressed by the resolved resource's own name.
-func resolveBinding(cfg *Config, fx *fixture.Set) (causal.Resource, error) {
-	if cfg.set.Empty() {
-		return causal.Resource{}, fmt.Errorf("rds: database %q resource %q: the blueprint declares no environments[].resources", fx.DB.Name, cfg.resource)
-	}
-	env := ""
-	if fx.Env != nil {
-		env = fx.Env.Name
-	}
-	r, _, ok := cfg.set.Resolve(cfg.resource, env)
-	if !ok {
-		return causal.Resource{}, fmt.Errorf("rds: database %q resource %q is not a declared resource", fx.DB.Name, cfg.resource)
-	}
-	if r.Kind != causal.KindDependency && r.Kind != causal.KindPool {
-		return causal.Resource{}, fmt.Errorf("rds: database %q resource %q is a %s resource; want kind dependency or pool", fx.DB.Name, cfg.resource, r.Kind)
-	}
-	return r, nil
 }
 
 func (c *Construct) Kind() string { return "rds" }
