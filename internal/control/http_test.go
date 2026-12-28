@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,76 @@ func TestChatCaptureControl(t *testing.T) {
 	check(true)
 	request("POST", route, `{"metadata_only":false}`, true, 200)
 	check(false)
+}
+
+func TestHaltFaultsClearsOnlyLiveFaults(t *testing.T) {
+	const route = "/control/faults/halt"
+	const token = "test-access"
+	path := filepath.Join(t.TempDir(), "control.json")
+	initial := DefaultState()
+	initial.VolumeMultiplier = 2
+	initial.ChatMetadataOnly = true
+	initial.DisabledBlueprints = []string{"test-blueprint"}
+	initial.DisabledKinds = []string{"redis"}
+	initial.DisabledConstructs = []string{"test-blueprint/redis:cache"}
+	initial.SpanMetricsBlueprints = []string{"test-blueprint"}
+	initial.Scaling = map[string]int{"test-blueprint/api": 3}
+	initial.RuntimeIncidents = []RuntimeIncident{{
+		ID: "scheduled", Blueprint: "test-blueprint", Mode: "latency_spike",
+		At: "12:00", For: "15m", Intensity: 0.7,
+	}}
+	initial.BlueprintSources = []SourceView{{ID: "test-source"}}
+	initial.LiveBlueprints = []LiveBlueprint{{Name: "demo/live", Namespace: "demo", YAML: "name: live"}}
+	initial.ActiveScenarios = []string{"test-blueprint/drill"}
+	disabled := FailureSetting{Enabled: false, Intensity: 0.3, Scope: "test-blueprint/cache"}
+	initial.Failures = map[string]FailureSetting{
+		"latency_spike": {Enabled: true, Intensity: 0.8, Scope: "test-blueprint/api"},
+		"error_spike":   {Enabled: true, Intensity: 0.6},
+		"cpu_spike":     disabled,
+	}
+	store := NewStore(path)
+	if _, err := store.UpdateContext(context.Background(), func(s *State) { *s = initial }); err != nil {
+		t.Fatal(err)
+	}
+	var applied []State
+	handler := NewHandler(store, func(s State) { applied = append(applied, s) }, token)
+	request := func(h http.Handler, method, path string, auth bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		if auth {
+			req.SetBasicAuth("control", token)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, rec.Code, want, rec.Body)
+		}
+		return rec
+	}
+	checkState := func(rec *httptest.ResponseRecorder, want State) {
+		t.Helper()
+		var got State
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("unexpected control state:\ngot  %+v\nwant %+v", got, want)
+		}
+	}
+
+	request(handler, http.MethodPost, route, false, http.StatusUnauthorized)
+	checkState(request(handler, http.MethodGet, "/control/state", true, http.StatusOK), initial)
+
+	want := initial
+	want.ActiveScenarios = []string{}
+	want.Failures = map[string]FailureSetting{"cpu_spike": disabled}
+	checkState(request(handler, http.MethodPost, route, true, http.StatusOK), want)
+	checkState(request(handler, http.MethodGet, "/control/state", true, http.StatusOK), want)
+	reloaded := NewHandler(NewStore(path), nil, token)
+	checkState(request(reloaded, http.MethodGet, "/control/state", true, http.StatusOK), want)
+	if !reflect.DeepEqual(applied, []State{want}) {
+		t.Fatalf("expected one application of the combined state, got %+v", applied)
+	}
 }
 
 func TestHASlowMutationBodyCannotCrashOrAcknowledgeSuccess(t *testing.T) {
@@ -118,7 +189,7 @@ func TestHAStandbyAuthenticatesBeforeFenceAndNeverReadsBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewHandler(store, func(State) { t.Fatal("standby ApplyControl") }, "password").SetHA(gate, ha.Bounded{Timeout: 2 * time.Second, Margin: time.Second, Crash: func() { t.Error("unexpected watchdog") }})
-	for _, route := range []string{"/control/load", "/control/reset", "/control/failures", "/control/incidents", "/control/blueprints/custom", "/control/blueprints/sources", "/control/blueprints/sources/fetch", "/control/blueprints/validate", "/control/restart"} {
+	for _, route := range []string{"/control/load", "/control/reset", "/control/failures", "/control/faults/halt", "/control/incidents", "/control/blueprints/custom", "/control/blueprints/sources", "/control/blueprints/sources/fetch", "/control/blueprints/validate", "/control/restart"} {
 		request := httptest.NewRequest("POST", route, strings.NewReader("invalid body"))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, request)

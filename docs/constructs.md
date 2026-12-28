@@ -245,6 +245,13 @@ For H264S screen sharing, the model adjusts `video_frame_rate` for the sender's 
 transport, platform and site. Healthy streams remain above 1 frame per second; a site incident
 can reduce the rate below that threshold.
 
+Client endpoints can report `bad` or `excellent` feedback. The model assumes a prompt after one
+in ten calls, a 20% response rate among prompted endpoints and 10% negative responses; service
+and PSTN endpoints provide no feedback. For one in ten revised calls, audio packet counts arrive
+in the second version. This can change call health from `unclassified` to `good` or `poor`. The
+[call metrics contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-teams-call-metrics.md)
+explains how ratings and health transitions are counted without recounting earlier observations.
+
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves fictional
 numbers. Omit `phone_pool` to keep the UK range at any site. An explicit pool must match the site's

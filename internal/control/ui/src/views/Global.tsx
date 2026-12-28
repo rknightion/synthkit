@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
+import { Icon } from "../shell/Icon";
 import { ActionError } from "../shell/ActionError";
 import { DemoSetup } from "./DemoSetup";
 import type { Descriptor, Schema, State, TargetInfo } from "../api/types";
@@ -61,20 +62,25 @@ export function Global(): JSX.Element {
   // ── action error (mutation failures surface here, not silently swallowed) ────
   const [actionErr, setActionErr] = createSignal<string>();
   const runMutation = (p: Promise<unknown>) =>
-    void p
+    p
       .then(() => { setActionErr(undefined); return store.refresh(); })
       .catch((e: unknown) => setActionErr(e instanceof ApiError ? e.message : String(e)));
 
   // Local volume slider/input state (commit-on-change; mirrors legacy range↔num sync).
-  const [volDraft, setVolDraft] = createSignal<number | undefined>();
-  const volShown = (): number => volDraft() ?? volume();
+  const [volDraft, setVolDraft] = createSignal<{ value: number }>();
+  const volShown = (): number => volDraft()?.value ?? volume();
+  createEffect(on(volume, () => { setVolDraft(undefined); }, { defer: true }));
 
   // ── mutations ─────────────────────────────────────────────────────────────
   function commitVolume(v: number) {
     const d = volDesc();
     const cv = d ? clamp(v, d.min, d.max) : v;
-    setVolDraft(cv);
-    runMutation(postJSON("load", { volume_multiplier: cv }));
+    const draft = { value: cv };
+    setVolDraft(draft);
+    void runMutation(postJSON("load", { volume_multiplier: cv })).finally(() => {
+      // An older completion must leave a newer drag or edit in place.
+      setVolDraft((current) => current === draft ? undefined : current);
+    });
   }
   function toggleBlueprint(bp: string) {
     const disabled = !disabledSet().has(bp);
@@ -151,7 +157,7 @@ export function Global(): JSX.Element {
           <Show when={volDesc()}>
             {(d) => (
               <section class="sec">
-                <div class="sec-label">Master volume</div>
+                <h2 class="sec-label">Master volume</h2>
                 <div class="panel">
                   <h3 id="volume-label">Volume multiplier</h3>
                   <p class="gh">{d().help}</p>
@@ -166,7 +172,7 @@ export function Global(): JSX.Element {
                       step="0.1"
                       value={volShown()}
                       data-testid="global-vol-range"
-                      onInput={(e) => setVolDraft(Number(e.currentTarget.value))}
+                      onInput={(e) => setVolDraft({ value: Number(e.currentTarget.value) })}
                       onChange={(e) => commitVolume(Number(e.currentTarget.value))}
                     />
                     <input
@@ -185,10 +191,13 @@ export function Global(): JSX.Element {
                     <For each={presets()}>
                       {(p) => (
                         <button
+                          type="button"
                           class={volume() === p ? "chip cur" : "chip"}
+                          aria-pressed={volume() === p}
                           data-testid={`global-vol-preset-${p}`}
                           onClick={() => commitVolume(p)}
                         >
+                          <Icon name={volume() === p ? "check-circle" : "minus-circle"} />
                           {p === 1 ? "1× (default)" : p + "×"}
                         </button>
                       )}
@@ -201,7 +210,7 @@ export function Global(): JSX.Element {
 
           <Show when={state()?.chat_metadata_only !== undefined}>
             <section class="sec">
-              <div class="sec-label">Agent Observability</div>
+              <h2 class="sec-label">Agent Observability</h2>
               <div class="panel">
                 <h3>Recorded app chats</h3>
                 <p class="gh">
@@ -231,9 +240,9 @@ export function Global(): JSX.Element {
 
           {/* ── blueprints enable/disable ────────────────────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Blueprints<span class="meta">{blueprints().length} loaded</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Enabled blueprints</h3>
               <p class="gh">
@@ -269,11 +278,13 @@ export function Global(): JSX.Element {
                       const off = () => disabledSet().has(bp);
                       return (
                         <button
+                          type="button"
                           class={off() ? "bpchip off" : "bpchip"}
+                          aria-pressed={!off()}
                           data-testid={`global-bp-${bp}`}
                           onClick={() => toggleBlueprint(bp)}
                         >
-                          <span class="st" />
+                          <Icon name={off() ? "minus-circle" : "check-circle"} />
                           {bp}
                         </button>
                       );
@@ -286,9 +297,9 @@ export function Global(): JSX.Element {
 
           {/* ── per-blueprint span-metrics opt-in ────────────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Span-metrics emission<span class="meta">{blueprints().length} blueprints</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Synthkit span-metrics opt-in</h3>
               <p class="gh">
@@ -307,7 +318,9 @@ export function Global(): JSX.Element {
                       const on = () => spanMetricsSet().has(bp);
                       return (
                         <button
+                          type="button"
                           class={on() ? "bpchip" : "bpchip off"}
+                          aria-pressed={on()}
                           title={
                             on()
                               ? "Synthkit emitting span-metrics for " + bp
@@ -316,7 +329,7 @@ export function Global(): JSX.Element {
                           data-testid={`global-sm-${bp}`}
                           onClick={() => toggleSpanMetrics(bp)}
                         >
-                          <span class="st" />
+                          <Icon name={on() ? "check-circle" : "minus-circle"} />
                           {bp}
                         </button>
                       );
@@ -331,9 +344,9 @@ export function Global(): JSX.Element {
 
           {/* ── construct kinds enable/disable (global) ──────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Construct kinds<span class="meta">{kinds().length} kinds</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Enabled construct kinds</h3>
               <p class="gh">
@@ -350,11 +363,13 @@ export function Global(): JSX.Element {
                       const off = () => disabledKindSet().has(k);
                       return (
                         <button
+                          type="button"
                           class={off() ? "bpchip off" : "bpchip"}
+                          aria-pressed={!off()}
                           data-testid={`global-kind-${k}`}
                           onClick={() => toggleKind(k)}
                         >
-                          <span class="st" />
+                          <Icon name={off() ? "minus-circle" : "check-circle"} />
                           {k}
                         </button>
                       );
@@ -368,9 +383,9 @@ export function Global(): JSX.Element {
           {/* ── unscoped scalable targets (fallback bucket) ──────────────── */}
           <Show when={unscopedScalable().length > 0}>
             <section class="sec">
-              <div class="sec-label">
+              <h2 class="sec-label">
                 Scaling — unscoped<span class="meta">targets not matched to a blueprint by name</span>
-              </div>
+              </h2>
               <div class="panel">
                 <h3>Scalable targets</h3>
                 <p class="gh">These scalable targets did not match any blueprint name prefix.</p>
@@ -433,16 +448,17 @@ const VIEW_CSS = `
 .empty { color:var(--dim); font-size:13px; padding:14px; text-align:center;
   border:1px dashed var(--bd2); border-radius:10px; background:var(--panel); }
 
-.vrow { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+.vrow { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:14px; }
 .vbig { font:800 22px system-ui; color:var(--acc); letter-spacing:-.5px; min-width:64px; }
-.vrange { flex:1; accent-color:var(--acc); cursor:pointer; }
-.vnum { width:80px; font:13.5px var(--mono); padding:6px 9px; border:1px solid var(--bd);
+.vrange { flex:1 1 120px; min-width:0; accent-color:var(--acc); cursor:pointer; }
+.vnum { width:80px; font:13.5px var(--mono); padding:6px 9px; border:1px solid var(--bd-input);
   border-radius:8px; background:var(--panel); color:var(--tx); outline:none; }
 .vnum:focus { border-color:var(--acc); }
 
 .chips { display:flex; flex-wrap:wrap; gap:8px; }
 .chip { font:600 12px system-ui; padding:5px 12px; border:1px solid var(--bd); border-radius:20px;
   background:var(--panel); color:var(--dim); cursor:pointer; transition:all .12s; }
+.chip .icon { margin-inline-end:5px; }
 .chip:hover { border-color:var(--acc); color:var(--tx); }
 .chip.cur { border-color:var(--okbd); background:var(--okbg); color:var(--ok); }
 
@@ -457,16 +473,13 @@ const VIEW_CSS = `
   padding:6px 12px; border:1px solid var(--okbd); border-radius:8px; background:var(--okbg);
   color:var(--ok); cursor:pointer; transition:all .12s; }
 .bpchip:hover { filter:brightness(1.06); }
-.bpchip .st { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
 .bpchip.off { border-color:var(--bd); background:var(--panel); color:var(--dim); }
-.bpchip.off .st { background:var(--bd2); }
 
-.scl { display:flex; align-items:center; gap:14px; padding:8px 0; }
+.scl { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:8px 0; }
 .scl:not(:last-child) { border-bottom:1px solid var(--bd2); }
-.scl .nm { display:flex; flex-direction:column; min-width:180px; }
+.scl .nm { display:flex; flex-direction:column; min-width:min(180px,100%); max-width:100%; }
 .scl .nm b { font:600 13px system-ui; color:var(--tx); }
 .scl .nm small { font:11.5px var(--mono); color:var(--dim); }
-.scl .vrange { flex:1; }
 .scl .ct { font:700 16px system-ui; color:var(--tx); min-width:36px; text-align:right; }
 .scl .ct.chg { color:var(--acc); }
 `;

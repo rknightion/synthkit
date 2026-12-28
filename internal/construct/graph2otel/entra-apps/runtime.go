@@ -5,12 +5,14 @@ package entraapps
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // BuildWithInventory binds all four application collectors to one tenant's
@@ -29,8 +31,9 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 		{Name: "entra.consent", Transport: common.TransportGraph, Interval: 15 * time.Minute},
 	}
 	var inv *inventory
-	var first time.Time
+	var first, observed time.Time
 	last := make([]time.Time, len(collectors))
+	standing := make([][]otlp.Metric, len(collectors))
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -58,12 +61,26 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 					}
 				}
 			}
-
-			for i, collector := range collectors {
+			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
+			}
+			if !tick.Now.After(observed) {
+				return nil
+			}
+			observed = tick.Now
+			for i, collector := range collectors {
 				// A late tick observes current state once, without replaying old snapshots.
 				boundary := first.Add(tick.Now.Sub(first).Truncate(collector.Interval))
 				if !boundary.After(last[i]) {
+					// Readers may retain earlier observations. Only timestamps
+					// change, so share the immutable attributes and copy points.
+					for _, m := range standing[i] {
+						m.Numbers = slices.Clone(m.Numbers)
+						for j := range m.Numbers {
+							m.Numbers[j].Time = tick.Now
+						}
+						tick.Emitter.Metric(m)
+					}
 					continue
 				}
 				last[i] = boundary
@@ -91,6 +108,7 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 					}
 					out.projectConsent(tick.Now, inv, shared, len(tick.World.Users))
 				}
+				standing[i] = out.Metrics
 				for _, m := range out.Metrics {
 					tick.Emitter.Metric(m)
 				}

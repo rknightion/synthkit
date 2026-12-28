@@ -22,7 +22,7 @@ export function ThemeToggle() {
     setTheme(next);
   };
   return (
-    <button class="icon-btn" type="button" aria-label="Toggle light/dark theme" onClick={toggle}>
+    <button class="icon-btn" type="button" aria-label="Dark mode" aria-pressed={theme() === "dark"} onClick={toggle}>
       <Icon name={theme() === "dark" ? "moon" : "sun"} />
     </button>
   );

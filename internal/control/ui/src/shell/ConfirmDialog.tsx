@@ -46,6 +46,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
 // actions across the app (e.g. the Task-7 blueprint toggle).
 export interface ConfirmButtonProps {
   label: string;
+  ariaLabel?: string;
   message: string;
   onConfirm: () => void;
   confirmLabel?: string;
@@ -62,6 +63,7 @@ export function ConfirmButton(props: ConfirmButtonProps): JSX.Element {
       <button
         type="button"
         class={props.class}
+        aria-label={props.ariaLabel}
         data-testid={props.testid}
         disabled={props.disabled}
         onClick={(event) => {
@@ -70,7 +72,7 @@ export function ConfirmButton(props: ConfirmButtonProps): JSX.Element {
           setOpen(true);
         }}
       >
-        {props.label}
+        {props.ariaLabel ? <span aria-hidden="true">{props.label}</span> : props.label}
       </button>
       <ConfirmDialog
         open={open()}

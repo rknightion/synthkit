@@ -1,5 +1,5 @@
-import { onMount, onCleanup, type ParentProps } from "solid-js";
-import { Router, Route } from "@solidjs/router";
+import { createEffect, on, onMount, onCleanup, type ParentProps } from "solid-js";
+import { Router, Route, useLocation } from "@solidjs/router";
 import { StoreProvider, createControlStore } from "./store/store";
 import { Rail } from "./shell/Rail";
 import { TopBar } from "./shell/TopBar";
@@ -30,19 +30,38 @@ const hasActiveSelection = () => {
 export default function App() {
   const store = createControlStore({ shouldPause: hasActiveSelection });
   onMount(() => {
-    void store.refresh();
     store.start();
     onCleanup(() => store.stop());
   });
   const base = runtimeRouterBase();
-  const Shell = (props: ParentProps) => (
-    <div class="app">
-      <Rail />
-      <TopBar base={base} />
-      <main class="pane">{props.children}</main>
-      <StatusBar />
-    </div>
-  );
+  const Shell = (props: ParentProps) => {
+    const location = useLocation();
+    createEffect(on(() => location.pathname, (pathname) => {
+      const route = pathname.slice(base.length).replace(/\/+$/, "") || "/";
+      void store.enter(route);
+    }));
+    let main!: HTMLElement;
+    return (
+      <div class="app">
+        <style>{SKIP_LINK_CSS}</style>
+        <a
+          class="skip-link"
+          href={location.pathname + location.search + "#main-content"}
+          onClick={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            main.focus();
+          }}
+        >
+          Skip to main content
+        </a>
+        <Rail />
+        <TopBar base={base} />
+        <main ref={main} id="main-content" class="pane" tabIndex={-1}>{props.children}</main>
+        <StatusBar />
+      </div>
+    );
+  };
   return (
     <StoreProvider store={store}>
       <Router root={Shell} base={base}>
@@ -61,3 +80,17 @@ export default function App() {
     </StoreProvider>
   );
 }
+
+const SKIP_LINK_CSS = `
+.skip-link {
+  position:fixed;
+  inset-block-start:8px;
+  inset-inline-start:8px;
+  z-index:10;
+  padding:8px 12px;
+  border-radius:var(--r-control);
+  background:var(--panel2);
+  color:var(--tx);
+}
+.skip-link:not(:focus) { clip-path:inset(50%); }
+`;

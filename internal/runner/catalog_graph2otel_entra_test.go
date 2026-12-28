@@ -5,6 +5,7 @@ package runner
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,92 @@ func TestGraph2otelEntraIndependentFamilies(t *testing.T) {
 				t.Errorf("missing %s with only %s enabled", tc.metric, tc.key)
 			}
 		})
+	}
+}
+
+// The periodic reader at graph2otel 752c2ae (internal/telemetry/provider.go)
+// exports gauges every minute. Only the underlying Graph polls produce logs.
+func TestGraph2otelEntraAppGaugeCadence(t *testing.T) {
+	const tenant = "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa"
+	reg := Catalog()
+	bp := loadGraph2otelCase(t, reg, "app-cadence", "", `    tenant: {id: `+tenant+`, user_count: 8}
+    entra_apps: {enabled: true}
+`)
+	run, take := newGraph2otelWireCapture(t, reg)
+	if err := run.AddBlueprint(bp); err != nil {
+		t.Fatal(err)
+	}
+
+	// Three ordinary registrations and one blueprint, plus a local resource
+	// principal. Two privileged grants and ten standard grants span four buckets.
+	want := map[string]float64{
+		"entra.application.ownership": 4, "entra.service_principal.ownership": 5,
+		"entra.application.federated_credentials": 1, "entra.credentials.expiring.total": 3,
+		"entra.agent_governance.blueprints.total": 1, "entra.agent_governance.blueprint_principals": 1,
+		"entra.agent_governance.agents": 1, "entra.agent_governance.agents.without_owner": 1,
+		"entra.agent_governance.agents.without_sponsor": 0, "entra.consent.grants.total": 12,
+	}
+	start := time.Date(2026, 12, 21, 9, 2, 0, 0, time.UTC)
+	// Six minutes after either source poll the original sample has left a
+	// five-minute instant selector's lookback. The cold and six-hour ticks
+	// should include ownership records as well as the 15-minute census.
+	var initial map[string]float64
+	for _, minute := range []int{0, 6, 15, 21, 360} {
+		at := start.Add(time.Duration(minute) * time.Minute)
+		if err := run.RunOnce(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+		frames := take()
+		got := map[string]float64{}
+		series := map[string]float64{}
+		for _, m := range graph2otelWireMetrics(t, frames) {
+			if !strings.HasPrefix(m.Name, "entra.") {
+				continue
+			}
+			for _, p := range m.GetGauge().GetDataPoints() {
+				if p.TimeUnixNano != uint64(at.UnixNano()) || p.StartTimeUnixNano != 0 || graph2otelString(p.Attributes, "tenant_id") != tenant {
+					t.Errorf("T+%dm: stale or misattributed %s", minute, m.Name)
+				}
+				var labels []string
+				for _, a := range p.Attributes {
+					labels = append(labels, a.Key+"="+a.Value.GetStringValue())
+				}
+				slices.Sort(labels)
+				key := m.Name + "{" + strings.Join(labels, ",") + "}"
+				if _, duplicate := series[key]; duplicate {
+					t.Errorf("T+%dm: duplicate %s", minute, key)
+				}
+				series[key] = p.GetAsDouble()
+				got[m.Name] += p.GetAsDouble()
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("T+%dm: incomplete Entra application gauges, got %v, want %v", minute, got, want)
+		}
+
+		if minute == 0 {
+			initial = series
+		} else if !maps.Equal(initial, series) {
+			t.Errorf("T+%dm: labelled application points changed during a stable inventory window", minute)
+		}
+		events := map[string]int{}
+		for _, rows := range graph2otelWireLogs(t, frames) {
+			for _, r := range rows {
+				if r.TimeUnixNano != 0 || r.ObservedTimeUnixNano != uint64(at.UnixNano()) || graph2otelString(r.Attributes, "tenant_id") != tenant {
+					t.Errorf("T+%dm: wrong snapshot clock or tenant for %s", minute, r.GetEventName())
+				}
+				events[r.GetEventName()]++
+			}
+		}
+		due := map[string]int{}
+		if minute%15 == 0 {
+			due = map[string]int{"entra.app_credential": 3, "entra.agent_blueprint": 1, "entra.agent_blueprint_principal": 1, "entra.agent_identity": 1, "entra.consent_grant": 2}
+		}
+		if minute%360 == 0 {
+			due["entra.application"], due["entra.service_principal"], due["entra.federated_identity_credential"] = 4, 5, 1
+		}
+		if !maps.Equal(events, due) {
+			t.Errorf("T+%dm: inventory events %v, want %v", minute, events, due)
+		}
 	}
 }

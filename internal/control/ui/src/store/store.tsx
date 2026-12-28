@@ -32,28 +32,32 @@ export interface Snapshot {
   staged?: StagedBlueprint[];
   sources?: SourceView[];
   loading: boolean;
+  refreshing?: boolean;
+  lastSuccessMs?: number;
   errors: Record<string, string>;
 }
 
-// Polled endpoints. `key` is the Snapshot field + errors-map key the views read; `path`
-// is the /control/<path> URL fetched. They differ only for the multi-segment blueprint
-// routes (e.g. key "pending" ← path "blueprints/pending"), which cannot be clean field
-// names. Endpoints that 404 when unconfigured (incidents, blueprint admin) record into
-// errors[key] and leave their field undefined — the per-endpoint catch handles this.
-const ENDPOINTS: readonly { key: string; path: string }[] = [
-  { key: "state", path: "state" },
-  { key: "status", path: "status" },
-  { key: "inventory", path: "inventory" },
-  { key: "health", path: "health" },
-  { key: "diagnostics", path: "diagnostics" },
-  { key: "schema", path: "schema" },
-  { key: "config", path: "config" },
-  { key: "incidents", path: "incidents" },
-  { key: "pending", path: "blueprints/pending" },
-  { key: "staged", path: "blueprints/staged" },
-  { key: "sources", path: "blueprints/sources" },
-] as const;
+// Snapshot fields double as error keys. Only blueprint admin paths need a prefix.
+const CORE = ["state", "status"] as const;
+const SHARED = ["inventory", "schema"] as const;
+const STATIC = ["config", "diagnostics"] as const;
+const ADMIN = ["pending", "staged", "sources"] as const;
+const OPTIONAL = [...SHARED, ...STATIC, ...ADMIN, "health", "incidents"] as const;
+type OptionalKey = typeof OPTIONAL[number];
 
+function activeKeys(route: string): readonly OptionalKey[] {
+  switch (route) {
+    case "/": return ["inventory", "health"];
+    case "/xray": return ["inventory"];
+    case "/health": return ["health"];
+    case "/global": return ["schema"];
+    case "/incidents": return ["schema", "incidents"];
+    case "/blueprints": return ADMIN;
+    default: return isBlueprint(route) ? ["inventory", "schema", "health"] : [];
+  }
+}
+
+const isBlueprint = (route: string) => /^\/bp\/[^/]+$/.test(route);
 const AREA_PATH = "graph2otel/areas";
 
 function isAreaStatus(value: unknown): value is Graph2otelAreaStatus {
@@ -73,18 +77,23 @@ function createAreaResource() {
   const awaitingReadback = new Set<string>();
   const key = (row: Graph2otelAreaStatus) => JSON.stringify([row.blueprint, row.area]);
   const busy = (row: Graph2otelAreaStatus) => locked().has(key(row));
+  let inFlight = 0;
   let sequence = 0;
   let earliestPublishable = 0;
 
-  async function refresh(reason?: "navigation" | "mutation") {
+  async function refresh(reason?: "navigation" | "mutation" | "timer") {
+    if (reason === "timer" && inFlight) return;
+    inFlight++;
     const read = ++sequence;
-    if (reason) earliestPublishable = read;
+    if (reason === "navigation" || reason === "mutation") earliestPublishable = read;
     if (reason === "navigation") setRows([]);
     let list: unknown;
     try {
       list = await getJSON(AREA_PATH);
     } catch {
       // An absent or failing capability endpoint has no usable rows.
+    } finally {
+      inFlight--;
     }
     if (read < earliestPublishable) return;
     earliestPublishable = read;
@@ -129,26 +138,44 @@ export interface ControlStore {
 
 export function createControlStore(
   opts: { intervalMs?: number; shouldPause?: () => boolean } = {},
-): ControlStore {
+) {
   const interval = opts.intervalMs ?? 5000;
   const [snap, setSnap] = createStore<Snapshot>({ loading: true, errors: {} });
   const graph2otelAreas = createAreaResource();
   const lastPublished = new Map<string, number>();
+  // Explicit reads can overlap. Keep counting until even the oldest one settles.
+  const inFlight = new Map<string, number>();
+  let route: string | undefined;
   let refreshSequence = 0;
+  let latestCore = 0;
+  let lastSettledCore = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  async function refresh() {
+  async function read(keys: Iterable<OptionalKey>, reason: "explicit" | "entry" | "timer") {
     const sequence = ++refreshSequence;
-    await Promise.all([graph2otelAreas.refresh(), ...ENDPOINTS.map(async ({ key, path }) => {
+    const available = (key: string) => reason !== "timer" || !inFlight.get(key);
+    const pair = CORE.filter(available);
+    const fullCore = pair.length === CORE.length;
+    if (fullCore) {
+      latestCore = sequence;
+      setSnap("refreshing", true);
+    }
+
+    async function readEndpoint(key: typeof CORE[number] | OptionalKey) {
+      const path = ADMIN.some((name) => name === key) ? "blueprints/" + key : key;
+      inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
       let data: unknown;
       let error: string | undefined;
       try {
         data = await getJSON<unknown>(path);
       } catch (e) {
         error = e instanceof ApiError ? e.message : String(e);
+      } finally {
+        inFlight.set(key, inFlight.get(key)! - 1);
       }
       // A pending read (or a result from another endpoint) must not starve this endpoint.
-      if (sequence < (lastPublished.get(key) ?? 0)) return;
+      const succeeded = error === undefined;
+      if (sequence < (lastPublished.get(key) ?? 0)) return succeeded;
       lastPublished.set(key, sequence);
       setSnap(produce((s) => {
         if (error !== undefined) {
@@ -158,16 +185,54 @@ export function createControlStore(
           delete s.errors[key];
         }
       }));
-    })]);
-    setSnap("loading", false);
+      return succeeded;
+    }
+
+    // Only this refresh's core reads determine its success. Optional reads can
+    // settle independently, and an older core pair cannot overtake a newer one.
+    const core = Promise.all(pair.map(readEndpoint)).then((results) => {
+      if (!fullCore || sequence < lastSettledCore) return;
+      lastSettledCore = sequence;
+      batch(() => {
+        if (results.every(Boolean)) setSnap("lastSuccessMs", Date.now());
+        if (sequence === latestCore) setSnap("refreshing", false);
+      });
+    });
+    const optional = [...new Set(keys)].filter(available).map(readEndpoint);
+    let areas: Promise<void> | undefined;
+    if (reason === "explicit") {
+      areas = graph2otelAreas.refresh();
+    } else if (isBlueprint(route ?? "")) {
+      // Blueprint owns navigation after initial loading, including name changes.
+      if (reason === "timer") areas = graph2otelAreas.refresh("timer");
+      else if (snap.loading) areas = graph2otelAreas.refresh("navigation");
+    }
+    await Promise.all([core, areas, ...optional]);
+    if (reason !== "timer") setSnap("loading", false);
+  }
+
+  function enter(path: string) {
+    const boot = route === undefined;
+    route = path.toLowerCase();
+    const keys = activeKeys(route);
+    return read(boot ? [...STATIC, ...SHARED, ...keys] : keys, "entry");
+  }
+
+  function refresh() {
+    return read(OPTIONAL, "explicit");
   }
 
   function start() {
     stop();
+    let nextShared = Date.now() + 30_000;
     timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (opts.shouldPause?.()) return;
-      void refresh();
+      const keys = activeKeys(route ?? "");
+      const now = Date.now();
+      const sharedDue = now >= nextShared;
+      if (sharedDue) nextShared = now + 30_000;
+      void read(sharedDue ? [...keys, ...SHARED] : keys, "timer");
     }, interval);
   }
 
@@ -176,7 +241,7 @@ export function createControlStore(
     timer = undefined;
   }
 
-  return { state: snap, graph2otelAreas, refresh, start, stop };
+  return { state: snap, graph2otelAreas, refresh, enter, start, stop };
 }
 
 const StoreCtx = createContext<ControlStore>();
