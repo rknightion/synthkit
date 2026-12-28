@@ -65,6 +65,12 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 	var sample otlp.LogResource
 	for _, frame := range logFrames {
 		for _, r := range frame.Records {
+			if r.EventName == "m365.message_trace" {
+				if r.Attrs["ingest_transport"] != "exchange_online" || r.Time.IsZero() {
+					t.Fatal("message trace requires the Exchange route and source time")
+				}
+				continue
+			}
 			required, ok := fields[r.EventName]
 			if !ok {
 				if r.EventName == "m365.audit" || r.Attrs["ingest_transport"] == "exchange_online" {
