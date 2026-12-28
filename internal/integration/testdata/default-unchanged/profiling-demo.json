@@ -930,14 +930,14 @@
       "job=profiling-worker/profiling-worker level=warn": [4, "71d0d060aa430b4b"]
     },
     "otlp_metrics": {
-      "app_queue_depth": [1, "09892ade5e8ad919"]
+      "app_queue_depth": [1, "f70ac6a0a78ce271"]
     },
     "traces": {
-      "service.name=cart-store span=cart-store": [700, "fbd2f59decbdeff0"],
-      "service.name=catalog span=catalog": [700, "65a24c99b3376897"],
-      "service.name=checkout span=GET /": [700, "239a1265db35a787"],
-      "service.name=checkout span=call cart-store": [700, "786b264e9e2d5a00"],
-      "service.name=checkout span=call catalog": [700, "09be9982f489cf85"],
+      "service.name=cart-store span=cart-store": [700, "c7553008d5ee33d7"],
+      "service.name=catalog span=catalog": [700, "fdc3fbb544911766"],
+      "service.name=checkout span=GET /": [700, "bc5d2dbfb6ec6898"],
+      "service.name=checkout span=call cart-store": [700, "23acafe0bc5879a3"],
+      "service.name=checkout span=call catalog": [700, "e87f9b65170245e8"],
       "service.name=profiling-api span=GET /v1/items": [1400, "d38a9d77ad6f70b5"],
       "service.name=profiling-api span=POST /profiling-worker": [1400, "669cda563f58e87f"],
       "service.name=profiling-worker span=POST /v1/work": [420, "224b9a209b66845a"],
