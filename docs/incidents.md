@@ -46,7 +46,7 @@ The `target` field on an effect resolves to a specific declared instance:
 | `workload:*` | All workload instances |
 | `service:*` | All app service nodes across all app workloads |
 | `cloud:*` | All cloud-scoped constructs (Bedrock, AgentCore, Portkey, etc.) |
-| `network:*` | All network-topology instances |
+| `network:*` | All declared SNMP device targets |
 | `site:north` | One declared graph2otel tenant site (see [site and trunk axes](#site-and-trunk-axes)) |
 | `trunk:sbc-a.example.com` | One declared graph2otel Direct Routing trunk, named by its FQDN |
 | `site:*` or `trunk:*` | Every declared target on the selected graph2otel axis |
@@ -246,6 +246,9 @@ This declaration fence does not change the raw runtime shape-schedule escape hat
 
 | Mode | Effect |
 |---|---|
+| `snmp_unreachable` | A device poll times out. |
+| `snmp_v3_auth_failure` | A device rejects SNMPv3 authentication. |
+| `snmp_slow_walk` | A device takes longer to walk its modules. |
 | `nettopo_devices_unreachable` | SNMP polling fails for a fraction of devices (walk errors spike, device discovery drops). |
 | `nettopo_discovery_slow` | Discovery cycle duration inflates (cycle_duration_seconds and module walk times rise). |
 | `nettopo_walker_degraded` | Walker outcome errors climb; edge count under-reports (partial topology visibility). |
@@ -594,8 +597,14 @@ inputs. These are synthetic scenario controls, not claims of live fault inductio
 | `dcgm_health_failure` | GPU | Source-supported memory health failure with code/severity/category metadata. |
 | `gpu_nvlink_error_burst` | Selected GPU or sourced NVLink target | Shared physical edge-error rates accumulate as the declared CRC scenario, with NVLINK health metadata. |
 | `gpu_fallen_off_bus` | GPU, GPU node or supported tray | All affected GPU series disappear; no zero-valued unavailable clocks. |
+| `vllm_kv_cache_exhaustion` | GPU workload | [vLLM](ai-factory/inferenceserving.md) cache occupancy and queue time rise on the targeted inference replica. |
 
 Window expiration does not reset totals. First observations prime event edges and elapsed
 durations. The model holds the previously observed state between observations; it does not
 claim to reconstruct unobserved physical transitions. Default healthy PCIe, retired-page,
 and unsupported platform behavior must not be fabricated into additional incidents.
+
+## VAST storage failures
+
+Use the [VAST failure modes](ai-factory/vast.md#observe-failures) to target a selected
+storage cluster for DNode, latency, capacity or quota incidents.

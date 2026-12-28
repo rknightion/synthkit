@@ -1,0 +1,50 @@
+name: bcm-proof
+shape: business_hours_plateau
+timezone: UTC
+
+gpu_compute:
+  racks:
+    - {name: dry, site: lab, shape: pcie, cooling: air}
+    - name: wet
+      site: lab
+      shape: pcie
+      cooling: liquid
+      # Illustrative water loop for two servers.
+      physics:
+        liquid_heat_fraction: 0.8
+        supply_temp_c: 20
+        flow_lpm: 25
+        fluid_density_kg_per_l: 1
+        fluid_specific_heat_j_per_kg_c: 4180
+  pools:
+    - name: compute
+      shape: pcie
+      gpu_model: h100_pcie_80gb
+      node_count: 3
+      gpus_per_node: 4
+      hostname_prefix: worker
+      node_ips: {cidr: 10.50.0.0/24, start_offset: 10}
+      bmc:
+        management_ips: {cidr: 10.51.0.0/24, start_offset: 10}
+      placements:
+        - {rack: "rack:lab/dry", node_start: 0, node_count: 1, slot_start: 1, node_height_u: 4}
+        - {rack: "rack:lab/wet", node_start: 1, node_count: 2, slot_start: 1, node_height_u: 4}
+      hardware: {cpus: 64, memory_gib: 512, arch: x86_64}
+      # Synthetic thermal and power assumptions for the fixture.
+      operating:
+        idle_power_fraction: 0.12
+        ambient_temp_c: 25
+        full_power_rise_c: 50
+        cooling_fault_rise_c: 8
+        cooling_perf_loss: 0.1
+        congestion_perf_loss: 0
+        storage_perf_loss: 0
+        node_base_power_w: 400
+        node_dynamic_per_core_w: 2
+        node_dynamic_per_nic_w: 10
+        nvlink_errors_per_second: 0
+
+integrations:
+  bcm:
+    gpu_pools: [compute]
+    head_node: head-a
