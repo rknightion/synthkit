@@ -786,6 +786,16 @@ Argo CD application-controller / server / repo-server / applicationset metrics
 
 _(no configurable fields)_
 
+## bcm config
+
+**Location:** `integrations.bcm`  ·  **group:** integration
+
+Base Command Manager CMDaemon exporter for selected GPU pools
+
+| key | type | optional | description |
+|---|---|---|---|
+| `head_node` | string |  | Required synthetic hostname for the exporter instance. No connection is made. |
+
 ## bedrock config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -1524,6 +1534,21 @@ EventBridge Scheduler fixed-rate schedule CloudWatch metrics (remote-write only)
 | `schedules[].rate` | string |  | Rate is an EventBridge Scheduler rate expression, rate(<value> <unit>) with a whole positive value and unit minute(s), hour(s) or day(s), for example "rate(5 minutes)". Cron and one-time at() expressions are rejected. |
 | `schedules[].target_error_fraction` | float |  | TargetErrorFraction is the opt-in failure mode: the fraction of runs, in [0,1], whose target API call returns an error. Each failed run adds one TargetErrorCount and, with no retries modelled, one InvocationDroppedCount. Failed runs are evenly spaced with fractional carry. Zero (the default) emits neither metric. |
 
+## snmp_exporter config
+
+**Location:** `integrations.snmp_exporter`  ·  **group:** integration
+
+SNMP exporter target health, interface counters and InfraPower rack metering
+
+| key | type | optional | description |
+|---|---|---|---|
+| `job` | string |  | Job defaults to snmp. |
+| `devices[]` | object |  | Devices lists distinct targets. Environment fan-out would duplicate their series. |
+| `devices[].id` | string |  | ID is the instance label and network incident target. Reuse the topology device ID. |
+| `devices[].modules[]` | string |  | Modules selects if_mib, infrapower_pdu or both. |
+| `devices[].interfaces` | int |  | Interfaces sets the if_mib port count (default 1, maximum 128). |
+| `devices[].location` | string |  | Location supplies the required pduLocation lookup for infrapower_pdu. |
+
 ## snowflake config
 
 **Location:** `integrations.snowflake`  ·  **group:** integration
@@ -2221,6 +2246,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | key | type | optional | description |
 |---|---|---|---|
 | `agentcore_throttle` | axis: cloud |  | AgentCore request throttles + system_errors spike (region-scoped capacity constraint) |
+| `bcm_certificate_expired` | axis: gpu_rack |  | A selected rack identifies the exporter whose client certificate expired |
+| `bcm_node_down` | axis: gpu_node |  | CMDaemon reports the selected node down |
 | `bedrock_throttle` | axis: cloud |  | Bedrock invocation throttling climbs |
 | `concurrency_reduced` | axis: resource |  | concurrency: effective limit shrinks to size x (1 - intensity) |
 | `connection_saturation` | axis: database |  | active connections climb toward max |
@@ -2257,6 +2284,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `gpu_fallen_off_bus` | axis: gpu |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_node |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_tray |  | unavailable |
+| `gpu_leak_detected` | axis: gpu_device |  | health event |
+| `gpu_leak_detected` | axis: gpu_rack |  | health event |
 | `gpu_node_drain` | axis: gpu_node |  | unavailable |
 | `gpu_node_drain` | axis: gpu_rack |  | unavailable |
 | `gpu_node_drain` | axis: gpu_tray |  | unavailable |
@@ -2294,6 +2323,7 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `nettopo_walker_degraded` | axis: network |  | walker outcome errors climb; edge count under-reports (partial topology visibility) |
 | `node_not_ready` | axis: cluster |  | a node flips NotReady; its pods go Pending |
 | `oom_kill` | axis: cluster |  | containers OOM-killed; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restart count climbs, status reason OOMKilled |
+| `pdu_near_limit` | axis: pdu |  | Shift rack load towards one of two metered feeds |
 | `pod_crashloop` | axis: cluster |  | pods crash-looping; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restarts climb, phase Pending not Running |
 | `pool_exhausted` | axis: resource |  | pool: effective size shrinks to size x (1 - intensity) (connections leaked or held elsewhere) |
 | `portkey_scrape_degraded` | axis: cloud |  | Portkey Analytics scrape degrades — API error_rate and 4xx/5xx share climb, latency rises, and the poller falls behind (poller errors + window lag grow) |
@@ -2307,6 +2337,9 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `run_failure` | axis: pipeline_stage |  | runs completing the stage fail (fraction = intensity) and end with a FAILED outcome |
 | `site_network_degraded` | axis: site |  | Degrade synthetic call network quality at the selected tenant site |
 | `slow_query_storm` | axis: database |  | query latency right-tail spikes |
+| `snmp_slow_walk` | axis: network |  | SNMP walks slow down but succeed |
+| `snmp_unreachable` | axis: network |  | SNMP target times out |
+| `snmp_v3_auth_failure` | axis: network |  | SNMPv3 target rejects authentication |
 | `stage_stall` | axis: pipeline_stage |  | stage starts nothing: arriving runs wait and age, later stages complete nothing until cleared |
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |

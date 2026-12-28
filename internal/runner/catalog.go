@@ -49,6 +49,7 @@ import (
 	"github.com/rknightion/synthkit/internal/construct/redshift"
 	"github.com/rknightion/synthkit/internal/construct/scheduler"
 	"github.com/rknightion/synthkit/internal/construct/sm"
+	"github.com/rknightion/synthkit/internal/construct/snmpexporter"
 	"github.com/rknightion/synthkit/internal/construct/snowflake"
 	"github.com/rknightion/synthkit/internal/construct/solace"
 	"github.com/rknightion/synthkit/internal/construct/sqs"
@@ -193,6 +194,7 @@ func Catalog() *core.Registry {
 	reg.RegisterConstruct(withMetricProducer(qualificationpipeline.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducers(beylaagent.Registration(), producerPromRW, producerOTLPNative))
 	reg.RegisterConstruct(withMetricProducer(nettopo.Registration(), producerPromRW))
+	reg.RegisterConstruct(withMetricProducer(snmpexporter.Registration(), producerPromRW))
 	registerGraph2otel(reg)
 
 	// AI Factory registrations are isolated in single-owner wiring files.

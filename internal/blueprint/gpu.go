@@ -4,15 +4,16 @@ package blueprint
 
 import (
 	"fmt"
-	"github.com/rknightion/synthkit/internal/core"
-	"github.com/rknightion/synthkit/internal/failuremode"
-	"github.com/rknightion/synthkit/internal/fixture"
-	"gopkg.in/yaml.v3"
 	"math"
 	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/failuremode"
+	"github.com/rknightion/synthkit/internal/fixture"
+	"gopkg.in/yaml.v3"
 )
 
 // yaml.v3 otherwise truncates fractional scalars when decoding into integer
@@ -353,12 +354,17 @@ func splitGPUSelectors(t *fixture.GPUTopology, kind string, node *yaml.Node) (*f
 	rest := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	var p, f, st, sc []string
 	present := false
+	// Explicit SNMP targets are independent of the GPU collection adapter.
+	standaloneSNMP := false
 	if node != nil && node.Kind != 0 {
 		if node.Kind != yaml.MappingNode {
 			return nil, node, nil
 		}
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			key, value := node.Content[i], node.Content[i+1]
+			if kind == "snmp_exporter" && key.Value == "devices" {
+				standaloneSNMP = true
+			}
 			var dest *[]string
 			switch key.Value {
 			case "gpu_pools":
@@ -383,7 +389,7 @@ func splitGPUSelectors(t *fixture.GPUTopology, kind string, node *yaml.Node) (*f
 		}
 	}
 	if !present {
-		if slices.Contains(gpuConsumerKinds, kind) {
+		if !standaloneSNMP && slices.Contains(gpuConsumerKinds, kind) {
 			return nil, nil, fmt.Errorf("GPU-consuming integration requires at least one selector")
 		}
 		return nil, rest, nil
