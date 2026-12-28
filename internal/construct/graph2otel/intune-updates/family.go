@@ -66,6 +66,7 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 		{Name: "intune.quality_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
 	}
 	lastPoll := map[time.Duration]time.Time{}
+	var halfHourly, hourly, reports common.GaugeSnapshot
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -90,15 +91,23 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				return true
 			}
 			if due(30 * time.Minute) {
-				autopilot(t, fleet)
-				updates(t, fleet)
+				poll := halfHourly.Poll(t)
+				autopilot(poll, fleet)
+				updates(poll, fleet)
+			} else {
+				halfHourly.Observe(t)
 			}
 			if due(time.Hour) {
-				windowsUpdates(t)
+				windowsUpdates(hourly.Poll(t))
+			} else {
+				hourly.Observe(t)
 			}
 			if due(6 * time.Hour) {
-				deploymentReports(t, fleet, targets)
-				updateReports(t, fleet, targets)
+				poll := reports.Poll(t)
+				deploymentReports(poll, fleet, targets)
+				updateReports(poll, fleet, targets)
+			} else {
+				reports.Observe(t)
 			}
 			if due(20 * time.Minute) {
 				autopilotEvents(t, fleet, targets)

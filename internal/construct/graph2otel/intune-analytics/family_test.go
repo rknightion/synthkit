@@ -202,9 +202,15 @@ func TestEndpointAnalyticsSharedRosterJoin(t *testing.T) {
 	if len(scores) != 1 || want < 0 || !reflect.DeepEqual(scores[0], base.logs["intune.device_endpoint_analytics"][want]) {
 		t.Error("single-device selection fabricated other devices or changed the selected profile")
 	}
-	empty := runPoll(t, bindAnalytics(t, w, nil), w, now)
-	if len(empty.logs) != 0 || len(empty.metrics["intune.uxa.device_count"].Numbers) != 0 {
-		t.Error("empty roster fabricated an endpoint population")
+	emptyFamily := bindAnalytics(t, w, nil)
+	for _, at := range []time.Time{now, now.Add(time.Minute)} {
+		empty := runPoll(t, emptyFamily, w, at)
+		if len(empty.logs) != 0 || len(empty.metrics["intune.uxa.device_count"].Numbers) != 0 {
+			t.Error("empty roster fabricated an endpoint population")
+		}
+		if len(empty.metrics["intune.uxa.baseline_score"].Numbers) != 1 || len(empty.metrics["intune.uxa.anomaly_count"].Numbers) != 4 {
+			t.Error("empty roster lost its tenant baseline or anomaly gauges")
+		}
 	}
 	foreign := &capture{logs: map[string][]otlp.LogRecord{}, metrics: map[string]otlp.Metric{}}
 	if err := bindAnalytics(t, w, roster).Emit(t.Context(), &common.Tick{World: other, Now: now, Emitter: foreign}); err == nil || len(foreign.logs)+len(foreign.metrics) != 0 {
@@ -316,9 +322,28 @@ func TestEndpointAnalyticsSnapshotContract(t *testing.T) {
 			}
 		}
 	}
-	middle := runPoll(t, f, w, now.Add(time.Hour-time.Second))
-	if len(middle.metrics)+len(middle.logs) != 0 {
-		t.Error("product snapshot emitted between hourly polls")
+	at := now.Add(time.Hour - time.Second)
+	middle := runPoll(t, f, w, at)
+	if len(middle.logs) != 0 {
+		t.Error("logs repeated before the next hourly poll")
+	}
+	for name, m := range first.metrics {
+		if m.Kind != otlp.MetricGauge {
+			if _, ok := middle.metrics[name]; ok {
+				t.Errorf("%s repeated between source polls", name)
+			}
+			continue
+		}
+		m.Numbers = slices.Clone(m.Numbers)
+		for i := range m.Numbers {
+			m.Numbers[i].Time = at
+		}
+		if !reflect.DeepEqual(m, middle.metrics[name]) {
+			t.Errorf("%s lost its standing value or current timestamp", name)
+		}
+	}
+	if again := runPoll(t, f, w, at); len(again.metrics)+len(again.logs) != 0 {
+		t.Error("duplicate observation at the same instant")
 	}
 	second := runPoll(t, f, w, now.Add(time.Hour))
 	if len(second.metrics) != len(metricKeys) || !reflect.DeepEqual(first.logs, second.logs) {

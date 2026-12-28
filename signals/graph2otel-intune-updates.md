@@ -20,6 +20,8 @@ Snapshots run on the first tick and repeat in each new poll slot, with one obser
 
 ## Native OTLP gauges
 
+Each advancing metrics tick publishes the last gauge values with the current timestamp. The 30-minute, hourly and six-hour polls replace their own values independently. A pause expiry disappears on the first poll after the pause ends. Reading gauges does not repeat snapshot logs or trigger the 20-minute Autopilot event stream.
+
 The table gives the point attributes in addition to `tenant_id`. All dimensions are strings. Each count reflects the current snapshot.
 
 | Gauge | Unit | Point attributes | Source |

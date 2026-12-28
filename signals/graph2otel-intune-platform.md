@@ -36,6 +36,8 @@ The UTC weekday schedule models a small admin team with occasional maintenance.
 
 ## Native metrics
 
+Between polls, each advancing metrics tick publishes the latest gauges with the current timestamp. Each collector replaces its own snapshot on its next poll. For example, token expiry stays fixed until the six-hour refresh. Reading gauges does not repeat logs or the EPM event sum.
+
 All points include `tenant_id` and use collection time. Each instrument is a gauge except
 `intune.epm_elevation_events.count`, a monotonic cumulative sum. The `enabled` label is boolean.
 Other labels are strings, including the RBAC flags.
