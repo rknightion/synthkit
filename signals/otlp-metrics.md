@@ -769,5 +769,8 @@ isolated standalone host. The named gateway read-back retains
 `deployment_environment_name`, `job`, and `service_name`; host/source are absent.
 Gateway version and trace ingestion remain unknown; timestamp-zero internal
 samples were rejected. Synthetic traces are not emitted in host mode.
-The host corpus projection covers the example envelope. The full native artifact retains
-every observed family, including those outside the fixture.
+The [standalone host corpus projection](../reality-corpus/otlp-metrics/datadog-receiver-host-native.json)
+covers the example envelope and both disk merge gauges from the 2026-09-09 host capture.
+It attributes them to `datadog-receiver-host`. The Kubernetes corpus independently records
+the merge gauges under `datadog-receiver`. The full host artifact retains every observed
+family, including those outside the projection.
