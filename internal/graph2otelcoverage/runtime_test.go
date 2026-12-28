@@ -86,12 +86,14 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defenderAlerts := captureDefenderAlerts(t, catalogue)
+	devices := captureDeviceInputs(t, catalogue)
 	directory, reducedDirectory := captureDirectory(t, catalogue, start)
 	risk := captureEntraRisk(t, catalogue)
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
-		return withRiskCensus(risk, withDirectoryCensus(directory, defenderAlerts(reportGapWitness(catalogue, reportGap, existing))))
+		existing = deviceWitness(catalogue, devices, reportGapWitness(catalogue, reportGap, existing))
+		return withRiskCensus(risk, withDirectoryCensus(directory, defenderAlerts(existing)))
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -134,12 +136,17 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	for _, k := range slices.Sorted(maps.Keys(voice.shapes)) {
 		voiceShapes = append(voiceShapes, voice.shapes[k])
 	}
+	var deviceShapes []captureShape
+	for _, k := range slices.Sorted(maps.Keys(devices.shapes)) {
+		deviceShapes = append(deviceShapes, devices.shapes[k])
+	}
 	manifest, err := json.Marshal(struct {
-		Start, End  time.Time
-		Shapes      []captureShape
-		VoiceShapes []captureShape
-		Covered     []string
-	}{start, end, shapes, voiceShapes, covered})
+		Start, End   time.Time
+		Shapes       []captureShape
+		VoiceShapes  []captureShape
+		DeviceShapes []captureShape
+		Covered      []string
+	}{start, end, shapes, voiceShapes, deviceShapes, covered})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +157,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	checkDeviceInputs(t, catalogue, devices, inventory, pending, reqs, witness)
 	checkDirectoryRemoval(t, pending, reqs, witness, reducedDirectory)
 	checkEntraCensusRemoval(t, pending, reqs, witness, risk, inventory, catalogue)
 	checkEntraActivityClocks(t, start, end, logFrames)
@@ -283,6 +291,11 @@ func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.M
 		interval             time.Duration
 	}{
 		{"teams.network_topology", "teams_admin", time.Hour},
+		{"defender.exposure_graph", "graph", 6 * time.Hour},
+		{"defender.oauth_app", "graph", 6 * time.Hour},
+		{"defender.secure_config", "graph", 6 * time.Hour},
+		{"defender.software_inventory", "graph", 6 * time.Hour},
+		{"defender.vulnerabilities", "graph", 6 * time.Hour},
 		{"m365.teams_usage", "graph", 6 * time.Hour},
 		{"m365.servicehealth", "graph", 15 * time.Minute},
 	} {

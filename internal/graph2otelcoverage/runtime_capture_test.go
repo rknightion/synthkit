@@ -323,6 +323,43 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		collectionClock = true
 	}
 	switch record.EventName {
+	case "defender.exposure_graph_node", "defender.exposure_graph_edge", "defender.oauth_app", "defender.software", "defender.secure_config", "defender.vulnerability":
+		// The pinned TVM mappers leave Event.Timestamp unset even for tables with scan dates.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("TVM snapshot requires graph transport")
+		}
+		collectionClock = true
+	case "intune.app_health", "intune.app_registration", "intune.autopilot.sync",
+		"intune.cloud_pki_authority", "intune.cloud_pki_leaf_certificate", "intune.connector",
+		"intune.device_app_health", "intune.device_battery_health", "intune.device_encryption",
+		"intune.device_endpoint_analytics", "intune.device_hardware", "intune.device_malware_state",
+		"intune.device_resource_performance", "intune.device_startup_process", "intune.device_work_from_anywhere",
+		"intune.remediation_run_states", "intune.role_assignment", "intune.role_definition",
+		"intune.windows_update_deployment", "intune.windows_update_policy":
+		// At graph2otel 752c2ae these Graph state twins leave Event.Timestamp
+		// unset. Endpoint Analytics boots instead use their parsed startTime.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires graph transport")
+		}
+		collectionClock = true
+	case "intune.app_install_status", "intune.autopilot_deployment", "intune.autopilot_deployment_apps",
+		"intune.autopilot_deployment_scripts", "intune.config_assignment_status", "intune.config_profile_device_status",
+		"intune.config_setting_status", "intune.defender_agent", "intune.device_attestation",
+		"intune.device_boot_security", "intune.devices_without_compliance_policy", "intune.epm_denied",
+		"intune.epm_elevations", "intune.epm_elevations_by_publisher", "intune.epm_elevations_by_user",
+		"intune.feature_update_device", "intune.firewall_status", "intune.noncompliant_setting":
+		// The report export mappers at the same pin omit source time on
+		// these snapshots. epmelevationevents supplies its own timestamp.
+		if record.Attrs["ingest_transport"] != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires report_export transport")
+		}
+		collectionClock = true
+	case "intune.device_certificate":
+		// Both certificates and certinventoryreport emit this untimed twin.
+		if route := record.Attrs["ingest_transport"]; route != "graph" && route != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune certificate requires graph or report_export transport")
+		}
+		collectionClock = true
 	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
 		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",
 		"purview.retention_event_type", "purview.retention_label", "purview.sensitivity_label":

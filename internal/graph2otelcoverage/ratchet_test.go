@@ -154,6 +154,7 @@ func (i inventory) catalogueWitness(r requirement) (bool, error) {
 		if s.kind == "log" && (s.name == "m365.teams_device_usage" && k == "deleted_date" ||
 			s.name == "m365.service_health_post" && k == "description_original_length" ||
 			slices.Contains(voiceCatalogueGaps[s.name], k) ||
+			slices.Contains(deviceCatalogueGaps[s.name], k) ||
 			slices.Contains(entraCatalogueGaps[s.name], k)) {
 			missingOptional = true
 			continue
