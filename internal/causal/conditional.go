@@ -99,6 +99,7 @@ func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 		node.policy.RetryOn = slices.Clone(n.policy.RetryOn)
 		node.kids = slices.Clone(n.kids)
 		node.dur = copyResource(n.dur)
+		node.afterRule = copyResource(n.afterRule)
 		for _, u := range n.uses {
 			node.uses = append(node.uses, copyResource(u))
 		}
