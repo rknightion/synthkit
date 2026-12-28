@@ -86,9 +86,12 @@ func TestGraph2otelStockCollectorAccounting(t *testing.T) {
 			t.Fatalf("minute %d: %d metric frames", step.minute, len(frames))
 		}
 		var actualLogs, offeredLogs, actualPoints, offeredPoints, gotRequests, teams, sip int
+		witnesses := map[string]int{}
+		hunts := map[string]bool{}
 		batches := logs.Captured()
 		for _, b := range batches[atLog:] {
 			for _, rec := range b.Records {
+				witnesses[rec.EventName]++
 				switch rec.EventName {
 				case "graph2otel.startup":
 					continue
@@ -96,11 +99,21 @@ func TestGraph2otelStockCollectorAccounting(t *testing.T) {
 					teams++
 				case "m365.teams.sip_device":
 					sip++
+				case "defender.secure_config", "defender.exposure_graph_node", "defender.exposure_graph_edge", "defender.vulnerability":
+					hunts[rec.EventName] = true
+				case "defender.oauth_app":
+					hunts[rec.EventName+rec.Attrs["privilege_level"].(string)] = true
+				case "defender.software":
+					status, _ := rec.Attrs["end_of_support_status"].(string)
+					hunts[rec.EventName+status] = true
 				}
 				actualLogs++
 			}
 		}
 		atLog = len(batches)
+		// The inventory is below the partition cap. Each nonempty query
+		// cohort above requires a twin request in addition to its summary.
+		requests += len(hunts)
 		current := map[string]totals{}
 		for _, m := range frames[i].Metrics {
 			if strings.HasSuffix(m.Name, ".http.client.request.duration") {
@@ -168,6 +181,18 @@ func TestGraph2otelStockCollectorAccounting(t *testing.T) {
 			if reads > 0 {
 				requests += requestsPerRead(roster[c])
 				switch c {
+				case "intune.hardware_inventory":
+					requests += (witnesses["intune.device_hardware"] + 19) / 20
+				case "intune.endpoint_analytics":
+					requests += (witnesses["intune.device_endpoint_analytics"] + 19) / 20
+				case "intune.malware":
+					requests += witnesses["intune.device_malware_state"]
+				case "intune.scripts":
+					requests += 3 // Windows, macOS and health scripts.
+				case "entra.access_reviews":
+					requests += 3 * witnesses["entra.access_review"]
+				case "purview.ediscovery_case_health":
+					requests += 10 // Four reads for each of two cases and two hold-source lists.
 				case "defender.mdo_rules":
 					// Six rules, seven policies, five referenced by enabled rules.
 					if rows != 13 || v.filtered-prev.filtered != 5 || events != 8 {

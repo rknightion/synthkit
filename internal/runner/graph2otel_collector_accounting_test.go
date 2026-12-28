@@ -89,10 +89,26 @@ func requestsPerRead(c common.Collector) int {
 		return 2
 	}
 	switch c.Name {
-	case "m365.collaboration_activity", "m365.teams_usage":
+	case "entra.agreements", "entra.conditional_access", "entra.related_tenants", "entra.directory_recovery", "entra.secure_score", "entra.pim_role_policies", "entra.credential_expiry", "entra.consent", "entra.licensing", "entra.risk", "intune.devices", "intune.gpo_analytics", "intune.remediation_run_states", "intune.windows_updates", "purview.retention_labels", "mdca.cloud_discovery":
+		return 2
+	case "entra.app_ownership", "entra.cross_tenant_access", "entra.pim_alerts", "entra.signin_activity", "intune.config_profiles", "intune.mobile_apps", "intune.apple_tokens", "intune.certificates", "intune.cloud_pki", "intune.rbac", "m365.collaboration_activity", "m365.teams_usage":
 		return 3
-	case "m365.storage":
+	case "entra.agent_governance", "intune.autopilot", "intune.connectors", "intune.scripts", "m365.storage":
 		return 4
+	case "entra.directory_counts", "entra.deleted_items", "intune.compliance":
+		return 5
+	case "entra.gsa", "entra.tenant_policy", "intune.app_protection", "intune.settings_catalog":
+		return 6
+	case "entra.roles", "intune.updates":
+		return 7
+	case "entra.groups", "intune.endpoint_analytics":
+		return 11
+	case "entra.users":
+		return 12
+	case "entra.devices":
+		return 15
+	case "entra.service_activity":
+		return 19
 	case "defender.mdo_rules":
 		return 17 // The ten rule cmdlets and an independent policy walk.
 	case "defender.allow_block_list":
