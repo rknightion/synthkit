@@ -42,9 +42,10 @@ func TestGraph2otelVoiceResumeHandoffWithoutPoll(t *testing.T) {
 	}
 	// All three initial polls are empty. The first actual offers are the
 	// resume cohort at +2m. At +3m the reader sees only cached metrics.
+	// The empty poll at +5m refreshes the client version snapshot alone.
 	want := map[string]float64{}
 	var fresh map[string]int
-	for minute := range 4 {
+	for _, minute := range []int{0, 1, 2, 3, 5} {
 		now := start.Add(time.Duration(minute) * time.Minute)
 		if minute == 1 || minute == 2 {
 			row, err := r.SetGraph2otelArea(t.Context(), bp.Name, "teams-calls-voice", minute == 2)
@@ -86,7 +87,7 @@ func TestGraph2otelVoiceResumeHandoffWithoutPoll(t *testing.T) {
 				// A histogram contributes one point per label set, independent of sample count.
 				n := len(m.GetGauge().GetDataPoints()) + len(m.GetSum().GetDataPoints()) + len(m.GetHistogram().GetDataPoints())
 				points[source] += n
-				if minute == 2 {
+				if minute == 2 || minute == 5 && m.Name == "teams.client_versions" {
 					want[source+"/metric"] += float64(n)
 				}
 				continue
@@ -143,8 +144,9 @@ func TestGraph2otelVoiceResumeHandoffWithoutPoll(t *testing.T) {
 		if minute == 1 {
 			continue
 		}
-		if requests != 3 || !maps.Equal(polls, map[string]float64{calls: 1, usage: 1, routing: 1}) || !maps.Equal(records, map[string]float64{calls: 0, usage: 0, routing: 0}) {
-			t.Errorf("minute %d: expected one empty read per collector: polls %v, rows %v, requests %d", minute, polls, records, requests)
+		reads := float64(1 + minute/5)
+		if requests != 3*uint64(reads) || !maps.Equal(polls, map[string]float64{calls: reads, usage: reads, routing: reads}) || !maps.Equal(records, map[string]float64{calls: 0, usage: 0, routing: 0}) {
+			t.Errorf("minute %d: expected %g empty reads per collector: polls %v, rows %v, requests %d", minute, reads, polls, records, requests)
 		}
 		if !maps.Equal(got, want) {
 			t.Errorf("minute %d: voice emitted_points = %v, want %v", minute, got, want)
