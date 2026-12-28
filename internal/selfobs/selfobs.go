@@ -427,11 +427,13 @@ func (s *SelfObs) PushObserver() pushhook.Observer {
 		bpItemsAttr := metric.WithAttributes(
 			attribute.String("sink", ev.Sink), attribute.String("signal_type", st),
 			attribute.String("blueprint", ev.Blueprint))
-		if ev.Items > 0 {
-			s.pushItems.Add(ctx, int64(ev.Items), bpItemsAttr)
-		}
-		if ev.Bytes > 0 {
-			s.pushBytes.Add(ctx, int64(ev.Bytes), bpItemsAttr)
+		if oc == "ok" {
+			if ev.Items > 0 {
+				s.pushItems.Add(ctx, int64(ev.Items), bpItemsAttr)
+			}
+			if ev.Bytes > 0 {
+				s.pushBytes.Add(ctx, int64(ev.Bytes), bpItemsAttr)
+			}
 		}
 		if !ev.DryRun {
 			s.pushDuration.Record(ctx, ev.Duration.Seconds(), bpItemsAttr)
@@ -617,11 +619,11 @@ func (s *SelfObs) initInstruments(mp metric.MeterProvider, g Gauges) error {
 		return err
 	}
 	if s.pushItems, err = m.Int64Counter("synthkit.push.items",
-		metric.WithDescription("logical items pushed (series/lines/spans/beacons)")); err != nil {
+		metric.WithDescription("logical items in successful pushes (series/lines/spans/beacons)")); err != nil {
 		return err
 	}
 	if s.pushBytes, err = m.Int64Counter("synthkit.push.bytes", metric.WithUnit("By"),
-		metric.WithDescription("wire bytes pushed (sinks that build their own body; promrw excluded)")); err != nil {
+		metric.WithDescription("wire bytes in successful pushes (sinks that build their own body; promrw excluded)")); err != nil {
 		return err
 	}
 	if s.pushDuration, err = m.Float64Histogram("synthkit.push.duration", metric.WithUnit("s"),
