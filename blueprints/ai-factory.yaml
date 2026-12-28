@@ -422,7 +422,13 @@ gpu_compute:
           full_demand_power_w: 700
           power_fault_demand_w: 770
           power_clock_cap: {sm: 1500, memory: 2400}
-        # Synthetic transfer assumptions; worst core 70 C is below 87 C.
+          # Fan loss under sustained load: model a 92 C core between the
+          # captured 89 C slowdown and 95 C shutdown points. The software
+          # controller sheds about a quarter of the requested SM clock.
+          cooling_fault_core_temp_c: 92
+          software_thermal_clock_cap: {sm: 1500, memory: 2400}
+        # At normal full power the core reaches 60 C. A cooling fault adds
+        # 10 C at the inlet and idle boards retain that additive response.
         idle_power_fraction: 0.12
         ambient_temp_c: 25
         full_power_rise_c: 35
@@ -648,6 +654,8 @@ integrations:
   dcgm:
     gpu_pools: [hgx-pool]
     profile: stock
+    # One double-bit ECC observation per scrape during the Xid exercise.
+    xid_code: 48
     mode: kubernetes
     # Synthetic HBM offset for a warm air-cooled board. Model short
     # single-GPU inference with no inter-GPU activation exchange.
@@ -671,3 +679,38 @@ integrations:
     gpu_storage_clusters: [storage-a]
     version: "4.4"
     view_path: /tenant-01/view-01
+
+# Operator exercises only. The estate has no scheduled faults. Binary failures
+# and the full declared slowdown endpoints use unit intensity.
+scenarios:
+  - name: xid-job-failure
+    title: Xid interrupts serving
+    effects:
+      # Model an application abort, leaving the GPU visible to DCGM.
+      - {mode: gpu_xid_burst, target: "gpu:hgx-node-0000/0", intensity: 1}
+      - {mode: gpu_job_failure, target: "gpu:hgx-node-0000/0", intensity: 1}
+  - name: backend-slow-job
+    title: Congestion on the training rail
+    effects:
+      - {mode: gpu_backend_congestion, target: "switch:backend-a/backend-leaf-0", intensity: 1}
+  - name: storage-slow-job
+    title: Metadata latency stalls training
+    effects:
+      - {mode: gpu_storage_latency, target: "storage:storage-a", intensity: 1}
+  - name: nvlink-degraded
+    title: Reduced NVL72 domain performance
+    effects:
+      - {mode: gpu_nvlink_degraded, target: "domain:site-a/nvl-a/domain-a", intensity: 1}
+  - name: bmc-node-drain
+    title: Drain the HGX server on supply failure
+    effects:
+      - {mode: redfish_psu_failure, target: "node:hgx-node-0000", intensity: 1}
+      - {mode: gpu_node_drain, target: "node:hgx-node-0000", intensity: 1}
+  - name: cooling-throttle
+    title: HGX cooling loss and thermal throttling
+    effects:
+      - {mode: gpu_cooling_fault, target: "rack:site-a/hgx-a", intensity: 1}
+  - name: gateway-wan-outage
+    title: Both gateway members lose cloud connectivity
+    effects:
+      - {mode: gateway_wan_outage, target: ai-factory-pilot, intensity: 1}
