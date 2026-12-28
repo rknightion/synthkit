@@ -825,3 +825,46 @@ func TestBuildResource_RunMode(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveredPushCounters(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	so := noop()
+	so.enabled = true
+	if err := so.initInstruments(mp, Gauges{}); err != nil {
+		t.Fatal(err)
+	}
+	observe := so.PushObserver()
+	observe(t.Context(), pushhook.Event{Sink: "loki", Items: 5, Bytes: 100, Status: 204})
+	observe(t.Context(), pushhook.Event{Sink: "loki", Items: 3, Bytes: 60, Status: 429, ErrorCode: operationalerr.CodeRateLimited})
+	observe(t.Context(), pushhook.Event{Sink: "loki", Items: 2, DryRun: true})
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	totals := map[string]int64{}
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			switch m.Name {
+			case "synthkit.push", "synthkit.push.items", "synthkit.push.bytes":
+				for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
+					key := m.Name
+					if key == "synthkit.push" {
+						outcome, _ := dp.Attributes.Value(attribute.Key("outcome"))
+						key += "/" + outcome.AsString()
+					}
+					totals[key] += dp.Value
+				}
+			}
+		}
+	}
+	for key, want := range map[string]int64{
+		"synthkit.push.items": 5, "synthkit.push.bytes": 100,
+		"synthkit.push/ok": 1, "synthkit.push/rate_limited": 1, "synthkit.push/dry_run": 1,
+	} {
+		if totals[key] != want {
+			t.Errorf("%s = %d, want %d", key, totals[key], want)
+		}
+	}
+}

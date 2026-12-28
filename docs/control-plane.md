@@ -47,6 +47,11 @@ lists staged custom/git blueprints.
 
 Open `http://127.0.0.1:8088/control/ui` (or the host's address if exposed).
 
+Press Ctrl+K or Command+K to open quick search. Use the arrow keys and Enter to select a result.
+Tab stays within search and confirmation dialogs, and Escape closes the focused dialog. Closing
+a dialog returns focus to its invoking control when it is still available. Confirmations initially
+focus Cancel.
+
 ### Managed console features
 
 `CONTROL_MANAGED_FEATURES` optionally contains a JSON object such as
@@ -476,8 +481,10 @@ For demos, switching on the Teams calls and voice area or the Entra sign-in area
 just-completed synthetic calls, voice activity, sign-ins or Graph activity. Their source event times
 fall within the five minutes before the model time of the exporter dispatch that applies the
 off-to-on change, not the time of the switch request. A call and its related streams, phone
-reports and voice legs keep consistent times and joins. New queue rows describe a separate observation, not activity replayed
-from the running queue. If no activity qualifies, there may be nothing new to show.
+reports and voice legs keep consistent times and joins. New queue rows describe a separate observation,
+not activity replayed from the running queue. Switch-on calls share agent reservations with ordinary
+calls, including calls that have not yet been published. If no activity qualifies, there may be
+nothing new to show.
 
 Only this new activity bypasses the usual publication lag and poll timing rules. It does not
 complete an ordinary poll or change ordinary rates, schedules or which sources feed each metric.
@@ -532,6 +539,12 @@ curl -fsS "${control_auth[@]}" http://127.0.0.1:8088/control/status | jq '.sinks
 ```
 
 `dry_run: true` in the response means no live push is happening regardless of sink health — re-check `DRY_RUN` in your `.env`.
+
+Sink and blueprint totals, rates and sparklines count successful live pushes only.
+`rate_per_min` groups shard deliveries by second over the past minute, including idle time.
+During the first minute, the first successful second sets the baseline. The rate counts
+items delivered after that second and scales them to a minute. A minute without a success
+brings the rate to zero. Sink `pushes` includes failed live attempts.
 
 `last_acknowledgement` distinguishes protocol acceptance, partial rejection and unverified or
 deferred outcomes. HTTP transport success alone is not a durable checkpoint receipt or backend

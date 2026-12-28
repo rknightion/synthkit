@@ -1,5 +1,6 @@
 import { test, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { Schema } from "./Schema";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
 import type { BpSchemaDoc } from "../api/types";
@@ -295,4 +296,37 @@ test("clicking the key column header sorts rows in both directions", async () =>
   await waitFor(() => expect(keys()).toEqual(descending));
   fireEvent.click(getAllByTestId("col-key")[0]);
   await waitFor(() => expect(keys()).toEqual(ascending));
+});
+
+test("keyboard: sort the schema by key in both directions", async () => {
+  const user = userEvent.setup();
+  mockFetchOk(FAKE_SCHEMA);
+
+  const { findByTestId, getAllByRole, getAllByTestId } = renderSchema();
+  const filter = await findByTestId("schema-filter");
+  const table = within(getAllByRole("table")[0]);
+  const keys = () => table.getAllByTestId(/^schema-row-/).map((row) => row.querySelector("code")?.textContent);
+  const ascending = ["envs[]", "envs[].name", "envs[].region", "name"];
+  const descending = ["name", "envs[].region", "envs[].name", "envs[]"];
+
+  filter.focus();
+  await user.tab();
+  const key = getAllByTestId("col-key")[0];
+  expect(key).toHaveFocus();
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(keys()).toEqual(ascending);
+
+  await user.keyboard("{Enter}");
+  expect(key).toHaveFocus();
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "descending");
+  expect(keys()).toEqual(descending);
+
+  await user.keyboard(" ");
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(keys()).toEqual(ascending);
+
+  await user.tab();
+  expect(table.getByRole("button", { name: "type" })).toHaveFocus();
+  await user.tab();
+  expect(table.getByRole("button", { name: "description" })).toHaveFocus();
 });

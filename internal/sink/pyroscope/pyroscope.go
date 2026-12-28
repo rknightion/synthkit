@@ -53,18 +53,21 @@ type Sink struct {
 func New(url, user, password string, dryRun bool) *Sink {
 	return &Sink{
 		url:      url,
-		hc:       &http.Client{Timeout: 15 * time.Second},
+		hc:       httpretry.NewSinkClient(15*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password)),
 		dryRun:   dryRun,
 	}
 }
 
+// SetDelivery installs the sender count and delivery policy before use.
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, 1)
+}
+
 // Write pushes a batch of Series to the Pyroscope push.v1 endpoint.
 // In dry-run mode it records an inventory and fires the observer without network I/O.
-// SetDelivery installs policy before the first Write.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
-
 func (s *Sink) Write(ctx context.Context, batch []Series) error {
 	if len(batch) == 0 {
 		return nil
@@ -86,8 +89,7 @@ func (s *Sink) Write(ctx context.Context, batch []Series) error {
 	if s.Observe != nil {
 		start = time.Now()
 	}
-	var lastStatus int
-	retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		httpReq, rerr := http.NewRequestWithContext(rctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 		if rerr != nil {
 			return 0, rerr
@@ -99,7 +101,6 @@ func (s *Sink) Write(ctx context.Context, batch []Series) error {
 		// NOTE: do NOT set X-Scope-OrgID — Grafana Cloud resolves tenant from basic auth.
 		return s.delivery.Send(rctx, s.hc, httpReq, func(resp *http.Response) (int, error) {
 			_, _ = io.Copy(io.Discard, resp.Body)
-			lastStatus = resp.StatusCode
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				return resp.StatusCode, nil
 			}

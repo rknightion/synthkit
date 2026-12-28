@@ -1,0 +1,376 @@
+[
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The open-issue queries derive milliseconds from the Loki entry timestamp. Native observations do not establish the result of this template or its later unwrap.",
+    "ids": [
+      "dashboard/teams/panel-122/A/log/m365.service_health_issue",
+      "dashboard/teams/panel-123/A/log/m365.service_health_issue"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/servicehealth/servicehealth.go",
+    "reason": "The open issue has no end_date_time. The closure that supplies it fails the is_resolved=false filter.",
+    "ids": [
+      "dashboard/teams/panel-124/A/log/m365.service_health_issue"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/collaborationactivity/collaborationactivity.go",
+    "reason": "Teams activity rows contain chat and meeting counts. The file sharing columns in keep come from other workloads.",
+    "ids": [
+      "dashboard/teams/panel-4112/A/log/m365.collaboration_activity_user"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/teamsusage/mappers.go",
+    "reason": "The active roster supplies no Deleted Date. The mapper omits deleted_date for empty cells.",
+    "ids": [
+      "catalogue/log/m365.teams_device_usage"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The installed-app query unwraps a derived timestamp. The offline projection does not evaluate the Loki timestamp template.",
+    "ids": [
+      "dashboard/teams/panel-1040/A/log/m365.teams_app"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/teamsusage/mappers.go",
+    "reason": "The captured report has visible names. The concealed branch requires the gauge value 1.",
+    "ids": [
+      "dashboard/teams/panel-112/A/metric/m365.teams_usage.names_concealed"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The unknown branch uses unless. Availability plus a present concealment gauge cannot demonstrate an absent gauge.",
+    "ids": [
+      "dashboard/teams/panel-112/C/metric/m365.teams_usage.names_concealed"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/availability/tracker.go",
+    "reason": "The collector tracker emits state and reason together. No selected collector has blocked state with permission_denied, including the second selector of the combined alert.",
+    "ids": [
+      "dashboard/main/panel-454/A/metric/graph2otel.collector.availability",
+      "dashboard/main/panel-474/B/metric/graph2otel.collector.availability"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/availability/tracker.go",
+    "reason": "The fixture registers enabled collectors only. Neither disabled nor covered was observed.",
+    "ids": [
+      "dashboard/main/panel-473/A/metric/graph2otel.collector.availability"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/availability/tracker.go",
+    "reason": "No collector reports the required licence limitation or block with its corresponding reason.",
+    "ids": [
+      "dashboard/main/panel-475/A/metric/graph2otel.collector.availability",
+      "dashboard/main/panel-475/B/metric/graph2otel.collector.availability"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The health capture has no completion timestamp for phone_numbers or user_configuration. A registered interval is insufficient.",
+    "ids": [
+      "dashboard/teams/panel-1011/A/metric/graph2otel.collection.last_timestamp"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The unknown branch needs an absent concealment gauge. Positive collector availability alone cannot establish the unless condition.",
+    "ids": [
+      "dashboard/teams/panel-112/C/metric/graph2otel.collector.availability"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The timestamp-tie branch rewrites state and reason. The projection cannot prove those derived grouping labels from an availability point.",
+    "ids": [
+      "dashboard/teams/panel-128/A/metric/graph2otel.collector.availability"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/graphclient/ratelimit_transport.go",
+    "reason": "No observed throttle counter for either selected Teams workload. Ordinary successful requests cannot witness throttling.",
+    "ids": [
+      "dashboard/teams/panel-132/A/metric/graph2otel.throttle.count"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/license/emit.go",
+    "reason": "The gauge is emitted for detected capabilities only. This fixture supplies no premium tier observation.",
+    "ids": [
+      "dashboard/teams/panel-4115/A/metric/graph2otel.tenant.license_tier"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
+    "reason": "A transition needs successive accepted complete versions with different health. This capture has no such increment.",
+    "ids": [
+      "catalogue/metric/teams.call.health_transitions",
+      "dashboard/main/panel-393/A/metric/teams.call.health_transitions",
+      "dashboard/teams/panel-14/A/metric/teams.call.health_transitions"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
+    "reason": "Neither a changed source start time nor an exhausted call capacity triggered a skipped metric increment.",
+    "ids": [
+      "catalogue/metric/teams.call.metrics_skipped",
+      "dashboard/main/panel-398/A/metric/teams.call.metrics_skipped",
+      "dashboard/teams/panel-133/A/metric/teams.call.metrics_skipped"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
+    "reason": "The first accepted call versions supplied no qualifying endpoint rating for the feedback counter.",
+    "ids": [
+      "catalogue/metric/teams.stream.feedback",
+      "dashboard/main/panel-395/A/metric/teams.stream.feedback",
+      "dashboard/teams/panel-29/A/metric/teams.stream.feedback"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The outer label_join reads site after count by (tenant_id) has discarded it. A site on the input stream cannot witness the lost output label.",
+    "ids": [
+      "dashboard/teams/panel-1002/A/metric/teams.stream.jitter",
+      "dashboard/teams/panel-1002/A/metric/teams.stream.packet_loss",
+      "dashboard/teams/panel-1002/A/metric/teams.stream.rtt",
+      "dashboard/teams/panel-1002/A/metric/teams.stream.transport",
+      "dashboard/teams/panel-1002/A/metric/teams.streams",
+      "dashboard/teams/panel-1002/B/metric/teams.stream.jitter",
+      "dashboard/teams/panel-1002/B/metric/teams.stream.packet_loss",
+      "dashboard/teams/panel-1002/B/metric/teams.stream.rtt",
+      "dashboard/teams/panel-1002/B/metric/teams.stream.transport",
+      "dashboard/teams/panel-1002/B/metric/teams.streams",
+      "dashboard/teams/panel-1002/C/metric/teams.stream.jitter",
+      "dashboard/teams/panel-1002/C/metric/teams.stream.packet_loss",
+      "dashboard/teams/panel-1002/C/metric/teams.stream.rtt",
+      "dashboard/teams/panel-1002/C/metric/teams.stream.transport",
+      "dashboard/teams/panel-1002/C/metric/teams.streams",
+      "dashboard/teams/panel-1002/D/metric/teams.streams",
+      "dashboard/teams/panel-1002/E/metric/teams.streams"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/quality.go",
+    "reason": "These queries include a stream_health=\"other\" selector. The classifier emits good, poor or unclassified. An alternative branch cannot supply this selector.",
+    "ids": [
+      "dashboard/teams/panel-3001/A/metric/teams.streams",
+      "dashboard/teams/panel-3002/A/metric/teams.streams",
+      "dashboard/teams/panel-3003/A/metric/teams.streams",
+      "dashboard/teams/panel-3004/A/metric/teams.streams",
+      "dashboard/teams/panel-43/B/metric/teams.streams",
+      "dashboard/teams/panel-43/C/metric/teams.streams",
+      "dashboard/teams/panel-43/D/metric/teams.streams",
+      "dashboard/teams/panel-43/E/metric/teams.streams",
+      "dashboard/teams/panel-43/F/metric/teams.streams",
+      "dashboard/teams/panel-43/G/metric/teams.streams",
+      "dashboard/teams/panel-43/H/metric/teams.streams",
+      "dashboard/teams/panel-43/I/metric/teams.streams",
+      "dashboard/teams/panel-43/J/metric/teams.streams",
+      "dashboard/teams/panel-43/K/metric/teams.streams",
+      "dashboard/teams/panel-43/L/metric/teams.streams"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The call list gates on a blank site and several custom filters. The oracle has no positive evaluation of this combination of template predicates.",
+    "ids": [
+      "dashboard/teams/panel-2001/A/log/teams.call",
+      "dashboard/teams/panel-54/A/log/teams.call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/attrbudget.go",
+    "reason": "The unlabelled branch requires an empty tenant_id. The fixture emits each event under a nonempty tenant.",
+    "ids": [
+      "dashboard/teams/panel-2001/B/log/teams.call",
+      "dashboard/teams/panel-54/B/log/teams.call",
+      "dashboard/teams/panel-55/B/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The site drill-down requires the singular site and optional user templates to pass on the same stream. The plural metric picker cannot establish these gates.",
+    "ids": [
+      "dashboard/teams/panel-1042/A/log/teams.call_stream",
+      "dashboard/teams/panel-55/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The drill-down parses timestamps and computes interval or lane labels. The raw start and end times do not prove those template results.",
+    "ids": [
+      "dashboard/teams/panel-58/A/log/teams.call",
+      "dashboard/teams/panel-58/B/log/teams.call_stream",
+      "dashboard/teams/panel-59/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "The units column is derived by a conditional template from the health metric. It is not a raw stream label.",
+    "ids": [
+      "dashboard/teams/panel-60/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "reason": "Both identity scopes pass through default templates whose output is not evaluated by the offline projection.",
+    "ids": [
+      "dashboard/teams/panel-72/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The mapper supplies impact only for poor streams. No selected row meets all required endpoint identity and quality fields together.",
+    "ids": [
+      "dashboard/teams/panel-61/A/log/teams.call_stream",
+      "dashboard/teams/panel-64/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The caller Wi-Fi issue field is conditional and absent from the captured streams.",
+    "ids": [
+      "dashboard/teams/panel-62/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The capture lacks reflexive addresses and ASN enrichment on the selected endpoint. Private addresses cannot supply those facts.",
+    "ids": [
+      "dashboard/teams/panel-63/A/log/teams.call_stream",
+      "dashboard/teams/panel-65/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The selected route has no omitted-hop count. A hop list alone cannot establish truncation.",
+    "ids": [
+      "dashboard/teams/panel-66/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The poor-stream selector needs a row with both endpoint principal fields for the user gate. No such poor row was observed.",
+    "ids": [
+      "dashboard/teams/panel-4006/A/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The mapper only stamps shared_reflexive_ip after observing a shared address. This fixture supplies none.",
+    "ids": [
+      "catalogue/log/teams.call",
+      "dashboard/teams/panel-57/A/log/teams.call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "No participant text was clipped, so text_fields_truncated is absent.",
+    "ids": [
+      "catalogue/log/teams.call_participant"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
+    "reason": "The stream catalogue includes conditional fields such as caller Wi-Fi driver and feedback text which are absent in this capture.",
+    "ids": [
+      "catalogue/log/teams.call_stream"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/teamsphone/numbers/collector.go",
+    "reason": "The number inventory omits optional activation, capabilities and locality details. Reservation alone does not establish them.",
+    "ids": [
+      "catalogue/log/m365.teams.phone_number",
+      "dashboard/teams/panel-103/A/log/m365.teams.phone_number"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/sipdevices/collector.go",
+    "reason": "The device lacks optional manufacturer, model and connection health details.",
+    "ids": [
+      "catalogue/log/m365.teams.sip_device",
+      "dashboard/teams/panel-1030/A/log/m365.teams.sip_device"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/m365/teamsphone/users/collector.go",
+    "reason": "The fixture does not report enterprise voice state. The mapper distinguishes an unknown setting from explicit true or false.",
+    "ids": [
+      "catalogue/log/m365.teams.user_configuration",
+      "dashboard/teams/panel-104/A/log/m365.teams.user_configuration",
+      "dashboard/teams/panel-97/A/metric/m365.teams.user_configuration.users"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/directroutingcalls/direct.go",
+    "reason": "The report omits optional media bypass, signalling and location data.",
+    "ids": [
+      "catalogue/log/teams.direct_routing_call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/pstncalls/pstn.go",
+    "reason": "Optional billing and duration-source values are absent. The route cannot establish charge or currency.",
+    "ids": [
+      "catalogue/log/teams.pstn_call",
+      "dashboard/teams/panel-82/A/log/teams.pstn_call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/directroutingcalls/direct.go",
+    "reason": "No single report supplies both connected start and failure times. Separate failed and successful attempts cannot satisfy keep.",
+    "ids": [
+      "dashboard/teams/panel-83/A/log/teams.direct_routing_call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/autoattendants/autoattendants.go",
+    "reason": "The admin snapshot lacks optional attendant language and operator configuration.",
+    "ids": [
+      "catalogue/log/teams.auto_attendant",
+      "dashboard/teams/panel-4107/A/log/teams.auto_attendant"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callqueues/callqueues.go",
+    "reason": "The queue snapshot does not report the alert time or overflow and timeout thresholds.",
+    "ids": [
+      "catalogue/log/teams.call_queue",
+      "dashboard/teams/panel-4108/A/log/teams.call_queue"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callqueues/callqueues.go",
+    "reason": "The admin response supplies no distinct diagnostic level and message. An ordinary queue record is not a diagnostic.",
+    "ids": [
+      "catalogue/log/teams.call_queue_diagnostic",
+      "dashboard/teams/panel-4109/A/log/teams.call_queue_diagnostic"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/voiceapps.go",
+    "reason": "These VAAC rows omit the conditional final state action. Neither the identified nor incomplete dialog branch can supply all kept fields.",
+    "ids": [
+      "catalogue/log/teams.call_queue_call",
+      "dashboard/teams/panel-92/A/log/teams.call_queue_call",
+      "dashboard/teams/panel-93/A/log/teams.call_queue_call"
+    ]
+  },
+  {
+    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/voiceapps/voiceapps.go",
+    "reason": "The VAAC rows lack the optional transfer action and call flow details.",
+    "ids": [
+      "catalogue/log/teams.auto_attendant_call",
+      "dashboard/teams/panel-94/A/log/teams.auto_attendant_call"
+    ]
+  }
+]

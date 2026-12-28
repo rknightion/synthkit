@@ -117,7 +117,11 @@ The sink identifiers used in `yaml signals` blocks (`promrw`, `loki`, `otlp`, `f
 
 [`signals/00-canon.md`](https://github.com/rknightion/synthkit/blob/main/signals/00-canon.md) states the cross-cutting rules that all area files reference by slug but never restate. The key rules:
 
-**Cardinality hard limit.** UUID-class keys — `trace_id`, `span_id`, `request_id`, `session_id`, `correlation_id`, KSM pod `uid`, dbo11y `digest`/`queryid`, and similar — are **never** Mimir labels or Loki stream labels. They ride as span attributes or Loki structured metadata only. The Loki sink asserts this on every push. A key legal as a Mimir label may still be forbidden as a Loki stream label.
+**Cardinality hard limit.** Mimir labels and Loki stream labels exclude UUID-class keys such as
+`trace_id`, `span_id`, `request_id`, `session_id`, `correlation_id`, KSM pod `uid` and dbo11y
+`digest`/`queryid`. The Loki sink checks this rule on every push. A key allowed as a Mimir label
+can still be forbidden as a Loki stream label. `web_service` request logs and AgentCore logs carry
+`session_id` in structured metadata. The Faro collector writes it into the RUM log body.
 
 **Absent dimension rule.** If a dimension or label is not applicable in a given context, it is **omitted** from the emitted series — never emitted as `""` or `"NA"`. Queries must use `label_values()` or `absent()` guards accordingly.
 

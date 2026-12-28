@@ -295,6 +295,7 @@ body [class] { font-family:var(--sans) !important; }
 .pane h1 { font:700 clamp(26px,2.65vw,38px)/1.1 var(--sans); letter-spacing:-.045em; color:var(--tx); margin:0; }
 .pane-head .sub { font-size:var(--fs-md); color:var(--dim); }
 .pane .pane-lead { color:var(--soft); margin:0 0 20px; font-size:var(--fs-md); }
+.pane .not-found-link { color:var(--tx); }
 .pane .sec { margin-bottom:16px; }
 .pane .sec-label {
   display:flex;
@@ -396,6 +397,18 @@ body [class] { font-family:var(--sans) !important; }
 
 @media (prefers-reduced-motion:reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
+}
+
+@media (width > 800px) {
+  .rail { display:flex; flex-direction:column; }
+  .rail > .rail-brand, .rail > .posture { flex:none; }
+  .rail > .nav {
+    /* Leave room to reach links when posture or telemetry fills the rail. */
+    min-height:calc(2 * var(--row));
+    overflow:auto;
+    scrollbar-width:thin;
+  }
+  .nav-blueprints { max-height:none; overflow:visible; }
 }
 
 @media (max-width:800px) {

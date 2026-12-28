@@ -111,7 +111,8 @@ func DefaultState() State {
 // PersistHealth() for /control/status — they are deliberately NOT part of the persisted
 // State snapshot (a persist failure shouldn't itself be persisted).
 type Store struct {
-	mu             sync.Mutex
+	writeMu        sync.Mutex   // serialises mutations through persistence and publication, including outcomeUnknown
+	mu             sync.RWMutex // published state, health and startup kinds. Never held across persistence.
 	path           string
 	state          State
 	now            func() time.Time
@@ -201,14 +202,13 @@ func (s *Store) HAEnabled() bool { return s.strict }
 
 // Snapshot returns a deep copy of the current state.
 func (s *Store) Snapshot() State {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return cloneState(s.state)
 }
 
-// Update mutates the state under the lock, persists atomically inside the lock,
-// and returns the new snapshot. persist is called under the mutex so that a
-// concurrent Reset/Update cannot overwrite the file with a stale copy.
+// Update serialises mutations through persistence and returns the resulting snapshot.
+// Readers continue to see the previous snapshot until persistence finishes.
 func (s *Store) Update(fn func(*State)) State {
 	out, _ := s.UpdateContext(context.Background(), fn)
 	return out
@@ -226,16 +226,13 @@ func (s *Store) UpdateContext(ctx context.Context, fn func(*State)) (State, erro
 	}
 	var out State
 	err := s.gate.Do(ctx, ha.Mutation, func(c context.Context) error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		next := cloneState(s.state)
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+		next := s.Snapshot()
 		fn(&next)
 		err := s.persistContext(c, next)
-		s.recordPersist(err)
-		if err == nil || !s.strict {
-			s.state = next
-		}
-		out = cloneState(s.state)
+		s.finishWrite(next, err)
+		out = s.Snapshot()
 		return err
 	})
 	return out, err
@@ -279,7 +276,17 @@ func (s *Store) ResetContext(ctx context.Context) (State, error) {
 	return s.UpdateContext(ctx, resetOwnedState)
 }
 
-// recordPersist folds a persist outcome into the runtime health fields. Caller holds s.mu.
+// finishWrite publishes state and health together. The caller holds writeMu.
+func (s *Store) finishWrite(next State, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || !s.strict {
+		s.state = next
+	}
+	s.recordPersist(err)
+}
+
+// The caller holds writeMu and mu.
 func (s *Store) recordPersist(err error) {
 	if errors.Is(err, ErrOutcomeUnknown) {
 		s.outcomeUnknown = true
@@ -297,8 +304,8 @@ func (s *Store) recordPersist(err error) {
 
 // PersistHealth reports the last persist outcome (runtime status, not persisted state).
 func (s *Store) PersistHealth() PersistHealth {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return PersistHealth{LastOKMs: s.persistOKMs, LastErrorMs: s.persistErrMs, LastError: s.persistErr}
 }
 
@@ -608,6 +615,7 @@ func (s *Store) SeedDisabledKinds(ctx context.Context, kinds []string) (State, e
 	if len(kinds) == 0 {
 		return s.Snapshot(), nil
 	}
+	s.writeMu.Lock()
 	s.mu.Lock()
 	for _, k := range kinds {
 		if !slices.Contains(s.startupKinds, k) {
@@ -615,16 +623,17 @@ func (s *Store) SeedDisabledKinds(ctx context.Context, kinds []string) (State, e
 		}
 	}
 	s.mu.Unlock()
+	current := s.Snapshot()
+	s.writeMu.Unlock()
 	missing := false
-	current := s.Snapshot().DisabledKinds
 	for _, k := range kinds {
-		if !slices.Contains(current, k) {
+		if !slices.Contains(current.DisabledKinds, k) {
 			missing = true
 			break
 		}
 	}
 	if !missing {
-		return s.Snapshot(), nil
+		return current, nil
 	}
 	return s.UpdateContext(ctx, func(st *State) {
 		for _, k := range kinds {
@@ -754,8 +763,8 @@ type IncidentSource interface {
 
 // StartupKinds returns the kinds seeded by SeedDisabledKinds.
 func (s *Store) StartupKinds() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return append([]string{}, s.startupKinds...)
 }
 

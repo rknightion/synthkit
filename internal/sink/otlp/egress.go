@@ -37,7 +37,7 @@ func newEgress(endpoint, signalPath, user, token, sinkName string) egress {
 	return egress{
 		url:      strings.TrimRight(endpoint, "/") + signalPath,
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)),
-		hc:       &http.Client{Timeout: 30 * time.Second},
+		hc:       httpretry.NewSinkClient(30*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		sinkName: sinkName,
 	}
@@ -47,7 +47,10 @@ func newEgress(endpoint, signalPath, user, token, sinkName string) egress {
 func (s *Sink) SetDelivery(d httpretry.Delivery)        { s.eg.setDelivery(d) }
 func (s *MetricsSink) SetDelivery(d httpretry.Delivery) { s.eg.setDelivery(d) }
 func (s *LogsSink) SetDelivery(d httpretry.Delivery)    { s.eg.setDelivery(d) }
-func (e *egress) setDelivery(d httpretry.Delivery)      { e.delivery = d; d.ConfigureClient(e.hc) }
+func (e *egress) setDelivery(d httpretry.Delivery) {
+	e.delivery = d
+	d.ConfigureSinkClient(e.hc, 1)
+}
 
 // post gzips a pre-serialised ExportXServiceRequest body and ships it with the Alloy-aligned
 // OTLP retry policy, firing obs once (nil obs ⇒ no hook). items is the signal-item count
@@ -69,10 +72,10 @@ func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint st
 	if obs != nil {
 		start = time.Now()
 	}
-	var lastStatus, terminalStatus int
+	var lastStatus int
 	var submitted bool
 	ack := pushhook.Acknowledgement{Status: pushhook.AckUnknown}
-	retryErr := e.delivery.Policy(httpretry.OTLPPolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	terminalStatus, retryErr := e.delivery.Policy(httpretry.OTLPPolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		httpReq, err := http.NewRequestWithContext(rctx, http.MethodPost, e.url, bytes.NewReader(gz))
 		if err != nil {
 			return 0, fmt.Errorf("otlp %s: build request: %w", e.sinkName, err)
@@ -90,21 +93,17 @@ func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint st
 			attemptAck, err = otlpAcknowledgement(resp, e.sinkName, items)
 			return resp.StatusCode, err
 		})
-		terminalStatus = status
 		submitted = submitted || sent
-		if (submittedOnly && sent) || (!submittedOnly && status != 0) {
-			lastStatus = status
-		}
 		if !submittedOnly || sent {
+			lastStatus = status
 			ack = attemptAck
 		}
 		return status, err
 	})
-	code := operationalerr.Classify(lastStatus, retryErr)
+	code := operationalerr.Classify(terminalStatus, retryErr)
 	if submittedOnly {
 		// A refused retry may end the series without a new HTTP outcome. Keep
 		// request evidence separate from the terminal error's classification.
-		code = operationalerr.Classify(terminalStatus, retryErr)
 		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(retryErr, ctxErr) {
 			code = operationalerr.CodeOf(ctxErr)
 		}
