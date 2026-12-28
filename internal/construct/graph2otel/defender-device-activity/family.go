@@ -83,6 +83,9 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			if err := observe(ctx, tick, devices, end, clock.CollectionTime(end).Unix()/int64(pollInterval/time.Second)); err != nil {
 				return err
 			}
+			for _, c := range collectors {
+				tick.Source(c.Name)
+			}
 			lastPoll = end
 			return nil
 		},

@@ -90,10 +90,15 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				return true
 			}
 			if due(30 * time.Minute) {
+				t.Source("intune.autopilot")
+				t.Rows(len(fleet))
 				autopilot(t, fleet)
+				t.Source("intune.updates")
+				t.Rows(6) // Two rings, one feature profile, two quality objects and a driver profile.
 				updates(t, fleet)
 			}
 			if due(time.Hour) {
+				t.Source("intune.windows_updates")
 				windowsUpdates(t)
 			}
 			if due(6 * time.Hour) {
@@ -101,6 +106,7 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				updateReports(t, fleet, targets)
 			}
 			if due(20 * time.Minute) {
+				t.Source("intune.autopilot_events")
 				autopilotEvents(t, fleet, targets)
 			}
 			return nil
@@ -140,6 +146,9 @@ func (c counts) emit(t *common.Tick, name, unit string, dimensions ...string) {
 }
 
 func snapshot(t *common.Tick, transport common.Transport, name, body string, severity otlp.Severity, attrs map[string]any) {
+	if transport == common.TransportReportExport || name == "intune.windows_update_policy" || name == "intune.windows_update_deployment" {
+		t.Rows(1)
+	}
 	t.Emitter.Log(transport, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: attrs})
 }
 

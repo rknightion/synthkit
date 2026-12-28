@@ -45,6 +45,7 @@ func enrollmentEvents(t *common.Tick, transport common.Transport, devices []devi
 		if d.os != "Windows" || !eventInWindow(d.eventPhase, from, clock.Interval, period) {
 			continue
 		}
+		t.Rows(1)
 		t.Emitter.Log(transport, otlp.LogRecord{
 			EventName: "intune.enrollment_event", Severity: otlp.SeverityWarn,
 			Time: withinWindow(d.eventPhase, from, clock.Interval),
@@ -76,6 +77,7 @@ func complianceAlerts(t *common.Tick, transport common.Transport, devices []devi
 		const alertType = "Managed Device Not Compliant"
 		const description = "The workstation encryption rule evaluated as not compliant"
 		user, domain, _ := strings.Cut(d.user.UPN, "@")
+		t.Rows(1)
 		t.Emitter.Log(transport, otlp.LogRecord{
 			EventName: "intune.compliance_alert", Severity: otlp.SeverityWarn, Time: at,
 			Body: fmt.Sprintf("%s: %s - %s", alertType, d.name, description),

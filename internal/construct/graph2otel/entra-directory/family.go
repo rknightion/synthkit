@@ -79,7 +79,7 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 				d = newDirectory(tick.World, tick.Now.UTC(), apps, credentialReport)
 				boundTenant = tenant
 			}
-			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter}
+			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter, tick: tick}
 			for i, p := range polls {
 				tick.Emitter.CollectorInterval(collectors[i])
 				if tick.Now.Before(d.first) {
@@ -88,6 +88,23 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 				elapsed := tick.Now.Sub(d.first)
 				boundary := d.first.Add(elapsed.Truncate(p.interval))
 				if boundary.After(last[i]) {
+					tick.Source(p.name)
+					switch p.name {
+					case "entra.users":
+						tick.Rows(len(d.world.Users))
+					case "entra.groups":
+						for _, g := range d.groupsBy {
+							tick.Rows(g.count)
+						}
+					case "entra.devices":
+						for _, v := range d.devicesBy {
+							tick.Rows(v.count)
+						}
+					case "entra.licensing", "entra.organization":
+						tick.Rows(1)
+					case "entra.directory_counts":
+						tick.Rows(5)
+					}
 					p.emit(s)
 					last[i] = boundary
 				}
@@ -200,8 +217,9 @@ type attrs = map[string]any
 
 type snapshot struct {
 	*directory
-	now time.Time
-	out common.Emitter
+	now  time.Time
+	out  common.Emitter
+	tick *common.Tick
 }
 
 func point(value int, labels attrs) otlp.NumberPoint {
@@ -229,6 +247,9 @@ func (s snapshot) log(name, body string, warn bool, labels attrs) {
 	}
 	// All seven events are inventory twins. The source mapper leaves the
 	// record timestamp unset even when a time is present in its attributes.
+	if s.tick != nil {
+		s.tick.Rows(1)
+	}
 	s.out.Log(common.TransportGraph, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: labels})
 }
 

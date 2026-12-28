@@ -9,6 +9,8 @@ import (
 )
 
 func compliance(t *common.Tick, _ common.Transport, devices []device) {
+	// Fleet summary, baseline policy, device and user overviews.
+	t.Rows(4)
 	var fleet, policy, settings, version buckets
 	for _, state := range []string{"compliant", "non_compliant", "in_grace_period", "config_manager", "unknown", "not_applicable", "remediated", "error", "conflict"} {
 		fleet.add(0, state)
@@ -18,6 +20,7 @@ func compliance(t *common.Tick, _ common.Transport, devices []device) {
 		platforms.add(0, d.settingPlatform())
 	}
 	for os := range platforms {
+		t.Rows(1) // One encryption setting summary for this platform.
 		for _, state := range []string{"compliant", "non_compliant", "unknown", "not_applicable", "remediated", "error", "conflict"} {
 			settings.add(0, os[0], encryptionSetting, state)
 		}
@@ -120,6 +123,7 @@ func encryption(t *common.Tick, transport common.Transport, devices []device) {
 }
 
 func enrollment(t *common.Tick, _ common.Transport, _ []device) {
+	t.Rows(3)
 	var count, priority, version buckets
 	for i, cfg := range []struct{ typ, name string }{
 		{"limit", "Default device enrolment limit"},
@@ -154,5 +158,6 @@ func detectedApps(t *common.Tick, _ common.Transport, devices []device) {
 		}
 	}
 	counts.emit(t, "intune.detected_apps.device_count", "{device}", "app_name", "platform")
+	t.Rows(len(catalog))
 	scalar(t, "intune.detected_apps.catalog_size", "{app}", len(catalog))
 }

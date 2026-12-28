@@ -121,6 +121,9 @@ func withCallCollectorIntervals(f common.Family) common.Family {
 		for _, collector := range collectors {
 			tick.Emitter.CollectorInterval(collector)
 		}
+		if len(collectors) == 1 {
+			tick.FreshSource(collectors[0].Name)
+		}
 		return emit(ctx, tick)
 	}
 	return f

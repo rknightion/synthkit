@@ -92,11 +92,30 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 		}
 		log := func(transport common.Transport) func(string, otlp.LogRecord) {
 			return func(event string, record otlp.LogRecord) {
+				switch event {
+				case aaConfig:
+					tick.Source(aaCollector)
+				case cqConfig, cqDiagnostic:
+					tick.Source(cqCollector)
+				default:
+					tick.Source(voiceCollector)
+					if event != cqBatch {
+						tick.Rows(1)
+					}
+				}
 				record.EventName = event
 				tick.Emitter.Log(transport, record)
 			}
 		}
-		admin.poll(tick.Now, tick.AreaMode, snapshot, log(common.TransportTeamsAdmin), tick.Emitter.Metric, tick.RecordCompletedPoll)
+		admin.poll(tick.Now, tick.AreaMode, snapshot, log(common.TransportTeamsAdmin), func(m otlp.Metric) { tick.FreshSource(cqCollector); tick.Emitter.Metric(m) }, func(p common.CompletedPoll) {
+			tick.Source(p.Collector)
+			if p.Collector == aaCollector {
+				tick.Rows(len(snapshot.attendants))
+			} else {
+				tick.Rows(len(snapshot.queues))
+			}
+			tick.RecordCompletedPoll(p)
+		})
 		var input voiceInput
 		var edge queuePlan
 		if batch != nil {
@@ -117,6 +136,7 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 		// Honour ordinary commitments before fitting just-completed calls
 		// into the same roster. Only this plan bypasses the minute frontier.
 		input.edge = append(input.edge, edge.drain(tick.Now, queues, &model)...)
+		tick.Source("")
 		voice.poll(tick.Now, tick.AreaMode, tick.World.TenantID, input, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
 		return nil
 	}

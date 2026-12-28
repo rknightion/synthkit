@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package common
+
+import (
+	"time"
+
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+// ExportObserver belongs to the single process writer. The batch is read
+// before publication. A writer callback can only affect the next report.
+type ExportObserver struct {
+	Series    func(time.Time, ...[]otlp.Metric) ([]otlp.Metric, error)
+	Delivered func(string)
+}
+
+// Handoff holds a source's logical observations separately from the actual
+// stamped points handed to the provider on this tick.
+type Handoff struct {
+	Rows, Dropped int
+	Metrics       []otlp.Metric
+	Logs          []otlp.LogRecord
+}
+
+// Source binds subsequent offers to the poll that produced them. An empty
+// name ends the handoff before standing values are read from the cache.
+func (t *Tick) Source(name string) {
+	if t.Handoffs == nil || t.AreaMode == AreaMuted {
+		return
+	}
+	t.Polls.source = nil
+	if name == "" {
+		return
+	}
+	if t.Handoffs[name] == nil {
+		t.Handoffs[name] = &Handoff{}
+	}
+	t.Polls.source = t.Handoffs[name]
+}
+
+// Rows records the logical input rows mapped by the current poll. Multiple
+// points (or no log twin) may be produced for a single row.
+func (t *Tick) Rows(n int) {
+	if t.Polls != nil && t.Polls.source != nil {
+		t.Polls.source.Rows += n
+	}
+}
+
+// Offered returns the current collector binding, if volume accounting is enabled.
+func (b *PollBatch) Offered() *Handoff {
+	if b == nil {
+		return nil
+	}
+	return b.source
+}
+
+// FreshSource restores the binding for a gauge cache only on its refresh tick.
+func (t *Tick) FreshSource(name string) {
+	if t.Handoffs[name] == nil {
+		name = ""
+	}
+	t.Source(name)
+}
+
+// RememberGauge retains a snapshot's originating collector through a cache.
+func (t *Tick) RememberGauge(m otlp.Metric) {
+	if t.Handoffs != nil {
+		if t.Polls.gauges == nil {
+			t.Polls.gauges = map[string]*Handoff{}
+		}
+		t.Polls.gauges[m.Name] = t.Polls.source
+	}
+}
+
+// RestoreGauge binds a snapshot only if it was refreshed on this tick.
+func (t *Tick) RestoreGauge(m otlp.Metric) {
+	if t.Handoffs != nil {
+		t.Polls.source = t.Polls.gauges[m.Name]
+	}
+}

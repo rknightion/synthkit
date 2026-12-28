@@ -15,7 +15,8 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-func (s *streams) record(tick *common.Tick, rng *rand.Rand, transport common.Transport, kind stream, office office, user common.User, at time.Time) {
+func (s *streams) record(tick *common.Tick, rng *rand.Rand, src source, office office, user common.User, at time.Time) {
+	transport, kind := src.Transport, src.kind
 	var rec otlp.LogRecord
 	switch kind {
 	case interactive, nonInteractive, servicePrincipal, managedIdentity, platformPrincipal:
@@ -23,6 +24,13 @@ func (s *streams) record(tick *common.Tick, rng *rand.Rand, transport common.Tra
 		rec = event.log()
 		if transport == common.TransportBlob && recent(tick.Now, at) && tick.AreaMode != common.AreaMuted {
 			s.metrics.signins.add(event.labels, at)
+			if tick.Handoffs != nil {
+				c := &s.metrics.signins
+				if c.updated == nil {
+					c.updated = make(map[int]string)
+				}
+				c.updated[c.index[event.labels]] = src.Name
+			}
 		}
 	case directoryAudit:
 		rec = s.audit(user, at)

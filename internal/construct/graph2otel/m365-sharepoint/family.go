@@ -37,11 +37,13 @@ func (c Config) Build() (common.Family, error) {
 				return err
 			}
 			settings.export(tick, collectors[0], func(e common.Emitter) common.PollResult {
+				tick.Rows(1)
 				ProjectSettings(tick.Now, e, policy())
 				return common.PollSuccess
 			})
 			storage.export(tick, collectors[1], func(e common.Emitter) common.PollResult {
 				report := usage(tick.World, tick.Now)
+				tick.Rows(len(report.SharePoint) + len(report.OneDrive))
 				ProjectStorage(tick.Now, e, report)
 				if len(report.SharePoint)+len(report.OneDrive) == 0 {
 					return common.PollEmpty
@@ -72,6 +74,7 @@ func (s *snapshot) export(t *common.Tick, c common.Collector, poll func(common.E
 	t.Emitter.CollectorInterval(c)
 	if s.next.IsZero() || !t.Now.Before(s.next) {
 		s.gauges = nil
+		t.Source(c.Name)
 		result := poll(pollEmitter{t.Emitter, s})
 		t.RecordCompletedPoll(common.CompletedPoll{Collector: c.Name, Finished: t.Now, Result: result})
 		// Coalesce missed polls while keeping the first poll's cadence.

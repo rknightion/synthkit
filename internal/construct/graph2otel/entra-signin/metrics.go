@@ -42,8 +42,9 @@ type labelKey interface {
 }
 
 type counter[K labelKey] struct {
-	index  map[K]int
-	points []otlp.NumberPoint
+	index   map[K]int
+	points  []otlp.NumberPoint
+	updated map[int]string
 }
 
 func (c *counter[K]) add(key K, at time.Time) {
@@ -67,8 +68,20 @@ func (c *counter[K]) emit(t *common.Tick, name, unit, description string) {
 	for i := range points {
 		points[i].Time = t.Now
 	}
-	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricSum, Monotonic: true,
-		Temporality: otlp.TemporalityCumulative, Numbers: points})
+	metric := otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricSum, Monotonic: true,
+		Temporality: otlp.TemporalityCumulative, Numbers: points}
+	if len(c.updated) == 0 {
+		t.Emitter.Metric(metric)
+		return
+	}
+	// Several blob collectors update this shared counter. Its final value
+	// belongs to the last update of the series. Cached points have no source.
+	for i := range points {
+		t.FreshSource(c.updated[i])
+		metric.Numbers = points[i : i+1]
+		t.Emitter.Metric(metric)
+	}
+	clear(c.updated)
 }
 
 type activityMetrics struct {
@@ -104,7 +117,9 @@ func statusClass(status int64) string {
 }
 
 func (m *activityMetrics) emit(tick *common.Tick) {
+	tick.Source("")
 	m.signins.emit(tick, "entra.signin.count", "{signin}", "Sign-ins against the tenant, by result, conditional access status, risk level, and client app used (#187).")
+	tick.FreshSource("entra.graph_activity")
 	m.requests.emit(tick, "entra.graph_activity.requests", "{request}", "Microsoft Graph API calls against the tenant, by method, response status, caller identity type, and replay flag (#128).")
 	m.endpoint.emit(tick, "entra.graph_activity.endpoint_requests", "{request}", "Microsoft Graph API calls by normalized endpoint path, method, and status class (#185).")
 	m.duration.emit(tick, "entra.graph_activity.request.duration", "ms", "Server-side duration of Microsoft Graph API calls against the tenant, by method (#186).")

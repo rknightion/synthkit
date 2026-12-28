@@ -77,15 +77,17 @@ func (c Config) Build() (common.Family, error) {
 				if !due(source.interval) {
 					continue
 				}
+				tick.Source(source.name)
 				out := &snapshotEmitter{Emitter: tick.Emitter}
-				source.project(snapshot{World: tick.World, Now: tick.Now, Emitter: out})
+				source.project(snapshot{tick: tick, World: tick.World, Now: tick.Now, Emitter: out})
 				gauges[i] = out.metrics
 				tick.RecordCompletedPoll(common.CompletedPoll{Collector: source.name, Finished: tick.Now, Result: common.PollSuccess})
 			}
 			// The SDK reader observes standing gauges every 60 seconds
 			// (graph2otel internal/telemetry/provider.go), independently of polls.
 			if due(time.Minute) {
-				for _, group := range gauges {
+				for i, group := range gauges {
+					tick.FreshSource(sources[i].name)
 					for _, m := range group {
 						m.Numbers = slices.Clone(m.Numbers)
 						for j := range m.Numbers {

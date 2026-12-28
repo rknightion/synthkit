@@ -84,6 +84,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			}
 			// Late ticks collect the latest due slot once without moving the cadence.
 			slot := p.start.Add(tick.Now.Sub(p.start).Truncate(c.interval))
+			tick.Source(f.Collectors[i].Name)
 			c.render(poll{tick, c.transport, slot, last[i]})
 			last[i] = slot
 		}
@@ -147,6 +148,7 @@ func (p poll) log(name, body string, warning bool, attrs map[string]any, ts time
 	if warning {
 		severity = otlp.SeverityWarn
 	}
+	p.Rows(1)
 	p.Emitter.Log(p.transport, otlp.LogRecord{EventName: "intune." + name, Body: body, Severity: severity, Attrs: attrs, Time: ts})
 }
 

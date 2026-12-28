@@ -56,6 +56,7 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 				if !boundary.After(last[i]) {
 					continue
 				}
+				t.Source(c.Name)
 				last[i] = boundary
 				if inventory != nil {
 					emitSubjects(t, inventory, boundary, c)

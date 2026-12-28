@@ -40,6 +40,8 @@ type emitter struct {
 	metrics         map[string]otlp.Metric
 	intervals       map[string]time.Duration
 	wantSeriesTotal bool
+	observer        *common.ExportObserver
+	polls           *common.PollBatch
 	startupOffered  *bool
 	stagedStartup   bool
 	scheduleKey     string
@@ -97,6 +99,9 @@ func (e *emitter) log(transport common.Transport, record otlp.LogRecord) {
 		delete(record.Attrs, "ingest_transport")
 	}
 	record.ObservedTime = e.now
+	if h := e.polls.Offered(); h != nil {
+		h.Logs = append(h.Logs, record)
+	}
 	domain := eventDomain(record.EventName)
 	e.logs[domain] = append(e.logs[domain], record)
 }
@@ -133,6 +138,7 @@ func (e *emitter) metric(m otlp.Metric, tenant bool) {
 		e.err = errors.Join(e.err, fmt.Errorf("graph2otel: conflicting descriptors for instrument %q", m.Name))
 		return
 	}
+	n, b, x := len(dst.Numbers), len(dst.Histograms), len(dst.ExpHistograms)
 	switch m.Kind {
 	case otlp.MetricGauge, otlp.MetricSum:
 		for _, p := range m.Numbers {
@@ -155,6 +161,11 @@ func (e *emitter) metric(m otlp.Metric, tenant bool) {
 	default:
 		e.err = errors.Join(e.err, fmt.Errorf("graph2otel: unsupported metric kind %v for %q", m.Kind, m.Name))
 		return
+	}
+	if h := e.polls.Offered(); h != nil {
+		added := dst
+		added.Numbers, added.Histograms, added.ExpHistograms = dst.Numbers[n:], dst.Histograms[b:], dst.ExpHistograms[x:]
+		h.Metrics = append(h.Metrics, added)
 	}
 	e.metrics[m.Name] = dst
 }
@@ -241,7 +252,17 @@ func (e *emitter) emitSeriesTotal() {
 // Resource identity stays independent of the calling blueprint.
 func (e *emitter) flush(ctx context.Context, w *core.World) error {
 	e.emitIntervals()
-	e.emitSeriesTotal()
+	if e.observer != nil {
+		report, err := e.observer.Series(e.now, slices.Collect(maps.Values(e.metrics)))
+		if err != nil {
+			return err
+		}
+		for _, m := range report {
+			e.ProcessMetric(m)
+		}
+	} else {
+		e.emitSeriesTotal()
+	}
 	if e.err != nil {
 		return e.err
 	}
@@ -267,6 +288,9 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 		} else {
 			logErr = w.OTLPLogs.Write(ctx, resources)
 		}
+		if logErr == nil && e.observer != nil {
+			e.observer.Delivered("logs")
+		}
 	}
 	if w.OTLPMetrics != nil && len(e.metrics) != 0 {
 		metrics := make([]otlp.Metric, 0, len(e.metrics))
@@ -279,6 +303,9 @@ func (e *emitter) flush(ctx context.Context, w *core.World) error {
 		metricErr = w.OTLPMetrics.Write(ctx, []otlp.MetricResource{{
 			Attrs: map[string]any{semconv.AttrServiceName: "graph2otel"}, Scope: otlp.Scope{Name: scopeName}, Metrics: metrics,
 		}})
+		if metricErr == nil && e.observer != nil {
+			e.observer.Delivered("metrics")
+		}
 	}
 	return errors.Join(logErr, metricErr)
 }

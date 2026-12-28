@@ -52,8 +52,10 @@ func buildNetwork() common.Family {
 			for _, site := range tick.World.Sites {
 				count += len(site.Subnets)
 			}
+			tick.FreshSource(topologyCollector)
 			tick.Emitter.Metric(coverageMetric(tick.Now, count))
 			if n := len(tick.World.Trunks); n > 0 {
+				tick.FreshSource(gatewayCollector)
 				tick.Emitter.Metric(gatewayMetric(tick.Now, n))
 			}
 			return nil
@@ -83,6 +85,7 @@ func pollSnapshots(tick *common.Tick) {
 		site    common.Site
 		managed bool
 	}
+	tick.Source(topologyCollector)
 	sites := make(map[string]siteBinding, len(world.Sites))
 	regionSize := make(map[string]int)
 	for _, site := range world.Sites {
@@ -98,9 +101,11 @@ func pollSnapshots(tick *common.Tick) {
 		// The model groups sites by country and designates the first declared
 		// site in each country as the region's central site.
 		if central {
+			tick.Rows(1)
 			log("teams.network_region", "network region "+site.Country, regionAttrs(site.Country, site.Name))
 			regions[site.Country] = true
 		}
+		tick.Rows(1 + len(site.Subnets))
 		log("teams.network_site", "network site "+site.Name, siteAttrs(site.Name, site.Country, managed))
 		for _, subnet := range site.Subnets {
 			log("teams.network_subnet", "network subnet "+subnet.String(), subnetAttrs(subnet, site.Name, site.Name))
@@ -108,6 +113,8 @@ func pollSnapshots(tick *common.Tick) {
 	}
 	complete(topologyCollector, 3, len(world.Sites) != 0) // region, site and subnet lists
 
+	tick.Source(gatewayCollector)
+	tick.Rows(len(world.Trunks))
 	proxyByCountry := make(map[string]string)
 	for _, trunk := range world.Trunks {
 		binding := sites[trunk.SiteID]
@@ -125,11 +132,14 @@ func pollSnapshots(tick *common.Tick) {
 	}
 	complete(gatewayCollector, 1, len(world.Trunks) != 0)
 
+	tick.Source(policyCollector)
+	tick.Rows(2)
 	log("teams.sip_devices_configuration", "SIP devices configuration Global", sipDevicesAttrs())
 	common.ScheduledLog(tick.Emitter, globalPolicySlot, common.TransportTeamsAdmin, otlp.LogRecord{
 		EventName: "teams.ip_phone_policy", Body: "IP phone policy Global", Severity: otlp.SeverityInfo, Attrs: ipPhoneAttrs(false),
 	})
 	if len(world.Sites) > 1 {
+		tick.Rows(1)
 		log("teams.ip_phone_policy", "IP phone policy Tag:LobbyPhones", ipPhoneAttrs(true))
 	}
 	complete(policyCollector, 2, true) // SIP configuration and IP phone policies always have Global rows

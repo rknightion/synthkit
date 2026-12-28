@@ -35,11 +35,13 @@ func (e *estate) secureConfig(t *common.Tick) {
 			assessments = append(assessments, point(attrs{"configuration_category": category, "is_compliant": strconv.FormatBool(i == 1)}, float64(n)))
 		}
 	}
+	t.Rows(len(assessments))
 	gauge(t, "defender.secure_config.assessments", "{assessment}", "Applicable secure-configuration assessments, by configuration category and compliance.", assessments)
 	if failed == 0 {
 		return
 	}
 	a := attrs{"configuration_category": category}
+	t.Rows(1)
 	gauge(t, "defender.secure_config.noncompliant_devices", "{device}", "Devices failing at least one configuration, by configuration category.", []otlp.NumberPoint{point(a, float64(failed))})
 	gauge(t, "defender.secure_config.impact_at_risk", "{impact}", "Summed configuration impact of the failing assessments, by configuration category.", []otlp.NumberPoint{point(a, impact*float64(failed))})
 }
@@ -63,6 +65,7 @@ func (e *estate) advisories(t *common.Tick) {
 	if group.rows == 0 {
 		return
 	}
+	t.Rows(1)
 	a := attrs{"severity": "Medium", "exploit_available": "false"}
 	for _, m := range []struct {
 		name, unit, description string
