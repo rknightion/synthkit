@@ -20,6 +20,7 @@ func TestNamesAreLaw(t *testing.T) {
 		{AttrServiceName, "service.name"},
 		{AttrServiceNamespace, "service.namespace"},
 		{AttrServiceVersion, "service.version"},
+		{AttrK8sNodeName, "k8s.node.name"},
 		{AttrContext, "context"},
 		{AttrUseCase, "use_case"},
 		{AttrTeam, "team"},

@@ -103,11 +103,16 @@ func (id nodeIdentity) streamBaseLabels(source, level string) map[string]string 
 // resourceAttrs stamps the node identity on the OTLP resource block carrying its spans.
 func (id nodeIdentity) resourceAttrs() map[string]any {
 	a := map[string]any{
-		semconv.AttrServiceName:               id.service,
-		semconv.AttrServiceNamespace:          id.namespace,
-		semconv.AttrServiceVersion:            id.version,
-		semconv.AttrDeploymentEnvironmentName: id.env,
-		"telemetry.sdk.name":                  "opentelemetry",
+		semconv.AttrServiceName:      id.service,
+		semconv.AttrServiceNamespace: id.namespace,
+		semconv.AttrServiceVersion:   id.version,
+		"telemetry.sdk.name":         "opentelemetry",
+	}
+	if id.env != "" {
+		a[semconv.AttrDeploymentEnvironmentName] = id.env
+	}
+	if id.nodeName != "" {
+		a[semconv.AttrK8sNodeName] = id.nodeName
 	}
 	if id.cluster != "" {
 		a["k8s.cluster.name"] = id.cluster
