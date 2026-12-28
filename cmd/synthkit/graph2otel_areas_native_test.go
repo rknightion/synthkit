@@ -199,6 +199,9 @@ integrations:
 		received = nil
 		mu.Unlock()
 		frame, points := collectAreaFrame(t, batches, now, false)
+		for id, tenant := range frame {
+			tenant.wantAreaPolls(t, start, id == areaWriter)
+		}
 		if processPoints == nil {
 			processPoints = points
 		} else {
@@ -268,6 +271,9 @@ integrations:
 		ordinaryBatches = nil
 		mu.Unlock()
 		frame, _ := collectAreaFrame(t, batches, now, false)
+		for _, tenant := range frame {
+			tenant.wantAreaPolls(t, start, false)
+		}
 		return frame[areaWriter]
 	}
 	oracle := entraWireOracle{ids: make(map[string]bool), drawn: make(map[string]bool)}
@@ -1036,7 +1042,7 @@ func sameAreaAttrs(a, b []*commonpb.KeyValue) bool {
 	return true
 }
 
-func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, completedPolls bool) (areaFrame, map[string]*metricspb.NumberDataPoint) {
+func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, teamsOnly bool) (areaFrame, map[string]*metricspb.NumberDataPoint) {
 	t.Helper()
 	frame := make(areaFrame)
 	for _, tenant := range []string{areaWriter, areaPeer} {
@@ -1082,7 +1088,7 @@ func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, completedP
 				}
 				for _, m := range scope.GetMetrics() {
 					name := m.GetName()
-					if (!completedPolls && (strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "io.m7kni.exporter.collector."))) || name == "graph2otel.collector.watermark_timestamp" {
+					if teamsOnly && name == "graph2otel.collector.watermark_timestamp" {
 						t.Fatalf("collector invented %s", name)
 					}
 					if name == "graph2otel.series.total" || name == "graph2otel.build_info" {
@@ -1596,5 +1602,168 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 			t.Fatal("Exchange snapshot changed the standing mailbox facts")
 		}
 		seen[id] = true
+	}
+}
+
+// wantAreaPolls checks the native health contract against the fixture's dispatches.
+// A muted run updates latest health but never increments visible cumulative series.
+// A resume sample or standing gauge refresh alone cannot complete a source poll.
+func (f *areaTenantFrame) wantAreaPolls(t *testing.T, start time.Time, switched bool) {
+	t.Helper()
+	const interactive = "entra.signins.interactive"
+	type poll struct {
+		transport string
+		interval  float64
+		last      time.Time
+		runs      int
+	}
+	minute := int(f.now.Sub(start) / time.Minute)
+	want := map[string]poll{}
+	add := func(names []string, transport string, seconds float64, due, muted []int) {
+		if switched && slices.Contains(muted, minute) {
+			return
+		}
+		p := poll{transport: transport, interval: seconds}
+		for _, at := range due {
+			if at > minute {
+				break
+			}
+			p.last = start.Add(time.Duration(at) * time.Minute)
+			if !switched || !slices.Contains(muted, at) {
+				p.runs++
+			}
+		}
+		for _, name := range names {
+			want[name] = p
+		}
+	}
+	entraDue, entraMuted := []int{0, 5, 10, 180, 185, 360, 365, 370, 420}, []int{5, 180, 362}
+	add([]string{interactive}, "graph", 300, entraDue, entraMuted)
+	add([]string{"entra.signins.non_interactive.blob", "entra.signins.service_principal.blob",
+		"entra.signins.managed_identity.blob", "entra.signins.microsoft_service_principal", "entra.graph_activity"},
+		"blob", 300, entraDue, entraMuted)
+	add([]string{"m365.exchange_accepted_domains", "m365.exchange_dkim", "m365.exchange_audit_config",
+		"m365.exchange_org_config", "m365.exchange_connectors", "m365.exchange_mailboxes"},
+		"exchange_online", 3600, []int{0, 180, 360, 420}, []int{182, 360})
+
+	const (
+		availability = "graph2otel.collector.availability"
+		watermark    = "graph2otel.collector.watermark_timestamp"
+		duration     = "io.m7kni.exporter.collector.duration"
+		outcomes     = "graph2otel.collection.outcomes"
+	)
+	gauges := map[string]func(poll) float64{
+		"graph2otel.collector.expected_interval":             func(p poll) float64 { return p.interval },
+		availability:                                         func(poll) float64 { return 1 },
+		"graph2otel.collection.budget":                       func(p poll) float64 { return 1 / p.interval },
+		"graph2otel.collection.staleness":                    func(poll) float64 { return 0 },
+		"graph2otel.collection.success":                      func(poll) float64 { return 1 },
+		"graph2otel.collection.last_timestamp":               func(p poll) float64 { return float64(p.last.Unix()) },
+		"io.m7kni.exporter.collector.last_success.timestamp": func(p poll) float64 { return float64(p.last.Unix()) },
+	}
+	for name := range f.metrics {
+		if strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "graph2otel.collector.") || strings.HasPrefix(name, "io.m7kni.exporter.collector.") {
+			if gauges[name] == nil && name != duration && name != outcomes && name != watermark {
+				t.Fatalf("collector invented %s", name)
+			}
+		}
+	}
+	identity := func(attrs []*commonpb.KeyValue, stamp uint64) string {
+		t.Helper()
+		name := areaAttr(attrs, "io.m7kni.exporter.collector.name").GetStringValue()
+		if _, ok := want[name]; !ok || areaAttr(attrs, "tenant_id").GetStringValue() != f.id || stamp != uint64(f.now.UnixNano()) || areaAttr(attrs, runner.BlueprintLabel) != nil {
+			t.Fatalf("%s at %s: unexpected or paused collector point %v at %d", f.id, f.now, attrs, stamp)
+		}
+		return name
+	}
+	for instrument, value := range gauges {
+		seen := map[string]bool{}
+		for _, point := range f.metrics[instrument].GetGauge().GetDataPoints() {
+			attrs := point.GetAttributes()
+			name := identity(attrs, point.GetTimeUnixNano())
+			p := want[name]
+			if seen[name] || point.GetAsDouble() != value(p) || point.GetStartTimeUnixNano() != 0 {
+				t.Fatalf("%s at %s: unexpected %s point %v", f.id, f.now, instrument, point)
+			}
+			seen[name] = true
+			if instrument == availability {
+				state, reason := areaAttr(attrs, "state").GetStringValue(), areaAttr(attrs, "reason").GetStringValue()
+				healthy := state == "healthy" && reason == "success"
+				empty := state == "healthy_empty" && reason == "empty" && p.transport != "exchange_online"
+				if (!healthy && !empty) || areaAttr(attrs, "collector.transport").GetStringValue() != p.transport {
+					t.Fatalf("unexpected availability %v", point)
+				}
+			}
+		}
+		if len(seen) != len(want) {
+			t.Fatalf("%s at %s: incomplete %s roster %v", f.id, f.now, instrument, seen)
+		}
+	}
+	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	sum, hist := f.metrics[outcomes].GetSum(), f.metrics[duration].GetHistogram()
+	if !sum.GetIsMonotonic() || sum.GetAggregationTemporality() != cumulative || hist.GetAggregationTemporality() != cumulative {
+		t.Fatal("missing cumulative collector outcomes or duration")
+	}
+	totals := map[string]float64{}
+	seenResult := map[[2]string]bool{}
+	for _, point := range sum.GetDataPoints() {
+		attrs := point.GetAttributes()
+		name := identity(attrs, point.GetTimeUnixNano())
+		result := areaAttr(attrs, "result").GetStringValue()
+		key := [2]string{name, result}
+		if seenResult[key] || (result != "success" && (result != "empty" || want[name].transport == "exchange_online")) ||
+			areaAttr(attrs, "ingest_transport").GetStringValue() != want[name].transport || point.GetStartTimeUnixNano() != uint64(start.UnixNano()) ||
+			point.GetAsDouble() <= 0 || math.Trunc(point.GetAsDouble()) != point.GetAsDouble() {
+			t.Fatalf("invalid poll outcome %v", point)
+		}
+		seenResult[key] = true
+		totals[name] += point.GetAsDouble()
+	}
+	for _, point := range hist.GetDataPoints() {
+		name := identity(point.GetAttributes(), point.GetTimeUnixNano())
+		runs := want[name].runs
+		if point.GetStartTimeUnixNano() != uint64(start.UnixNano()) || point.GetCount() != uint64(runs) ||
+			point.GetSum() != float64(runs) || totals[name] != float64(runs) || areaAttr(point.GetAttributes(), "error.type") != nil {
+			t.Fatalf("%s at %s: want %d runs, got %g outcomes and duration %v", name, f.now, runs, totals[name], point)
+		}
+		delete(totals, name)
+	}
+	if len(totals) != 0 || len(hist.GetDataPoints()) != len(want) {
+		t.Fatalf("missing duration or outcomes at %s: %v", f.now, totals)
+	}
+
+	cursor := f.metrics[watermark]
+	p, active := want[interactive]
+	if !active {
+		if cursor != nil {
+			t.Fatal("paused Entra collector still exported a watermark")
+		}
+		return
+	}
+	points := cursor.GetGauge().GetDataPoints()
+	if len(points) != 1 || identity(points[0].GetAttributes(), points[0].GetTimeUnixNano()) != interactive {
+		t.Fatalf("expected only interactive sign-in watermark at %s: %v", f.now, points)
+	}
+	// Interactive scans trail the poll by 15m, then apply the log pipeline's
+	// 15m safety lag to the newest event, or the window end when empty.
+	end := p.last.Add(-15 * time.Minute)
+	got := points[0].GetAsDouble()
+	if got < float64(end.Add(-20*time.Minute).Unix()) || got > float64(end.Add(-15*time.Minute).Unix()) {
+		t.Fatalf("cursor %g outside last interactive window at %s", got, p.last)
+	}
+	if f.now.Equal(p.last) {
+		var newest time.Time
+		for _, row := range f.logs["entra.signin"] {
+			at := time.Unix(0, int64(row.GetTimeUnixNano()))
+			if areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() == "graph" && !at.After(end) && at.After(newest) {
+				newest = at
+			}
+		}
+		if newest.IsZero() {
+			newest = end
+		}
+		if got != float64(newest.Add(-15*time.Minute).Unix()) {
+			t.Fatalf("interactive cursor %g disagrees with source time %s", got, newest)
+		}
 	}
 }

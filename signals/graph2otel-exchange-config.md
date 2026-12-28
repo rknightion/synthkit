@@ -2,8 +2,11 @@
 
 The stock Graph2otel blueprints select `graph2otel.exchange_config.enabled`. Custom blueprints
 select it explicitly for Exchange Online configuration snapshots from their admitted fictional tenant.
-The family reports [expected collector intervals](graph2otel-selfobs-collectors.md), not actual
-poll success or availability.
+Each hourly snapshot reports a [collector completion](graph2otel-selfobs-collectors.md) at the
+observation tick, with one second modelled per inventory read. An empty directory produces
+an `empty` mailbox result even though the fixed setting gauges remain present. The other
+snapshots have standing configuration rows. Snapshots have no window watermark. Showing
+current inventory on switch-on adds no extra poll.
 
 ## Inventory projection
 

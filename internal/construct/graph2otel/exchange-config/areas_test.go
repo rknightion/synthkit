@@ -137,3 +137,55 @@ func TestExchangeResumesCurrentInventoryWithoutMovingCadence(t *testing.T) {
 		check(tick(f, selected, step.at, step.mode), base, step.at, step.logs, step.gauges, true)
 	}
 }
+
+func TestExchangeCompletedPolls(t *testing.T) {
+	for _, users := range []int{0, 2} {
+		w := tenant(t, users)
+		f, err := (exchange.Config{Enabled: true}).Build(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			minute int
+			mode   common.AreaMode
+			due    bool
+		}{
+			{0, common.AreaNormal, true},
+			{1, common.AreaNormal, false},
+			{60, common.AreaMuted, true},
+			{61, common.AreaResumed, false},
+			{120, common.AreaResumed, true},
+			{120, common.AreaNormal, false},
+		} {
+			now := start.Add(time.Duration(step.minute) * time.Minute)
+			polls := &common.PollBatch{}
+			if err := f.Emit(t.Context(), &common.Tick{World: w, Now: now, AreaMode: step.mode, Emitter: &exchangeEmission{}, Polls: polls}); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]common.PollResult{}
+			if step.due {
+				want = map[string]common.PollResult{
+					"m365.exchange_accepted_domains": common.PollSuccess,
+					"m365.exchange_dkim":             common.PollSuccess,
+					"m365.exchange_audit_config":     common.PollSuccess,
+					"m365.exchange_org_config":       common.PollSuccess,
+					"m365.exchange_connectors":       common.PollSuccess,
+					"m365.exchange_mailboxes":        common.PollSuccess,
+				}
+				if users == 0 {
+					want["m365.exchange_mailboxes"] = common.PollEmpty
+				}
+			}
+			for _, p := range polls.Completed() {
+				expected, ok := want[p.Collector]
+				delete(want, p.Collector)
+				if !ok || p.Result != expected || !p.Finished.Equal(now) || p.Duration <= 0 || p.Watermark != nil {
+					t.Errorf("%v unexpected snapshot completion %+v", now, p)
+				}
+			}
+			if len(want) != 0 {
+				t.Errorf("missing Exchange completed polls at %v: %v", now, want)
+			}
+		}
+	}
+}
