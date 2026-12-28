@@ -189,6 +189,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	checkMainExporter(t, catalogue, reqs, metricFrames, inventory, witness, healthWitnessFor)
 	checkMainBindings(t, catalogue, reqs, inventory, devices, directory, risk, network, queryAudit)
 	checkPartialEvents(t, catalogue, inventory, risk)
 	checkDeviceInputs(t, catalogue, devices, inventory, pending, reqs, witness)

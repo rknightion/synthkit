@@ -1,22 +1,4 @@
 [
-  "catalogue/metric/graph2otel.blob.endpoint_paths",
-  "catalogue/metric/graph2otel.blob.event_age",
-  "catalogue/metric/graph2otel.blob.metric_emitted",
-  "catalogue/metric/graph2otel.blob.metric_gated",
-  "catalogue/metric/graph2otel.otlp.delivery.export_failures",
-  "catalogue/metric/graph2otel.otlp.delivery.force_flush_failures",
-  "catalogue/metric/graph2otel.otlp.delivery.shutdown_failures",
-  "catalogue/metric/graph2otel.otlp.logs.dropped_records",
   "catalogue/metric/graph2otel.report_job.bytes",
-  "catalogue/metric/graph2otel.report_job.throttle_exhausted",
-  "dashboard/main/panel-464/C/metric/graph2otel.otlp.delivery.export_failures",
-  "dashboard/main/panel-465/A/metric/graph2otel.otlp.delivery.force_flush_failures",
-  "dashboard/main/panel-466/A/metric/graph2otel.otlp.delivery.shutdown_failures",
-  "dashboard/main/panel-469/A/metric/graph2otel.otlp.logs.dropped_records",
-  "dashboard/main/panel-504/A/metric/graph2otel.report_job.bytes",
-  "dashboard/main/panel-505/A/metric/graph2otel.report_job.throttle_exhausted",
-  "dashboard/main/panel-536/A/metric/graph2otel.blob.endpoint_paths",
-  "dashboard/main/panel-537/A/metric/graph2otel.blob.event_age",
-  "dashboard/main/panel-540/A/metric/graph2otel.blob.metric_emitted",
-  "dashboard/main/panel-540/B/metric/graph2otel.blob.metric_gated"
+  "dashboard/main/panel-504/A/metric/graph2otel.report_job.bytes"
 ]
