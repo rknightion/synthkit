@@ -547,6 +547,7 @@ integrations:
 			t.Fatalf("set %s=%t: HTTP %d: %s (want %+v)", area, enabled, rec.Code, rec.Body, want)
 		}
 	}
+	var accounted teamsExporterCounts
 	return func(minute int) areaFrame {
 		t.Helper()
 		now := start.Add(time.Duration(minute) * time.Minute)
@@ -558,9 +559,122 @@ integrations:
 		received := batches
 		batches = nil
 		mu.Unlock()
-		frame, _ := collectAreaFrame(t, received, now, true)
+		frame, process := collectAreaFrame(t, received, now, true)
+		writer := frame[areaWriter]
+		writer.wantSeriesReport(t, process["graph2otel.series.total"])
+		accounted.check(t, writer, start)
 		return frame
 	}, set
+}
+
+// The writer reports its own current batch. Count attribute sets on the
+// decoded wire independently in both arms, including shared health metrics.
+func (f *areaTenantFrame) wantSeriesReport(t *testing.T, total *metricspb.NumberDataPoint) {
+	t.Helper()
+	// collectAreaFrame has already separated this single process point.
+	want := map[string]int{"graph2otel.build_info": 1}
+	for name, m := range f.metrics {
+		if name == "graph2otel.series.active" {
+			continue
+		}
+		seen := map[[32]byte]bool{}
+		add := func(attrs []*commonpb.KeyValue) {
+			seen[b1PayloadDigest(t, &commonpb.KeyValueList{Values: slices.Clone(attrs)})] = true
+		}
+		for _, p := range m.GetGauge().GetDataPoints() {
+			add(p.GetAttributes())
+		}
+		for _, p := range m.GetSum().GetDataPoints() {
+			add(p.GetAttributes())
+		}
+		for _, p := range m.GetHistogram().GetDataPoints() {
+			add(p.GetAttributes())
+		}
+		for _, p := range m.GetExponentialHistogram().GetDataPoints() {
+			add(p.GetAttributes())
+		}
+		if strings.HasPrefix(name, "graph2otel.series.") {
+			t.Fatalf("unexpected series input %s at %s", name, f.now)
+		}
+		if len(seen) > 0 {
+			want[name] = len(seen)
+		}
+	}
+	count := 0
+	active := f.metrics["graph2otel.series.active"]
+	for _, p := range active.GetGauge().GetDataPoints() {
+		name := areaAttr(p.GetAttributes(), "metric.name").GetStringValue()
+		if len(p.GetAttributes()) != 1 || want[name] == 0 || p.GetAsDouble() != float64(want[name]) ||
+			p.GetTimeUnixNano() != uint64(f.now.UnixNano()) || p.GetStartTimeUnixNano() != 0 {
+			t.Fatalf("active series for %s at %s: got %v, want %d distinct attribute sets", name, f.now, p, want[name])
+		}
+		count += want[name]
+		delete(want, name)
+	}
+	if active.GetUnit() != "{series}" || len(want) != 0 || total.GetAsDouble() != float64(count) || len(total.GetAttributes()) != 0 || total.GetStartTimeUnixNano() != 0 {
+		t.Fatalf("series report at %s: missing %v, total %v, want %d", f.now, want, total, count)
+	}
+}
+
+// Each arm has its own Graph reads and successful writer callbacks.
+type teamsExporterCounts struct {
+	reads         uint64
+	logs, metrics float64
+}
+
+func (c *teamsExporterCounts) check(t *testing.T, f *areaTenantFrame, start time.Time) {
+	t.Helper()
+	// Each visible Graph poll makes one GET. A fresh census or usage
+	// observation on resume also reads the source without advancing its poll.
+	reads := map[string]bool{}
+	for _, p := range f.metrics["graph2otel.collection.last_timestamp"].GetGauge().GetDataPoints() {
+		if p.GetAsDouble() == float64(f.now.Unix()) {
+			reads[areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue()] = true
+		}
+	}
+	if len(f.logs["m365.team"]) > 0 {
+		reads["m365.teams"] = true
+	}
+	if len(f.logs["m365.team_activity"]) > 0 {
+		reads["m365.teams_usage"] = true
+	}
+	c.reads += uint64(len(reads))
+	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	hist := f.metrics["graph2otel.http.client.request.duration"].GetHistogram()
+	if len(hist.GetDataPoints()) != 1 || hist.GetAggregationTemporality() != cumulative {
+		t.Fatalf("missing cumulative Graph read histogram at %s", f.now)
+	}
+	p := hist.GetDataPoints()[0]
+	attrs := p.GetAttributes()
+	if len(attrs) != 4 || areaAttr(attrs, "tenant_id").GetStringValue() != f.id ||
+		areaAttr(attrs, "http.request.method").GetStringValue() != "GET" || areaAttr(attrs, "http.response.status_code").GetIntValue() != 200 ||
+		areaAttr(attrs, "server.address").GetStringValue() != "graph.microsoft.com" ||
+		p.GetStartTimeUnixNano() != uint64(start.UnixNano()) || p.GetTimeUnixNano() != uint64(f.now.UnixNano()) ||
+		p.GetCount() != c.reads || p.GetSum() != float64(c.reads)*.25 || p.GetMin() != .25 || p.GetMax() != .25 ||
+		!slices.Equal(p.GetExplicitBounds(), []float64{.05, .1, .25, .5, 1, 2.5, 5, 10, 30}) ||
+		!slices.Equal(p.GetBucketCounts(), []uint64{0, 0, c.reads, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("Graph reads at %s: got %v, want %d", f.now, p, c.reads)
+	}
+	// The current successful write first contributes to the next export.
+	for _, name := range []string{"graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes"} {
+		sum := f.metrics[name].GetSum()
+		want := map[string]float64{"metrics": c.metrics, "logs": c.logs}
+		for _, p := range sum.GetDataPoints() {
+			signal := areaAttr(p.GetAttributes(), "signal").GetStringValue()
+			n, ok := want[signal]
+			if !ok || len(p.GetAttributes()) != 1 || p.GetAsDouble() != n || p.GetStartTimeUnixNano() != uint64(start.UnixNano()) || p.GetTimeUnixNano() != uint64(f.now.UnixNano()) {
+				t.Fatalf("%s at %s: unexpected callback count %v, want %v", name, f.now, p, want)
+			}
+			delete(want, signal)
+		}
+		if len(want) != 0 || !sum.GetIsMonotonic() || sum.GetAggregationTemporality() != cumulative {
+			t.Fatalf("incomplete cumulative %s at %s", name, f.now)
+		}
+	}
+	c.metrics++
+	if len(f.logs) > 0 {
+		c.logs++
+	}
 }
 
 func teamsAreaOf(name string) string {
@@ -586,6 +700,15 @@ func (f *areaTenantFrame) wantSameTeamsWire(t *testing.T, control *areaTenantFra
 			other = f
 		}
 		for name, m := range frame.metrics {
+			if except != "" {
+				// The two writers have different inputs. Each report has
+				// already been reconciled against its own decoded frame.
+				switch name {
+				case "graph2otel.series.active", "graph2otel.http.client.request.duration",
+					"graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes":
+					continue
+				}
+			}
 			if except != "" && teamsAreaOf(name) == except {
 				continue
 			}
