@@ -70,6 +70,38 @@ func TestScopedWitnessNeedsOnePointOrRecord(t *testing.T) {
 	}
 }
 
+func TestTeamsFirstOverTimeInputs(t *testing.T) {
+	c := pinnedCatalogue(t)
+	const prefix = "count by (tenant_id) (first_over_time({service_name=\"graph2otel\"} | event_name=`teams.call` | tenant_id=~\"$tenant\" | call_id!=``"
+	const sample = ` | label_format observation="1" | unwrap observation [$__auto]) by `
+	const calls = prefix + " | keep tenant_id, call_id" + sample + "(tenant_id, call_id))"
+	const versions = prefix + " | version!=`` | keep tenant_id, call_id, version" + sample + "(tenant_id, call_id, version))"
+
+	row := map[string]string{"event_name": "teams.call", "tenant_id": fixtureTenant, "call_id": "example-call"}
+	i := observation{records: map[string][]logRow{"teams.call": {
+		{indexed: map[string]string{"service_name": "graph2otel"}, metadata: row},
+	}}}
+	check := func(expr string, want bool) {
+		t.Helper()
+		rs, err := queryRequirements("teams", dashboardQuery{"panel-probe/A", "Call totals", "loki", expr}, c)
+		if err != nil || len(rs) != 1 {
+			t.Fatalf("plan: %d requirements, %v", len(rs), err)
+		}
+		r := rs[0]
+		r.context = &queryContext{literals: map[string]string{"tenant": fixtureTenant}}
+		if got, err := i.witness(r); err != nil || got != want {
+			t.Errorf("%s: witness=%v, error=%v, want %v", expr, got, err, want)
+		}
+	}
+	check(calls, true)
+	check(versions, false)
+	row["version"] = "2"
+	check(versions, true)
+	check(strings.Replace(versions, "keep tenant_id, call_id, version", "keep tenant_id, call_id", 1), false)
+	check(strings.Replace(calls, "by (tenant_id, call_id)", "by (call_id)", 1), false)
+	check(strings.Replace(calls, `observation="1"`, `observation="invalid"`, 1), false)
+}
+
 func TestReportConcealmentNeedsBranchEvidence(t *testing.T) {
 	c := pinnedCatalogue(t)
 	var branches []requirement
