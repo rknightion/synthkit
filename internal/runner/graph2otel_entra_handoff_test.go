@@ -106,6 +106,45 @@ func entraLogSource(r otlp.LogRecord) string {
 	return r.EventName
 }
 
+func TestGraph2otelMutedFirstWindow(t *testing.T) {
+	_, tick := entraHandoffRunner(t)
+	tick(0, false) // The first source window is consumed while muted.
+	resumed := tick(15, true)
+	const source = "entra.signins.interactive"
+	var rows, logs int
+	for _, record := range resumed.logs {
+		if entraLogSource(record) == source {
+			logs++
+			if resumed.at.Sub(record.Time) >= 5*time.Minute {
+				rows++
+			}
+		}
+	}
+	if rows == 0 || logs != rows+1 {
+		t.Fatalf("want a scheduled window and a resume sample, got %d rows, %d logs", rows, logs)
+	}
+	counts := map[string]int{}
+	for _, m := range resumed.metrics {
+		if m.Name != "graph2otel.ingest.source_records" && m.Name != "graph2otel.ingest.emitted_points" {
+			continue
+		}
+		for _, p := range m.Numbers {
+			if p.Attrs[entraCollectorKey] != source {
+				continue
+			}
+			if phase := p.Attrs["traffic_class"]; phase != "steady_state" {
+				t.Errorf("%s: %s after a muted first window has phase %v, want steady_state", source, m.Name, phase)
+			}
+			if m.Name == "graph2otel.ingest.source_records" || p.Attrs["signal"] == "log" {
+				counts[m.Name] += int(p.Value)
+			}
+		}
+	}
+	if counts["graph2otel.ingest.source_records"] != rows || counts["graph2otel.ingest.emitted_points"] != logs {
+		t.Errorf("got %v, want %d scheduled rows and %d log handoffs", counts, rows, logs)
+	}
+}
+
 func TestGraph2otelEntraResumeSourceRows(t *testing.T) {
 	_, tick := entraHandoffRunner(t)
 	first := tick(0, true)
