@@ -2,6 +2,14 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [3.1.1](https://github.com/rknightion/synthkit/compare/v3.1.0...v3.1.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **graph2otel:** withhold events beyond the source age limit ([#1468](https://github.com/rknightion/synthkit/issues/1468)) ([58b1899](https://github.com/rknightion/synthkit/commit/58b1899b7ff73ed39516dcf40fc7abdf817cdfa9))
+* **otlp:** distinguish sample age rejections in log delivery status ([#1466](https://github.com/rknightion/synthkit/issues/1466)) ([12c3274](https://github.com/rknightion/synthkit/commit/12c3274e04671b63013f36ab1914c8975576b716))
+
 ## [3.1.0](https://github.com/rknightion/synthkit/compare/v3.0.0...v3.1.0) (2026-12-28)
 
 
