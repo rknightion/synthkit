@@ -22,7 +22,12 @@ type appCapture struct {
 func (c *appCapture) CollectorInterval(collector common.Collector) {
 	c.intervals = append(c.intervals, collector)
 }
-func (c *appCapture) Metric(m otlp.Metric) { c.metrics[m.Name] = m }
+func (c *appCapture) Metric(m otlp.Metric) {
+	if _, exists := c.metrics[m.Name]; exists {
+		panic("duplicate application gauge")
+	}
+	c.metrics[m.Name] = m
+}
 func (c *appCapture) Log(transport common.Transport, r otlp.LogRecord) {
 	if transport != common.TransportGraph || !r.Time.IsZero() {
 		panic("application inventory must use Graph and leave source time absent")
@@ -62,15 +67,22 @@ func TestApplicationCollectors(t *testing.T) {
 		t.Helper()
 		out := &appCapture{metrics: make(map[string]otlp.Metric), logs: make(map[string][]otlp.LogRecord)}
 		now := first.Add(elapsed)
-		if err := f.Emit(t.Context(), &common.Tick{World: world, Now: now, Emitter: out}); err != nil {
+		polls := &common.PollBatch{}
+		if err := f.Emit(t.Context(), &common.Tick{World: world, Now: now, Emitter: out, Polls: polls}); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(out.intervals, f.Collectors) || len(out.metrics) != metrics || len(out.logs) != events {
+		if len(out.metrics) != metrics {
+			t.Fatalf("at %s: got %d application gauges, want %d", elapsed, len(out.metrics), metrics)
+		}
+		if events == 0 && len(polls.Completed()) != 0 {
+			t.Fatalf("at %s: gauge observation recorded a source poll", elapsed)
+		}
+		if !slices.Equal(out.intervals, f.Collectors) || len(out.logs) != events {
 			t.Fatalf("at %s: intervals=%v metrics=%v events=%v", elapsed, out.intervals, slices.Sorted(maps.Keys(out.metrics)), slices.Sorted(maps.Keys(out.logs)))
 		}
 		for _, m := range out.metrics {
 			for _, p := range m.Numbers {
-				if !p.Time.Equal(now) {
+				if !p.Time.Equal(now) || !p.Start.IsZero() {
 					t.Errorf("stale %s at %s", m.Name, elapsed)
 				}
 			}
@@ -95,10 +107,63 @@ func TestApplicationCollectors(t *testing.T) {
 	if err := f.Emit(t.Context(), &common.Tick{World: foreign, Now: first.Add(time.Hour)}); err == nil {
 		t.Fatal("accepted a foreign tenant after initial poll")
 	}
-	collect(15*time.Minute-time.Second, 0, 0)
-	next := collect(15*time.Minute, 7, 5)
+	// graph2otel 752c2ae internal/telemetry/emitter.go observes the last
+	// snapshot independently of the source poll. Only logs wait for a poll.
+	checkStanding := func(got *appCapture) {
+		t.Helper()
+		for name, m := range initial.metrics {
+			points := got.metrics[name].Numbers
+			if len(points) == 0 || len(points) != len(m.Numbers) {
+				t.Fatalf("missing points for %s", name)
+			}
+			for i, p := range m.Numbers {
+				if !p.Time.Equal(first) || p.Value != points[i].Value || !maps.Equal(p.Attrs, points[i].Attrs) {
+					t.Fatalf("changed observation for %s: %+v vs %+v", name, p, points[i])
+				}
+			}
+		}
+	}
+	six := collect(6*time.Minute, 10, 0)
+	checkStanding(six)
+	checkStanding(collect(15*time.Minute-time.Second, 10, 0))
+	next := collect(15*time.Minute, 10, 5)
+	checkStanding(next)
 	collect(15*time.Minute, 0, 0)
+	collect(14*time.Minute, 0, 0)
+	checkStanding(collect(16*time.Minute, 10, 0))
 	repeat := collect(6*time.Hour, 10, 8)
+	checkStanding(repeat)
+	for _, m := range six.metrics {
+		for _, p := range m.Numbers {
+			if !p.Time.Equal(first.Add(6 * time.Minute)) {
+				t.Fatalf("later observation rewrote %s", m.Name)
+			}
+		}
+	}
+	// Observe a late poll just before the reporting credential expires at
+	// midnight. The reader sees the new bucket only after the next poll.
+	expired := func(out *appCapture) float64 {
+		t.Helper()
+		for _, p := range out.metrics["entra.credentials.expiring.total"].Numbers {
+			if p.Attrs["credential_type"] == "secret" && p.Attrs["owner_type"] == "application" && p.Attrs["expiry_bucket"] == "expired" {
+				return p.Value
+			}
+		}
+		t.Fatal("missing expired secret bucket")
+		return 0
+	}
+	// The preceding observation was on day one. Both poll clocks have
+	// advanced, so even the six-hour ownership logs are due exactly once.
+	late := collect(6*day-10*time.Minute, 10, 8)
+	if len(late.logs["entra.application"]) != len(initial.logs["entra.application"]) {
+		t.Fatal("late poll did not emit exactly one ownership snapshot")
+	}
+	if len(late.logs["entra.consent_grant"]) != 2 || expired(late) != 0 || expired(collect(6*day-time.Minute, 10, 0)) != 0 {
+		t.Fatal("late poll replayed grants or refreshed expiry between polls")
+	}
+	if expired(collect(6*day, 10, 8)) != 1 || expired(collect(6*day+time.Minute, 10, 0)) != 1 || expired(late) != 0 {
+		t.Fatal("expiry refresh was lost or rewrote the previous snapshot")
+	}
 	for event, rows := range initial.logs {
 		if len(repeat.logs[event]) != len(rows) {
 			t.Errorf("changed population for %s", event)

@@ -2,8 +2,11 @@
 
 Set `integrations.graph2otel.entra_apps.enabled` to `true` to collect application
 snapshots. The four Graph collectors run on the first tick and refresh at the
-intervals below. A late tick takes one current snapshot. Each tick publishes the
-[expected intervals](graph2otel-selfobs-collectors.md).
+intervals below. A late tick takes one current snapshot. Only a source poll
+produces log records and refreshes gauge values. Each advancing metrics tick
+publishes the latest values with the current observation time, following the
+[graph2otel gauge reader](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/emitter.go).
+Each tick also publishes the [expected intervals](graph2otel-selfobs-collectors.md).
 
 The source links point to graph2otel at `752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`.
 Each collector's `testdata/signals.json` lists the union of attribute keys.
