@@ -3,6 +3,7 @@
 package common
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"reflect"
@@ -144,5 +145,26 @@ func TestTenantPhonePools(t *testing.T) {
 		if _, err := NewWorld("regional", TenantConfig{Sites: []SiteConfig{invalid}}); err == nil {
 			t.Fatal("accepted mismatched or unsupported phone pool")
 		}
+	}
+}
+
+// The runner hashes the JSON declaration for graph2otel.startup. Adding an
+// optional pool must preserve the fingerprint of existing declarations.
+func TestPhonePoolStartupDeclaration(t *testing.T) {
+	site := SiteConfig{Name: "East", Country: "US", TimeZone: "America/New_York", PhoneCount: 2}
+	legacy, err := json.Marshal(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(legacy), `"PhonePool"`) {
+		t.Fatal("omitted phone pool changed the startup declaration")
+	}
+	site.PhonePool = "US"
+	regional, err := json.Marshal(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(regional), `"PhonePool":"US"`) {
+		t.Fatal("explicit phone pool missing from the startup declaration")
 	}
 }
