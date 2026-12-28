@@ -58,7 +58,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 	state := control.DefaultState()
 	state.VolumeMultiplier = 0
 	run.ApplyControl(state)
-	emptyAt := start.Add(65 * time.Minute)
+	emptyAt := start.Add(75 * time.Minute)
 	if err := run.RunOnce(t.Context(), emptyAt); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +66,8 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		"entra.signins.interactive": 300, "entra.signins.non_interactive.blob": 300,
 		"entra.signins.service_principal.blob": 300, "entra.signins.managed_identity.blob": 300,
 		"entra.signins.microsoft_service_principal": 300, "entra.graph_activity": 300,
+		"entra.directory_audits": 300, "entra.network_access_traffic": 300,
+		"entra.graph_notifications": 300, "entra.provisioning": 900,
 	}
 	empty := map[string]bool{}
 	emptyOutcomes := map[string]float64{}

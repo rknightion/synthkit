@@ -85,8 +85,8 @@ func checkStockPolls(t *testing.T, frames []otlp.MetricResource, end time.Time) 
 		}
 	}
 	// Each stock declaration enables 17 Teams and M365 collectors,
-	// six Entra streams and six Exchange snapshots.
-	if len(registered) != 29 || registered[""] {
+	// ten Entra streams and fourteen Exchange snapshots.
+	if len(registered) != 41 || registered[""] {
 		t.Fatalf("unexpected stock collector roster: %v", registered)
 	}
 	for name := range registered {

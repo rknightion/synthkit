@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,14 +53,23 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 		org       = "m365.exchange_org_config"
 	)
 	fields := map[string][]string{
-		accepted:  {"exchange_version", "federated_organization_link"},
-		audit:     {"unified_audit_log_first_opt_in_date"},
-		connector: {"comment", "when_changed", "when_created"},
-		dkim:      {"key_creation_time", "last_checked", "rotate_on_date"},
-		mailbox:   {"issue_warning_quota", "prohibit_send_quota", "prohibit_send_receive_quota", "when_mailbox_created"},
-		org:       nil,
+		accepted:                                 {"exchange_version", "federated_organization_link"},
+		audit:                                    {"unified_audit_log_first_opt_in_date"},
+		connector:                                {"comment", "when_changed", "when_created"},
+		dkim:                                     {"key_creation_time", "last_checked", "rotate_on_date"},
+		mailbox:                                  {"issue_warning_quota", "prohibit_send_quota", "prohibit_send_receive_quota", "when_mailbox_created"},
+		org:                                      nil,
+		"m365.exchange_audit_bypass":             {"identity"},
+		"m365.exchange_connection_filter_policy": {"identity"},
+		"m365.exchange_outbound_spam_policy":     {"identity"},
+		"m365.exchange_remote_domain":            {"domain"},
+		"m365.exchange_transport_rule":           {"id", "name"},
+		"m365.inbox_rule":                        {"identity", "mailbox_owner_id"},
+		"m365.mailbox_delegation":                {"mailbox", "kind", "trustee"},
+		"m365.mailbox_usage":                     {"user_principal_name", "last_activity_date"},
 	}
 	byPoll := map[time.Time]map[[2]string]map[string]any{start: {}, start.Add(time.Hour): {}}
+	reports := map[[2]string]map[string]any{}
 	var sample otlp.LogResource
 	for _, frame := range logFrames {
 		for _, r := range frame.Records {
@@ -72,11 +80,33 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 				}
 				continue
 			}
-			if r.Attrs["tenant_id"] != fixtureTenant || r.Attrs["ingest_transport"] != "exchange_online" || !r.Time.IsZero() || byPoll[r.ObservedTime] == nil {
+			route := "exchange_online"
+			if r.EventName == "m365.mailbox_usage" {
+				route = "graph"
+			}
+			if r.Attrs["tenant_id"] != fixtureTenant || r.Attrs["ingest_transport"] != route || !r.Time.IsZero() || byPoll[r.ObservedTime] == nil {
 				t.Fatalf("%s: wrong tenant, route or clock", r.EventName)
 			}
+			rows := byPoll[r.ObservedTime]
 			row := ""
 			switch r.EventName {
+			case "m365.exchange_transport_rule":
+				row, _ = r.Attrs["id"].(string)
+			case "m365.inbox_rule", "m365.mailbox_delegation", "m365.mailbox_usage":
+				if !r.ObservedTime.Equal(start) {
+					t.Fatalf("%s before next six-hour report", r.EventName)
+				}
+				rows = reports
+				switch r.EventName {
+				case "m365.inbox_rule":
+					row, _ = r.Attrs["identity"].(string)
+				case "m365.mailbox_delegation":
+					owner, _ := r.Attrs["mailbox"].(string)
+					kind, _ := r.Attrs["kind"].(string)
+					row = owner + "/" + kind
+				case "m365.mailbox_usage":
+					row, _ = r.Attrs["user_principal_name"].(string)
+				}
 			case accepted, dkim:
 				row, _ = r.Attrs["domain"].(string)
 				if row != "tenant.example.com" {
@@ -116,10 +146,10 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 				}
 			}
 			key := [2]string{r.EventName, row}
-			if byPoll[r.ObservedTime][key] != nil {
+			if rows[key] != nil {
 				t.Fatalf("duplicate Exchange row: %s", r.EventName)
 			}
-			byPoll[r.ObservedTime][key] = r.Attrs
+			rows[key] = r.Attrs
 			if r.EventName == accepted {
 				sample = frame
 				sample.Records = []otlp.LogRecord{r}
@@ -158,7 +188,11 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 			{"invented_native_time", "invented source timestamp", func(r *otlp.LogRecord) { r.Time = r.ObservedTime }},
 			{"missing_collection_time", "missing collection timestamp", func(r *otlp.LogRecord) { r.ObservedTime = time.Time{} }},
 			{"foreign_tenant_positive", "declared tenant", func(r *otlp.LogRecord) { r.Attrs["tenant_id"] = "bbbbbbbb-bbbb-8bbb-bbbb-bbbbbbbbbbbb" }},
-			{"adjacent_untimed_event", "missing source timestamp", func(r *otlp.LogRecord) { r.EventName = "m365.exchange_remote_domain" }},
+			{"usage_wrong_route", "requires graph transport", func(r *otlp.LogRecord) { r.EventName = "m365.mailbox_usage" }},
+			{"adjacent_untimed_event", "missing source timestamp", func(r *otlp.LogRecord) {
+				r.EventName = "m365.service_health_post"
+				r.Attrs["ingest_transport"] = "graph"
+			}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				r := sample.Records[0]
@@ -183,13 +217,7 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 			continue
 		}
 		name := req.signal.name
-		_, log := fields[name]
-		if !log && !slices.Contains([]string{
-			"m365.exchange.accepted_domains", "m365.exchange.audit_config.enabled", "m365.exchange.connectors", "m365.exchange.connectors.without_tls",
-			"m365.exchange.dkim.signing", "m365.exchange.mailboxes", "m365.exchange.mailboxes.setting_enabled", "m365.exchange.org_config.setting_enabled",
-		}, name) {
-			continue
-		}
+		log := req.signal.kind == "log"
 		removable++
 		t.Run("remove/"+req.id, func(t *testing.T) {
 			if yes, err := in.witness(req); !yes || err != nil {
@@ -210,8 +238,8 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 			}
 		})
 	}
-	if removable != 14 {
-		t.Fatalf("expected a removal control for each of the 14 Exchange catalogue items, got %d", removable)
+	if removable != 40 {
+		t.Fatalf("expected a removal control for each of the 40 Exchange catalogue items, got %d", removable)
 	}
 }
 
