@@ -198,7 +198,8 @@ All AI/LLM constructs are **blueprint-scoped** and tech-generic. gen_ai metrics 
 
 | Kind | Description | Signal area | Blueprint declaration |
 |---|---|---|---|
-| `network_topology` | SNMP topology exporter metrics: device availability, interface I/O, link state, federation metrics. Mirrors the external `network-topology-exporter` signal contract. | [nettopo](signal-areas.md) | `integrations: network_topology` |
+| `snmp_exporter` | Target health, IF-MIB traffic and errors, and InfraPower rack metering. | [SNMP exporter](ai-factory/snmpexporter.md) | `integrations: snmp_exporter` |
+| `network_topology` | SNMP topology exporter metrics: device inventory, discovered edges, walker health and federation metrics. Mirrors the external `network-topology-exporter` signal contract. | [nettopo](signal-areas.md) | `integrations: network_topology` |
 
 ## Hosts
 

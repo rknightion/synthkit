@@ -61,6 +61,7 @@ Home = "index.md"
     { Syslog = "ai-factory/syslog.md" },
     { "Base Command Manager" = "ai-factory/bcm.md" },
     { "NVLink domain health" = "ai-factory/nvlink.md" },
+    { SNMP = "ai-factory/snmpexporter.md" },
     { DCGM = "ai-factory/dcgm.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
     { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },

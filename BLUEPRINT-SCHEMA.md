@@ -1534,6 +1534,21 @@ EventBridge Scheduler fixed-rate schedule CloudWatch metrics (remote-write only)
 | `schedules[].rate` | string |  | Rate is an EventBridge Scheduler rate expression, rate(<value> <unit>) with a whole positive value and unit minute(s), hour(s) or day(s), for example "rate(5 minutes)". Cron and one-time at() expressions are rejected. |
 | `schedules[].target_error_fraction` | float |  | TargetErrorFraction is the opt-in failure mode: the fraction of runs, in [0,1], whose target API call returns an error. Each failed run adds one TargetErrorCount and, with no retries modelled, one InvocationDroppedCount. Failed runs are evenly spaced with fractional carry. Zero (the default) emits neither metric. |
 
+## snmp_exporter config
+
+**Location:** `integrations.snmp_exporter`  ·  **group:** integration
+
+SNMP exporter target health, interface counters and InfraPower rack metering
+
+| key | type | optional | description |
+|---|---|---|---|
+| `job` | string |  | Job defaults to snmp. |
+| `devices[]` | object |  | Devices lists distinct targets. Environment fan-out would duplicate their series. |
+| `devices[].id` | string |  | ID is the instance label and network incident target. Reuse the topology device ID. |
+| `devices[].modules[]` | string |  | Modules selects if_mib, infrapower_pdu or both. |
+| `devices[].interfaces` | int |  | Interfaces sets the if_mib port count (default 1, maximum 128). |
+| `devices[].location` | string |  | Location supplies the required pduLocation lookup for infrapower_pdu. |
+
 ## snowflake config
 
 **Location:** `integrations.snowflake`  ·  **group:** integration
@@ -2321,6 +2336,9 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `run_failure` | axis: pipeline_stage |  | runs completing the stage fail (fraction = intensity) and end with a FAILED outcome |
 | `site_network_degraded` | axis: site |  | Degrade synthetic call network quality at the selected tenant site |
 | `slow_query_storm` | axis: database |  | query latency right-tail spikes |
+| `snmp_slow_walk` | axis: network |  | SNMP walks slow down but succeed |
+| `snmp_unreachable` | axis: network |  | SNMP target times out |
+| `snmp_v3_auth_failure` | axis: network |  | SNMPv3 target rejects authentication |
 | `stage_stall` | axis: pipeline_stage |  | stage starts nothing: arriving runs wait and age, later stages complete nothing until cleared |
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |
