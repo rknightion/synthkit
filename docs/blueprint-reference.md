@@ -566,9 +566,10 @@ Add-ons are listed under `cluster.addons[]`. Most have no configurable fields; o
 
 ### glue config
 
-| Key | Type | Description |
+| Setting | Type | Description |
 |---|---|---|
 | `jobs[]` | string | AWS Glue job names. Empty ⇒ one synthetic job. |
+| `extended_metrics` | bool | Default `false`. Adds 25 metric families per job, including resource usage, throughput and successful runs. Requires `cloud.cloudwatch_export: remote_write` (the default); `otlp` is rejected. See the [Glue signal contract](https://github.com/rknightion/synthkit/blob/main/signals/cw.md). |
 
 ### cluster_autoscaler config
 

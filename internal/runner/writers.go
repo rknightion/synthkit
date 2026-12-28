@@ -195,7 +195,8 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 			attrs := make(map[string]any, len(r.Attrs)+1)
 			maps.Copy(attrs, r.Attrs)
 			attrs[BlueprintLabel] = w.label
-			stamped[i] = otlp.Resource{Attrs: attrs, Spans: r.Spans}
+			r.Attrs = attrs
+			stamped[i] = r
 		}
 		resources = stamped
 	}
