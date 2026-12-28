@@ -83,6 +83,13 @@ one minutes total even when the duration is zero. The rolling client version sna
 refresh on an empty poll. Direct Routing contributes a fresh ratio for each trunk summarised
 on this tick.
 
+Exchange message trace offers both the message and byte counters for each status seen in
+the poll, even if the size is missing or zero. Defender for Cloud Apps refreshes its three
+health gauges after the first successful parse, but only a terminal verdict adds a task
+counter handoff. Intune counts elevation counters by observed type and result, and includes
+only Endpoint Analytics histogram series sampled in the current report. The reader still
+exports the retained values of the other cumulative series.
+
 The [Entra blob readers](graph2otel-entra-signin.md) derive metrics from sign-ins and Graph
 activity at ages from zero through 20 minutes inclusive. Older sign-ins still appear in logs.
 The gate counters first appear on a positive observation. Fresh records produce the age gauge
