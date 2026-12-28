@@ -36,7 +36,9 @@ type CompletedPoll struct {
 // PollBatch is the current tick's observations, in producer order. Families
 // report via Tick.RecordCompletedPoll, and only the after-poll phase reads it.
 type PollBatch struct {
-	polls []CompletedPoll
+	polls  []CompletedPoll
+	source *Handoff
+	gauges map[string]*Handoff
 }
 
 // RecordCompletedPoll reports an actual completion if health is opted in.

@@ -55,7 +55,8 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			"teams.pstn_gateway.count":          {"{gateway}", "enabled", map[string]float64{"true": 1}},
 			// Four intervals, four network gauges, four availability points, seven collection
 			// instruments per completed poll (three network and one call), and one build point.
-			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 41}},
+			// Exporter adds 4 source, 9 outcome, 5 handoff, 7 HTTP and 2 delivery series.
+			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 68}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,6 +112,14 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			}
 			missing := maps.Clone(tc.want)
 			health := map[string]otlp.Metric{}
+			exporter := map[string]int{}
+			if tc.network {
+				exporter = map[string]int{
+					"graph2otel.http.client.request.duration": 1, "graph2otel.teams_admin.http.client.request.duration": 6,
+					"graph2otel.ingest.source_records": 4, "graph2otel.record.outcomes": 9, "graph2otel.ingest.emitted_points": 5,
+					"graph2otel.series.active": 18, "graph2otel.otlp.delivery.degraded": 2,
+				}
+			}
 			for _, res := range resources {
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) || res.Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) {
 					t.Fatalf("unexpected metric resource or scope: %+v", res)
@@ -121,6 +130,13 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 							t.Fatalf("duplicate native metric: %s", m.Name)
 						}
 						health[m.Name] = m
+						continue
+					}
+					if n, ok := exporter[m.Name]; ok {
+						if len(m.Numbers)+len(m.Histograms) != n {
+							t.Errorf("%s: want %d exporter points, got %+v", m.Name, n, m)
+						}
+						delete(exporter, m.Name)
 						continue
 					}
 					want, ok := missing[m.Name]
@@ -145,6 +161,9 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 					}
 					delete(missing, m.Name)
 				}
+			}
+			if len(exporter) != 0 {
+				t.Errorf("missing exporter instruments: %v", exporter)
 			}
 			if len(missing) != 0 {
 				t.Fatalf("missing native gauges: %v", missing)
@@ -402,7 +421,8 @@ func TestGraph2otelProcessWriterClaims(t *testing.T) {
 		for _, m := range res.Metrics {
 			switch m.Name {
 			case "graph2otel.series.total":
-				if len(m.Numbers) != 1 || m.Numbers[0].Value != 1 || len(m.Numbers[0].Attrs) != 0 {
+				// One interval, one empty Graph read, one source counter and two delivery gauges.
+				if len(m.Numbers) != 1 || m.Numbers[0].Value != 5 || len(m.Numbers[0].Attrs) != 0 {
 					t.Fatalf("unexpected series.total points: %+v", m.Numbers)
 				}
 				processPoints++

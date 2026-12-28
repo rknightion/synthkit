@@ -51,6 +51,8 @@ func (m *mailbox) emit(t *common.Tick, from, to time.Time, rows []EpisodeObserva
 			case postDeliveryEvent:
 				r.Body = "Reprocessed (Redelivery) for : Success"
 			}
+			t.Source(event)
+			t.Rows(1)
 			t.Emitter.Log(common.TransportBlob, r)
 		}
 		// Use the source's uniform subsecond placement to sample a short
@@ -92,6 +94,8 @@ func (m *mailbox) emit(t *common.Tick, from, to time.Time, rows []EpisodeObserva
 				"recipient_count": 1.0, "received_time": row.Received.UTC().Format(time.RFC3339Nano), "direction": "Inbound", "entity_type": "Email", "quarantine_type": "Spam"}},
 		})
 	}
+	t.Source(quarantineEvent)
+	t.Rows(len(stock))
 	if err := emitSuppliedMail(t, to, stock); err != nil {
 		return err
 	}

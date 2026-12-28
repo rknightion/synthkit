@@ -67,6 +67,10 @@ func (e *estate) exposureGraph(t *common.Tick) {
 		point(attrs{"entity_type": "node"}, 0), point(attrs{"entity_type": "edge"}, 0),
 	})
 	var nodes []otlp.NumberPoint
+	t.Rows(len(counts))
+	if len(e.apps) > 0 {
+		t.Rows(1)
+	}
 	for _, label := range slices.Sorted(maps.Keys(counts)) {
 		nodes = append(nodes, point(attrs{"node_label": label, "twinned": "true"}, float64(counts[label])))
 	}

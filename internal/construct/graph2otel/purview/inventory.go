@@ -55,11 +55,17 @@ type SensitivityLabel struct {
 
 // ProjectInventory renders one snapshot at the caller's collection time.
 func ProjectInventory(tick *common.Tick, inventory Inventory) {
+	tick.Source("purview.dlp_policies")
+	tick.Rows(len(inventory.Policies))
 	projectPolicies(tick, inventory.Policies)
 	if inventory.CaseHealth {
+		tick.Source("purview.ediscovery_case_health")
+		tick.Rows(len(inventory.Cases))
 		projectHealth(tick, inventory.Cases)
 	}
 	// Native shapes: graph2otel 752c2ae, internal/collectors/purview/{ediscoverycases,retentionlabels,sensitivitylabels}.
+	tick.Source("purview.ediscovery_cases")
+	tick.Rows(len(inventory.Cases))
 	caseStates, schedules, targets := buckets{}, buckets{}, buckets{}
 	for _, c := range inventory.Cases {
 		status := enum(c.Status, "active", "closing", "closed")
@@ -71,6 +77,8 @@ func ProjectInventory(tick *common.Tick, inventory Inventory) {
 	}
 	caseStates.emit(tick, "ediscovery.cases", "{case}", "status")
 
+	tick.Source("purview.retention_labels")
+	tick.Rows(len(inventory.RetentionLabels) + len(inventory.RetentionEventTypes))
 	for _, l := range inventory.RetentionLabels {
 		action := enum(l.Action, "none", "delete", "start_disposition_review")
 		behavior := enum(l.Behavior, "do_not_retain", "retain", "retain_as_record", "retain_as_regulatory_record")
@@ -92,6 +100,8 @@ func ProjectInventory(tick *common.Tick, inventory Inventory) {
 		scalar(tick, "retention.event_types.count", "{event_type}", float64(len(inventory.RetentionEventTypes)))
 	}
 
+	tick.Source("purview.sensitivity_labels")
+	tick.Rows(len(inventory.SensitivityLabels))
 	for _, l := range inventory.SensitivityLabels {
 		seen := map[string]bool{}
 		for _, raw := range strings.Split(l.ApplicableTo, ",") {

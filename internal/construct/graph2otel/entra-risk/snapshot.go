@@ -68,6 +68,7 @@ func emitSnapshot(t *common.Tick, schedule schedule, boundary time.Time) {
 			state, updated = dismissed, finding.Add(day)
 		}
 		counts[state]++
+		t.Rows(1)
 		t.Emitter.Log(common.TransportGraph, otlp.LogRecord{
 			EventName: "entra.risky_user", Severity: otlp.SeverityInfo,
 			Body: fmt.Sprintf("risky user %s: risk_level=%s risk_state=%s", user.UPN, riskLevel, state),

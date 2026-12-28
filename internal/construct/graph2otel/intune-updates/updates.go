@@ -75,6 +75,7 @@ func updates(t *common.Tick, fleet []device) {
 }
 
 func updateReports(t *common.Tick, fleet []device, targets reportTargets) {
+	t.Source("intune.feature_update_devices")
 	states, statuses, alerts := counts{}, counts{}, counts{}
 	feature, quality, driver := counts{}, counts{}, counts{}
 	featureID := objectID(t, "feature-profile", featurePolicy)
@@ -140,8 +141,14 @@ func updateReports(t *common.Tick, fleet []device, targets reportTargets) {
 	states.emit(t, "intune.feature_update_devices.states", "{device}", "policy_name", "aggregate_state")
 	statuses.emit(t, "intune.feature_update_devices.update_status", "{device}", "policy_name", "device_update_status")
 	alerts.emit(t, "intune.feature_update_devices.alerts", "{device}", "policy_name", "latest_alert_message")
+	t.Source("intune.feature_update_summary")
+	t.Rows(len(feature))
 	feature.emit(t, "intune.feature_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name", "feature_update_version")
+	t.Source("intune.quality_update_summary")
+	t.Rows(len(quality))
 	quality.emit(t, "intune.quality_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name", "expedite_release_date")
+	t.Source("intune.driver_update_summary")
+	t.Rows(len(driver))
 	driver.emit(t, "intune.driver_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name")
 }
 

@@ -110,6 +110,7 @@ func newProjection(standing *standingPrincipal) common.Family {
 				}
 				interval := p.collector.Interval
 				p.next = tick.Now.Add(interval - tick.Now.Sub(p.next)%interval)
+				tick.Source(p.collector.Name)
 				p.run(snapshot{Tick: tick, standing: standing})
 			}
 			return nil
@@ -140,6 +141,7 @@ func (s snapshot) log(name, body string, severity otlp.Severity, a attrs) {
 			}
 		}
 	}
+	s.Rows(1)
 	s.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "entra." + name, Body: body, Severity: severity, Attrs: a})
 }
 

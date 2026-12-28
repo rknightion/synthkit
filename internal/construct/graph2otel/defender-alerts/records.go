@@ -37,6 +37,8 @@ func pollRandom(seed uint64, end time.Time, site, stream string) *rand.Rand {
 }
 
 func logRecord(tick *common.Tick, name string, at time.Time, severity otlp.Severity, body string, attrs map[string]any) {
+	tick.Source(name)
+	tick.Rows(1)
 	tick.Emitter.Log(common.TransportBlob, otlp.LogRecord{
 		EventName: name, Time: at, Severity: severity, Body: body, Attrs: attrs,
 	})
