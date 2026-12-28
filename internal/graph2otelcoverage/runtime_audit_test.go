@@ -106,8 +106,8 @@ func captureAuditCatalogue(t *testing.T, c catalogue) capture {
 		if err == nil {
 			_, err = removed.catalogue.catalogueWitness(req)
 		}
-		if err == nil || !(strings.Contains(err.Error(), "missing attribute "+key) ||
-			key == "ingest_transport" && strings.Contains(err.Error(), "missing transport")) {
+		if err == nil || !strings.Contains(err.Error(), "missing attribute "+key) &&
+			(key != "ingest_transport" || !strings.Contains(err.Error(), "missing transport")) {
 			t.Fatalf("removing audit %s did not fail for that key: %v", key, err)
 		}
 	}
