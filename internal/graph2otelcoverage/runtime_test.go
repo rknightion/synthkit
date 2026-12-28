@@ -64,9 +64,6 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, rows := range inventory.points {
-		inventory.points[name] = distinctPoints(rows)
-	}
 	voiceStart := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	voiceMetrics, voiceLogs := runVoiceInputFixture(t, voiceStart)
 	voice, err := observed(catalogue, voiceTenant, voiceMetrics, voiceLogs)

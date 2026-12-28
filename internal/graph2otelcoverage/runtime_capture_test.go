@@ -32,29 +32,6 @@ type capture struct {
 	shapes map[string]captureShape
 }
 
-// Metric selectors test existence and pickers collect sets. Keep one actual
-// row per complete label set within each series, after native validation and
-// shape counting. Length prefixes keep arbitrary label values unambiguous.
-func distinctPoints(rows []map[string]string) []map[string]string {
-	seen := make(map[string]bool)
-	var key []byte
-	var unique []map[string]string
-	for _, row := range rows {
-		key = key[:0]
-		for _, k := range slices.Sorted(maps.Keys(row)) {
-			key = binary.AppendUvarint(key, uint64(len(k)))
-			key = append(key, k...)
-			key = binary.AppendUvarint(key, uint64(len(row[k])))
-			key = append(key, row[k]...)
-		}
-		if !seen[string(key)] {
-			seen[string(key)] = true
-			unique = append(unique, row)
-		}
-	}
-	return unique
-}
-
 // Whole-signal removals start from one validated tenant. Each sample contributes
 // only to its own signal and the series projected from it. Clone the indexes
 // before deleting those entries, leaving all other rows and the baseline intact.
@@ -114,6 +91,29 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 		},
 		shapes: map[string]captureShape{},
 	}
+	// Selectors test existence and pickers collect sets. Index complete rows
+	// as they arrive so duplicate exports never accumulate in memory. The
+	// reusable projection belongs to this capture and only unique rows escape.
+	seen := make(map[string]map[string]bool)
+	var key []byte
+	addPoint := func(name string, row map[string]string) {
+		if seen[name] == nil {
+			seen[name] = make(map[string]bool)
+		}
+		key = key[:0]
+		for _, k := range slices.Sorted(maps.Keys(row)) {
+			key = binary.AppendUvarint(key, uint64(len(k)))
+			key = append(key, k...)
+			key = binary.AppendUvarint(key, uint64(len(row[k])))
+			key = append(key, row[k]...)
+		}
+		if !seen[name][string(key)] {
+			seen[name][string(key)] = true
+			out.points[name] = append(out.points[name], maps.Clone(row))
+		}
+	}
+	labels := make(map[string]string)
+	projector := make(labelProjector)
 	series := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(c.prom)) {
 		inst := c.prom[name].name
@@ -162,13 +162,18 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 					return fmt.Errorf("metric %s: %w", metric.Name, err)
 				}
 				keys := recordShape(metric.Name, kind, metric.Unit, "", res.Scope.Name, "", res.Attrs, attrs, ts)
-				out.catalogue.metrics[metric.Name] = append(out.catalogue.metrics[metric.Name], metricSample{kind: kind, unit: metric.Unit, keys: keys})
+				// Catalogue checks read only kind, unit and the union of keys.
+				// Keep changes in any of those, with all counts and clocks above.
+				rows := out.catalogue.metrics[metric.Name]
+				if n := len(rows); n == 0 || rows[n-1].kind != kind || rows[n-1].unit != metric.Unit || !slices.Equal(rows[n-1].keys, keys) {
+					out.catalogue.metrics[metric.Name] = append(rows, metricSample{kind: kind, unit: metric.Unit, keys: keys})
+				}
 				// No dashboard series, classic or native, is implied by this OTLP shape.
 				if kind == exponentialHistogramKind || !known || kind != spec.kind || metric.Unit != spec.unit {
 					return nil
 				}
-				labels, err := projectLabels(attrs)
-				if err != nil {
+				clear(labels)
+				if err := projector.project(attrs, keys, labels); err != nil {
 					return fmt.Errorf("%s: %w", metric.Name, err)
 				}
 				// Only the sourced resource service name is projected; arbitrary attributes
@@ -178,7 +183,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 				}
 				labels["service_name"] = "graph2otel"
 				if metric.Name == "m365.teams_usage.names_concealed" && (value == 0 || value == 1) {
-					out.concealment[int(value)] = append(out.concealment[int(value)], labels)
+					out.concealment[int(value)] = append(out.concealment[int(value)], maps.Clone(labels))
 				}
 				for _, name := range series[metric.Name] {
 					if kind == "histogram" && strings.HasSuffix(name, "_bucket") {
@@ -189,15 +194,14 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 							if math.IsNaN(b) || math.IsInf(b, 0) {
 								return fmt.Errorf("%s: invalid histogram bound", metric.Name)
 							}
-							row := maps.Clone(labels)
-							row["le"] = strconv.FormatFloat(b, 'g', -1, 64)
-							out.points[name] = append(out.points[name], row)
+							labels["le"] = strconv.FormatFloat(b, 'g', -1, 64)
+							addPoint(name, labels)
 						}
-						row := maps.Clone(labels)
-						row["le"] = "+Inf"
-						out.points[name] = append(out.points[name], row)
+						labels["le"] = "+Inf"
+						addPoint(name, labels)
+						delete(labels, "le")
 					} else {
-						out.points[name] = append(out.points[name], labels)
+						addPoint(name, labels)
 					}
 				}
 				return nil
@@ -212,8 +216,8 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 						return capture{}, fmt.Errorf("%s: %w", metric.Name, err)
 					}
 					if spec, ok := c.metrics[metric.Name]; ok && metric.Unit == spec.unit && spec.kind == "histogram" && p.Count > 0 {
-						labels, err := projectLabels(p.Attrs)
-						if err != nil {
+						labels := make(map[string]string)
+						if err := projector.project(p.Attrs, slices.Sorted(maps.Keys(p.Attrs)), labels); err != nil {
 							return capture{}, err
 						}
 						out.exponential[metric.Name] = append(out.exponential[metric.Name], labels)
@@ -271,8 +275,8 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 			}
 			keys := recordShape(name, "log", "", domain, res.Scope.Name, clock, res.Attrs, record.Attrs, at)
 			out.catalogue.logs[name] = append(out.catalogue.logs[name], logSample{domain: domain, keys: keys})
-			metadata, err := projectLabels(record.Attrs)
-			if err != nil {
+			metadata := make(map[string]string, len(record.Attrs)+1)
+			if err := projector.project(record.Attrs, keys, metadata); err != nil {
 				return capture{}, fmt.Errorf("log %s: %w", name, err)
 			}
 			for _, label := range []string{"service_name", "graph2otel_event_domain", "event_name"} {
