@@ -49,7 +49,17 @@ func (s *snapshots) emit(tick *common.Tick) {
 			s.censusMetrics = append(s.censusMetrics, metric)
 		}})
 		if censusDue {
-			recordSnapshot(tick, censusCollector, len(s.estate.inventory.teams))
+			// The pinned teams collector records one row per team, installed
+			// app and channel. Each team has three subresource reads.
+			teams := s.estate.inventory.teams
+			rows := len(teams)
+			for _, team := range teams {
+				rows += len(team.apps) + len(team.channels)
+			}
+			if h := tick.Polls.Offered(); h != nil {
+				h.ExtraGraphGETs = 3 * len(teams)
+			}
+			recordSnapshot(tick, censusCollector, rows)
 		}
 	}
 	s.observeUsage(tick, log)

@@ -44,6 +44,14 @@ func (c Config) Build() (common.Family, error) {
 			storage.export(tick, collectors[1], func(e common.Emitter) common.PollResult {
 				report := usage(tick.World, tick.Now)
 				tick.Rows(len(report.SharePoint) + len(report.OneDrive))
+				// Each nonempty tenant report supplies one latest All row
+				// in addition to the per-drive rows (storage.go).
+				if report.SharePointUsed != nil {
+					tick.Rows(1)
+				}
+				if report.OneDriveUsed != nil {
+					tick.Rows(1)
+				}
 				ProjectStorage(tick.Now, e, report)
 				if len(report.SharePoint)+len(report.OneDrive) == 0 {
 					return common.PollEmpty

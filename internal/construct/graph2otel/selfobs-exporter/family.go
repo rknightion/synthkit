@@ -40,9 +40,20 @@ func (c Config) Build() (common.Family, error) {
 				p = NewProjection(t.Process.Started)
 			}
 			blobMetrics = nil
-			completed := map[string]common.CompletedPoll{}
+			// A muted source still consumes its window. Determine the phase
+			// from completed reads before filtering out unpublished offers.
+			type completion struct {
+				result common.PollResult
+				phase  TrafficClass
+			}
+			completed := map[string]completion{}
 			for _, poll := range t.Polls.Completed() {
-				completed[poll.Collector] = poll
+				phase := SteadyState
+				if windowCollector(poll.Collector) && !started[poll.Collector] {
+					phase = ColdStartBackfill
+					started[poll.Collector] = true
+				}
+				completed[poll.Collector] = completion{poll.Result, phase}
 				if t.CollectorActive(poll.Collector) && t.Handoffs[poll.Collector] == nil && poll.Result == common.PollEmpty {
 					t.Handoffs[poll.Collector] = &common.Handoff{}
 				}
@@ -67,34 +78,31 @@ func (c Config) Build() (common.Family, error) {
 				if h == nil {
 					continue
 				}
-				if h.Rows < 0 || h.Dropped < 0 {
+				if h.Rows < 0 || h.Dropped < 0 || h.Filtered < 0 {
 					return fmt.Errorf("graph2otel: negative record count for %q", c.Name)
 				}
 				// A resumed area can offer its current inventory between polls.
 				// Only a completed read advances source and request accounting.
 				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
 				if poll, ok := completed[c.Name]; ok {
-					if windowCollector(c.Name) && !started[c.Name] {
-						started[c.Name] = true
-						a.TrafficClass = ColdStartBackfill
-					}
+					a.TrafficClass = poll.phase
 					n := uint64(h.Rows)
-					r := RecordCounts{Fetched: n + uint64(h.Dropped), Mapped: n, Emitted: n, Dropped: uint64(h.Dropped)}
-					if err := p.ObservePoll(CompletedPoll{a, t.Now, RunResult(poll.Result), r}); err != nil {
+					r := RecordCounts{Fetched: n + uint64(h.Dropped) + uint64(h.Filtered), Mapped: n, Emitted: n, Dropped: uint64(h.Dropped), Filtered: uint64(h.Filtered)}
+					if err := p.ObservePoll(CompletedPoll{a, t.Now, RunResult(poll.result), r}); err != nil {
 						return err
 					}
 					if c.Name == "entra.licensing" {
 						premium = true
 					}
 					var size int
-					if c.Transport == common.TransportReportExport && poll.Result == common.PollSuccess {
+					if c.Transport == common.TransportReportExport && poll.result == common.PollSuccess {
 						payload, err := h.ReportZIP()
 						if err != nil {
 							return fmt.Errorf("graph2otel %s report: %w", c.Name, err)
 						}
 						size = len(payload)
 					}
-					observeRequests(c, requests, jobs, size)
+					observeRequests(c, requests, jobs, size, h.ExtraGraphGETs)
 				}
 				for _, log := range h.Logs {
 					if err := p.ObserveLogOffer(a.CollectorSource, t.Now, log); err != nil {

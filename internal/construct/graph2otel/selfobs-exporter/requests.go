@@ -81,7 +81,7 @@ type reportJob struct {
 	size  int
 }
 
-func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]reportJob, size int) {
+func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]reportJob, size, extraGraphGETs int) {
 	add := func(client, method string, labels ...string) {
 		for _, label := range labels {
 			requests[request{client, method, label}]++
@@ -92,7 +92,17 @@ func observeRequests(c common.Collector, requests map[request]uint64, jobs map[s
 		if labels := queries[c.Name]; len(labels) > 0 {
 			add("hunt", "POST", labels...)
 		} else {
-			add("", "GET", "")
+			// Each report has its own Graph request. CSV redirects do not
+			// count as another Graph request. Inventory lookups are reported
+			// by the source and only belong to a completed read.
+			gets := 1
+			switch c.Name {
+			case "m365.teams_usage", "m365.collaboration_activity":
+				gets = 3
+			case "m365.storage":
+				gets = 4
+			}
+			requests[request{"", "GET", ""}] += uint64(gets + extraGraphGETs)
 		}
 	case common.TransportAuditQuery:
 		add("", "POST", "")
@@ -107,6 +117,15 @@ func observeRequests(c common.Collector, requests map[request]uint64, jobs map[s
 		add("teams_admin", "GET", admin[c.Name]...)
 	case common.TransportExchangeOnline:
 		add("exo", "POST", commands[c.Name]...)
+		switch c.Name {
+		case "defender.mdo_rules":
+			// mdorules fetches the policies independently for its join.
+			add("exo", "POST", commands["defender.mdo_policies"]...)
+		case "defender.allow_block_list":
+			// allowblocklist issues the same cmdlet for Sender, Url,
+			// FileHash and IP. One invocation is in commands above.
+			requests[request{"exo", "POST", "Get-TenantAllowBlockListItems"}] += 3
+		}
 	case common.TransportMDCA:
 		add("mdca", "POST", "governance")
 	case common.TransportO365Activity:

@@ -141,7 +141,7 @@ func sample(t *common.Tick, caches ...[]otlp.Metric) {
 				m.Numbers[i].Time = t.Now
 			}
 			switch {
-			case strings.HasPrefix(m.Name, "defender.mdo.rules"):
+			case strings.HasPrefix(m.Name, "defender.mdo.rules") || m.Name == "defender.mdo.unreferenced_policies":
 				t.FreshSource("defender.mdo_rules")
 			case strings.HasPrefix(m.Name, "defender.mdo."):
 				t.FreshSource("defender.mdo_policies")

@@ -19,10 +19,11 @@ type ExportObserver struct {
 // Handoff holds a source's logical observations separately from the actual
 // stamped points handed to the provider on this tick.
 type Handoff struct {
-	Rows, Dropped int
-	report        *reportArchive
-	Metrics       []otlp.Metric
-	Logs          []otlp.LogRecord
+	Rows, Filtered, Dropped int
+	ExtraGraphGETs          int
+	report                  *reportArchive
+	Metrics                 []otlp.Metric
+	Logs                    []otlp.LogRecord
 }
 
 // Source binds subsequent offers to the poll that produced them. An empty

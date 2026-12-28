@@ -59,10 +59,16 @@ func emitPolicies(t *common.Tick) {
 			protections = append(protections, count(attributes{"policy_type": p.kind, "protection": key}, true))
 		}
 		enabled := p.rule != "" && p.rule != "safe_attachment"
+		// mdorules independently fetches every policy for the join.
+		// Referenced policies are filtered, only unreferenced ones emit.
+		t.Source("defender.mdo_rules")
 		unreferenced = append(unreferenced, count(attributes{"policy_type": p.kind}, !enabled))
 		if !enabled {
+			t.Rows(1)
 			twin(t, "defender.mdo_unreferenced_policy", attributes{"policy_type": p.kind, "policy_name": p.name},
 				fmt.Sprintf("mdo %s policy %q is not referenced by any enabled rule", p.kind, p.name), otlp.SeverityWarn)
+		} else if h := t.Polls.Offered(); h != nil {
+			h.Filtered++
 		}
 		if p.rule == "" {
 			continue
@@ -79,7 +85,6 @@ func emitPolicies(t *common.Tick) {
 			conditions = append(conditions, count(attributes{"rule_family": p.rule, "condition": "recipient_domain_is"}, true))
 		}
 		addState(p.rule, state, enabled && !scoped)
-		t.Source("defender.mdo_rules")
 		t.Rows(1)
 		twin(t, "defender.mdo_rule", attrs, fmt.Sprintf("mdo %s rule %q: state=%s priority=0", p.rule, name, state), severity)
 	}
