@@ -102,6 +102,8 @@ func TestCausalResendsCountAsDemand(t *testing.T) {
 // not just mid's short own work. The covered case also exercises a hold supplied by a real call.
 func TestCausalParentTimeoutCountsChildElapsed(t *testing.T) {
 	for _, tc := range []struct{ name, mid, children, resources string }{
+		// Similar own and child means separate additive elapsed from a covering hold.
+		{"additive", "uses: [mid-pool], add_call_time: true, calls: [fn]", "- {name: fn, uses: [slow-dep]}", "additive"},
 		{"slow child", "uses: [mid-pool], calls: [fn]", "- {name: fn, uses: [slow-dep]}", ""},
 		{"sequential children", "uses: [mid-pool], calls: [fn, other]", "- {name: fn, uses: [slow-dep]}\n  - {name: other, uses: [slow-dep]}", ""},
 		{"spent child retries", "uses: [mid-pool], calls: [fn], call_policies: {fn: {timeout_ms: 300, retries: 1, backoff_ms: 900, retry_on: [timeout]}}", "- {name: fn, uses: [slow-dep]}", ""},
@@ -109,6 +111,9 @@ func TestCausalParentTimeoutCountsChildElapsed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resources := resendResources
+			if tc.resources == "additive" {
+				resources = strings.Replace(resources, "hold_ms: 50,", "hold_ms: 400,", 1)
+			}
 			if tc.resources == "covered" {
 				resources = strings.ReplaceAll(resources, "hold_ms: 50", "hold_ms: 800")
 				resources = strings.ReplaceAll(resources, "latency_ms: 10", "latency_ms: 600")
@@ -271,5 +276,39 @@ func TestCausalResendFixtureResends(t *testing.T) {
 	w = causalApps(t, resendResources, resendApp)[0]
 	if share := fnAttempts(mintAt(w, shape.New("UTC", nil), causalNow)); share < 0.1 {
 		t.Fatalf("healthy: %v of requests call fn more than once (front resends mid's 502), want about 0.2", share)
+	}
+}
+
+// The second visit happens only after the first succeeds. Sharing the first
+// visit's error draw would therefore make the second succeed every time.
+func TestSharedInvocationDemand(t *testing.T) {
+	const resources = `
+- {name: reads, kind: quota, limit_rps: 500, demand: {off_peak_rps: 40, peak_rps: 40, load: constant}}
+`
+	const app = `
+traffic: {off_peak_rps: 20, peak_rps: 20, calls_per_path: true}
+services:
+  - {name: entry, entry: true, calls: [left, right]}
+  - {name: left, calls: [shared]}
+  - {name: right, calls: [shared], call_policies: {shared: {retries: 1, retry_on: [5xx]}}}
+  - {name: shared, uses: [reads], error_rate: 0.5, calls: [entry]}
+`
+	w := causalApps(t, resources, app)[0]
+	requests := mintAt(w, shape.New("UTC", nil), causalNow)
+	var retried, visits int
+	for _, r := range requests {
+		calls := callsTo(r, "shared")
+		visits += len(calls)
+		if len(calls) == 3 {
+			retried++
+			if calls[0].Failed || !calls[1].Failed || calls[2].Attempt != 1 || calls[2].ParentHopIndex != 2 {
+				t.Fatalf("attempts %+v", calls)
+			}
+		}
+	}
+	// 20 first visits, 10 second visits, 5 retries per second.
+	state, ok := w.m.causal.model.State("reads", causalNow)
+	if !ok || math.Abs(state.Demand-35) > 1e-6 || retried < 210 || retried > 390 || visits < 1950 || visits > 2250 {
+		t.Fatalf("demand %.3f, %d visits, %d retries", state.Demand, visits, retried)
 	}
 }

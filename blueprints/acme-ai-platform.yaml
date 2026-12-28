@@ -48,8 +48,14 @@ regions:
 # acme_data_analysis/acme_document_extraction_db); Neptune graph (provisioned, not in the request path).
 # OpenSearch Serverless is declared via `cloud.aoss`. Redis (ElastiCache) via `caches:` — collaborative editor
 # session/pubsub.
+# One shared document lookup dependency per cluster. Assume a 5 ms mean
+# for an indexed operation on a warm connection and 30 ms under contention,
+# matching internal/construct/docdb/testdata/docdb-dependency-slow.yaml.
+# These are model inputs. Each caller's own work excludes synchronous calls.
 environments:
   - name: DEV1
+    resources:
+      - { name: document-read-dev1, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223331", region: us-west-2, vpc_id: vpc-0acme00001, nat_gateways: 1, aoss: {},
              agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }   # usage_logs = source=agentcore_usage Loki lane; the 7 AgentCore runtimes (inlined per-env — construct-config nodes can't carry cross-subtree YAML aliases)
@@ -67,6 +73,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-dev1 }
 
   - name: BVE
+    resources:
+      - { name: document-read-bve, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223332", region: us-west-2, vpc_id: vpc-0acme00002, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-bve, node_groups: *ngdev, k8s_monitoring: *k8sm, addons: *addons }
@@ -78,6 +86,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-bve }
 
   - name: DEV2
+    resources:
+      - { name: document-read-dev2, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223333", region: us-west-2, vpc_id: vpc-0acme00003, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-dev2, node_groups: *ngdev, k8s_monitoring: *k8sm, addons: *addons }
@@ -89,6 +99,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-dev2 }
 
   - name: TST1
+    resources:
+      - { name: document-read-tst1, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223334", region: us-west-2, vpc_id: vpc-0acme00004, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-tst1, node_groups: &ngtest [{ name: general, instance_type: m7g.2xlarge, desired: 4 }], k8s_monitoring: *k8sm, addons: *addons }   # test/train tier: 4 Graviton nodes
@@ -100,6 +112,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-tst1 }
 
   - name: TRN
+    resources:
+      - { name: document-read-trn, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223335", region: us-west-2, vpc_id: vpc-0acme00005, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-trn, node_groups: *ngtest, k8s_monitoring: *k8sm, addons: *addons }
@@ -111,6 +125,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-trn }
 
   - name: PRD
+    resources:
+      - { name: document-read-prd, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 1.0
     production: true                       # "PRD" != "prod" → declare production explicitly (full weekend traffic)
     cloud: { provider: aws, account_id: "111122223340", region: us-west-2, vpc_id: vpc-0acme00006, nat_gateways: 2, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
@@ -123,6 +139,8 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-prd }
 
   - name: TST2
+    resources:
+      - { name: document-read-tst2, kind: dependency, latency_ms: 5, slow_factor: 6 }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223336", region: us-west-2, vpc_id: vpc-0acme00007, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-tst2, node_groups: *ngtest, k8s_monitoring: *k8sm, addons: *addons }
@@ -160,7 +178,7 @@ workloads:
   - type: app
     name: acme-authoring
     for_each_env: true
-    traffic: { shape: diurnal, off_peak_rps: 1, peak_rps: 8, request_latency_p95_ms: 9000 }   # LLM-assistant latency: /generate waits on the in-runtime LangGraph + LLM
+    traffic: { shape: diurnal, off_peak_rps: 1, peak_rps: 8, request_latency_p95_ms: 9000, calls_per_path: true }   # LLM-assistant latency: /generate waits on the in-runtime LangGraph + LLM
     models:                                  # inlined per-journey (workload-config nodes can't carry cross-subtree YAML aliases)
       - { model: gpt-4o,            provider: azure-openai }
       - { model: gpt-4.1,           provider: azure-openai }
@@ -204,6 +222,7 @@ workloads:
         version: "3.1.0"
         routes: [POST /api/auth/verify-token]   # OIDC token verification, RBAC, collaborative editor JWT
         profiles: [scraped_http_server, runtime_python]
+        add_call_time: true
         calls: [documentdb-store]
       - name: acme-backend-api-content-gen
         type: web
@@ -229,6 +248,7 @@ workloads:
             - { name: summarization, tools: [table_summarizer, extraction_summarizer] }
             - { name: passthrough,   tools: [html_data_copy, template_modifier, context_modifier] }
             - { name: inference,     tools: [llm_reasoning] }
+        add_call_time: true
         calls: [documentdb-store]
         logs:
           - source: app
@@ -251,6 +271,8 @@ workloads:
         calls: [aurora-pg]                   # collaborative editor stores documents/comments in Aurora PostgreSQL
       # ── managed dependencies (external: true → trace hops, never pods) ──
       - name: documentdb-store             # Amazon DocumentDB (knowledge_layer: templates/sections/docs)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -317,12 +339,15 @@ workloads:
             - { name: retrieve, tools: [vector_search, rerank] }
             - { name: critique, tools: [grounding_check, citation_check] }
             - { name: respond,  tools: [compose_answer] }
+        add_call_time: true
         calls: [opensearch-vectors, documentdb-store]
       - name: opensearch-vectors           # Amazon OpenSearch Serverless (vector RAG); type:db (leaf, no server span) avoids duplicate spanmetrics across journeys
         type: db
         runtime: java
         external: true
       - name: documentdb-store             # DocumentDB (acme_live_assistant: sessions/chats/feedback)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -360,12 +385,15 @@ workloads:
             - { name: triage,      tools: [parse_input, classify_request] }
             - { name: retriever,   tools: [vector_search, keyword_search] }
             - { name: analysis,    tools: [generate_insight, validate_insight] }
+        add_call_time: true
         calls: [opensearch-vectors, documentdb-store]
       - name: opensearch-vectors           # type:db (leaf, no server span) — prevents dup spanmetrics across journeys
         type: db
         runtime: java
         external: true
       - name: documentdb-store             # DocumentDB (acme_data_analysis)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -403,8 +431,11 @@ workloads:
             - { name: annotation, tools: [grammar_validate, mapping_validate] }
             - { name: algorithm,  tools: [generate_algorithm, lint_algorithm] }
             - { name: classifier, tools: [classify_retrieve, classify_triage] }   # via the doc_tools → doc_classify MCP hop
+        add_call_time: true
         calls: [documentdb-store, opensearch-vectors]
       - name: documentdb-store             # DocumentDB (acme_document_extraction_db: extraction results + audit)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true

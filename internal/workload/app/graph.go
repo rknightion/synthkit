@@ -562,19 +562,21 @@ func dbSystemName(engine string) string {
 		return "redis"
 	case "postgres":
 		return "postgresql"
+	case "docdb":
+		return "mongodb"
 	}
 	return ""
 }
 
-// instanceKeyHost extracts the endpoint FQDN host from a dbo11y InstanceKey
-// (pg "postgresql://host:5432/db"; mysql "tcp(host:3306)/db"). Returns "" if unparseable. The host
+// instanceKeyHost extracts the endpoint host from a database fixture InstanceKey
+// (postgresql or mongodb URI, or mysql "tcp(host:3306)/db"). Returns "" if unparseable. The host
 // is reused from the resolver's buildDBFixture — never re-derived (its first DNS label is the RDS
 // db_instance_identifier).
 func instanceKeyHost(key string) string {
 	if key == "" {
 		return ""
 	}
-	if rest, ok := strings.CutPrefix(key, "postgresql://"); ok { // postgresql://host:5432/db
+	if scheme, rest, ok := strings.Cut(key, "://"); ok && (scheme == "postgresql" || scheme == "mongodb") {
 		if i := strings.IndexAny(rest, ":/"); i >= 0 {
 			return rest[:i]
 		}
