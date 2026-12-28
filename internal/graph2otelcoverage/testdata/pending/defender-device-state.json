@@ -1,5 +1,4 @@
 [
-  "catalogue/log/defender.device_event",
   "catalogue/log/defender.device_info",
   "catalogue/log/defender.device_logon",
   "catalogue/log/defender.device_network",

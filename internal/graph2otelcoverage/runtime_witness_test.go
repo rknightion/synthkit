@@ -203,11 +203,15 @@ func (i observation) selector(r requirement, sel *queryExpr, keys []string) bool
 	// The bounded voice fixture has many points in sparse conditional branches.
 	matches := inputMatchers{context: r.context, prepared: map[matcher]func(string) bool{}}
 	if sel.op == "stream" {
+		// Pipeline stages mutate labels. Reset the selector's scratch map for
+		// every candidate so a previous record cannot supply missing fields.
+		labels := make(map[string]string)
 		for _, row := range i.records[r.signal.name] {
 			if !matches.all(sel.matchers, row.indexed) {
 				continue
 			}
-			labels := maps.Clone(row.indexed)
+			clear(labels)
+			maps.Copy(labels, row.indexed)
 			maps.Copy(labels, row.metadata)
 			if matches.stages(sel.stages, labels) && hasFields(labels, keys) {
 				return true

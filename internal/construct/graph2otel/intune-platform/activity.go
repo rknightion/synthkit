@@ -18,6 +18,9 @@ const (
 	unmanagedElevation = "UnmanagedElevation"
 	fictionalPublisher = "Fictional Tools"
 	fictionalFile      = "sample-maintenance.exe"
+	// Fixed synthetic file fingerprints join reports for the same binary.
+	maintenanceHash = "ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD"
+	blockedHash     = "DCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBADCBA"
 )
 
 func workday(t time.Time) bool { return t.Weekday() != time.Saturday && t.Weekday() != time.Sunday }
@@ -73,6 +76,7 @@ func (m *platform) epmEvents(p poll) {
 		}
 		p.log("epm_elevation_events", "Intune EPM privilege elevation event", kind == 1, map[string]any{
 			"elevation_id": ledger.NewEventGUID(), "device_id": endpoint.id, "device_name": endpoint.name, "elevation_type": elevationType(kind), "upn": p.World.Users[i].UPN,
+			"file_hash": maintenanceHash, "parent_process_name": "powershell.exe",
 			"file_path": `C:\Fictional Tools\` + fictionalFile, "user_type": "Unknown", "product_name": "Fictional Maintenance", "company_name": fictionalPublisher, "file_version": "1.0.0", "internal_name": fictionalFile, "file_description": "Fictional maintenance utility", "result": "0", "process_type": "Parent", "is_system_initiated": "False",
 		}, ts)
 	})
@@ -102,7 +106,7 @@ func (*platform) epmDenied(p poll) {
 	for _, i := range slices.Sorted(maps.Keys(rows)) {
 		endpoint := p.unmanagedEndpoint(i)
 		p.log("epm_denied", "Intune EPM denied elevation", true, map[string]any{
-			"device_id": endpoint.id, "device_name": endpoint.name, "user_name": p.World.Users[i].UPN, "file_name": "sample-blocked.exe", "file_description": "Fictional blocked utility", "publisher": fictionalPublisher, "elevation_type": unmanagedElevation, "month_elevation_count": strconv.Itoa(rows[i]),
+			"device_id": endpoint.id, "device_name": endpoint.name, "user_name": p.World.Users[i].UPN, "hash": blockedHash, "file_name": "sample-blocked.exe", "file_description": "Fictional blocked utility", "publisher": fictionalPublisher, "elevation_type": unmanagedElevation, "month_elevation_count": strconv.Itoa(rows[i]),
 		}, time.Time{})
 	}
 	if len(rows) > 0 {
@@ -112,7 +116,7 @@ func (*platform) epmDenied(p poll) {
 
 func (*platform) epmApps(p poll) {
 	p.epmSummary("epm_elevations", "Intune EPM application elevation", map[string]any{
-		"file_name": fictionalFile, "internal_name": fictionalFile, "file_version": "1.0.0", "is_background_process": "False",
+		"file_hash": maintenanceHash, "file_name": fictionalFile, "internal_name": fictionalFile, "file_version": "1.0.0", "is_background_process": "False",
 	})
 }
 
@@ -165,11 +169,15 @@ func (*platform) rbac(p poll) {
 	if assignments > 0 {
 		p.gauge("rbac.role_assignments", "{assignment}", point(1, map[string]any{"is_built_in": "true", "scope_type": scope}))
 		p.log("role_assignment", fmt.Sprintf("intune role assignment Fleet Read Operators: role=%s scope_type=%s members=1", roleName, scope), false, map[string]any{
+			"description": "Read fleet inventory", "role_scope_tag_ids": "0",
+			"scope_members": p.localID("fleet-group", 0), "resource_scopes": p.localID("fleet-group", 0),
 			"role_assignment_id": p.localID("role-assignment", 0), "display_name": "Fleet Read Operators", "scope_type": scope, "is_built_in": "true", "role_id": roleID, "role_name": roleName, "members": p.World.Users[0].ID, "members_count": 1,
 		}, time.Time{})
 	}
 	p.gauge("rbac.role_definitions", "{role}", point(1, map[string]any{"is_built_in": "true", "is_built_in_role_definition": "true", "role_definition_type": definitionType}))
-	p.log("role_definition", fmt.Sprintf("intune role definition %s: is_built_in=true assignment_count=%d actions=0", roleName, assignments), false, map[string]any{
+	p.log("role_definition", fmt.Sprintf("intune role definition %s: is_built_in=true assignment_count=%d actions=1", roleName, assignments), false, map[string]any{
+		"actions": "Microsoft.Intune_ManagedDevices_Read", "not_allowed_actions": "Microsoft.Intune_ManagedDevices_Delete",
+		"description": "Read managed devices", "role_scope_tag_ids": "0",
 		"role_id": roleID, "role_name": roleName, "display_name": roleName, "is_built_in": "true", "is_built_in_role_definition": "true", "role_definition_type": definitionType, "assignment_count": assignments,
 	}, time.Time{})
 }
@@ -203,6 +211,7 @@ func (*platform) audit(p poll) {
 				result = "failure"
 			}
 			p.log("audit_event", fmt.Sprintf("%s: %s (%s)", category, display, result), result == "failure", map[string]any{
+				"activity": "Create", "actor_application_id": p.localID("admin-app", 0), "actor_application_display_name": "Fictional Admin Portal",
 				"id": ledger.NewEventGUID(), "correlation_id": ledger.NewEventGUID(), "category": category, "component_name": category, "activity_type": activity, "activity_operation_type": "Create", "display_name": display, "activity_result": result, "actor_type": "ItPro", "actor_user_id": actor.ID, "actor_user_principal_name": actor.UPN, "resource_types": "DeviceManagementConfigurationPolicyAssignment", "resource_display_names": "Fictional Endpoint Policy Assignment", "modified_property_names": "Target.Type",
 			}, ts)
 		}
@@ -223,6 +232,7 @@ func (*platform) cloudPCAudit(p poll) {
 		}
 		actor := p.World.Users[0]
 		p.log("cloud_pc_audit", "Create CloudPcUserSetting (Success)", false, map[string]any{
+			"actor_application_id": p.localID("admin-app", 0), "modified_property_names": "DisplayName,ResetEnabled",
 			"id": ledger.NewEventGUID(), "correlation_id": ledger.NewEventGUID(), "activity": "Create CloudPcUserSetting", "activity_operation_type": "Create", "activity_result": "Success", "category": "CloudPC", "component_name": "UserSettingControllerV1", "actor_user_id": actor.ID, "actor_user_principal_name": actor.UPN, "resource_types": "CloudPcUserSetting", "resource_display_names": "Fictional Cloud PC Settings", "resource_ids": p.localID("cloud-pc-setting", 0),
 		}, ts)
 	}

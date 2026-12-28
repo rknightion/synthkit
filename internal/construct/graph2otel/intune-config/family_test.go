@@ -217,6 +217,7 @@ func TestIntuneConfigSnapshots(t *testing.T) {
 		t.Error("remediation run-state population changed at next poll")
 	}
 	assertSnapshotCoherence(t, first)
+	assertEligiblePopulations(t, first, roster)
 	assertLogContract(t, first)
 }
 
@@ -378,5 +379,64 @@ func assertSnapshotCoherence(t *testing.T, s snapshot) {
 		if row.Attrs["flagged_reasons"] != "rooted_device" || row.Severity != otlp.SeverityWarn {
 			t.Errorf("unflagged or non-Warn registration twin: %+v", row)
 		}
+	}
+}
+
+// Four complete 100-user cohorts give 320 Windows and 80 Mac workstations.
+// This checks absolute populations as a gauge and its twins can agree even
+// when both omit the same machines.
+func assertEligiblePopulations(t *testing.T, s snapshot, roster []devicefacts.Device) {
+	t.Helper()
+	assigned := make(map[any]any)
+	for _, row := range s.logs["intune.config_assignment_status"] {
+		assigned[row.Attrs["device_id"]] = row.Attrs["policy_platform"]
+	}
+	windows := make(map[any]bool)
+	for _, d := range roster {
+		id := string(d.IntuneID)
+		switch assigned[id] {
+		case "Windows10":
+			windows[id] = true
+		case "MacOS":
+		default:
+			t.Fatalf("missing or unexpected platform for %s", id)
+		}
+	}
+	if len(windows) != 320 {
+		t.Fatalf("got %d distinct Windows assignments, want 320", len(windows))
+	}
+	for _, row := range s.logs["intune.remediation_run_states"] {
+		id := row.Attrs["device_id"]
+		if !windows[id] {
+			t.Fatalf("unexpected or repeated remediation on %v", id)
+		}
+		delete(windows, id)
+	}
+	if len(windows) != 0 {
+		t.Errorf("%d Windows devices missing a remediation run state", len(windows))
+	}
+	for metric, want := range map[string]float64{
+		"config_assignment_status.assignments": 400,
+		"config_profile_device_status.devices": 400,
+		"config_profile.status":                400,
+		"config_setting_status.devices":        388, // eight pending and four inapplicable
+		"script.run_summary":                   392, // eight pending first check-in
+		"security_baseline.devices":            320,
+		"intent.devices":                       640, // legacy and migrated
+		"intent.count":                         1,
+		"app_install_status.installations":     1000, // three Windows apps and 40 mobile installs
+		"mobile_app_config.status":             40,
+		"app_protection.flagged_registrations": 80, // includes ordinary registrations
+	} {
+		var got float64
+		for _, point := range s.metrics["intune."+metric].Numbers {
+			got += point.Value
+		}
+		if got != want {
+			t.Errorf("%s totals %g, want %g", metric, got, want)
+		}
+	}
+	if rows := s.logs["intune.app_registration"]; len(rows) != 1 || rows[0].Attrs["user_id"] != roster[120].UserID {
+		t.Error("expected one flagged registration for the designated mobile user")
 	}
 }

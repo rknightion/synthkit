@@ -3,6 +3,7 @@
 package graph2otelcoverage
 
 import (
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"math"
@@ -31,7 +32,66 @@ type capture struct {
 	shapes map[string]captureShape
 }
 
-// The one-signal-type removal controls re-normalise their changed native
+// Metric selectors test existence and pickers collect sets. Keep one actual
+// row per complete label set within each series, after native validation and
+// shape counting. Length prefixes keep arbitrary label values unambiguous.
+func distinctPoints(rows []map[string]string) []map[string]string {
+	seen := make(map[string]bool)
+	var key []byte
+	var unique []map[string]string
+	for _, row := range rows {
+		key = key[:0]
+		for _, k := range slices.Sorted(maps.Keys(row)) {
+			key = binary.AppendUvarint(key, uint64(len(k)))
+			key = append(key, k...)
+			key = binary.AppendUvarint(key, uint64(len(row[k])))
+			key = append(key, row[k]...)
+		}
+		if !seen[string(key)] {
+			seen[string(key)] = true
+			unique = append(unique, row)
+		}
+	}
+	return unique
+}
+
+// Whole-signal removals start from one validated tenant. Each sample contributes
+// only to its own signal and the series projected from it. Clone the indexes
+// before deleting those entries, leaving all other rows and the baseline intact.
+func (out capture) withoutInstrument(c catalogue, name string) capture {
+	out.catalogue.metrics = maps.Clone(out.catalogue.metrics)
+	delete(out.catalogue.metrics, name)
+	out.points = maps.Clone(out.points)
+	for series, spec := range c.prom {
+		if spec.name == name {
+			delete(out.points, series)
+		}
+	}
+	if name == "m365.teams_usage.names_concealed" {
+		out.concealment = [2][]map[string]string{}
+	}
+	out.shapes = maps.Clone(out.shapes)
+	maps.DeleteFunc(out.shapes, func(_ string, shape captureShape) bool {
+		return shape.Kind != "log" && shape.Signal == name
+	})
+	return out
+}
+
+func (out capture) withoutEvents(names ...string) capture {
+	out.catalogue.logs = maps.Clone(out.catalogue.logs)
+	out.records = maps.Clone(out.records)
+	for _, name := range names {
+		delete(out.catalogue.logs, name)
+		delete(out.records, name)
+	}
+	out.shapes = maps.Clone(out.shapes)
+	maps.DeleteFunc(out.shapes, func(_ string, shape captureShape) bool {
+		return shape.Kind == "log" && slices.Contains(names, shape.Signal)
+	})
+	return out
+}
+
+// Voice removal controls re-normalise their changed native
 // frames and use the unchanged observation of the other type from the same
 // fixture. These helpers share read-only witness rows, never another tenant.
 func (out *capture) reuseMetricWitness(original capture) {
@@ -257,6 +317,37 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
 	switch record.EventName {
+	case "intune.app_health", "intune.app_registration", "intune.autopilot.sync",
+		"intune.cloud_pki_authority", "intune.cloud_pki_leaf_certificate", "intune.connector",
+		"intune.device_app_health", "intune.device_battery_health", "intune.device_encryption",
+		"intune.device_endpoint_analytics", "intune.device_hardware", "intune.device_malware_state",
+		"intune.device_resource_performance", "intune.device_startup_process", "intune.device_work_from_anywhere",
+		"intune.remediation_run_states", "intune.role_assignment", "intune.role_definition",
+		"intune.windows_update_deployment", "intune.windows_update_policy":
+		// At graph2otel 752c2ae these Graph state twins leave Event.Timestamp
+		// unset. Endpoint Analytics boots instead use their parsed startTime.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires graph transport")
+		}
+		collectionClock = true
+	case "intune.app_install_status", "intune.autopilot_deployment", "intune.autopilot_deployment_apps",
+		"intune.autopilot_deployment_scripts", "intune.config_assignment_status", "intune.config_profile_device_status",
+		"intune.config_setting_status", "intune.defender_agent", "intune.device_attestation",
+		"intune.device_boot_security", "intune.devices_without_compliance_policy", "intune.epm_denied",
+		"intune.epm_elevations", "intune.epm_elevations_by_publisher", "intune.epm_elevations_by_user",
+		"intune.feature_update_device", "intune.firewall_status", "intune.noncompliant_setting":
+		// The report export mappers at the same pin omit source time on
+		// these snapshots. epmelevationevents supplies its own timestamp.
+		if record.Attrs["ingest_transport"] != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires report_export transport")
+		}
+		collectionClock = true
+	case "intune.device_certificate":
+		// Both certificates and certinventoryreport emit this untimed twin.
+		if route := record.Attrs["ingest_transport"]; route != "graph" && route != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune certificate requires graph or report_export transport")
+		}
+		collectionClock = true
 	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
 		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",
 		"purview.retention_event_type", "purview.retention_label", "purview.sensitivity_label":

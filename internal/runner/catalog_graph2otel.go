@@ -45,6 +45,7 @@ import (
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
 	"gopkg.in/yaml.v3"
 )
@@ -93,6 +94,9 @@ func (c *graph2otelTeamsCallWorkload) profile() *teamscalls.WorkloadProfile {
 type graph2otelConfig struct {
 	// Tenant sets fictional identity and topology shared by the enabled families.
 	Tenant common.TenantConfig `yaml:"tenant,omitempty"`
+	// DeviceCount selects the first users in census order for Intune and Defender device families.
+	// Defaults to one primary workstation per user to model an individually assigned fleet. Zero selects none.
+	DeviceCount *int `yaml:"device_count,omitempty" json:",omitempty"`
 	// Voice assigns existing tenant reservations and declares shared app and SIP inventory.
 	Voice *voicefacts.Declaration `yaml:"voice,omitempty" json:",omitempty"`
 	// TeamsCallWorkload sets literal demand for enabled call-derived families. Omit for employee-only defaults.
@@ -234,6 +238,26 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		}
 	}
 	world := topology.NewWorld()
+	count := 0
+	if c.DeviceCount != nil {
+		count = *c.DeviceCount
+	} else if c.IntuneDevices.Enabled || c.IntuneConfig.Enabled || c.IntuneUpdates.Enabled ||
+		c.IntuneAnalytics.Enabled || c.IntunePlatform.Enabled || c.DefenderDeviceActivity.Enabled || c.DefenderDeviceState.Enabled {
+		count = len(world.Users)
+	}
+	roster, err := devicefacts.NewRoster(world, count)
+	if err != nil {
+		return nil, fmt.Errorf("graph2otel device_count: %w", err)
+	}
+	return buildGraph2otelWithRoster(c, world, roster)
+}
+
+func buildGraph2otelWithRoster(c *graph2otelConfig, world *common.World, roster []devicefacts.Device) (core.Construct, error) {
+	// Admit the whole read-only slice before binding any family. Individual
+	// projections can check only the subset of product keys they consume.
+	if err := devicefacts.ValidateRoster(world, roster); err != nil {
+		return nil, err
+	}
 	var voice *voicefacts.Inventory
 	if c.Voice != nil {
 		var err error
@@ -276,11 +300,11 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	}
 	families = append(families, entra.families...)
 	if err := appendFamilies(
-		familyBuilder{"intune-devices", c.IntuneDevices.Build},
-		familyBuilder{"intune-config", c.IntuneConfig.Build},
-		familyBuilder{"intune-updates", c.IntuneUpdates.Build},
-		familyBuilder{"intune-analytics", c.IntuneAnalytics.Build},
-		familyBuilder{"intune-platform", c.IntunePlatform.Build},
+		familyBuilder{"intune-devices", func() (common.Family, error) { return c.IntuneDevices.BuildWithRoster(world, roster) }},
+		familyBuilder{"intune-config", func() (common.Family, error) { return c.IntuneConfig.BuildWithRoster(world, roster) }},
+		familyBuilder{"intune-updates", func() (common.Family, error) { return c.IntuneUpdates.BuildWithRoster(world, roster) }},
+		familyBuilder{"intune-analytics", func() (common.Family, error) { return c.IntuneAnalytics.BuildWithRoster(world, roster) }},
+		familyBuilder{"intune-platform", func() (common.Family, error) { return c.IntunePlatform.BuildWithRoster(world, roster) }},
 		familyBuilder{"m365-audit", c.M365Audit.Build},
 		familyBuilder{string(graphAreaExchangeConfig), func() (common.Family, error) {
 			return bindGraph2otelRuntimeArea(graphAreaExchangeConfig, func() (common.Family, error) { return c.ExchangeConfig.Build(world) })
@@ -288,8 +312,8 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		familyBuilder{"exchange-trace", c.ExchangeTrace.Build},
 		familyBuilder{"m365-sharepoint", c.M365Sharepoint.Build},
 		familyBuilder{"purview", c.Purview.Build},
-		familyBuilder{"defender-device-activity", c.DefenderDeviceActivity.Build},
-		familyBuilder{"defender-device-state", c.DefenderDeviceState.Build},
+		familyBuilder{"defender-device-activity", func() (common.Family, error) { return c.DefenderDeviceActivity.BuildWithRoster(world, roster) }},
+		familyBuilder{"defender-device-state", func() (common.Family, error) { return c.DefenderDeviceState.BuildWithRoster(world.TenantID, roster) }},
 		familyBuilder{"defender-alerts", c.DefenderAlerts.Build},
 		familyBuilder{"defender-office", c.DefenderOffice.Build},
 		familyBuilder{"defender-tvm", c.DefenderTvm.Build},
@@ -310,7 +334,7 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	canonical, err := json.Marshal(struct {
 		TenantID    string            `json:"tenant_id"`
 		Declaration *graph2otelConfig `json:"declaration"`
-	}{TenantID: topology.TenantID(), Declaration: &effective})
+	}{TenantID: world.TenantID, Declaration: &effective})
 	if err != nil {
 		return nil, fmt.Errorf("graph2otel: canonical startup declaration: %w", err)
 	}
