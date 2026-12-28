@@ -20,6 +20,7 @@ import (
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/shape"
+	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/state"
 )
 
@@ -51,7 +52,7 @@ func (c *Config) UseResources(s causal.Set) { c.set = s }
 // rate and must cover AsyncReceivedPerMin*(1-AsyncDroppedFraction) plus
 // StreamBatchesPerMin; the remainder is synchronous execution traffic. These are
 // same-function populations, not cross-service joins or an inferred ESM identity.
-// Each execution has exactly DurationMS; each invoked async event's age and each
+// Without spread or load scaling the duration is DurationMS; each invoked async event's age and each
 // stream batch's last-record age is constant. No retry observations are modelled.
 // Fractions select evenly spaced failures/drops, retaining fractional carry.
 type Function struct {
@@ -135,6 +136,10 @@ type Function struct {
 	// credential_expired). One resource binds at most one function. Omitted keeps the
 	// function-axis behaviour, so default output is unchanged.
 	Resource string `yaml:"resource"`
+	// Logs opts into Lambda START, END and REPORT lines via the lambda-promtail
+	// label contract. Omit for metrics alone. All logged functions together must
+	// fit 45,000 lines per minute at peak, including the live volume control.
+	Logs *InvocationLogs `yaml:"logs"`
 }
 
 type functionState struct {
@@ -148,17 +153,20 @@ type functionState struct {
 	business, durationBusiness bool
 	// resource is the bound concurrency resource name ("" when unbound).
 	resource string
+	shared   bool
 }
 
 type construct struct {
 	// model is the compiled causal model; nil when no function is bound.
 	model           *causal.Model
+	shared          []string
 	functions       []functionState
 	account, region string
 	reserved        float64
 	last            time.Time
 	started         bool
 	paused          bool
+	logs            bool
 }
 
 // Failure modes on the function axis. Each is scoped to one declared function name; with no
@@ -190,7 +198,7 @@ var FailureModes = []failuremode.Mode{
 // Registration is consumed by the composition root, never a global registry.
 func Registration() core.ConstructReg {
 	modes := append(append([]failuremode.Mode(nil), FailureModes...), causal.FailureModes...)
-	return core.ConstructReg{Kind: "lambda", Doc: "FunctionName-only Lambda CloudWatch metrics (remote-write only)", Scope: core.ScopeBlueprint, NewConfig: func() any { return &Config{} }, Build: Build, FailureModes: modes}
+	return core.ConstructReg{Kind: "lambda", Doc: "Lambda CloudWatch metrics (remote-write) and optional invocation logs (Loki)", Scope: core.ScopeBlueprint, NewConfig: func() any { return &Config{} }, Build: Build, FailureModes: modes}
 }
 
 // FailureTargets reports each declared function name as a function-axis failure target. The
@@ -264,7 +272,14 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 				return nil, err
 			}
 			bound[res] = f.Name
-			c.functions = append(c.functions, functionState{cfg: f, resource: res})
+			r, owner, _ := cfg.set.Lookup(res)
+			if r.SharedConcurrency != nil {
+				if fx.Env == nil || owner.Env != fx.Env.Name {
+					return nil, fmt.Errorf("lambda: shared_concurrency resource %q must belong to the function environment", res)
+				}
+				c.shared = append(c.shared, res)
+			}
+			c.functions = append(c.functions, functionState{cfg: f, resource: res, shared: r.SharedConcurrency != nil})
 			continue
 		}
 		for _, v := range []struct {
@@ -318,6 +333,9 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 			return nil, fmt.Errorf("lambda: causal model: %w", err)
 		}
 		c.model = m
+	}
+	if err := c.validateLogs(cfg.set); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -373,10 +391,15 @@ func validateBinding(cfg *Config, f Function, fx *fixture.Set, bound map[string]
 	}
 	return r.Name, nil
 }
-func bounded(v, max float64) bool              { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= max }
-func (*construct) Kind() string                { return "lambda" }
-func (*construct) Signals() []core.SignalClass { return []core.SignalClass{core.Metrics} }
-func (*construct) Interval() time.Duration     { return time.Minute }
+func bounded(v, max float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= max }
+func (*construct) Kind() string   { return "lambda" }
+func (c *construct) Signals() []core.SignalClass {
+	if c.logs {
+		return []core.SignalClass{core.Metrics, core.Logs}
+	}
+	return []core.SignalClass{core.Metrics}
+}
+func (*construct) Interval() time.Duration { return time.Minute }
 
 // Tick observes a window, not a durable simulation. First tick models one interval;
 // subsequent ticks use elapsed time capped at Interval: missed windows are not replayed.
@@ -415,7 +438,10 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	// bound function's counts.
 	from := now.Add(-time.Duration(seconds * float64(time.Second)))
 	st := state.NewState()
+	var streams []loki.Stream
+	logged := 0.0
 	active := 0.0
+	var sharedInvocations float64
 	for i := range c.functions {
 		f := &c.functions[i]
 		cfg := f.cfg
@@ -423,12 +449,14 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		var (
 			received, dropped, invokedAsync, records, n, errors, throttles float64
 			duration, durMin, durMax, concurrent                           float64
-			boundDuration                                                  cw.StatSet
+			ds                                                             cw.StatSet
+			shortCount                                                     float64
 		)
 		if f.resource != "" {
 			// Bound: the shared model's window supplies every quantity; nothing is simulated here.
 			bw := c.boundWindow(f, from, now)
-			n, errors, throttles, boundDuration, concurrent = bw.invocations, bw.errors, bw.throttles, bw.duration, bw.concurrent
+			shortCount = bw.shortCount
+			n, errors, throttles, ds, concurrent = bw.invocations, bw.errors, bw.throttles, bw.duration, bw.concurrent
 		} else {
 			// Constant load multiplies by exactly 1: default output is unchanged.
 			bf := 1.0
@@ -484,18 +512,28 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 			// sample set with this Sum, SampleCount, Minimum and Maximum exists. Without
 			// bounds all stats equal the constant duration. A bound function's statistics come
 			// from the model's completed and failed executions (boundDurationStats).
-			ds := boundDuration
 			if f.resource == "" {
 				lo, hi := durationExtremes(duration, durMin, durMax, n)
 				ds = cw.StatSet{Sum: n * duration, Average: duration, Minimum: lo, Maximum: hi, SampleCount: n}
 			}
 			cw.EmitStats(st, "aws_lambda_duration", labels, ds)
+			if cfg.Logs != nil && w.Logs != nil {
+				logged += n
+				if !bounded(logged, maxLogLines/3) {
+					return fmt.Errorf("lambda: invocation log line budget exceeded")
+				}
+				streams = append(streams, invocationStream(now, c.account, cfg, ds, shortCount))
+			}
 			// Operator schedule: uniformly spaced executions, constant duration, all in the
 			// unreserved pool. This is a synthetic peak estimate, not an AWS transfer curve.
 			if f.resource == "" {
 				concurrent = math.Min(n, math.Ceil(n*duration/(seconds*1000)))
 			}
-			active += concurrent
+			if f.shared {
+				sharedInvocations += n
+			} else {
+				active += concurrent
+			}
 			cw.EmitStats(st, "aws_lambda_concurrent_executions", labels, cw.StatSet{Sum: concurrent, Average: concurrent, Minimum: concurrent, Maximum: concurrent, SampleCount: 1})
 		}
 		if cfg.ZeroValuedSamples {
@@ -529,10 +567,19 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		}
 	}
 	// One account-region snapshot per tick, including zero traffic; no function tags.
+	if sharedInvocations > 0 {
+		active += math.Min(sharedInvocations, math.Ceil(c.model.PeakConcurrency(c.shared, from, now)-1e-9))
+	}
 	claimed := c.reserved + active
 	cw.EmitStats(st, "aws_lambda_claimed_account_concurrency", c.labels(""), cw.StatSet{Sum: claimed, Average: claimed, Minimum: claimed, Maximum: claimed, SampleCount: 1})
 	cw.EmitStats(st, "aws_lambda_unreserved_concurrent_executions", c.labels(""), cw.StatSet{Sum: active, Average: active, Minimum: active, Maximum: active, SampleCount: 1})
-	return w.Metrics.Write(ctx, st.Collect(now))
+	if err := w.Metrics.Write(ctx, st.Collect(now)); err != nil {
+		return err
+	}
+	if len(streams) > 0 {
+		return w.Logs.Write(ctx, streams)
+	}
+	return nil
 }
 
 // binaryStats returns the statistics of n 0/1 observations of which events are 1.
@@ -634,6 +681,7 @@ func (c *construct) advance(now time.Time, eng *shape.Engine) {
 type boundCounts struct {
 	invocations, errors, throttles, concurrent float64
 	duration                                   cw.StatSet
+	shortCount                                 float64
 }
 
 // boundWindow reads the bound function's resource over (from, to]. Whole-event counts come from
@@ -659,7 +707,7 @@ func (c *construct) boundWindow(f *functionState, from, to time.Time) boundCount
 	}
 	out.throttles = take(&f.throttles, win.Rejected)
 	if out.invocations > 0 {
-		out.duration = c.boundDurationStats(f.resource, from, to, out.invocations, failed)
+		out.duration, out.shortCount = c.boundDurationStats(f.resource, from, to, out.invocations, failed)
 		// ConcurrentExecutions is the peak in-use concurrency of the window, never more than
 		// the executions it counts.
 		out.concurrent = math.Min(out.invocations, math.Ceil(win.MaxInUse-1e-9))
@@ -676,15 +724,19 @@ func (c *construct) boundWindow(f *functionState, from, to time.Time) boundCount
 // Sum is the total of the two populations, Average the mean, Minimum and Maximum the shorter and
 // longer population present, and SampleCount the invocations. With no failures it is the
 // completing hold alone, so a healthy window is unchanged.
-func (c *construct) boundDurationStats(resource string, from, to time.Time, n, failed float64) cw.StatSet {
+func (c *construct) boundDurationStats(resource string, from, to time.Time, n, failed float64) (cw.StatSet, float64) {
 	completing, failing := c.model.OccupancyWindow(resource, from, to)
 	switch succeeded := n - failed; {
 	case failed == 0:
-		return cw.StatSet{Sum: n * completing, Average: completing, Minimum: completing, Maximum: completing, SampleCount: n}
+		return cw.StatSet{Sum: n * completing, Average: completing, Minimum: completing, Maximum: completing, SampleCount: n}, n
 	case succeeded == 0:
-		return cw.StatSet{Sum: n * failing, Average: failing, Minimum: failing, Maximum: failing, SampleCount: n}
+		return cw.StatSet{Sum: n * failing, Average: failing, Minimum: failing, Maximum: failing, SampleCount: n}, n
 	default:
+		shortCount := failed
+		if completing < failing {
+			shortCount = succeeded
+		}
 		sum := succeeded*completing + failed*failing
-		return cw.StatSet{Sum: sum, Average: sum / n, Minimum: math.Min(completing, failing), Maximum: math.Max(completing, failing), SampleCount: n}
+		return cw.StatSet{Sum: sum, Average: sum / n, Minimum: math.Min(completing, failing), Maximum: math.Max(completing, failing), SampleCount: n}, shortCount
 	}
 }

@@ -110,6 +110,11 @@ attributes to describe the handled result, not a universal handled-error attribu
   operations. An HTTP or gRPC SERVER still follows its protocol's status rules. CLIENT failures
   remain ERROR. Authors may use empty-kind SpanSpec attributes with `ref: outcome` and
   `ref: error_code` for their own application marker key/value; synthkit invents no fixed marker.
+- A service with `rule_after_calls` evaluates that rule after all its calls succeed.
+  A rejected operation retains the completed child CLIENT spans and their elapsed time,
+  including retries and backoff. A handled 4xx leaves the originating operation UNSET.
+  The successful store call keeps its own status and duration in traces and span metrics.
+  An unabsorbed child failure bypasses the rule. A caller timeout can mask a late rejection.
 - `http.response.status_code` is stamped on failing HTTP service hops and a failing SERVER root,
   never on gRPC hops or worker/stream/job operations; db/cache leaf CLIENT spans get `error.type` only.
 - `error.type` is set only on a span whose status is ERROR (a SERVER span answering 4xx or 429
@@ -325,7 +330,23 @@ Graph showed no `Service→RDSInstance` edge. We emit the **current** semconv na
 NOT emit the deprecated `db.name` alongside `db.namespace`. (The older `web_service` db hop still uses
 the legacy `db.system`/`db.name` form — see `[slug: traces-span-tree]` S3; the two coexist.)
 
-- `db.system.name` — `postgresql` (postgres) | `mysql` | `redis` (cache).
+For Amazon DocumentDB, the [cluster endpoint](https://docs.aws.amazon.com/documentdb/latest/devguide/how-it-works.html)
+accepts a MongoDB driver connection. Follow the [OpenTelemetry MongoDB client convention](https://opentelemetry.io/docs/specs/semconv/db/mongodb/)
+and emit `db.system.name=mongodb`. The first label of `server.address` identifies the CloudWatch
+cluster. Every caller in the environment uses the same cluster endpoint. DocumentDB has no
+dbo11y projection.
+
+With `traffic.calls_per_path: true`, each path to a shared service gets a separate CLIENT span
+under its caller, with its own attempts and timing. An edge back to an ancestor is skipped.
+The default keeps the first path. With `add_call_time: true`, a service completing its calls
+adds all sequential attempts and backoffs to its own work. Failed calls still stop the sequence.
+A hold covering a called dependency already includes its time, so the loader rejects this combination.
+When any reachable service opts in, the entire request uses the 1 ms minimum CLIENT span
+duration for each attempt, including nested calls. Each attempt checks its own timeout before
+applying this minimum. Its caller includes the minimum when checking its deadline and deciding
+whether to retry.
+
+- `db.system.name` is `postgresql` (postgres), `mysql`, `redis` (cache) or `mongodb` (docdb).
 - `db.namespace` — the logical database (the DB fixture's first `Databases` entry, e.g. `app`).
 - `server.address` — the RDS endpoint FQDN (reused from `buildDBFixture`'s host, stored in the DB
   fixture's `InstanceKey`); its **first DNS label is the RDS `db_instance_identifier`** (e.g.
@@ -352,14 +373,15 @@ app_db_leaf_client_span:
     per_env: "{base}-{lower(env)}"    # same-env instance preferred (case-insensitive)
     fallback: exact-name match
   attributes:                          # stable OTel semconv (NOT the deprecated db.name)
-    - db.system.name                  # postgresql | mysql | redis
+    - db.system.name                  # postgresql | mysql | redis | mongodb
     - db.namespace                    # logical database (e.g. app)
-    - server.address                  # RDS endpoint FQDN; first DNS label = db_instance_identifier
+    - server.address                  # RDS or DocumentDB endpoint FQDN
     - app.correlation_id             # universal correlation (vendor-neutral, 2026-06-23)
     - request_id
     - session_id
   join:
     db_instance_identifier: first DNS label of server.address   # → dbo11y RDS instance metrics
+    dimension_DBClusterIdentifier: first DNS label of server.address   # DocumentDB only
   provenance: 2026-06-17 — app db-leaf RDS link (Option A); faithful to OTel/Beyla DB semconv, demoability-motivated
 ```
 

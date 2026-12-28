@@ -22,7 +22,16 @@ func TestFailedHold(t *testing.T) {
 	// A whole minute of refused connections. Each invocation makes two attempts.
 	// The caller times out before the declared 225 ms and resends once, doubling
 	// demand. Using the default duration distribution in the flow misses resends.
-	text := strings.NewReplacer("hold_ms: 900", "hold_ms: 900\n        failed_hold_ms: 225",
+	text := failedHoldBlueprint()
+	checkFailedHold(t, text, false)
+}
+
+func TestIdleHoldFailedRetry(t *testing.T) {
+	checkFailedHold(t, strings.Replace(failedHoldBlueprint(), "hold_ms: 900", "hold_ms: 900\n        hold_ms_idle: 180", 1), true)
+}
+
+func failedHoldBlueprint() string {
+	return strings.NewReplacer("hold_ms: 900", "hold_ms: 900\n        failed_hold_ms: 225",
 		"intensity: 0.5", "intensity: 1",
 		"    resources:", `    cluster:
       type: eks
@@ -46,6 +55,10 @@ workloads:
         call_policies: { partner: { retries: 1, retry_on: [connect], backoff_ms: 50 } }
       - { name: partner, uses: [partner-api] }
 `
+}
+
+func checkFailedHold(t *testing.T, text string, idle bool) {
+	t.Helper()
 	reg, res, err := loadLambdaCausal(t, text)
 	if err != nil {
 		t.Fatalf("load declared failed_hold_ms: %v", err)
@@ -53,6 +66,10 @@ workloads:
 	wi := res.Workloads[0]
 	now := time.Date(2026, 10, 24, 9, 27, 0, 0, time.UTC)
 	eng := shape.New("UTC", res.Incidents)
+	var clk causal.Clock = eng
+	if idle {
+		clk = idleHoldClock{Engine: eng, offPeakEnd: now}
+	}
 	// The model and Lambda report mean attempt durations. The app draws each
 	// attempt separately, so check its actual elapsed time below.
 	const want = 225 + 12 + 50 + 12
@@ -69,7 +86,7 @@ workloads:
 	if err != nil {
 		t.Fatal(err)
 	}
-	model.Advance(now, eng)
+	model.Advance(now, clk)
 	o, ok := model.Occupancy("enrich-fn-concurrency", now)
 	st, _ := model.State("enrich-fn-concurrency", now)
 	if !ok || math.Abs(o.FailedRPS-20) > 1e-9 || o.FailedHoldMS != want || math.Abs(st.InUse-5.98) > 1e-9 {
@@ -86,7 +103,7 @@ workloads:
 		if err != nil {
 			t.Fatal(err)
 		}
-		fn.(causal.Advancer).AdvanceCausal(now, eng)
+		fn.(causal.Advancer).AdvanceCausal(now, clk)
 		if err := fn.Tick(context.Background(), now, &core.World{Shape: eng, Metrics: mc}); err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +117,7 @@ workloads:
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.(causal.Advancer).AdvanceCausal(now, eng)
+	w.(causal.Advancer).AdvanceCausal(now, clk)
 	led := ledger.New(eng, 0, 0)
 	led.SetTickSeconds(15)
 	led.AddMinter(w.Minter())

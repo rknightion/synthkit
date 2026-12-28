@@ -79,7 +79,7 @@ These constructs are **blueprint-scoped** (they carry the `blueprint` selector l
 |---|---|---|
 | `glue` | AWS Glue job CloudWatch metrics. | [cw](signal-areas.md) |
 | `mwaa` | Amazon Managed Workflows for Apache Airflow CloudWatch metrics. | [cw](signal-areas.md) |
-| `lambda` | 11 FunctionName/account bases; optional `cloud.lambda.functions`. Remote-write only. | [cw](signal-areas.md) |
+| `lambda` | 11 FunctionName/account metric bases via remote-write. Optional [invocation logs](#lambda-invocation-logs) via Loki. | [cw](signal-areas.md) |
 | `sqs` | Nine ordinary queue bases; optional `cloud.sqs.queues`. Remote-write only. | [cw](signal-areas.md) |
 | `dynamodb` | 15 provisioned table/account bases; optional `cloud.dynamodb.tables`. Remote-write only. | [cw](signal-areas.md) |
 | `redshift` | Ten provisioned-cluster/queue/latency bases; optional `cloud.redshift.clusters`. Remote-write only. | [cw](signal-areas.md) |
@@ -94,6 +94,34 @@ Logs by-data-source and other delivery selectors/profiles are withheld. Optional
 `subscription_filters` use literal Lambda/P21 only and four required independent period values;
 bytes are already compressed. No compression, retry/loss, intake relationship, pipeline or
 cross-service join is inferred.
+
+#### Lambda invocation logs
+
+Add `logs` to a function under `cloud.lambda.functions` to emit START, END and REPORT
+lines to Loki for each invocation. Omit the block to keep metrics alone.
+
+```yaml
+- name: order-handler
+  invocations_per_min: 30
+  duration_ms: 15.75
+  logs:
+    memory_size_mb: 256
+    max_memory_used_mb: 87
+```
+
+Declare both memory values in whole MB. Allocate 128 to 10,240 MB and set usage between
+1 MB and the allocation. The same values apply to every warm invocation. Throttled requests
+and dropped async events produce no lines.
+
+Each Lambda declaration shares a **45,000 line budget per minute** across its logged
+functions. Loading fails if the peak can exceed 15,000 invocations. The check rounds up
+each traffic source separately and allows for the full 100× volume control with
+`load: business`. For a function bound to a concurrency resource, the check uses all slots
+at the shortest possible hold, including fast failures. This can rule out logging on
+a large resource even with little demand.
+
+See the [lambda-promtail label and line contract](https://github.com/rknightion/synthkit/blob/main/signals/logs.md#lambda-invocation-logs-slug-logs-lambda)
+for the fields and their relationship to CloudWatch metrics.
 
 #### Declared pipelines
 

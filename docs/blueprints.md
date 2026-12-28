@@ -431,8 +431,19 @@ output is exactly what it was.
 | `credential` | The certificate or token a dependency needs. | `of`, `credential_type` |
 | `rule` | A validation rule or a bad release that rejects a share of requests. | `reject_share` |
 
+Only a `concurrency` resource accepts `hold_ms_idle`. Set it to a positive, finite duration
+no greater than `hold_ms` and at least the `latency_ms` of any `held_across` dependency.
+The baseline hold then rises linearly from `hold_ms_idle` at environment factor zero to
+`hold_ms` at factor one and stays there above one. Omit it for a constant baseline.
+
+For example, with `hold_ms_idle: 300`, `hold_ms: 900` and an environment factor of 0.25,
+the baseline is 450 ms. A constant 10 requests per second occupies 4.5 slots on average,
+rising to 9 at peak. The bound function's duration and caller spans follow that baseline.
+The arrival schedule still follows `demand.load`. A longer hold can trigger timeouts,
+retries or throttling.
+
 Resource names are unique across the blueprint. A pool, concurrency limit or queue can be
-`held_across` a dependency: its effective hold is `hold_ms + latency_ms x (latency factor - 1)`, so a
+`held_across` a dependency. Its effective hold is `baseline hold + latency_ms x (latency factor - 1)`, so a
 slow dependency stretches every unit of work held across it. When the service that holds the resource also calls a service bound to that dependency, the slowed call is the stretch and is counted once in the holder's duration. `demand` is the load the resource
 sees; it must cover every request that passes through it, and the loader rejects an app whose traffic exceeds
 the demand declared for a resource it uses. An app's share of that demand follows the requests that
@@ -505,8 +516,9 @@ process memory. Generic fixture checks do not establish private-input or whole-r
 
 For a `pool` or `concurrency` resource, set `failed_hold_ms` to the holder's own work in
 milliseconds before a failed call. Use a finite number from zero through `hold_ms`, inclusive.
-Zero starts the call immediately after admission. Omit the field to keep the default of 10% of
-`hold_ms`. Successful work and acquisition timeouts keep their usual timing.
+Zero starts the call immediately after admission. An explicit value stays fixed even when
+`hold_ms_idle` changes the baseline. Omit the field for 10% of the current baseline hold.
+Successful work and acquisition timeouts keep their usual timing.
 
 Acquisition wait happens before the hold. Each failed attempt at the `held_across` dependency
 adds 10% of its current latency to the hold. A refused connection can trigger retries, with
