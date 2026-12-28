@@ -1,0 +1,19 @@
+# Four warm executions in the bootstrap minute for an offline Loki inventory check.
+name: e2e-lambda-logs
+label: e2e-lambda-logs
+environments:
+  - name: prod
+    cloud:
+      provider: aws
+      account_id: "111122223333"
+      region: us-east-1
+      vpc_id: vpc-fixture
+      cloudwatch: {albs: 0, s3_buckets: 0, nlb: false, ebs: false, nat_gateway: false, eks: false, firehose: false, private_link: false}
+      lambda:
+        functions:
+          - name: fixture-handler
+            invocations_per_min: 4
+            duration_ms: 20
+            duration_ms_min: 10
+            duration_ms_max: 40
+            logs: {memory_size_mb: 256, max_memory_used_mb: 87}
