@@ -65,6 +65,14 @@ func TestRegisteredExchangeInventory(t *testing.T) {
 	var sample otlp.LogResource
 	for _, frame := range logFrames {
 		for _, r := range frame.Records {
+			// Office inventory now shares the Exchange Online transport (issue 915).
+			switch r.EventName {
+			case "defender.allow_block_list", "defender.mdo_policy", "defender.mdo_rule", "defender.mdo_unreferenced_policy", "defender.quarantine":
+				if r.Attrs["tenant_id"] != fixtureTenant || r.Attrs["ingest_transport"] != "exchange_online" || !r.Time.IsZero() {
+					t.Fatal("invalid Office inventory route or clock")
+				}
+				continue
+			}
 			if r.EventName == "m365.message_trace" {
 				if r.Attrs["ingest_transport"] != "exchange_online" || r.Time.IsZero() {
 					t.Fatal("message trace requires the Exchange route and source time")

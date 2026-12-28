@@ -144,6 +144,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	t.Run("office", func(t *testing.T) { checkOffice(t, catalogue, reqs, metricFrames, logFrames) })
 	checkMessageTrace(t, catalogue, reqs, metricFrames, logFrames, end)
 	checkEntraActivityClocks(t, start, end, logFrames)
 	checkEntraActivityRemovals(t, catalogue, metricFrames, logFrames, inventory, pending, reqs, voiceWitness, healthWitnessFor)

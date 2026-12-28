@@ -275,6 +275,7 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		return nil, err
 	}
 	families = append(families, entra.families...)
+	messages := graphMessageSource(world, c.DefenderOffice.Enabled)
 	if err := appendFamilies(
 		familyBuilder{"intune-devices", c.IntuneDevices.Build},
 		familyBuilder{"intune-config", c.IntuneConfig.Build},
@@ -286,14 +287,16 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 			return bindGraph2otelRuntimeArea(graphAreaExchangeConfig, func() (common.Family, error) { return c.ExchangeConfig.Build(world) })
 		}},
 		familyBuilder{"exchange-trace", func() (common.Family, error) {
-			return c.ExchangeTrace.Build(graphMessageSource(world))
+			return c.ExchangeTrace.Build(messages)
 		}},
 		familyBuilder{"m365-sharepoint", c.M365Sharepoint.Build},
 		familyBuilder{"purview", c.Purview.Build},
 		familyBuilder{"defender-device-activity", c.DefenderDeviceActivity.Build},
 		familyBuilder{"defender-device-state", c.DefenderDeviceState.Build},
 		familyBuilder{"defender-alerts", c.DefenderAlerts.Build},
-		familyBuilder{"defender-office", c.DefenderOffice.Build},
+		familyBuilder{"defender-office", func() (common.Family, error) {
+			return c.DefenderOffice.BuildWithEpisodes(officeEpisodes(messages))
+		}},
 		familyBuilder{"defender-tvm", c.DefenderTvm.Build},
 		familyBuilder{"mdca", c.Mdca.Build},
 		familyBuilder{"selfobs-exporter", c.SelfobsExporter.Build},

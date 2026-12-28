@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	defenderoffice "github.com/rknightion/synthkit/internal/construct/graph2otel/defender-office"
 	exchangetrace "github.com/rknightion/synthkit/internal/construct/graph2otel/exchange-trace"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/messagefacts"
@@ -16,18 +17,57 @@ import (
 
 // Mint once per source window. Projections of the same delivery must share
 // the resulting Episode, including its distinct Internet and network IDs.
-func graphMessageSource(world *common.World) exchangetrace.EpisodeSource {
-	var lastFrom, lastTo time.Time
-	var rows []exchangetrace.EpisodeObservation
+func graphMessageSource(world *common.World, office bool) exchangetrace.EpisodeSource {
+	// The 15-minute Office slices straddle the 10-minute trace boundaries.
+	// Retain the overlapping trace windows, including the one partially
+	// observed by Office before the next Exchange poll.
+	windows := map[time.Time][]exchangetrace.EpisodeObservation{}
 	return func(tenant string, from, to time.Time) []exchangetrace.EpisodeObservation {
-		if tenant != world.TenantID || !from.Before(to) {
+		if tenant != world.TenantID || to.Sub(from) != 10*time.Minute {
 			return nil
 		}
-		if !from.Equal(lastFrom) || !to.Equal(lastTo) {
-			rows = graphMessageWindow(world, from, to)
-			lastFrom, lastTo = from, to
+		end := to.UTC()
+		if rows, ok := windows[end]; ok {
+			return rows
 		}
+		for key := range windows {
+			if key.Before(end.Add(-30 * time.Minute)) {
+				delete(windows, key)
+			}
+		}
+		rows := graphMessageWindow(world, from, to)
+		if office {
+			for i, row := range rows {
+				// A small minority of inbound deliveries are held for review.
+				// Sample independently of the RNG sequence used to populate the inbox.
+				if row.Status == "Delivered" && row.Episode.Sender().UserID == "" && int(*row.Size)%40 == 0 {
+					rows[i].Status = "Quarantined"
+				}
+			}
+		}
+		windows[end] = rows
 		return rows
+	}
+}
+
+func officeEpisodes(source exchangetrace.EpisodeSource) defenderoffice.EpisodeSource {
+	trace := common.Clock{Interval: 10 * time.Minute, PublicationLag: 15 * time.Minute}
+	return func(tenant string, from, to time.Time) []defenderoffice.EpisodeObservation {
+		var out []defenderoffice.EpisodeObservation
+		// First trace window containing an instant strictly after from.
+		first := trace.CollectionTime(from.Add(time.Nanosecond))
+		for poll := first; ; poll = poll.Add(trace.Interval) {
+			begin, end := trace.EventWindow(poll)
+			for _, row := range source(tenant, begin, end) {
+				at, err := time.Parse(time.RFC3339, row.Received)
+				if err == nil && at.After(from) && !at.After(to) {
+					out = append(out, defenderoffice.EpisodeObservation{Episode: row.Episode, Received: at, Status: row.Status})
+				}
+			}
+			if !end.Before(to) {
+				return out
+			}
+		}
 	}
 }
 
