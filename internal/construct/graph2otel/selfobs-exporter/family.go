@@ -28,7 +28,10 @@ func (c Config) Build() (common.Family, error) {
 	delivered := map[string]uint64{}
 	requests := make(map[request]uint64)
 	jobs := make(map[string]uint64)
+	started := map[string]bool{}
 	var premium bool
+	gates := map[string]blobTotals{}
+	var blobMetrics []otlp.Metric
 	return common.Family{
 		Signals:  []core.SignalClass{core.OTLPMetrics},
 		Observer: &common.ExportObserver{Series: SeriesMetrics, Delivered: func(signal string) { delivered[signal]++ }},
@@ -36,6 +39,7 @@ func (c Config) Build() (common.Family, error) {
 			if p == nil {
 				p = NewProjection(t.Process.Started)
 			}
+			blobMetrics = nil
 			completed := map[string]common.CompletedPoll{}
 			for _, poll := range t.Polls.Completed() {
 				completed[poll.Collector] = poll
@@ -45,11 +49,27 @@ func (c Config) Build() (common.Family, error) {
 			}
 			for _, c := range t.Collectors {
 				h := t.Handoffs[c.Name]
-				if h == nil || !t.CollectorActive(c.Name) {
+				if !t.CollectorActive(c.Name) {
+					continue
+				}
+				if c.Transport == common.TransportBlob {
+					gate := gates[c.Name]
+					offered, cached := gate.report(t, c, h)
+					if len(offered) > 0 {
+						// CollectorEmitter counts fresh gate points, never periodic
+						// re-exports of the cumulative counters (telemetry/volume.go).
+						h.Metrics = append(h.Metrics, offered...)
+						gates[c.Name] = gate
+					}
+					blobMetrics = append(blobMetrics, offered...)
+					blobMetrics = append(blobMetrics, cached...)
+				}
+				if h == nil {
 					continue
 				}
 				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
-				if c.Name == "mdca.discovery_parse" && t.Now.Equal(p.start) {
+				if windowCollector(c.Name) && !started[c.Name] {
+					started[c.Name] = true
 					a.TrafficClass = ColdStartBackfill
 				}
 				if h.Rows < 0 || h.Dropped < 0 {
@@ -89,6 +109,9 @@ func (c Config) Build() (common.Family, error) {
 			return nil
 		},
 		AfterPolls: func(_ context.Context, t *common.Tick) error {
+			for _, m := range blobMetrics {
+				t.Emitter.Metric(m)
+			}
 			for _, m := range p.TenantMetrics(t.Now) {
 				// Collection health owns the run count, including muted and rejected polls.
 				if m.Name == collectionOutcomes {
@@ -116,23 +139,29 @@ func (c Config) Build() (common.Family, error) {
 }
 
 func publishDelivery(t *common.Tick, delivered map[string]uint64) {
-	for _, suffix := range []string{"degraded", "export_attempts", "export_successes"} {
+	// Pinned telemetry/delivery.go reports every signal delta, including zero,
+	// before the current writer callback can contribute to the next report.
+	for _, suffix := range []string{"degraded", "export_attempts", "export_successes", "export_failures", "force_flush_failures", "shutdown_failures"} {
 		m := otlp.Metric{Name: "graph2otel.otlp.delivery." + suffix, Kind: otlp.MetricSum, Monotonic: true, Unit: "{operation}"}
 		if suffix == "degraded" {
 			m.Kind, m.Monotonic, m.Unit = otlp.MetricGauge, false, "1"
 		}
 		for _, signal := range []string{"logs", "metrics"} {
-			point := otlp.NumberPoint{Time: t.Now, Attrs: map[string]any{"signal": signal}}
+			p := otlp.NumberPoint{Time: t.Now, Attrs: map[string]any{"signal": signal}}
 			if m.Monotonic {
-				if delivered[signal] == 0 {
-					continue
-				}
-				point.Start, point.Value = t.Process.Started, float64(delivered[signal])
+				p.Start = t.Process.Started
 			}
-			m.Numbers = append(m.Numbers, point)
+			if suffix == "export_attempts" || suffix == "export_successes" {
+				p.Value = float64(delivered[signal])
+			}
+			m.Numbers = append(m.Numbers, p)
 		}
-		if len(m.Numbers) > 0 {
-			t.Emitter.ProcessMetric(m)
-		}
+		t.Emitter.ProcessMetric(m)
 	}
+	// Provider.ReportSelfObs requests the process-wide zero even before
+	// any log admission. Unlike delivery counters it has no signal attribute.
+	t.Emitter.ProcessMetric(otlp.Metric{
+		Name: "graph2otel.otlp.logs.dropped_records", Unit: "{record}", Kind: otlp.MetricSum, Monotonic: true,
+		Numbers: []otlp.NumberPoint{{Start: t.Process.Started, Time: t.Now}},
+	})
 }

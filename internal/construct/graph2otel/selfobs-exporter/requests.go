@@ -152,11 +152,17 @@ func publishRequests(t *common.Tick, requests map[request]uint64, jobs map[strin
 		for _, d := range []struct {
 			suffix, unit string
 			value        float64
-		}{{"jobs", "{job}", float64(jobs[name])}, {"poll_count", "{poll}", 1}, {"duration", "s", 3.5}} {
+		}{
+			// exportjob.baselineThrottleExhausted adds zero on entry for this report.
+			{"throttle_exhausted", "{job}", 0},
+			{"jobs", "{job}", float64(jobs[name])}, {"poll_count", "{poll}", 1}, {"duration", "s", 3.5},
+		} {
 			m := otlp.Metric{Name: "graph2otel.report_job." + d.suffix, Unit: d.unit, Kind: otlp.MetricGauge}
 			p := otlp.NumberPoint{Time: t.Now, Value: d.value, Attrs: map[string]any{"report_name": name}}
-			if d.suffix == "jobs" {
+			if d.suffix == "jobs" || d.suffix == "throttle_exhausted" {
 				m.Kind, m.Monotonic, p.Start = otlp.MetricSum, true, t.Process.Started
+			}
+			if d.suffix == "jobs" {
 				p.Attrs["result"] = "completed"
 			}
 			m.Numbers = []otlp.NumberPoint{p}

@@ -67,13 +67,18 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						}
 					}
 				}
+				callPhases := map[string]bool{}
 				source, fetched := map[string]float64{}, map[string]float64{}
 				handoff := map[string]float64{}
 				callbacks := map[string]float64{}
+				reports, baselines := map[string]bool{}, map[string]bool{}
+				var losses int
 				var points, lagCount, active, total int
 				var lagSum float64
 				for _, m := range frames[i].Metrics {
-					if !strings.HasPrefix(m.Name, "graph2otel.") && !strings.HasPrefix(m.Name, "io.m7kni.exporter.") {
+					// The blob collector issues its own gate diagnostics through
+					// the counted emitter (blobpipeline.reportGate, telemetry/volume.go).
+					if strings.HasPrefix(m.Name, "graph2otel.blob.") || (!strings.HasPrefix(m.Name, "graph2otel.") && !strings.HasPrefix(m.Name, "io.m7kni.exporter.")) {
 						points += len(m.Numbers) + len(m.Histograms) + len(m.ExpHistograms)
 					}
 					for _, h := range m.Histograms {
@@ -88,6 +93,12 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						switch m.Name {
 						case "graph2otel.ingest.source_records":
 							source[name] += p.Value
+							if name == "teams.call_records" {
+								callPhases[p.Attrs["traffic_class"].(string)] = true
+							}
+							if name == "teams.network_topology" && p.Attrs["traffic_class"] != "steady_state" {
+								t.Fatalf("snapshot classified as backfill: %+v", p)
+							}
 						case "graph2otel.record.outcomes":
 							if p.Attrs["outcome"] == "fetched" {
 								fetched[name] += p.Value
@@ -97,11 +108,36 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 								t.Fatalf("invalid handoff: %+v", p)
 							}
 							handoff[signal] += p.Value
-						case "graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes":
-							if len(p.Attrs) != 1 || !p.Start.Equal(start) {
+						case "graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes",
+							"graph2otel.otlp.delivery.export_failures", "graph2otel.otlp.delivery.force_flush_failures", "graph2otel.otlp.delivery.shutdown_failures":
+							assertExporterCounter(t, m, p, start, now, "{operation}")
+							key := m.Name + "/" + signal
+							if _, exists := callbacks[key]; exists || len(p.Attrs) != 1 || (signal != "metrics" && signal != "logs") {
 								t.Fatalf("invalid callback: %+v", p)
 							}
-							callbacks[m.Name+"/"+signal] = p.Value
+							callbacks[key] = p.Value
+						case "graph2otel.otlp.logs.dropped_records":
+							assertExporterCounter(t, m, p, start, now, "{record}")
+							if p.Value != 0 || len(p.Attrs) != 0 {
+								t.Fatalf("healthy process log loss: %+v", p)
+							}
+							losses++
+						case "graph2otel.report_job.jobs", "graph2otel.report_job.throttle_exhausted":
+							report, _ := p.Attrs["report_name"].(string)
+							if report == "" || p.Attrs["tenant_id"] != "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa" {
+								t.Fatalf("invalid report identity: %+v", p)
+							}
+							if m.Name == "graph2otel.report_job.jobs" {
+								reports[report] = true
+								continue
+							}
+							assertExporterCounter(t, m, p, start, now, "{job}")
+							if baselines[report] || p.Value != 0 || len(p.Attrs) != 2 {
+								t.Fatalf("unexpected report throttle baseline: %+v", p)
+							}
+							baselines[report] = true
+						case "graph2otel.otlp.retry_attempts", "graph2otel.otlp.transmitted_payload.bytes", "graph2otel.report_job.bytes":
+							t.Fatalf("unexpected transport measurement %s", m.Name)
 						case "graph2otel.series.active":
 							if len(p.Attrs) != 1 || strings.HasPrefix(p.Attrs["metric.name"].(string), "graph2otel.series.") {
 								t.Fatalf("invalid active series: %+v", p)
@@ -127,13 +163,16 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 					t.Fatalf("tick %d: handoff %v, %d business logs, lag %d/%g want %d/%g", i, handoff, rows, lagCount, lagSum, dated, age)
 				}
 				if i == 0 && handoff["metric"] != float64(points) {
-					t.Fatalf("initial metric handoff %v, captured %d business points", handoff, points)
+					t.Fatalf("initial metric handoff %v, captured %d collector points", handoff, points)
 				}
 				if i == 1 && !maps.Equal(handoff, previous) {
 					t.Fatalf("standing reader changed volumes: %v -> %v", previous, handoff)
 				}
 				previous = handoff
 				if fixture == "foundation" {
+					if !callPhases["cold_start_backfill"] || callPhases["steady_state"] != (i == 2) {
+						t.Fatalf("tick %d: wrong call poll traffic classes %v", i, callPhases)
+					}
 					polls := 1
 					if i == 2 {
 						polls++
@@ -142,16 +181,21 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						t.Fatalf("unexpected Teams snapshot: %v, %v, %d points", source, handoff, points)
 					}
 				}
-				if i == 0 && len(callbacks) != 0 {
-					t.Fatal("reported callback before first export")
+				if len(callbacks) != 10 || losses != 1 {
+					t.Fatalf("missing healthy delivery baseline: got %d callback points and %d log loss points", len(callbacks), losses)
 				}
-				if i > 0 {
-					for _, suffix := range []string{"export_attempts", "export_successes"} {
-						key := "graph2otel.otlp.delivery." + suffix
-						if callbacks[key+"/metrics"] != float64(i) || callbacks[key+"/logs"] != float64(exports) {
-							t.Fatalf("tick %d: callback report %v, want %d log batches", i, callbacks, exports)
-						}
+				for _, suffix := range []string{"export_attempts", "export_successes", "export_failures", "force_flush_failures", "shutdown_failures"} {
+					key := "graph2otel.otlp.delivery." + suffix
+					var wantMetrics, wantLogs float64
+					if suffix == "export_attempts" || suffix == "export_successes" {
+						wantMetrics, wantLogs = float64(i), float64(exports)
 					}
+					if callbacks[key+"/metrics"] != wantMetrics || callbacks[key+"/logs"] != wantLogs {
+						t.Fatalf("tick %d: %s report %v, want %v metric and %v log batches", i, key, callbacks, wantMetrics, wantLogs)
+					}
+				}
+				if !maps.Equal(reports, baselines) || (fixture == "coverage") != (len(reports) > 0) {
+					t.Fatalf("tick %d: throttle baselines %v do not match started reports %v", i, baselines, reports)
 				}
 				if n := len(logs.Captured()); n > logFrames {
 					exports++
@@ -159,5 +203,12 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func assertExporterCounter(t *testing.T, m otlp.Metric, p otlp.NumberPoint, start, now time.Time, unit string) {
+	t.Helper()
+	if m.Kind != otlp.MetricSum || !m.Monotonic || m.Temporality != otlp.TemporalityCumulative || m.Unit != unit || !p.Start.Equal(start) || !p.Time.Equal(now) {
+		t.Fatalf("invalid cumulative %s counter at %s: %+v", m.Name, now, p)
 	}
 }
