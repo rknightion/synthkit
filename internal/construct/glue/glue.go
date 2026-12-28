@@ -32,7 +32,7 @@
 // Prometheus metric prefix "aws_glue_" and from the job label "cloud/aws/glue". baseLabels
 // hardcodes "namespace": "Glue" explicitly (never auto-derived).
 //
-// ⚠ No CloudWatch metric for Glue job SUCCEEDED/FAILED — outcome is EventBridge/API only.
+// ExtendedMetrics adds the non-percentage rows in cw-glue-captured, including successful runs.
 //
 // Declared pipelines (internal/pipelinerun, injected through Config.UsePipelines): a job that is a
 // glue stage's resource is driven by the shared run simulation instead of the business-hours
@@ -60,6 +60,10 @@ type Config struct {
 	// If empty, one synthetic job derived from fx.Seed is used.
 	Jobs []string `yaml:"jobs"`
 
+	// ExtendedMetrics adds 25 captured Glue families, including executor, resource,
+	// throughput and successful-run metrics. Requires CloudWatch remote_write.
+	ExtendedMetrics bool `yaml:"extended_metrics"`
+
 	// Pipelines are the environment's declared pipelines, set by the composition root from the
 	// blueprint's single cloud.pipelines declaration (never decoded from this block).
 	Pipelines []pipelinerun.Pipeline `yaml:"-"`
@@ -70,14 +74,15 @@ func (c *Config) UsePipelines(ps []pipelinerun.Pipeline) { c.Pipelines = ps }
 
 // Construct is the Glue renderer. Not exported; callers use Build.
 type Construct struct {
-	jobs       []string
-	accountID  string
-	region     string
-	cloud      *fixture.Cloud
-	exportMode string
-	st         *state.State
-	tracker    *pipelinerun.Tracker
-	stageJobs  map[string]bool // jobs driven by a declared pipeline stage
+	extendedMetrics bool
+	jobs            []string
+	accountID       string
+	region          string
+	cloud           *fixture.Cloud
+	exportMode      string
+	st              *state.State
+	tracker         *pipelinerun.Tracker
+	stageJobs       map[string]bool // jobs driven by a declared pipeline stage
 }
 
 // Compile-time interface check.
@@ -91,6 +96,10 @@ func Build(cfgAny any, fx *fixture.Set) (core.Construct, error) {
 	}
 	if fx == nil || fx.Cloud == nil {
 		return nil, fmt.Errorf("glue: Build requires a non-nil fixture.Cloud")
+	}
+
+	if c.ExtendedMetrics && fx.Cloud.CloudWatchExportMode() != "remote_write" {
+		return nil, fmt.Errorf("glue: extended_metrics requires remote_write CloudWatch export")
 	}
 
 	tracker, err := pipelinerun.NewTracker(fx.Seed, c.Pipelines, 60*time.Second)
@@ -124,14 +133,15 @@ func Build(cfgAny any, fx *fixture.Set) (core.Construct, error) {
 	}
 
 	return &Construct{
-		jobs:       jobs,
-		accountID:  fx.Cloud.AccountID,
-		region:     fx.Cloud.Region,
-		cloud:      fx.Cloud,
-		exportMode: fx.Cloud.CloudWatchExportMode(),
-		st:         state.NewState(),
-		tracker:    tracker,
-		stageJobs:  stageJobs,
+		extendedMetrics: c.ExtendedMetrics,
+		jobs:            jobs,
+		accountID:       fx.Cloud.AccountID,
+		region:          fx.Cloud.Region,
+		cloud:           fx.Cloud,
+		exportMode:      fx.Cloud.CloudWatchExportMode(),
+		st:              state.NewState(),
+		tracker:         tracker,
+		stageJobs:       stageJobs,
 	}, nil
 }
 
@@ -185,6 +195,11 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		setGauge(c.st, "aws_glue_driver_system_cpu_system_load", gaugeLbls, 0.2+0.5*bf) // fraction
 		setGauge(c.st, "aws_glue_all_system_cpu_system_load", gaugeLbls, 0.2+0.5*bf)
 
+		if c.extendedMetrics {
+			// Model one successful one-minute batch per window for standalone jobs.
+			c.emitExtended(jobName, 100e6+400e6*bf, 1.5e9+2e9*bf, 1, 1)
+		}
+
 		// Info series — no stat suffix, gauge=1.
 		c.st.Set("aws_glue_info", gaugeLbls, 1)
 	}
@@ -219,10 +234,11 @@ const (
 // emitStageJob renders one pipeline-driven job from its stage windows.
 func (c *Construct) emitStageJob(w *core.World, jobName string, stages []pipelinerun.StageWindow) {
 	var busy float64
-	failed := 0
+	failed, succeeded := 0, 0
 	for _, s := range stages {
 		busy += s.BusySec
 		failed += s.Failed
+		succeeded += s.Succeeded
 	}
 	a := busy / c.Interval().Seconds() // concurrently executing runs, averaged over the window
 	occ := a
@@ -254,6 +270,10 @@ func (c *Construct) emitStageJob(w *core.World, jobName string, stages []pipelin
 	setGauge(c.st, "aws_glue_all_s3_filesystem_write_bytes", gaugeLbls, runAllS3WritePerMin*a*sp)
 	setGauge(c.st, "aws_glue_driver_system_cpu_system_load", gaugeLbls, 0.45*occ) // fraction
 	setGauge(c.st, "aws_glue_all_system_cpu_system_load", gaugeLbls, 0.45*occ)
+
+	if c.extendedMetrics {
+		c.emitExtended(jobName, runBytesReadPerMin*a*sp, 2.5e9*occ, occ, succeeded)
+	}
 
 	c.st.Set("aws_glue_info", gaugeLbls, 1)
 }

@@ -3,6 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import { useStore } from "../store/store";
 import { buildSearchIndex, type SearchEntry } from "./searchIndex";
 import { Icon } from "./Icon";
+import { createModalFocus } from "./modalFocus";
 
 // Simple subsequence fuzzy match: every char of query appears, in order, in the
 // target. Ported verbatim from the legacy UI.
@@ -38,9 +39,9 @@ export function Search(): JSX.Element {
     setQuery("");
     setSel(-1);
     setOpen(true);
-    queueMicrotask(() => inputRef?.focus());
   };
   const close = () => setOpen(false);
+  const onModalKeyDown = createModalFocus(open, () => inputRef, close);
 
   const go = (e: SearchEntry) => {
     close();
@@ -53,15 +54,16 @@ export function Search(): JSX.Element {
     setSel((s) => Math.max(0, Math.min(n - 1, s + delta)));
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-      e.preventDefault();
-      if (open()) close();
-      else openSearch();
-      return;
-    }
-    if (!open()) return;
-    if (e.key === "Escape") { close(); return; }
+  const onShortcut = (e: KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.key !== "k") return;
+    e.preventDefault();
+    if (open()) close();
+    else openSearch();
+  };
+
+  const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (e) => {
+    onModalKeyDown(e);
+    if (e.defaultPrevented) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }
     if (e.key === "Enter") {
@@ -73,10 +75,10 @@ export function Search(): JSX.Element {
   };
 
   onMount(() => {
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onShortcut);
     window.addEventListener("synthkit:open-search", openSearch);
     onCleanup(() => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onShortcut);
       window.removeEventListener("synthkit:open-search", openSearch);
     });
   });
@@ -88,6 +90,7 @@ export function Search(): JSX.Element {
         role="dialog"
         aria-modal="true"
         aria-label="Quick search"
+        on:keydown={onKeyDown}
         onClick={(e) => {
           if (e.target === e.currentTarget) close();
         }}

@@ -183,10 +183,7 @@ const proxyPath = "/sub/api/plugins/grafana-agento11y-app/resources/eval"
 
 func newCommandFixture(t *testing.T) *commandFixture {
 	t.Helper()
-	dir, e := filepath.EvalSymlinks(t.TempDir())
-	if e != nil {
-		t.Fatal(e)
-	}
+	dir := privateTempDir(t)
 	f := &commandFixture{t: t, dir: dir, state: filepath.Join(dir, "state"), evals: map[string]p.Evaluator{}, hooks: map[string]p.HookRule{}, rules: map[string]p.Rule{}, collections: map[string]p.Collection{}, actions: map[string]p.RuleAction{}, suites: map[string]p.Suite{}, versions: map[string]p.SuiteVersion{}, cases: map[string]p.SuiteCase{}, bindings: map[string][]p.SuiteBinding{}, attempts: map[string]int{}, commits: map[string]p.Coordinate{}}
 	if os.Mkdir(f.state, 0700) != nil {
 		t.Fatal("state directory preparation")

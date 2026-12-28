@@ -278,6 +278,10 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 			return time.Time{}, "", fmt.Errorf("MDCA inventory snapshot requires graph transport")
 		}
 		collectionClock = true
+	case "m365.sharepoint_settings", "m365.drive_storage":
+		// At 752c2ae sharepointsettings.Collect and storage.emitTwin leave
+		// Event.Timestamp unset. The storage activity date is a report field.
+		collectionClock = true
 	case "m365.service_health_issue":
 		// servicehealth.issueTwin has no source timestamp. resolutionTwin sets the
 		// source end time on the same event name; is_resolved is a string on both.

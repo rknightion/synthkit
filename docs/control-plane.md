@@ -533,6 +533,12 @@ curl -fsS "${control_auth[@]}" http://127.0.0.1:8088/control/status | jq '.sinks
 
 `dry_run: true` in the response means no live push is happening regardless of sink health — re-check `DRY_RUN` in your `.env`.
 
+Sink and blueprint totals, rates and sparklines count successful live pushes only.
+`rate_per_min` groups shard deliveries by second over the past minute, including idle time.
+During the first minute, the first successful second sets the baseline. The rate counts
+items delivered after that second and scales them to a minute. A minute without a success
+brings the rate to zero. Sink `pushes` includes failed live attempts.
+
 `last_acknowledgement` distinguishes protocol acceptance, partial rejection and unverified or
 deferred outcomes. HTTP transport success alone is not a durable checkpoint receipt or backend
 readback. For a split [native OTLP log write](https://github.com/rknightion/synthkit/blob/main/ARCHITECTURE.md#native-otlp-log-request-limits),

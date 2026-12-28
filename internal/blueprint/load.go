@@ -22,10 +22,10 @@ func Load(data []byte, reg *core.Registry, runtimeLimits ...RuntimeLimits) (*Res
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", redactYAMLDecodeError(err))
+		return nil, fmt.Errorf("blueprint: %w", RedactYAMLDecodeError(err))
 	}
 	if err := validateGPUIntegerInput(data); err != nil {
-		return nil, fmt.Errorf("blueprint %q: %w", d.Name, redactYAMLDecodeError(err))
+		return nil, fmt.Errorf("blueprint %q: %w", d.Name, RedactYAMLDecodeError(err))
 	}
 	return loadDecl(&d, data, reg, effectiveRuntimeLimits(runtimeLimits))
 }
@@ -39,7 +39,7 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", redactYAMLDecodeError(err))
+		return nil, fmt.Errorf("blueprint: %w", RedactYAMLDecodeError(err))
 	}
 	if nsPrefix != "" {
 		d.Name = nsPrefix + "/" + d.Name
@@ -48,7 +48,7 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 		}
 	}
 	if err := validateGPUIntegerInput(data); err != nil {
-		return nil, fmt.Errorf("blueprint %q: %w", d.Name, redactYAMLDecodeError(err))
+		return nil, fmt.Errorf("blueprint %q: %w", d.Name, RedactYAMLDecodeError(err))
 	}
 	return loadDecl(&d, data, reg, effectiveRuntimeLimits(runtimeLimits))
 }
@@ -63,7 +63,7 @@ func loadDecl(d *Decl, data []byte, reg *core.Registry, limits RuntimeLimits) (*
 	}
 	res, err := resolve(d, reg)
 	if err != nil {
-		return nil, redactYAMLDecodeError(err)
+		return nil, RedactYAMLDecodeError(err)
 	}
 	if err := ValidateRuntime(res, limits); err != nil {
 		return nil, err
@@ -317,15 +317,15 @@ func strictDecode(node *yaml.Node, out any, where string) error {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("%s: %w", where, redactYAMLDecodeError(err))
+		return fmt.Errorf("%s: %w", where, RedactYAMLDecodeError(err))
 	}
 	return nil
 }
 
-// redactYAMLDecodeError strips backtick-quoted scalar values that gopkg.in/yaml.v3
+// RedactYAMLDecodeError strips backtick-quoted scalar values that gopkg.in/yaml.v3
 // embeds in decode and type errors while keeping locations, field names, tags and
 // target types intact.
-func redactYAMLDecodeError(err error) error {
+func RedactYAMLDecodeError(err error) error {
 	if err == nil {
 		return nil
 	}
