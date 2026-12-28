@@ -307,6 +307,16 @@ family off. This does not connect to Graph or Blob storage. The other Entra fami
 interval-only stubs when selected. See the [sign-in and Graph activity signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-signin.md)
 for supported routes, clock and wire types, and coverage limits.
 
+### graph2otel Purview
+
+Set `integrations.graph2otel.purview.enabled: true` to emit synthetic Purview data for the
+shared tenant. Omit it or set it to `false` to leave the family off. Five collectors poll on the
+first tick and then hourly, emitting inventory logs at each poll and retaining the last gauge
+values between polls. The model includes DLP policies and rules, eDiscovery cases and case
+health, retention labels and event types, and sensitivity labels. A tenant with no users has an
+empty inventory. See the [Purview signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-purview.md)
+for the emitted metrics, logs and their attributes.
+
 ## Workloads
 
 Workloads mint request-correlated telemetry. They share the blueprint's ledger for end-to-end correlation IDs. Both workload kinds may coexist in one blueprint.

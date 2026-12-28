@@ -3,11 +3,7 @@
 // Package defenderalerts owns the graph2otel defender-alerts family.
 package defenderalerts
 
-import (
-	"time"
-
-	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
-)
+import common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 
 // Config gates the defender-alerts family.
 type Config struct {
@@ -17,7 +13,5 @@ type Config struct {
 
 // Build returns the per-tenant defender-alerts family.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "defender.alert_info", Transport: common.TransportBlob, Interval: 15 * time.Minute,
-	}), nil
+	return c.build("")
 }

@@ -1,17 +1,12 @@
 # Graph2otel Defender alerts [slug: graph2otel-defender-alerts]
 
-The foundation stub registers `defender.alert_info` using the pinned [collector registry](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/docs/collectors.md). [Blob defaults](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/blobpipeline/blobpipeline.go) supply the effective log-only interval.
-It exposes only this collector's [expected interval](graph2otel-selfobs-collectors.md), not a successful
-poll, an availability claim, or any of the product signal coverage for this family.
-
-The reachable selector still selects only that stub.
-
-## Passive observation model
-
-The prepared `BuildProjection` path is not wired to the catalogue. It is bound to one tenant ID and
-rejects a tick with another tenant or no world. It reads the tenant's fictional
-users and sites and models the eight tables below. Each is a log-only collector on the `blob`
-transport at the 15-minute interval. It adds no product metric, and it connects to nothing.
+Enable `integrations.graph2otel.defender_alerts.enabled` to emit eight Defender XDR tables
+from the shared fictional tenant. Each event name below is also the collector name. All eight
+collectors use the `blob` transport and the pinned
+[15-minute listing interval](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/blobpipeline/blobpipeline.go).
+They emit OTLP logs in the `defender` domain. [Collector health](graph2otel-selfobs-collectors.md)
+reports the interval and, when enabled, a successful or empty result per completed listing.
+The tables have no product metrics.
 
 | Event | Pinned mapper |
 |---|---|
@@ -28,23 +23,30 @@ Only the latest due window is observed, without backfill. Activity volumes follo
 hours; the per-user daily rates are operator assumptions for an office estate, not measurements.
 Alerts and behaviours are rare. High-cardinality identifiers stay on logs.
 
-The URL observation carries no destination, URL chain or verdict, so those attributes are absent and
-the body keeps the mapper's empty slots. It carries `network_message_id` only when a caller supplies
-a known synthetic mail episode whose tenant, recipient and address all match; the model's own polls
-supply none.
+Each alert has user and IP evidence with its `alert_id`. Each behaviour has user and application
+entities with its `behavior_id`. The tenant's `account_object_id` or `account_upn` identifies the
+account across tables. Each `report_id` identifies one row.
+
+The scheduled URL clicks model independent fictional email deliveries to tenant users.
+They follow the [pinned Email example](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/defender/urlclickevents/urlclickevents_test.go)
+with `ClickAllowed`, a string URL chain and matching `network_message_id` and `source_id`.
+A mailbox match alone does not link a click to a separate mail event.
+The passive `WriteURLObservation` helper still omits unknown destinations and verdicts.
+It accepts a mail reference only for a known episode with the matching tenant, recipient and address.
 
 ## IdentityInfo snapshots
 
-The passive [projection](../internal/construct/graph2otel/defender-alerts/projection.go) writes one
-`defender.identity_info` row for each user in the whole fictional user census on each due snapshot
-poll, even when activity volume is zero. That is a synthetic assumption and does not describe which
-accounts the real source includes. In pinned graph2otel, the default 15-minute interval determines
-only how often it re-lists the source container. It is not a per-account snapshot refresh interval
-or an output SLA. Before activation, establish separate source evidence for per-account refresh
-cadence and row volume.
+The [IdentityInfo projection](../internal/construct/graph2otel/defender-alerts/projection.go)
+starts with a full census on the first poll and repeats it every 14 days. This models
+[Microsoft Sentinel UEBA](https://learn.microsoft.com/en-us/azure/sentinel/ueba-reference#identityinfo-table)
+by analogy. Sentinel describes a 14-day resync and re-ingestion within 15 to 30 minutes of
+profile, group or role changes. The [Defender XDR table reference](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-identityinfo-table)
+gives no such refresh guarantee. The previous assumption of one census per blob listing
+would have produced 96 copies of every account per day.
 
-The pinned IdentityInfo mapper takes the log timestamp from `properties.Timestamp` and drops rows
-without a valid source timestamp rather than using listing or arrival time. The passive model uses
-its synthetic snapshot window end. Separately, `account_object_id` joins records that share the
-account within the fictional tenant. The `report_id` identifies a row and is not an account join
-key. An account match alone does not establish a device or activity-event match.
+The synthetic investigation queue rotates one flagged account per thousand users halfway
+through each model day. Only the newly flagged and cleared accounts get change rows.
+This is a modelling assumption independent of activity volume. A tenant with 1,000 users
+produces 1,002 identity rows in the first 24 hours and two on the following day.
+A small tenant can have no flagged accounts or changes. The log timestamp represents
+the source snapshot window end, two minutes before its scheduled listing.
