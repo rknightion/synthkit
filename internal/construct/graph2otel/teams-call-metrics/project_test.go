@@ -262,6 +262,12 @@ func TestFeedbackFailuresAndRollingClients(t *testing.T) {
 	v.Number = 2
 	v.Record.Clients = []callfacts.Agent{{Platform: "Windows", Version: "1.0"}}
 	out = projectAt(t, project, now.Add(5*time.Minute), v)
+	if got := pointValues("feedback", out["teams.stream.feedback"], otlp.MetricSum, "{rating}", "media", "rating"); !reflect.DeepEqual(got, gotFeedback) {
+		t.Errorf("later version recounted ratings: got %v, first version %v", got, gotFeedback)
+	}
+	if got := pointValues("failures", out["teams.call.failures"], otlp.MetricSum, "{call}", "failure_stage", "reason_bucket"); !reflect.DeepEqual(got, gotFailures) {
+		t.Errorf("later version recounted failures: got %v, first version %v", got, gotFailures)
+	}
 	if got := clients(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("a later version changed clients: %v", got)
 	}
