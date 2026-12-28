@@ -50,6 +50,9 @@ func (s *GaugeSnapshot) Observe(t *Tick) {
 		return
 	}
 	s.at = t.Now
+	// A previous collector in this family may have polled on this tick.
+	// Cached observations contribute no new data to its handoff.
+	t.Source("")
 	for _, m := range s.metrics {
 		m.Numbers = slices.Clone(m.Numbers)
 		for i := range m.Numbers {
