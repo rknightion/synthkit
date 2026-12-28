@@ -1,7 +1,5 @@
 [
-  "catalogue/metric/teams.call.health_transitions",
   "catalogue/metric/teams.call.metrics_skipped",
-  "catalogue/metric/teams.stream.feedback",
   "dashboard/main/panel-392/A/metric/teams.calls",
   "dashboard/main/panel-393/A/metric/teams.call.health_transitions",
   "dashboard/main/panel-394/A/metric/teams.streams",
@@ -38,8 +36,6 @@
   "dashboard/teams/panel-1002/D/metric/teams.streams",
   "dashboard/teams/panel-1002/E/metric/teams.streams",
   "dashboard/teams/panel-133/A/metric/teams.call.metrics_skipped",
-  "dashboard/teams/panel-14/A/metric/teams.call.health_transitions",
-  "dashboard/teams/panel-29/A/metric/teams.stream.feedback",
   "dashboard/teams/panel-3001/A/metric/teams.streams",
   "dashboard/teams/panel-3002/A/metric/teams.streams",
   "dashboard/teams/panel-3003/A/metric/teams.streams",
