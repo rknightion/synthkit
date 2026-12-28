@@ -383,3 +383,36 @@ func TestPostRetriesOn429(t *testing.T) {
 		t.Errorf("calls = %d, want ≥2 (first 429 + at least one retry)", n)
 	}
 }
+
+func TestCollectorConnectionPool(t *testing.T) {
+	s := New("http://collector.invalid", "test", false)
+	other := New("http://collector.invalid", "test", false)
+	tr := s.hc.Transport.(*http.Transport)
+	if tr == http.DefaultTransport || tr == other.hc.Transport {
+		t.Fatal("collector pool must be private to the sink")
+	}
+	if tr.MaxIdleConnsPerHost != 8*maxConcurrentPOSTs {
+		t.Fatalf("default idle pool = %d", tr.MaxIdleConnsPerHost)
+	}
+	d := httpretry.DefaultDelivery()
+	d.SendShards = 16
+	d.HTTPTimeout = 5 * time.Second
+	s.SetDelivery(d)
+	tr = s.hc.Transport.(*http.Transport)
+	want := 16 * maxConcurrentPOSTs
+	if tr.MaxIdleConnsPerHost != want || (tr.MaxIdleConns > 0 && tr.MaxIdleConns < want) {
+		t.Fatalf("idle pool per host %d, total %d, want room for %d", tr.MaxIdleConnsPerHost, tr.MaxIdleConns, want)
+	}
+	if tr.IdleConnTimeout != 20*time.Second || s.hc.Timeout != d.HTTPTimeout {
+		t.Fatalf("idle timeout %v, request timeout %v", tr.IdleConnTimeout, s.hc.Timeout)
+	}
+
+	previous := http.DefaultTransport
+	defer func() { http.DefaultTransport = previous }()
+	http.DefaultTransport = struct{ http.RoundTripper }{previous}
+	custom := New("http://collector.invalid", "test", false)
+	custom.SetDelivery(d)
+	if custom.hc.Transport != nil {
+		t.Fatal("collector bypasses the custom default RoundTripper")
+	}
+}

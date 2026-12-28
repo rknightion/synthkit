@@ -658,6 +658,7 @@ The blueprint YAML document. Strict-decoded: any key not listed here fails to lo
 | `environments[].resources[].demand.from` | string |  | From names an upstream capacity resource (pool, concurrency, queue or quota) whose served rate is this resource's demand (a queue's processed rate, the others' admitted rate). With from, off_peak_rps, peak_rps and load are omitted. |
 | `environments[].resources[].size` | int |  | Size is the connection count (pool), concurrency limit (concurrency) or consumer count (queue). Integer >= 1. |
 | `environments[].resources[].hold_ms` | float |  | HoldMS is the mean hold, execution or processing time per request at baseline, in ms, including the held-across dependency's baseline latency, so it is at least that latency_ms. Required for pool, concurrency and queue. |
+| `environments[].resources[].failed_hold_ms` | float | yes | FailedHoldMS is optional for pool and concurrency only. It is the holder's own work before a failed call in milliseconds, excluding acquisition wait, attempts and backoff. Must be finite and in [0, hold_ms]. Omit for 10% of hold_ms. |
 | `environments[].resources[].held_across` | string |  | HeldAcross names a dependency resource (pool, concurrency, queue; optional). The effective hold is hold_ms + latency_ms(dependency) x (latency factor - 1), and the dependency's unavailability and its credentials' failures fail admitted work. |
 | `environments[].resources[].acquire_timeout_ms` | float |  | AcquireTimeoutMS bounds how long a request waits for a pool connection before the acquisition fails. Required for pool. |
 | `environments[].resources[].limit_rps` | float |  | LimitRPS is the admitted rate of a quota. Required for quota. |
@@ -1506,6 +1507,16 @@ Provisioned AWS/Redshift snapshots and sparse I/O latency (remote-write only)
 | `clusters[].wlm_queues[].name` | string |  |  |
 | `clusters[].wlm_queues[].waiting` | float | yes |  |
 | `clusters[].wlm_queues[].running` | float | yes |  |
+| `clusters[].extended_metrics` | object | yes | ExtendedMetrics adds ten cluster gauges and an optional single-node projection. |
+| `clusters[].extended_metrics.node_id` | string | yes | NodeID also emits the captured NodeID profiles for a single-node cluster. |
+| `clusters[].extended_metrics.commit_queue_length` | float | yes |  |
+| `clusters[].extended_metrics.concurrency_scaling_active_clusters` | float | yes |  |
+| `clusters[].extended_metrics.max_configured_concurrency_scaling_clusters` | float | yes |  |
+| `clusters[].extended_metrics.num_exceeded_schema_quotas` | float | yes |  |
+| `clusters[].extended_metrics.network_receive_bytes_per_second` | float | yes |  |
+| `clusters[].extended_metrics.network_transmit_bytes_per_second` | float | yes |  |
+| `clusters[].extended_metrics.read_bytes_per_operation` | float | yes | ReadBytesPerOperation scales the configured read_io rate to the ReadThroughput observation. |
+| `clusters[].extended_metrics.write_bytes_per_operation` | float | yes | WriteBytesPerOperation scales the configured write_io rate to the WriteThroughput observation. |
 
 ## scheduler config
 

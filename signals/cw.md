@@ -82,7 +82,7 @@ stat suffix) with `scrape_job`; it does not add resource dimensions or `tag_VpcI
 ## Initial captured-service emitters [slug: cw-captured-emitted]
 
 The optional `cloud.lambda`, `cloud.sqs`, `cloud.dynamodb`, `cloud.redshift` and
-`cloud.cloudwatch_logs` declarations emit **only these 51 bases (255 final statistic names)**
+`cloud.cloudwatch_logs` declarations emit **these 51 default bases (255 final statistic names)**
 over remote-write (35 original bases plus ten Redshift, two Logs intake and four optional Logs delivery bases). They are separate blueprint-scoped
 constructs, not pipeline-stage adapters. Omission emits nothing for that kind. One declaration
 per blueprint/account/region/kind owns the entire resource list; duplicate declarations across
@@ -94,7 +94,8 @@ Three further DynamoDB bases (`aws_dynamodb_throttled_requests`, `aws_dynamodb_r
 `aws_dynamodb_write_throttle_events`) are opt-in per operation and are absent from the default
 set; they are specified under the throttle capture section [slug: cw-throttle-capture], whose
 `yaml signals opt-in` block declares them. They are deliberately not in the canonical yaml block
-below, which stays the default emission contract. Lambda gains no base.
+below, which stays the default emission contract. The Redshift extension adds ten
+opt-in bases and projects 15 bases onto a single node. Lambda gains no base.
 
 All statistics are independent per-period gauges. Inputs are explicit synthetic operator
 assumptions, not captured numeric distributions or verified native fidelity. Sparse arrivals
@@ -298,7 +299,47 @@ metrics:
   - {root: wlmrunning_queries, type: gauge, unit: count, profiles: [queue]}
 ```
 
-Withheld: NodeID, service-class/wlmid/priority/stage alternatives, user-query families (SELECT is
+Set `clusters[].extended_metrics` to add ten cluster bases. The operator supplies four
+whole counts (commit queue, active and configured scaling clusters, exceeded schema
+quotas), two network byte rates and read/write bytes per operation. Each is a fixed
+synthetic assumption. IOPS uses the corresponding configured operations per second,
+zero when absent. Read and write throughput model one second of transfer at that rate
+times the operation size. Their documented unit is Bytes, while network rates use
+Bytes/Second. Each new observation has four equal value statistics and sample count
+one, including at zero. The extension shares the existing pause and resume rules.
+
+An optional `extended_metrics.node_id` models a single-node cluster. Its P11 projection
+adds only `dimension_NodeID` to P18 and shares the same values. It covers the seven
+dual-profile bases below and eight existing bases (all six snapshot fields and both
+sparse latency families). Latency shares the cluster's actual completed population,
+including absence at zero. WLM queues keep P14. Scaling and quota counts stay at P18.
+No tag or collector enrichment is inferred.
+
+```yaml signals opt-in
+family: aws_redshift
+scope: blueprint
+sink: promrw
+opt_in: cloud.redshift.clusters[].extended_metrics
+source: "signals/cw.md [slug: cw-redshift], profiles P18 and P11"
+stats: [_sum, _average, _maximum, _minimum, _sample_count]
+labels: {account_id: <account>, region: <region>, namespace: AWS/Redshift, job: cloud/aws/redshift, name: <declared-collector-name>}
+dimension_profiles:
+  cluster: [dimension_ClusterIdentifier]
+  node: [dimension_ClusterIdentifier, dimension_NodeID]
+metrics:
+  - {root: commit_queue_length, type: gauge, unit: count, profiles: [cluster, node], v: assumed}
+  - {root: concurrency_scaling_active_clusters, type: gauge, unit: count, profiles: [cluster], v: assumed}
+  - {root: max_configured_concurrency_scaling_clusters, type: gauge, unit: count, profiles: [cluster], v: assumed}
+  - {root: network_receive_throughput, type: gauge, unit: bytes_per_second, profiles: [cluster, node], v: assumed}
+  - {root: network_transmit_throughput, type: gauge, unit: bytes_per_second, profiles: [cluster, node], v: assumed}
+  - {root: num_exceeded_schema_quotas, type: gauge, unit: count, profiles: [cluster], v: assumed}
+  - {root: read_iops, type: gauge, unit: count_per_second, profiles: [cluster, node], v: assumed}
+  - {root: read_throughput, type: gauge, unit: bytes, profiles: [cluster, node], v: assumed}
+  - {root: write_iops, type: gauge, unit: count_per_second, profiles: [cluster, node], v: assumed}
+  - {root: write_throughput, type: gauge, unit: bytes, profiles: [cluster, node], v: assumed}
+```
+
+Withheld: service-class/wlmid/priority/stage alternatives, user-query families (SELECT is
 observed in P13 only, but numerical population/timing/statistic semantics remain held),
 managed-storage associations (no naming exception), info and all other
 unselected families. No automatic cluster pause, failure-mode, pipeline or cross-service adapter.

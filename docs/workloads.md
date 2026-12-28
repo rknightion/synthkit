@@ -179,6 +179,13 @@ including at volumes above its sampling budget. See the
 [native HTTP value contract](https://github.com/rknightion/synthkit/blob/main/signals/otlp-metrics.md#httpserverrequestduration--explicit-bound-histogram-slug-otlp-duration)
 for weighted sampling, recovery and trace-correlation limits.
 
+The histogram scales each active route's ledger status proportions to its metric volume. When
+the ledger window is empty, it uses the endpoint error rate and scoped `error_burst` adjustment:
+50% of errors are 500, 30% are 400 and 20% are 429, subject to rounding. Other requests are 200.
+The native OTLP `http.response.status_code` attribute is an integer. Update OTLP filters that
+compare it with a string to compare an integer instead, or those filters will miss the points.
+Prometheus labels remain strings after gateway translation.
+
 ### gen_ai / LLM hops
 
 When a blueprint wires an AI infrastructure construct (AgentCore, Bedrock) to the same cluster, `web_service` emits in-process `gen_ai.*` span attributes and correlated AI logs on the backend span. No additional YAML is needed on the workload; the gen_ai trace vocabulary comes from `internal/genai` (the same seam used by `app`).
