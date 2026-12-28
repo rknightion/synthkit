@@ -43,6 +43,9 @@ func (c *construct) validateLogs(set causal.Set) error {
 			// A failed dependency call holds the slot for at least the pre-call work.
 			r, _, _ := set.Lookup(f.resource)
 			hold := r.HoldMS
+			if r.HoldMSIdle != nil {
+				hold = *r.HoldMSIdle
+			}
 			if r.HeldAcross != "" {
 				if ms := r.FailedHoldMS; ms != nil {
 					// causal.failedHold adds at least one dependency attempt, even

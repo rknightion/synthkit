@@ -615,7 +615,7 @@ func (w *Workload) causalSpanWindow(now time.Time, world *core.World) *causalSpa
 			continue
 		}
 		if cw == nil {
-			cw = &causalSpanWindow{w: w, reqs: reqs, hurt: map[*ledger.Request][]bool{}, declared: w.declaredHealthySpans()}
+			cw = &causalSpanWindow{w: w, reqs: reqs, hurt: map[*ledger.Request][]bool{}, declared: w.declaredHealthySpans(now)}
 		}
 		cw.hurt[r] = faultedHops(r)
 	}
@@ -744,7 +744,7 @@ func (w *Workload) learnHealthySpans(reqs []*ledger.Request) {
 // held dependency called by the holder contributes inside its hold, not in addition to it.
 // Undeclared own durations have no fallback: legacy APM draws are unrelated to resource holds.
 // Learned row references always take precedence over these configuration-only references.
-func (w *Workload) declaredHealthySpans() map[string]float64 {
+func (w *Workload) declaredHealthySpans(now time.Time) map[string]float64 {
 	p := w.m.causal
 	refs := map[string]float64{}
 	parent, order := spanTree(w.graph)
@@ -757,6 +757,10 @@ func (w *Workload) declaredHealthySpans() map[string]float64 {
 		cn := p.nodes[name]
 		r := p.res[cn.durRes]
 		base := r.HoldMS
+		if r.HoldMSIdle != nil {
+			st, _ := p.model.State(cn.durRes, now)
+			base = st.BaselineHoldMS
+		}
 		if r.Kind == causal.KindDependency {
 			base = r.LatencyMS
 		}

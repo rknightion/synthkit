@@ -844,6 +844,11 @@ func probabilityCell(i, bins int) float64 {
 func (cf *cflow) elapsedInputs(n int, rej rejectFn, in []float64) []float64 {
 	fn := &cf.nodes[n]
 	in = append(in, fn.mean, fn.shift, fn.storm, fn.hop)
+	// A slowdown can offset a shorter baseline in mean. Covered calls
+	// still use the baseline separately for their pre-call and own work.
+	if fn.covered >= 0 && fn.dur != nil && fn.dur.r.HoldMSIdle != nil {
+		in = append(in, fn.dur.baseline())
+	}
 	for _, u := range fn.uses {
 		in = append(in, rej(u), u.waitMS())
 	}
@@ -906,9 +911,10 @@ func (cf *cflow) computeTimed(n int, rej rejectFn, bins int, materialize bool, l
 	}
 	pre, preShift, own := work, fn.shift, work
 	if fn.covered >= 0 {
-		pre = fn.dur.r.HoldMS * fn.storm
+		base := fn.dur.baseline()
+		pre = base * fn.storm
 		preShift = 0
-		own = math.Max(fn.dur.r.HoldMS-fn.dur.ref.r.LatencyMS, PreWorkFraction*fn.dur.r.HoldMS) * fn.storm
+		own = math.Max(base-fn.dur.ref.r.LatencyMS, PreWorkFraction*base) * fn.storm
 	}
 	var children *timedChildren
 	if legacy != nil {
