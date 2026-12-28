@@ -4,6 +4,7 @@ package mdca_test
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ func (c *capture) Metric(metric otlp.Metric)        { c.metrics = append(c.metri
 func (*capture) CollectorInterval(common.Collector) {}
 
 func TestDiscoveryPolls(t *testing.T) {
-	if off, err := (mdca.Config{}).Build(); err != nil || off.Emit != nil || len(off.Collectors)+len(off.Signals) != 0 {
+	if off, err := (mdca.Config{}).Build(""); err != nil || off.Emit != nil || len(off.Collectors)+len(off.Signals) != 0 {
 		t.Fatalf("disabled family contributed signals or collectors: %+v, %v", off, err)
 	}
 	users := 120
@@ -42,7 +43,7 @@ func TestDiscoveryPolls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	on, err := mdca.NewPassiveProjection(world.TenantID)
+	on, err := (mdca.Config{Enabled: true}).Build(world.TenantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +56,10 @@ func TestDiscoveryPolls(t *testing.T) {
 	}
 
 	start := time.Date(2026, 1, 5, 8, 0, 0, 0, time.UTC)
-	var lastSuccess time.Time
+	var lastSuccess, lastParsePoll time.Time
 	var lastTransactions, lastApps float64
+	var lastCategories, lastRisks map[string]float64
+	var lastFiles float64
 	var streamID string
 	queued := map[string]time.Time{}
 	completed := map[string]bool{}
@@ -66,18 +69,22 @@ func TestDiscoveryPolls(t *testing.T) {
 	seenLogKeys := map[string]map[string]bool{}
 	var previousIDs []string
 	var sawFailure, sawJoinedStates, sawOmittedRisk, sawDomainCap bool
+	var latestUpload time.Time
+	var sawEmptyParsePoll bool
 	for minute := range 8 * 24 * 60 {
 		at := start.Add(time.Duration(minute) * time.Minute)
 		var out capture
-		if err := on.Emit(t.Context(), &common.Tick{World: world, Now: at, Emitter: &out}); err != nil {
+		tick := &common.Tick{World: world, Now: at, Emitter: &out, Polls: &common.PollBatch{}}
+		if err := on.Emit(t.Context(), tick); err != nil {
 			t.Fatal(err)
 		}
-		if minute%10 != 0 && (len(out.logs) != 0 || len(out.metrics) != 0) {
-			t.Fatalf("off-grid duplicate at %v", at)
+		if minute%10 != 0 && len(out.logs) != 0 {
+			t.Fatalf("off-grid log at %v", at)
 		}
 		categories, risks := map[string]float64{}, map[string]float64{}
 		var graphIDs []string
 		var streamAttrs map[string]any
+		var parseRows int
 		for _, event := range out.logs {
 			attrs := event.Attrs
 			if seenLogKeys[event.EventName] == nil {
@@ -145,6 +152,7 @@ func TestDiscoveryPolls(t *testing.T) {
 					t.Fatalf("bad population or traffic: %v", attrs)
 				}
 			case "mdca.discovery_parse":
+				parseRows++
 				if event.transport != common.TransportMDCA || event.Time.IsZero() || event.Time.After(at.Add(-5*time.Minute)) || (streamID != "" && attrs["input_stream_id"] != streamID) {
 					t.Fatalf("bad governance event at %v: %+v", at, event)
 				}
@@ -157,6 +165,7 @@ func TestDiscoveryPolls(t *testing.T) {
 						t.Fatalf("bad queued task: %+v", event)
 					}
 					queued[id] = event.Time
+					latestUpload = event.Time
 					continue
 				}
 				if attrs["state"] != "completed" {
@@ -194,22 +203,43 @@ func TestDiscoveryPolls(t *testing.T) {
 				t.Fatalf("unknown event %q", event.EventName)
 			}
 		}
+		var wantPolls []common.CompletedPoll
+		if minute%60 == 0 {
+			wantPolls = append(wantPolls, common.CompletedPoll{
+				Collector: "mdca.cloud_discovery", Finished: at, Result: common.PollSuccess,
+			})
+		}
+		if minute%10 == 0 {
+			lastParsePoll = at
+			result := common.PollSuccess
+			if parseRows == 0 {
+				result = common.PollEmpty
+				sawEmptyParsePoll = true
+			}
+			wantPolls = append(wantPolls, common.CompletedPoll{
+				Collector: "mdca.discovery_parse", Finished: at, Result: result, Watermark: &latestUpload,
+			})
+		}
+		if got := tick.Polls.Completed(); !reflect.DeepEqual(got, wantPolls) {
+			t.Fatalf("MDCA poll completions at %v: got %+v, want %+v", at, got, wantPolls)
+		}
 		if minute%60 == 0 {
 			if len(graphIDs) == 0 || streamAttrs["apps_discovered"] != float64(len(graphIDs)) || (previousIDs != nil && !slices.Equal(previousIDs, graphIDs)) {
 				t.Fatalf("missing or unstable Graph twins: %v, %v", graphIDs, streamAttrs)
 			}
 			previousIDs = graphIDs
+			lastCategories, lastRisks = categories, risks
+			lastFiles = streamAttrs["log_file_count"].(float64)
 		}
-		want := map[string]map[string]float64{}
-		if minute%60 == 0 {
-			want["mdca.cloud_discovery.apps"] = categories
-			want["mdca.cloud_discovery.apps.by_risk"] = risks
-			want["mdca.cloud_discovery.streams"] = map[string]float64{"false": 1}
-			want["mdca.cloud_discovery.log_files.total"] = map[string]float64{"": streamAttrs["log_file_count"].(float64)}
-			want["mdca.cloud_discovery.apps_truncated"] = map[string]float64{"": 0}
+		want := map[string]map[string]float64{
+			"mdca.cloud_discovery.apps":            lastCategories,
+			"mdca.cloud_discovery.apps.by_risk":    lastRisks,
+			"mdca.cloud_discovery.streams":         {"false": 1},
+			"mdca.cloud_discovery.log_files.total": {"": lastFiles},
+			"mdca.cloud_discovery.apps_truncated":  {"": 0},
 		}
-		if minute%10 == 0 && !lastSuccess.IsZero() {
-			want["mdca.discovery.parse.last_success.age"] = map[string]float64{streamID: at.Sub(lastSuccess).Seconds()}
+		if !lastSuccess.IsZero() {
+			want["mdca.discovery.parse.last_success.age"] = map[string]float64{streamID: lastParsePoll.Sub(lastSuccess).Seconds()}
 			want["mdca.discovery.parse.transactions"] = map[string]float64{streamID: lastTransactions}
 			want["mdca.discovery.parse.cloud_services"] = map[string]float64{streamID: lastApps}
 		}
@@ -256,6 +286,21 @@ func TestDiscoveryPolls(t *testing.T) {
 		if len(want) != 0 {
 			t.Fatalf("at %v missing metrics %v", at, want)
 		}
+		if minute == 1 {
+			for _, replay := range []time.Time{at, start} {
+				var out capture
+				tick := &common.Tick{World: world, Now: replay, Emitter: &out, Polls: &common.PollBatch{}}
+				if err := on.Emit(t.Context(), tick); err != nil {
+					t.Fatal(err)
+				}
+				if len(out.logs)+len(out.metrics)+len(tick.Polls.Completed()) != 0 {
+					t.Fatalf("duplicate or backdated observations at %v: %+v, polls %+v", replay, out, tick.Polls.Completed())
+				}
+			}
+		}
+	}
+	if !sawEmptyParsePoll {
+		t.Error("no completed parse poll with an empty event window")
 	}
 	if len(seenMetrics) != 9 || !sawFailure || !sawJoinedStates || !sawOmittedRisk || !sawDomainCap {
 		t.Fatalf("incomplete witness: %v, failure=%v states=%v omitted risk=%v capped domains=%v", seenMetrics, sawFailure, sawJoinedStates, sawOmittedRisk, sawDomainCap)

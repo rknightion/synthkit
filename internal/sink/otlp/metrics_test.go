@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/pushhook"
+
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -135,6 +137,32 @@ func TestMetricsWriteEncodesSumAndHistogram(t *testing.T) {
 	}
 	if h.DataPoints[0].GetSum() != 0.42 || h.DataPoints[0].Count != 3 {
 		t.Errorf("histogram sum/count wrong")
+	}
+}
+
+func TestMetricsDryRunCountsSelectedPointKinds(t *testing.T) {
+	s := NewMetrics("", "", "", true)
+	var events []pushhook.Event
+	s.Observe = func(_ context.Context, event pushhook.Event) {
+		events = append(events, event)
+	}
+	resources := []MetricResource{
+		{Attrs: map[string]any{"blueprint": "sample"}, Metrics: []Metric{
+			{Kind: MetricGauge, Numbers: []NumberPoint{{}, {}}},
+			{Kind: MetricSum, Numbers: []NumberPoint{{}}},
+			{Kind: MetricHistogram, Histograms: []HistogramPoint{{Count: 10}}, Numbers: []NumberPoint{{}}},
+		}},
+		{Metrics: []Metric{
+			{Kind: MetricExponentialHistogram, ExpHistograms: []ExponentialHistogramPoint{{Count: 5}}},
+			{Kind: MetricSummary, Summaries: []SummaryPoint{{Count: 3}}},
+			{Kind: MetricKind(-1), Numbers: []NumberPoint{{}}},
+		}},
+	}
+	if err := s.Write(t.Context(), resources); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || !events[0].DryRun || events[0].Items != 6 || events[0].Blueprint != "sample" {
+		t.Fatalf("want one dry run with six selected points, got %+v", events)
 	}
 }
 

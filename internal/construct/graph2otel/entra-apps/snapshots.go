@@ -106,10 +106,10 @@ func (s *Snapshot) projectExpiry(now time.Time, inv *inventory) {
 			attrs["start_date_time"] = c.start.UTC().Format(time.RFC3339Nano)
 		}
 		if c.kind == certificate {
+			putString(attrs, "custom_key_identifier", c.customKeyID)
 			putString(attrs, "key_type", c.keyType)
 			putString(attrs, "key_usage", c.usage)
 		}
-		// No custom_key_identifier is available: the model has no certificate material.
 		s.logTwin("entra.app_credential",
 			fmt.Sprintf("%s credential %s for %s %s: expiry_bucket=%s end_date_time=%s",
 				c.kind, cmp.Or(c.name, c.id, "unknown"), c.ownerType, cmp.Or(c.owner.name, c.owner.appID, c.owner.id, "unknown"), bucket, end),
@@ -144,10 +144,12 @@ func (s *Snapshot) projectAgents(now time.Time, tenantID string, inv *inventory)
 	withoutOwner, withoutSponsor := 0, 0
 	for _, b := range inv.blueprints {
 		a, p := b.app, b.principal
-		s.logTwin("entra.agent_blueprint", fmt.Sprintf("agent identity blueprint %s (%s)", a.name, a.appID), map[string]any{
+		blueprint := map[string]any{
 			"id": a.id, "app_id": a.appID, "display_name": a.name, "created_date_time": a.created.Format(time.RFC3339),
 			"publisher_domain": b.publisher, "sign_in_audience": a.audience,
-		}, false)
+		}
+		putString(blueprint, "created_by_app_id", inv.makerAppID)
+		s.logTwin("entra.agent_blueprint", fmt.Sprintf("agent identity blueprint %s (%s)", a.name, a.appID), blueprint, false)
 		attrs := map[string]any{
 			"id": p.id, "app_id": p.appID, "app_display_name": a.name, "display_name": p.name,
 			"app_owner_organization_id": tenantID, "sign_in_audience": a.audience, "service_principal_type": p.kind,
@@ -165,6 +167,7 @@ func (s *Snapshot) projectAgents(now time.Time, tenantID string, inv *inventory)
 			"id": string(a.ID), "display_name": a.DisplayName, "blueprint_id": string(a.BlueprintObjectID),
 			"created_date_time": a.created.Format(time.RFC3339), "service_principal_type": "ServiceIdentity",
 		}
+		putString(attrs, "created_by_app_id", inv.makerAppID)
 		enabled := boolAttr(attrs, "account_enabled", a.enabled)
 		roleRequired := boolAttr(attrs, "app_role_assignment_required", a.roleRequired)
 		owners := principalFields(attrs, "owner", string(a.OwnerUserID))

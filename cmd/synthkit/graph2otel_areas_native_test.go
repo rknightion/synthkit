@@ -199,6 +199,9 @@ integrations:
 		received = nil
 		mu.Unlock()
 		frame, points := collectAreaFrame(t, batches, now, false)
+		for id, tenant := range frame {
+			tenant.wantAreaPolls(t, start, id == areaWriter)
+		}
 		if processPoints == nil {
 			processPoints = points
 		} else {
@@ -250,7 +253,7 @@ integrations:
 	base := collect(0)
 	for _, tenant := range []string{areaWriter, areaPeer} {
 		base[tenant].wantEntra(t, nil, true)
-		base[tenant].wantExchange(t, nil, true, true)
+		base[tenant].wantExchange(t, nil, exchangeFull)
 		if len(base[tenant].logs["graph2otel.startup"]) != 1 {
 			t.Fatal("baseline missing the tenant startup record")
 		}
@@ -268,6 +271,9 @@ integrations:
 		ordinaryBatches = nil
 		mu.Unlock()
 		frame, _ := collectAreaFrame(t, batches, now, false)
+		for _, tenant := range frame {
+			tenant.wantAreaPolls(t, start, false)
+		}
 		return frame[areaWriter]
 	}
 	oracle := entraWireOracle{ids: make(map[string]bool), drawn: make(map[string]bool)}
@@ -282,9 +288,13 @@ integrations:
 		off := tick(minute)
 		read("entra-signin", false)
 		off[areaWriter].wantEntraOff(t)
-		off[areaWriter].wantExchange(t, base[areaWriter], true, minute == 180)
+		inventory := exchangeStanding
+		if minute == 180 {
+			inventory = exchangeHourly
+		}
+		off[areaWriter].wantExchange(t, base[areaWriter], inventory)
 		off[areaPeer].wantEntra(t, peer, true) // Nonempty source window at the muted tick.
-		off[areaPeer].wantExchange(t, base[areaPeer], true, minute == 180)
+		off[areaPeer].wantExchange(t, base[areaPeer], inventory)
 		return off[areaPeer]
 	}
 	peer := checkMutedEntra(5, base[areaPeer])
@@ -305,19 +315,19 @@ integrations:
 	read("entra-signin", true)
 	oracle.check(t, resumed[areaWriter], active[areaWriter], ordinaryAt(180), true)
 	resumed[areaPeer].wantEntra(t, peer, false)
-	resumed[areaWriter].wantExchange(t, base[areaWriter], true, false)
-	resumed[areaPeer].wantExchange(t, base[areaPeer], true, false)
+	resumed[areaWriter].wantExchange(t, base[areaWriter], exchangeStanding)
+	resumed[areaPeer].wantExchange(t, base[areaPeer], exchangeStanding)
 
 	set("exchange-config", false)
 	quiet := tick(182) // same Entra window; no new source work even though it exports again
 	read("exchange-config", false)
 	quiet[areaWriter].wantEntra(t, resumed[areaWriter], false)
-	quiet[areaWriter].wantExchange(t, nil, false, false)
-	quiet[areaPeer].wantExchange(t, base[areaPeer], true, false)
+	quiet[areaWriter].wantExchange(t, nil, exchangePaused)
+	quiet[areaPeer].wantExchange(t, base[areaPeer], exchangeStanding)
 	set("exchange-config", true)
 	standing := tick(183)
-	standing[areaWriter].wantExchange(t, base[areaWriter], true, true)
-	standing[areaPeer].wantExchange(t, base[areaPeer], true, false)
+	standing[areaWriter].wantExchange(t, base[areaWriter], exchangeFull)
+	standing[areaPeer].wantExchange(t, base[areaPeer], exchangeStanding)
 	read("exchange-config", true)
 	previous := tick(185)
 	previous[areaWriter].wantEntra(t, standing[areaWriter], true)
@@ -325,11 +335,11 @@ integrations:
 	set("exchange-config", false)
 	longOff := tick(360)
 	longOff[areaWriter].wantEntra(t, previous[areaWriter], true)
-	longOff[areaWriter].wantExchange(t, nil, false, false)
-	longOff[areaPeer].wantExchange(t, base[areaPeer], true, true)
+	longOff[areaWriter].wantExchange(t, nil, exchangePaused)
+	longOff[areaPeer].wantExchange(t, base[areaPeer], exchangeFull)
 	set("exchange-config", true)
 	on := tick(361)
-	on[areaWriter].wantExchange(t, base[areaWriter], true, true)
+	on[areaWriter].wantExchange(t, base[areaWriter], exchangeFull)
 	read("exchange-config", true)
 	// Account only for visible ordinary arrivals since the last Entra edge.
 	for _, step := range []struct {
@@ -342,7 +352,7 @@ integrations:
 	set("entra-signin", false)
 	off := tick(362)
 	off[areaWriter].wantEntraOff(t)
-	off[areaWriter].wantExchange(t, base[areaWriter], true, false)
+	off[areaWriter].wantExchange(t, base[areaWriter], exchangeStanding)
 	set("entra-signin", true)
 	collision := tick(365)
 	read("entra-signin", true)
@@ -350,8 +360,8 @@ integrations:
 	next := tick(370)
 	oracle.check(t, next[areaWriter], collision[areaWriter], ordinaryAt(370), false)
 	due := tick(420)
-	due[areaWriter].wantExchange(t, base[areaWriter], true, true)
-	due[areaPeer].wantExchange(t, base[areaPeer], true, true)
+	due[areaWriter].wantExchange(t, base[areaWriter], exchangeHourly)
+	due[areaPeer].wantExchange(t, base[areaPeer], exchangeHourly)
 }
 
 // Each arm loads the same two tenants. Only the selected area of the writer
@@ -1036,7 +1046,7 @@ func sameAreaAttrs(a, b []*commonpb.KeyValue) bool {
 	return true
 }
 
-func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, completedPolls bool) (areaFrame, map[string]*metricspb.NumberDataPoint) {
+func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, teamsOnly bool) (areaFrame, map[string]*metricspb.NumberDataPoint) {
 	t.Helper()
 	frame := make(areaFrame)
 	for _, tenant := range []string{areaWriter, areaPeer} {
@@ -1082,7 +1092,7 @@ func collectAreaFrame(t *testing.T, batches []*b1Wire, now time.Time, completedP
 				}
 				for _, m := range scope.GetMetrics() {
 					name := m.GetName()
-					if (!completedPolls && (strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "io.m7kni.exporter.collector."))) || name == "graph2otel.collector.watermark_timestamp" {
+					if teamsOnly && name == "graph2otel.collector.watermark_timestamp" {
 						t.Fatalf("collector invented %s", name)
 					}
 					if name == "graph2otel.series.total" || name == "graph2otel.build_info" {
@@ -1141,6 +1151,17 @@ func (f *areaTenantFrame) wantEntra(t *testing.T, before *areaTenantFrame, windo
 		oldSum, oldCount, oldDuration = before.entraTotals(t, nil)
 	}
 	sum, count, duration := f.entraTotals(t, before)
+	for name, rows := range f.logs {
+		if !strings.HasPrefix(name, "entra.") {
+			continue
+		}
+		if !window || (name == "entra.provisioning" && f.now.Minute()%15 != 0) {
+			t.Fatalf("unexpected ordinary %s at %s", name, f.now)
+		}
+		for _, row := range rows {
+			wantEntraWireSource(t, row, f.now, false)
+		}
+	}
 	var signins, calls uint64
 	var ms, bytes float64
 	for _, log := range f.logs["entra.signin"] {
@@ -1203,11 +1224,19 @@ type entraWireOracle struct {
 
 func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFrame, edge bool) {
 	t.Helper()
+	freshIDs := map[string][]string{
+		"entra.signin":                 {"id", "correlation_id"},
+		"entra.graph_activity":         {"request_id", "correlation_id", "operation_id", "client_request_id", "sign_in_activity_id"},
+		"entra.directory_audit":        {"id", "correlation_id"},
+		"entra.network_access_traffic": {"transaction_id", "connection_id"},
+		"entra.provisioning":           {"id", "cycle_id", "change_id"},
+		"entra.graph_notifications":    {"correlation_id"},
+	}
 	fact := func(row *logspb.LogRecord) string {
 		copy := proto.CloneOf(row)
 		copy.ObservedTimeUnixNano = 0
 		copy.Attributes = slices.DeleteFunc(copy.Attributes, func(kv *commonpb.KeyValue) bool {
-			return slices.Contains([]string{"id", "correlation_id", "request_id", "operation_id", "client_request_id", "sign_in_activity_id"}, kv.GetKey())
+			return slices.Contains(freshIDs[row.GetEventName()], kv.GetKey())
 		})
 		return fmt.Sprintf("%x", b1PayloadDigest(t, copy))
 	}
@@ -1226,7 +1255,8 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 			}
 		}
 	}
-	want := map[string]int{"graph-activity": 1, "interactiveUser": 1, "nonInteractiveUser": 1, "managedIdentity": 1, "servicePrincipal": 2}
+	want := map[string]int{"graph-activity": 1, "interactiveUser": 1, "nonInteractiveUser": 1, "managedIdentity": 1, "servicePrincipal": 2,
+		"entra.directory_audit": 1, "entra.network_access_traffic": 1, "entra.provisioning": 1, "entra.graph_notifications": 1}
 	fresh, principals := make(map[string]int), make(map[string]bool)
 	for event, logs := range f.logs {
 		if !strings.HasPrefix(event, "entra.") {
@@ -1234,11 +1264,7 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 		}
 		for _, row := range logs {
 			attrs := row.GetAttributes()
-			idKey := "id"
-			if event == "entra.graph_activity" {
-				idKey = "request_id"
-			}
-			for _, key := range []string{idKey, "correlation_id"} {
+			for _, key := range freshIDs[event] {
 				id := areaAttr(attrs, key).GetStringValue()
 				if id == "" || o.ids[id] {
 					t.Fatalf("Entra at %s: missing or repeated %s on %s", f.now, key, event)
@@ -1288,9 +1314,17 @@ func (o *entraWireOracle) check(t *testing.T, f, before, ordinary *areaTenantFra
 func wantEntraWireSource(t *testing.T, row *logspb.LogRecord, dispatch time.Time, edge bool) string {
 	t.Helper()
 	attrs := row.GetAttributes()
-	kind, transport, lag := "graph-activity", "blob", 5*time.Minute
+	interval := 5 * time.Minute
+	kind, transport, lag := row.GetEventName(), "blob", 5*time.Minute
 	switch row.GetEventName() {
 	case "entra.graph_activity":
+		kind = "graph-activity"
+	case "entra.graph_notifications":
+	case "entra.provisioning":
+		interval = 15 * time.Minute
+		transport, lag = "graph", 15*time.Minute
+	case "entra.directory_audit", "entra.network_access_traffic":
+		transport, lag = "graph", 15*time.Minute
 	case "entra.signin":
 		kind, lag = areaAttr(attrs, "sign_in_event_types").GetStringValue(), 10*time.Minute
 		switch kind {
@@ -1312,8 +1346,8 @@ func wantEntraWireSource(t *testing.T, row *logspb.LogRecord, dispatch time.Time
 			t.Errorf("Entra edge at %s: %s source time %s (age %s) is outside the recent five-minute window before dispatch", dispatch, kind, at, dispatch.Sub(at))
 		}
 	} else {
-		end := dispatch.Truncate(5 * time.Minute).Add(-lag)
-		inWindow := func(end time.Time) bool { return at.After(end.Add(-5*time.Minute)) && !at.After(end) }
+		end := dispatch.Truncate(interval).Add(-lag)
+		inWindow := func(end time.Time) bool { return at.After(end.Add(-interval)) && !at.After(end) }
 		slowBlob := row.GetEventName() == "entra.signin" && transport == "blob" && inWindow(end.Add(-8*time.Minute))
 		if !inWindow(end) && !slowBlob {
 			t.Errorf("ordinary Entra at %s: %s source time %s is outside its lagged window (end %s)", dispatch, kind, at, end)
@@ -1352,8 +1386,8 @@ func (o *entraWireOracle) wantMetrics(t *testing.T, f, before *areaTenantFrame) 
 	for _, row := range o.active {
 		at := time.Unix(0, int64(row.GetTimeUnixNano()))
 		observed := time.Unix(0, int64(row.GetObservedTimeUnixNano()))
-		if observed.Sub(at) > 20*time.Minute || areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() != "blob" {
-			continue // Interactive Graph and stale blob rows are log-only.
+		if row.GetEventName() == "entra.graph_notifications" || observed.Sub(at) > 20*time.Minute || areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() != "blob" {
+			continue // Graph streams, notifications and stale blob rows are log-only.
 		}
 		a := func(key string) *commonpb.AnyValue { return areaAttr(row.GetAttributes(), key) }
 		if row.GetEventName() == "entra.signin" {
@@ -1528,11 +1562,48 @@ func (f *areaTenantFrame) entraTotals(t *testing.T, before *areaTenantFrame) (su
 	return sum, count, duration
 }
 
-func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, gauge, snapshot bool) {
+type exchangeObservation int
+
+const (
+	exchangePaused exchangeObservation = iota
+	exchangeStanding
+	exchangeHourly
+	exchangeFull
+)
+
+func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, observation exchangeObservation) {
 	t.Helper()
-	if !gauge {
-		f.wantAbsent(t, "m365.exchange.", "m365.exchange_")
+	// Exchange is the only M365 family selected in this two-tenant fixture.
+	if observation == exchangePaused {
+		f.wantAbsent(t, "m365.", "m365.")
 		return
+	}
+	gauges := []string{
+		"m365.exchange.accepted_domains", "m365.exchange.audit_config.enabled", "m365.exchange.connectors", "m365.exchange.connectors.without_tls",
+		"m365.exchange.dkim.signing", areaBoxes, "m365.exchange.mailboxes.setting_enabled", "m365.exchange.org_config.setting_enabled",
+		"m365.exchange.audit_bypass.enabled_count", "m365.exchange.audit_bypass.examined",
+		"m365.exchange.connection_filter.ip_allow_list_length", "m365.exchange.connection_filter.ip_block_list_length",
+		"m365.exchange.connection_filter.policies", "m365.exchange.outbound_spam.policies", "m365.exchange.outbound_spam.recipient_limit",
+		"m365.exchange.remote_domains", "m365.exchange.transport_rules", "m365.exchange.transport_rules.redirecting",
+		"m365.inbox_rules.mailboxes_covered", "m365.inbox_rules.mailboxes_total", "m365.inbox_rules.rules",
+		"m365.mailbox.delegation.assignments", "m365.mailbox.delegation.mailboxes_covered", "m365.mailbox.delegation.mailboxes_total",
+		"m365.mailbox_usage.quota_status.mailboxes", "m365.mailbox_usage.storage_used_bytes",
+	}
+	for name := range f.metrics {
+		if strings.HasPrefix(name, "m365.") && !slices.Contains(gauges, name) {
+			t.Fatalf("unexpected Exchange instrument %s at %s", name, f.now)
+		}
+	}
+	for _, name := range gauges {
+		points := f.metrics[name].GetGauge().GetDataPoints()
+		if len(points) == 0 {
+			t.Fatalf("missing Exchange gauge %s at %s", name, f.now)
+		}
+		for _, point := range points {
+			if point.GetTimeUnixNano() != uint64(f.now.UnixNano()) || point.GetStartTimeUnixNano() != 0 || areaAttr(point.GetAttributes(), "tenant_id").GetStringValue() != f.id {
+				t.Fatalf("wrong Exchange gauge time or tenant on %s at %s", name, f.now)
+			}
+		}
 	}
 	points := f.metrics[areaBoxes].GetGauge().GetDataPoints()
 	if len(points) != 1 || points[0].GetAsDouble() != areaUsers || points[0].GetTimeUnixNano() != uint64(f.now.UnixNano()) ||
@@ -1541,7 +1612,7 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 	}
 	if baseline != nil {
 		for name, metric := range baseline.metrics {
-			if !strings.HasPrefix(name, "m365.exchange.") {
+			if !strings.HasPrefix(name, "m365.") {
 				continue
 			}
 			want := proto.CloneOf(metric)
@@ -1553,25 +1624,55 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 			}
 		}
 	}
-	if !snapshot {
-		for name := range f.logs {
-			if strings.HasPrefix(name, "m365.exchange_") {
-				t.Fatalf("Exchange at %s forced an hourly snapshot: %s", f.now, name)
-			}
+	counts := map[string]int{}
+	if observation >= exchangeHourly {
+		counts = map[string]int{
+			"m365.exchange_accepted_domain": 1, "m365.exchange_dkim_config": 1, "m365.exchange_audit_config": 1,
+			"m365.exchange_org_config": 1, "m365.exchange_connector": 2, "m365.exchange_mailbox": areaUsers,
+			"m365.exchange_audit_bypass": 1, "m365.exchange_connection_filter_policy": 1, "m365.exchange_outbound_spam_policy": 1,
+			"m365.exchange_remote_domain": 1, "m365.exchange_transport_rule": 3,
 		}
+	}
+	const usage = "m365.mailbox_usage"
+	if observation == exchangeFull {
+		// The 24 users include six rule owners and two deputy pairs with two grants each.
+		counts["m365.inbox_rule"], counts["m365.mailbox_delegation"], counts[usage] = 6, 4, areaUsers
+	}
+	for name := range f.logs {
+		if strings.HasPrefix(name, "m365.") && counts[name] == 0 {
+			t.Fatalf("Exchange at %s: unexpected snapshot %s", f.now, name)
+		}
+	}
+	if observation == exchangeStanding {
 		return
 	}
-	if baseline != nil {
-		events := []string{
-			"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config",
-			"m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox",
+	reference := baseline
+	if reference == nil {
+		reference = f
+	}
+	for event, n := range counts {
+		if len(f.logs[event]) != n {
+			t.Fatalf("Exchange at %s: got %d %s rows, want %d", f.now, len(f.logs[event]), event, n)
 		}
-		for name := range f.logs {
-			if strings.HasPrefix(name, "m365.exchange_") && !slices.Contains(events, name) {
-				t.Errorf("Exchange at %s: current census included unexpected event %s", f.now, name)
+		if event != usage {
+			f.wantCurrentInventory(t, reference, "exchange-config", []string{event}, "exchange_online")
+			continue
+		}
+		// The second report is six hours later on the same day. Inactivity
+		// advances only at that poll, even when it was muted until resume.
+		expected := &areaTenantFrame{logs: map[string][]*logspb.LogRecord{}}
+		reportAt := reference.now.Add(f.now.Sub(reference.now).Truncate(6 * time.Hour))
+		for _, row := range reference.logs[usage] {
+			copy := proto.CloneOf(row)
+			value := areaAttr(copy.GetAttributes(), "days_inactive")
+			last, err := time.Parse(time.DateOnly, areaAttr(copy.GetAttributes(), "last_activity_date").GetStringValue())
+			if err != nil || value.GetDoubleValue() != reference.now.Sub(last).Hours()/24 {
+				t.Fatal("invalid baseline mailbox activity date or inactivity")
 			}
+			value.Value = &commonpb.AnyValue_DoubleValue{DoubleValue: reportAt.Sub(last).Hours() / 24}
+			expected.logs[usage] = append(expected.logs[usage], copy)
 		}
-		f.wantCurrentInventory(t, baseline, "exchange-config", events, "exchange_online")
+		f.wantCurrentInventory(t, expected, "exchange-config", []string{usage}, "graph")
 	}
 	const event = "m365.exchange_mailbox"
 	logs := f.logs[event]
@@ -1596,5 +1697,188 @@ func (f *areaTenantFrame) wantExchange(t *testing.T, baseline *areaTenantFrame, 
 			t.Fatal("Exchange snapshot changed the standing mailbox facts")
 		}
 		seen[id] = true
+	}
+}
+
+// wantAreaPolls checks the native health contract against the fixture's dispatches.
+// A muted run updates latest health but never increments visible cumulative series.
+// A resume sample or standing gauge refresh alone cannot complete a source poll.
+func (f *areaTenantFrame) wantAreaPolls(t *testing.T, start time.Time, switched bool) {
+	t.Helper()
+	const interactive = "entra.signins.interactive"
+	type poll struct {
+		transport string
+		interval  float64
+		last      time.Time
+		runs      int
+	}
+	minute := int(f.now.Sub(start) / time.Minute)
+	want := map[string]poll{}
+	add := func(names []string, transport string, seconds float64, due, muted []int) {
+		if switched && slices.Contains(muted, minute) {
+			return
+		}
+		p := poll{transport: transport, interval: seconds}
+		for _, at := range due {
+			if at > minute {
+				break
+			}
+			p.last = start.Add(time.Duration(at) * time.Minute)
+			if !switched || !slices.Contains(muted, at) {
+				p.runs++
+			}
+		}
+		for _, name := range names {
+			want[name] = p
+		}
+	}
+	entraDue, entraMuted := []int{0, 5, 10, 180, 185, 360, 365, 370, 420}, []int{5, 180, 362}
+	add([]string{interactive, "entra.directory_audits", "entra.network_access_traffic"}, "graph", 300, entraDue, entraMuted)
+	add([]string{"entra.provisioning"}, "graph", 900, []int{0, 180, 360, 420}, entraMuted)
+	add([]string{"entra.signins.non_interactive.blob", "entra.signins.service_principal.blob",
+		"entra.signins.managed_identity.blob", "entra.signins.microsoft_service_principal", "entra.graph_activity", "entra.graph_notifications"},
+		"blob", 300, entraDue, entraMuted)
+	exchangeMuted := []int{182, 360}
+	add([]string{"m365.exchange_accepted_domains", "m365.exchange_dkim", "m365.exchange_audit_config",
+		"m365.exchange_org_config", "m365.exchange_connectors", "m365.exchange_mailboxes",
+		"m365.exchange_transport_rules", "m365.exchange_audit_bypass", "m365.exchange_connection_filter", "m365.exchange_outbound_spam", "m365.exchange_remote_domains"},
+		"exchange_online", 3600, []int{0, 180, 360, 420}, exchangeMuted)
+	add([]string{"m365.inbox_rules", "m365.mailbox_delegation"}, "exchange_online", 21600, []int{0, 360}, exchangeMuted)
+	add([]string{"m365.mailbox_usage"}, "graph", 21600, []int{0, 360}, exchangeMuted)
+
+	const (
+		availability = "graph2otel.collector.availability"
+		watermark    = "graph2otel.collector.watermark_timestamp"
+		duration     = "io.m7kni.exporter.collector.duration"
+		outcomes     = "graph2otel.collection.outcomes"
+	)
+	gauges := map[string]func(poll) float64{
+		"graph2otel.collector.expected_interval":             func(p poll) float64 { return p.interval },
+		availability:                                         func(poll) float64 { return 1 },
+		"graph2otel.collection.budget":                       func(p poll) float64 { return 1 / p.interval },
+		"graph2otel.collection.staleness":                    func(poll) float64 { return 0 },
+		"graph2otel.collection.success":                      func(poll) float64 { return 1 },
+		"graph2otel.collection.last_timestamp":               func(p poll) float64 { return float64(p.last.Unix()) },
+		"io.m7kni.exporter.collector.last_success.timestamp": func(p poll) float64 { return float64(p.last.Unix()) },
+	}
+	for name := range f.metrics {
+		if strings.HasPrefix(name, "graph2otel.collection.") || strings.HasPrefix(name, "graph2otel.collector.") || strings.HasPrefix(name, "io.m7kni.exporter.collector.") {
+			if gauges[name] == nil && name != duration && name != outcomes && name != watermark {
+				t.Fatalf("collector invented %s", name)
+			}
+		}
+	}
+	identity := func(attrs []*commonpb.KeyValue, stamp uint64) string {
+		t.Helper()
+		name := areaAttr(attrs, "io.m7kni.exporter.collector.name").GetStringValue()
+		if _, ok := want[name]; !ok || areaAttr(attrs, "tenant_id").GetStringValue() != f.id || stamp != uint64(f.now.UnixNano()) || areaAttr(attrs, runner.BlueprintLabel) != nil {
+			t.Fatalf("%s at %s: unexpected or paused collector point %v at %d", f.id, f.now, attrs, stamp)
+		}
+		return name
+	}
+	for instrument, value := range gauges {
+		seen := map[string]bool{}
+		for _, point := range f.metrics[instrument].GetGauge().GetDataPoints() {
+			attrs := point.GetAttributes()
+			name := identity(attrs, point.GetTimeUnixNano())
+			p := want[name]
+			if seen[name] || point.GetAsDouble() != value(p) || point.GetStartTimeUnixNano() != 0 {
+				t.Fatalf("%s at %s: unexpected %s point %v", f.id, f.now, instrument, point)
+			}
+			seen[name] = true
+			if instrument == availability {
+				state, reason := areaAttr(attrs, "state").GetStringValue(), areaAttr(attrs, "reason").GetStringValue()
+				healthy := state == "healthy" && reason == "success"
+				empty := state == "healthy_empty" && reason == "empty" && strings.HasPrefix(name, "entra.")
+				if (!healthy && !empty) || areaAttr(attrs, "collector.transport").GetStringValue() != p.transport {
+					t.Fatalf("unexpected availability %v", point)
+				}
+			}
+		}
+		if len(seen) != len(want) {
+			t.Fatalf("%s at %s: incomplete %s roster %v", f.id, f.now, instrument, seen)
+		}
+	}
+	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	sum, hist := f.metrics[outcomes].GetSum(), f.metrics[duration].GetHistogram()
+	if !sum.GetIsMonotonic() || sum.GetAggregationTemporality() != cumulative || hist.GetAggregationTemporality() != cumulative {
+		t.Fatal("missing cumulative collector outcomes or duration")
+	}
+	totals := map[string]float64{}
+	seenResult := map[[2]string]bool{}
+	for _, point := range sum.GetDataPoints() {
+		attrs := point.GetAttributes()
+		name := identity(attrs, point.GetTimeUnixNano())
+		result := areaAttr(attrs, "result").GetStringValue()
+		key := [2]string{name, result}
+		if seenResult[key] || (result != "success" && (result != "empty" || !strings.HasPrefix(name, "entra."))) ||
+			areaAttr(attrs, "ingest_transport").GetStringValue() != want[name].transport || point.GetStartTimeUnixNano() != uint64(start.UnixNano()) ||
+			point.GetAsDouble() <= 0 || math.Trunc(point.GetAsDouble()) != point.GetAsDouble() {
+			t.Fatalf("invalid poll outcome %v", point)
+		}
+		seenResult[key] = true
+		totals[name] += point.GetAsDouble()
+	}
+	for _, point := range hist.GetDataPoints() {
+		name := identity(point.GetAttributes(), point.GetTimeUnixNano())
+		runs := want[name].runs
+		if point.GetStartTimeUnixNano() != uint64(start.UnixNano()) || point.GetCount() != uint64(runs) ||
+			point.GetSum() != float64(runs) || totals[name] != float64(runs) || areaAttr(point.GetAttributes(), "error.type") != nil {
+			t.Fatalf("%s at %s: want %d runs, got %g outcomes and duration %v", name, f.now, runs, totals[name], point)
+		}
+		delete(totals, name)
+	}
+	if len(totals) != 0 || len(hist.GetDataPoints()) != len(want) {
+		t.Fatalf("missing duration or outcomes at %s: %v", f.now, totals)
+	}
+
+	cursor := f.metrics[watermark]
+	_, active := want[interactive]
+	if !active {
+		if cursor != nil {
+			t.Fatal("paused Entra collector still exported a watermark")
+		}
+		return
+	}
+	points := cursor.GetGauge().GetDataPoints()
+	sources := map[string]string{
+		interactive: "entra.signin", "entra.directory_audits": "entra.directory_audit",
+		"entra.network_access_traffic": "entra.network_access_traffic", "entra.provisioning": "entra.provisioning",
+	}
+	for _, point := range points {
+		name := identity(point.GetAttributes(), point.GetTimeUnixNano())
+		event, ok := sources[name]
+		if !ok || point.GetStartTimeUnixNano() != 0 {
+			t.Fatalf("unexpected or duplicate watermark at %s: %v", f.now, point)
+		}
+		delete(sources, name)
+		// Graph scans trail the poll by 15m. Apply the separate 15m safety
+		// lag to the newest event or, for an empty scan, the window end.
+		p := want[name]
+		end := p.last.Add(-15 * time.Minute)
+		interval := time.Duration(p.interval) * time.Second
+		got := point.GetAsDouble()
+		if got < float64(end.Add(-15*time.Minute-interval).Unix()) || got > float64(end.Add(-15*time.Minute).Unix()) {
+			t.Fatalf("%s cursor %g outside last window at %s", name, got, p.last)
+		}
+		if !f.now.Equal(p.last) {
+			continue
+		}
+		var newest time.Time
+		for _, row := range f.logs[event] {
+			at := time.Unix(0, int64(row.GetTimeUnixNano()))
+			if areaAttr(row.GetAttributes(), "ingest_transport").GetStringValue() == "graph" && !at.After(end) && at.After(newest) {
+				newest = at
+			}
+		}
+		if newest.IsZero() {
+			newest = end
+		}
+		if got != float64(newest.Add(-15*time.Minute).Unix()) {
+			t.Fatalf("%s cursor %g disagrees with source time %s", name, got, newest)
+		}
+	}
+	if len(sources) != 0 {
+		t.Fatalf("missing Graph watermarks at %s: %v", f.now, sources)
 	}
 }

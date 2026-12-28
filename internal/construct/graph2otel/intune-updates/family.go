@@ -25,16 +25,14 @@ type Config struct {
 
 var autopilotRegistration = common.Collector{Name: "intune.autopilot", Transport: common.TransportGraph, Interval: 30 * time.Minute}
 
-// Build returns only the existing Autopilot interval registration. It does not
-// activate the prepared product response model.
+// Build registers only the Autopilot interval for callers without a world.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, autopilotRegistration), nil
 }
 
-// BuildWithRoster prepares an opt-in offline projection bound to this world.
+// BuildWithRoster binds update and Autopilot reports to the runner’s tenant.
 // The roster must be its exact devicefacts.NewRoster prefix. An empty roster
 // leaves managed-device references absent without dropping observations.
-// The runner does not call this builder.
 func (c Config) BuildWithRoster(w *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
@@ -68,6 +66,7 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 		{Name: "intune.quality_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
 	}
 	lastPoll := map[time.Duration]time.Time{}
+	var halfHourly, hourly, reports common.GaugeSnapshot
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -92,15 +91,23 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				return true
 			}
 			if due(30 * time.Minute) {
-				autopilot(t, fleet)
-				updates(t, fleet)
+				poll := halfHourly.Poll(t)
+				autopilot(poll, fleet)
+				updates(poll, fleet)
+			} else {
+				halfHourly.Observe(t)
 			}
 			if due(time.Hour) {
-				windowsUpdates(t)
+				windowsUpdates(hourly.Poll(t))
+			} else {
+				hourly.Observe(t)
 			}
 			if due(6 * time.Hour) {
-				deploymentReports(t, fleet, targets)
-				updateReports(t, fleet, targets)
+				poll := reports.Poll(t)
+				deploymentReports(poll, fleet, targets)
+				updateReports(poll, fleet, targets)
+			} else {
+				reports.Observe(t)
 			}
 			if due(20 * time.Minute) {
 				autopilotEvents(t, fleet, targets)

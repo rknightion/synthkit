@@ -125,6 +125,7 @@ func (plan edgePlan) sample(source *scheduler, now time.Time, env environment) *
 	// streams, minute frontier, release heap or poll and revision cursors.
 	draw := scheduler{p: source.p, mint: source.mint, assess: source.assess,
 		rng: rand.New(rand.NewPCG(source.p.seed, 0x5445414d53454447^uint64(now.UnixNano())))}
+	draw.mediaRNG = rand.NewPCG(source.p.seed, 0x4d45444941454447^uint64(now.UnixNano()))
 	// Build just-completed demo activity relative to the applied dispatch,
 	// not the ordinary poll grid. Distinct starts identify slots within this cohort.
 	first := now.UTC().Add(-4 * time.Minute)

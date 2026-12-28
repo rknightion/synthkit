@@ -1167,11 +1167,13 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `tenant.sites[].latitude` | float |  | Latitude is the office region's latitude in degrees. |
 | `tenant.sites[].longitude` | float |  | Longitude is the office region's longitude in degrees. |
 | `tenant.sites[].subnets[]` | string |  | Subnets are non-overlapping private or documentation CIDRs; omitted generates a private subnet. |
-| `tenant.sites[].phone_count` | int |  | PhoneCount allocates fictional UK drama numbers to the site. The tenant shares a pool of up to 1,000 numbers. |
+| `tenant.sites[].phone_count` | int |  | PhoneCount reserves fictional numbers for this site. Sites share each pool within a tenant. |
+| `tenant.sites[].phone_pool` | string |  | PhonePool selects a fictional range matching the site country (GB or DE, 1,000 each, or US, 100). Omitted uses GB at any site. |
 | `tenant.trunks[]` | object |  | Trunks declares calling routes by site. Omitted creates one synthetic trunk per site; an empty list creates none. |
 | `tenant.trunks[].name` | string |  | Name is the unique synthetic trunk name. |
 | `tenant.trunks[].site` | string |  | Site names the site attached to the trunk. |
 | `tenant.trunks[].fqdn` | string |  | FQDN optionally overrides the generated hostname. It must be a subdomain of the tenant domain. |
+| `device_count` | int | yes |  |
 | `voice` | object | yes |  |
 | `voice.numbers[]` | object |  |  |
 | `voice.numbers[].site` | string |  |  |
@@ -1242,6 +1244,9 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `intune_platform.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
 | `m365_audit` | object |  |  |
 | `m365_audit.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_audit.transport` | string |  | Transport selects one audit feed, audit_query (default) or o365_activity. |
+| `m365_audit.activity_general` | bool |  | ActivityGeneral adds Teams records from Audit.General to o365_activity. |
+| `m365_audit.activity_directory` | bool |  | ActivityDirectory adds Audit.AzureActiveDirectory records to o365_activity. |
 | `exchange_config` | object |  |  |
 | `exchange_config.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
 | `exchange_trace` | object |  |  |

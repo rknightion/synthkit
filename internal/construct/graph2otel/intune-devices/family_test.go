@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,12 @@ func (c *capture) reset() {
 	*c = capture{map[string]otlp.Metric{}, map[string][]otlp.LogRecord{}, map[string]common.Transport{}, map[string]common.Collector{}}
 }
 
-func (c *capture) Metric(m otlp.Metric) { c.metrics[m.Name] = m }
+func (c *capture) Metric(m otlp.Metric) {
+	if _, exists := c.metrics[m.Name]; exists {
+		panic("duplicate instrument: " + m.Name)
+	}
+	c.metrics[m.Name] = m
+}
 func (c *capture) Log(transport common.Transport, row otlp.LogRecord) {
 	c.rows[row.EventName] = append(c.rows[row.EventName], row)
 	c.transports[row.EventName] = transport
@@ -394,20 +400,34 @@ func TestIntuneSnapshots(t *testing.T) {
 		}
 	}
 
+	first := got.metrics
 	poll(time.Minute)
-	if len(got.metrics) != 0 || len(got.rows) != 0 {
-		t.Fatal("repoll inside same interval")
+	if len(got.metrics) != len(want) || len(got.rows) != 0 {
+		t.Fatal("expected standing gauges without a new source poll")
+	}
+	for name, cached := range first {
+		cached.Numbers = slices.Clone(cached.Numbers)
+		for i := range cached.Numbers {
+			cached.Numbers[i].Time = at.Add(time.Minute)
+		}
+		if !reflect.DeepEqual(cached, got.metrics[name]) {
+			t.Errorf("%s changed between polls or has a stale timestamp", name)
+		}
+	}
+	poll(time.Minute)
+	if len(got.metrics)+len(got.rows) != 0 {
+		t.Fatal("duplicate observation at the same tick")
 	}
 	poll(15 * time.Minute)
-	if len(got.metrics) != 8 || len(got.rows["intune.managed_device"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.managed_device"]) != 0 {
 		t.Fatal("wrong 15-minute poll")
 	}
 	poll(30 * time.Minute)
-	if len(got.metrics) != 14 || len(got.rows["intune.device_malware_state"]) == 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.device_malware_state"]) == 0 {
 		t.Fatal("wrong 30-minute poll")
 	}
 	poll(time.Hour)
-	if len(got.metrics) != 26 || len(got.rows["intune.managed_device"]) != len(fleet) || len(got.rows["intune.device_hardware"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.managed_device"]) != len(fleet) || len(got.rows["intune.device_hardware"]) != 0 {
 		t.Fatal("wrong hourly poll")
 	}
 	for i, row := range got.rows["intune.managed_device"] {
@@ -416,7 +436,7 @@ func TestIntuneSnapshots(t *testing.T) {
 		}
 	}
 	poll(6 * time.Hour)
-	if len(got.metrics) != 33 || len(got.rows["intune.firewall_status"]) == 0 || len(got.rows["intune.device_hardware"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.firewall_status"]) == 0 || len(got.rows["intune.device_hardware"]) != 0 {
 		t.Fatal("wrong six-hour poll")
 	}
 	poll(24 * time.Hour)
@@ -428,6 +448,23 @@ func TestIntuneSnapshots(t *testing.T) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("unexpected gauge %s", name)
 		}
+	}
+
+	inGrace := func() bool {
+		for _, p := range got.metrics["intune.devices.count"].Numbers {
+			if p.Attrs["compliance_state"] == "in_grace_period" {
+				return true
+			}
+		}
+		return false
+	}
+	if !inGrace() {
+		t.Fatal("fixture needs devices in grace before expiry")
+	}
+	poll(48 * time.Hour)
+	poll(48*time.Hour + time.Minute)
+	if inGrace() || total("intune.devices.count") != float64(len(fleet)) {
+		t.Fatal("replacement snapshot retained expired grace rows or lost devices")
 	}
 
 	disabled, err := (Config{}).Build()
@@ -506,5 +543,62 @@ func TestIntuneEventWindows(t *testing.T) {
 	}
 	if enrollment < 1 || enrollment > 20 || alerts < 1 || alerts > 20 {
 		t.Fatalf("want sparse nonzero events over a month, got %d enrolment and %d compliance alerts", enrollment, alerts)
+	}
+}
+
+// The pinned malware collector counts every Windows device towards the sweep
+// limit, but only readable protection states contribute points or log twins.
+func TestIntuneProtectionSweepEligibility(t *testing.T) {
+	users := 3800
+	world, err := common.NewWorld("intune-sweep", common.TenantConfig{UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roster := sharedRoster(t, world, users)
+	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		count int
+		sweep bool
+	}{
+		{"empty", 0, false},
+		// Each 100 laptops include 80 Windows, two still awaiting check-in.
+		// 3,750 includes exactly 3,000 Windows, with some unreadable.
+		{"at limit", 3750, true},
+		{"over limit", 3800, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			family, err := (Config{Enabled: true}).BuildWithRoster(world, roster[:tc.count])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got capture
+			got.reset()
+			if err := family.Emit(context.Background(), &common.Tick{World: world, Now: at, Emitter: &got}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := got.metrics["intune.malware.overview.total"]; !ok {
+				t.Fatal("tenant overview missing")
+			}
+			want := 0
+			if tc.sweep {
+				for _, row := range got.rows["intune.managed_device"] {
+					if row.Attrs["operating_system"] == "Windows" && row.Attrs["last_sync_date_time"] != nil {
+						want++
+					}
+				}
+				if want == 0 || want >= 3000 {
+					t.Fatalf("fixture needs a partially readable fleet, got %d", want)
+				}
+			}
+			if n := len(got.rows["intune.device_malware_state"]); n != want {
+				t.Errorf("protection twins = %d, want %d", n, want)
+			}
+			for _, name := range []string{"intune.defender.protection_state", "intune.defender.product_status"} {
+				if _, ok := got.metrics[name]; ok != (want > 0) {
+					t.Errorf("%s present=%t for %d readable sweep rows", name, ok, want)
+				}
+			}
+		})
 	}
 }

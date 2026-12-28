@@ -14,7 +14,7 @@ import (
 
 // NewProjection builds the offline risk projection for one synthetic tenant.
 // A nil inventory limits projection to user and case telemetry and binds the
-// projection to the first admitted tick's tenant. Config.Build does not use it.
+// projection to the first admitted tick's tenant.
 func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Family, error) {
 	collectors := []common.Collector{
 		{Name: "entra.risk", Transport: common.TransportGraph, Interval: 15 * time.Minute},
@@ -35,6 +35,10 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 		)
 	}
 	last := make([]time.Time, len(collectors))
+	snapshots := map[string]*common.GaugeSnapshot{
+		"entra.risk":         {},
+		"entra.risky_agents": {},
+	}
 	cases := caseIDs{}
 	return common.Family{
 		Collectors: collectors,
@@ -53,18 +57,26 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 			for i, c := range collectors {
 				t.Emitter.CollectorInterval(c)
 				boundary := t.Now.UTC().Truncate(c.Interval)
+				snapshot := snapshots[c.Name]
 				if !boundary.After(last[i]) {
+					if snapshot != nil {
+						snapshot.Observe(t)
+					}
 					continue
 				}
 				last[i] = boundary
+				poll := t
+				if snapshot != nil {
+					poll = snapshot.Poll(t)
+				}
 				if inventory != nil {
-					emitSubjects(t, inventory, boundary, c)
+					emitSubjects(poll, inventory, boundary, c)
 				}
 				if len(t.World.Users) > 0 {
 					s := scheduleFor(t.World.Seed, len(t.World.Users))
 					switch c.Name {
 					case "entra.risk":
-						emitSnapshot(t, s, boundary)
+						emitSnapshot(poll, s, boundary)
 					case "entra.risk_detections":
 						emitDetections(t, s, boundary, c.Interval)
 					case "entra.security_alerts", "entra.security_incidents":

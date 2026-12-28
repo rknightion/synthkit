@@ -202,9 +202,15 @@ func TestEndpointAnalyticsSharedRosterJoin(t *testing.T) {
 	if len(scores) != 1 || want < 0 || !reflect.DeepEqual(scores[0], base.logs["intune.device_endpoint_analytics"][want]) {
 		t.Error("single-device selection fabricated other devices or changed the selected profile")
 	}
-	empty := runPoll(t, bindAnalytics(t, w, nil), w, now)
-	if len(empty.logs) != 0 || len(empty.metrics["intune.uxa.device_count"].Numbers) != 0 {
-		t.Error("empty roster fabricated an endpoint population")
+	emptyFamily := bindAnalytics(t, w, nil)
+	for _, at := range []time.Time{now, now.Add(time.Minute)} {
+		empty := runPoll(t, emptyFamily, w, at)
+		if len(empty.logs) != 0 || len(empty.metrics["intune.uxa.device_count"].Numbers) != 0 {
+			t.Error("empty roster fabricated an endpoint population")
+		}
+		if len(empty.metrics["intune.uxa.baseline_score"].Numbers) != 1 || len(empty.metrics["intune.uxa.anomaly_count"].Numbers) != 4 {
+			t.Error("empty roster lost its tenant baseline or anomaly gauges")
+		}
 	}
 	foreign := &capture{logs: map[string][]otlp.LogRecord{}, metrics: map[string]otlp.Metric{}}
 	if err := bindAnalytics(t, w, roster).Emit(t.Context(), &common.Tick{World: other, Now: now, Emitter: foreign}); err == nil || len(foreign.logs)+len(foreign.metrics) != 0 {
@@ -316,9 +322,28 @@ func TestEndpointAnalyticsSnapshotContract(t *testing.T) {
 			}
 		}
 	}
-	middle := runPoll(t, f, w, now.Add(time.Hour-time.Second))
-	if len(middle.metrics)+len(middle.logs) != 0 {
-		t.Error("product snapshot emitted between hourly polls")
+	at := now.Add(time.Hour - time.Second)
+	middle := runPoll(t, f, w, at)
+	if len(middle.logs) != 0 {
+		t.Error("logs repeated before the next hourly poll")
+	}
+	for name, m := range first.metrics {
+		if m.Kind != otlp.MetricGauge {
+			if _, ok := middle.metrics[name]; ok {
+				t.Errorf("%s repeated between source polls", name)
+			}
+			continue
+		}
+		m.Numbers = slices.Clone(m.Numbers)
+		for i := range m.Numbers {
+			m.Numbers[i].Time = at
+		}
+		if !reflect.DeepEqual(m, middle.metrics[name]) {
+			t.Errorf("%s lost its standing value or current timestamp", name)
+		}
+	}
+	if again := runPoll(t, f, w, at); len(again.metrics)+len(again.logs) != 0 {
+		t.Error("duplicate observation at the same instant")
 	}
 	second := runPoll(t, f, w, now.Add(time.Hour))
 	if len(second.metrics) != len(metricKeys) || !reflect.DeepEqual(first.logs, second.logs) {
@@ -345,7 +370,8 @@ func TestEndpointAnalyticsSnapshotContract(t *testing.T) {
 
 func TestEndpointAnalyticsCohortsReconcile(t *testing.T) {
 	w := testWorld(t, 1800) // Above the pilot limit even after non-Windows users are excluded.
-	f := bindAnalytics(t, w, sharedRoster(t, w))
+	roster := sharedRoster(t, w)
+	f := bindAnalytics(t, w, roster)
 	p := runPoll(t, f, w, time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC))
 	devices := map[string]map[string]any{}
 	for _, row := range p.logs["intune.device_endpoint_analytics"] {
@@ -357,6 +383,18 @@ func TestEndpointAnalyticsCohortsReconcile(t *testing.T) {
 	}
 	if len(devices) != 1024 {
 		t.Fatalf("large estate returned %d devices, want 1024-device pilot", len(devices))
+	}
+	// The pilot takes the first 1,024 Windows devices in census order. A
+	// same-sized sample that includes a Mac or skips an early laptop is wrong.
+	selected := 0
+	for i, d := range roster {
+		want := selected < 1024 && devicefacts.CohortAt(w.Seed, i).IsWindows()
+		if _, reported := devices[string(d.IntuneID)]; reported != want {
+			t.Fatalf("unexpected pilot membership at census ordinal %d", i)
+		}
+		if want {
+			selected++
+		}
 	}
 	stateCounts := map[string]map[string]int{}
 	for event, rows := range p.logs {

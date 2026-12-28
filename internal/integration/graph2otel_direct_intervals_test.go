@@ -41,17 +41,33 @@ func TestGraph2otelDirectEntraDirectoryIntervals(t *testing.T) {
 		}
 	})
 	t.Run("not-due", func(t *testing.T) {
-		out := tick(t, start.Add(time.Minute), want)
-		if len(out.metrics) != 1 || len(out.events) != 0 {
-			t.Errorf("non-due tick must have only the interval gauge; got %d instruments and %d logs", len(out.metrics), len(out.events))
+		at := start.Add(time.Minute)
+		out := tick(t, at, want)
+		// The periodic reader still observes the directory census between
+		// Graph polls. Nothing new has appeared in the recycle bin.
+		if !out.hasMetric("entra.directory.objects.total") || out.hasMetric("entra.deleted_items.count") || len(out.events) != 0 {
+			t.Errorf("expected standing census and no source events, got %d instruments and %d logs", len(out.metrics), len(out.events))
+		}
+		for _, m := range out.metrics {
+			if m.Kind != otlp.MetricGauge || len(m.Numbers) == 0 {
+				t.Errorf("unexpected non-poll instrument %s", m.Name)
+			}
+			for _, p := range m.Numbers {
+				if !p.Time.Equal(at) {
+					t.Errorf("stale observation for %s at %v", m.Name, p.Time)
+				}
+			}
 		}
 	})
 	t.Run("ordinary-Build", func(t *testing.T) {
-		stub, err := cfg.Build()
+		projection, err := cfg.Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkIntervalOnly(t, stub, start, 25, map[string]float64{"entra.organization": 900})
+		out := directIntervalTicks(t, projection, 25)(t, start, want)
+		if !out.hasMetric("entra.organization.info") || !slices.Contains(out.events, "entra.user_registration") {
+			t.Error("ordinary Build omitted the directory snapshot")
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		disabled, err := (entradirectory.Config{}).BuildWithApplications(nil)
@@ -102,11 +118,14 @@ func TestGraph2otelDirectM365AuditIntervals(t *testing.T) {
 		})
 	}
 	t.Run("ordinary-Build", func(t *testing.T) {
-		stub, err := (m365audit.Config{Enabled: true}).Build()
+		family, err := (m365audit.Config{Enabled: true}).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkIntervalOnly(t, stub, start, 400, map[string]float64{"m365.unified_audit": 1800})
+		out := directIntervalTicks(t, family, 400)(t, start, map[string]float64{"m365.unified_audit": 1800})
+		if !slices.Contains(out.events, "m365.audit") {
+			t.Fatal("enabled audit query did not emit business-hours events")
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		disabled, err := (m365audit.Config{}).Build()

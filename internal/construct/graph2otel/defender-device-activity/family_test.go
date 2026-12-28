@@ -84,7 +84,7 @@ func TestDeviceActivityUsesSelectedRoster(t *testing.T) {
 		aliases[string(row.EntraID)] = true
 		aliases[string(row.IntuneID)] = true
 	}
-	seen := make(map[string]map[string]bool)
+	seen := make(map[string]map[string]int)
 	for i := range 32 {
 		sink := &capture{intervals: make(map[string]common.Collector)}
 		if err := family.Emit(t.Context(), &common.Tick{World: world, Now: at.Add(time.Duration(i) * 15 * time.Minute), Emitter: sink}); err != nil {
@@ -103,16 +103,20 @@ func TestDeviceActivityUsesSelectedRoster(t *testing.T) {
 				}
 			}
 			if seen[id] == nil {
-				seen[id] = make(map[string]bool)
+				seen[id] = make(map[string]int)
 			}
-			seen[id][row.EventName] = true
+			seen[id][row.EventName]++
 		}
 	}
+	// Eight uninterrupted hours cover two four-hour refreshes per workstation.
+	wantCounts := map[string]int{
+		"defender.device_process": 4, "defender.device_file": 2,
+		"defender.device_file_certificate": 32, "defender.device_image_load": 2,
+		"defender.device_registry": 2,
+	}
 	for id := range want {
-		for _, event := range []string{"defender.device_process", "defender.device_file", "defender.device_file_certificate", "defender.device_image_load", "defender.device_registry"} {
-			if !seen[id][event] {
-				t.Errorf("selected machine %s produced no %s", id, event)
-			}
+		if !maps.Equal(seen[id], wantCounts) {
+			t.Errorf("machine %s observations = %v, want %v", id, seen[id], wantCounts)
 		}
 	}
 }

@@ -47,11 +47,7 @@ func (c Config) BuildWithMail(source *common.Prepared[[]MailObservation]) (commo
 	if source == nil {
 		return common.Family{}, errors.New("defender office: shared mail requires a prepared source")
 	}
-	collectors := make([]common.Collector, 0, 5)
-	for _, name := range [...]string{emailEvent, attachmentEvent, postDeliveryEvent, emailURLEvent} {
-		collectors = append(collectors, common.Collector{Name: name, Transport: common.TransportBlob, Interval: blobInterval})
-	}
-	collectors = append(collectors, common.Collector{Name: quarantineEvent, Transport: common.TransportExchangeOnline, Interval: blobInterval})
+	collectors := mailCollectors()
 	var next time.Time
 	return common.Family{
 		Collectors: collectors,
@@ -268,4 +264,12 @@ func mailMetadata(event, key string, value any) bool {
 		return event == emailEvent && (key == "attachment_count" || key == "url_count") || event == quarantineEvent && key == "recipient_count"
 	}
 	return false
+}
+
+func mailCollectors() []common.Collector {
+	collectors := make([]common.Collector, 0, 5)
+	for _, name := range [...]string{emailEvent, attachmentEvent, postDeliveryEvent, emailURLEvent} {
+		collectors = append(collectors, common.Collector{Name: name, Transport: common.TransportBlob, Interval: blobInterval})
+	}
+	return append(collectors, common.Collector{Name: quarantineEvent, Transport: common.TransportExchangeOnline, Interval: blobInterval})
 }

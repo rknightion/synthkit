@@ -39,6 +39,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 	tenant, seed := world.TenantID, world.Seed
 	var nextPoll time.Time
 	var histograms histogramSeries
+	var gauges common.GaugeSnapshot
 	var report *reportSnapshot
 	return common.Family{
 		Collectors: []common.Collector{collector},
@@ -52,6 +53,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			}
 			tick.Emitter.CollectorInterval(collector)
 			if tick.Now.Before(nextPoll) {
+				gauges.Observe(tick)
 				return nil
 			}
 			// Poll immediately on start. After an outage collect the current
@@ -65,7 +67,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 				fresh := makeReport(devices, seed, cutoff)
 				report = &fresh
 			}
-			render(tick, report, &histograms)
+			render(gauges.Poll(tick), report, &histograms)
 			return nil
 		},
 	}, nil

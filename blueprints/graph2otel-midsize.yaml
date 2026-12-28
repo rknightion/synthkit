@@ -18,7 +18,7 @@ integrations:
       # One non-overlapping RFC 1918 /23 per office allows about three endpoint addresses per seat.
       # The model reserves only Ofcom UK drama numbers (+44 1632 960000 to +44 1632 960999).
       # Allow 80 direct-dial slots per UK office (roughly half its staff), plus 8 hub service slots.
-      # Of 328 UK reservations, only the shared queue number below is assigned.
+      # Of 328 UK reservations, five hub service numbers are assigned.
       sites:
         - name: West-Hub
           country: GB
@@ -105,12 +105,19 @@ integrations:
         - name: Central-Trunk
           site: Central-Hub
           fqdn: sbc-central.midsize-tenant.example.com
-    # One shared support queue represents a single UK front door with a local agent and
-    # two remote backups. This is a configuration example, not a staffing estimate.
-    # Roster membership assigns no number at the remote sites.
+    # Two UK switchboards offer menu transfers. Each desk also takes direct calls.
+    # Keep the existing support line on the hub trunk and use Calling Plan for the other desks.
     voice:
       numbers:
         - {site: West-Hub, slot: 1, route: direct_routing, app: shared-support}
+        - {site: West-Hub, slot: 2, route: direct_routing, app: reception}
+        - {site: West-Hub, slot: 3, route: direct_routing, app: accounts}
+        - {site: West-Hub, slot: 4, route: calling_plan, app: orders}
+        - {site: West-Hub, slot: 5, route: calling_plan, app: billing}
+      attendants:
+        - {key: reception, name: Reception, site: West-Hub, menu: [shared-support, orders]}
+        - {key: accounts, name: Accounts, site: West-Hub, menu: [orders, billing]}
+      # Assume each desk has one dedicated agent in each hub. Remote staff need no local number.
       queues:
         - key: shared-support
           name: Shared Support
@@ -119,9 +126,26 @@ integrations:
             - {site: West-Hub, user: 1, opted_in: true}
             - {site: Central-Hub, user: 1, opted_in: true}
             - {site: East-Hub, user: 1, opted_in: true}
-    # Omit teams_call_workload. The retained contract uses the uncalibrated employee-only
-    # default, with no offered PSTN demand.
-    # This is queue configuration, not a measured per-seat rate or regional call mix.
+        - key: orders
+          name: Orders
+          site: West-Hub
+          agents:
+            - {site: West-Hub, user: 2, opted_in: true}
+            - {site: Central-Hub, user: 2, opted_in: true}
+            - {site: East-Hub, user: 2, opted_in: true}
+        - key: billing
+          name: Billing
+          site: West-Hub
+          agents:
+            - {site: West-Hub, user: 3, opted_in: true}
+            - {site: Central-Hub, user: 3, opted_in: true}
+            - {site: East-Hub, user: 3, opted_in: true}
+    # Model assumptions based on the small tenant. Peak demand is 800 + 108 = 908 starts/hour.
+    teams_call_workload:
+      employee_starts_per_seat_busy_hour: 0.40 # Same collaboration rate per employee across 2,000 users.
+      offered_inbound_per_busy_hour: 108 # 48 calls/hour over four staffed seats, scaled to nine seats.
+      service_inbound_share: 1 # Only attendants and queues have assigned numbers.
+      employee_outbound_share: 0 # No employee direct-dial lines.
     teams_calls: {enabled: true}
     teams_call_metrics: {enabled: true}
     teams_pstn: {enabled: true}

@@ -38,7 +38,7 @@ func (*capture) SeriesTotal()                               { panic("risk does n
 
 func setup(t *testing.T) (common.Family, *common.World) {
 	t.Helper()
-	family, err := entrarisk.NewProjection(nil)
+	family, err := (entrarisk.Config{Enabled: true}).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,31 +173,31 @@ func TestRiskSnapshotRepeatsByCollectorCadence(t *testing.T) {
 	}
 	start := time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
 	previous := map[any]bool{}
-	for _, offset := range []time.Duration{0, 0, 14 * time.Minute, 15 * time.Minute, 10 * time.Minute} {
-		now := start.Add(offset)
+	var standing map[[2]any]float64
+	for _, step := range []struct {
+		offset      time.Duration
+		poll, gauge bool
+	}{
+		{offset: 0, poll: true, gauge: true},
+		{offset: 0},
+		{offset: 14 * time.Minute, gauge: true},
+		{offset: 14 * time.Minute},
+		{offset: 15 * time.Minute, poll: true, gauge: true},
+		{offset: 10 * time.Minute},
+	} {
+		now := start.Add(step.offset)
 		c := poll(t, family, world, now)
 		if !reflect.DeepEqual(c.intervals, family.Collectors) {
 			t.Errorf("expected interval observations = %+v", c.intervals)
-		}
-		if len(c.metrics) == 0 && len(previous) == 0 {
-			t.Fatal("initial snapshot did not emit a risk gauge")
-		}
-		if len(previous) > 0 && offset != 15*time.Minute {
-			if len(c.metrics) != 0 {
-				t.Fatalf("duplicate/off-grid snapshot at %v", offset)
-			}
-			for _, row := range c.logs {
-				if row.EventName == "entra.risky_user" {
-					t.Fatalf("duplicate/off-grid twin at %v", offset)
-				}
-			}
-			continue
 		}
 		counts := map[[2]any]float64{}
 		seen := map[any]bool{}
 		for _, row := range c.logs {
 			if row.EventName != "entra.risky_user" {
 				continue
+			}
+			if !step.poll {
+				t.Fatalf("duplicate/off-grid twin at %v", step.offset)
 			}
 			a := row.Attrs
 			id, _ := a["id"].(string)
@@ -211,9 +211,22 @@ func TestRiskSnapshotRepeatsByCollectorCadence(t *testing.T) {
 			}
 			counts[[2]any{a["risk_level"], a["risk_state"]}]++
 		}
-		if len(c.metrics) != 1 || len(seen) < 2 {
-			t.Fatalf("want a gauge and a risky subset; got %v", c.metrics)
+		if step.poll {
+			if len(seen) < 2 || len(previous) > 0 && !maps.Equal(previous, seen) {
+				t.Fatalf("expected the same risky subset at %v: got %d, previous %d", step.offset, len(seen), len(previous))
+			}
+			previous, standing = seen, counts
 		}
+		if !step.gauge {
+			if len(c.metrics) != 0 {
+				t.Fatalf("duplicate or backdated gauge at %v", step.offset)
+			}
+			continue
+		}
+		if len(c.metrics) != 1 {
+			t.Fatalf("want one risk gauge at %v, got %v", step.offset, c.metrics)
+		}
+		counts = maps.Clone(standing)
 		m := c.metrics[0]
 		if m.Name != "entra.risky_users.total" || m.Kind != otlp.MetricGauge || m.Unit != "{user}" {
 			t.Fatalf("wrong native descriptor: %+v", m)
@@ -221,17 +234,36 @@ func TestRiskSnapshotRepeatsByCollectorCadence(t *testing.T) {
 		for _, p := range m.Numbers {
 			key := [2]any{p.Attrs["risk_level"], p.Attrs["risk_state"]}
 			if len(p.Attrs) != 2 || p.Value <= 0 || p.Value != counts[key] || !p.Time.Equal(now) {
-				t.Fatalf("point does not match its emitted twins: %+v", p)
+				t.Fatalf("point does not match the most recent poll at %v: %+v", now, p)
 			}
 			delete(counts, key)
 		}
 		if len(counts) > 0 {
 			t.Fatalf("buckets missing from gauge: %v", counts)
 		}
-		if len(previous) > 0 && !maps.Equal(previous, seen) {
-			t.Fatal("stable risky users did not repeat in the next snapshot")
+	}
+}
+
+func TestRiskSnapshotDropsExpiredUser(t *testing.T) {
+	users := 1
+	world, err := common.NewWorld("offline-risk-expiry", common.TenantConfig{UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.Seed = 1
+	family, err := (entrarisk.Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Unix(0, 0).UTC().Add(30 * time.Minute)
+	first := poll(t, family, world, start)
+	twin := subjectRow(t, first, "entra.risky_user")
+	assertSubjectGauge(t, first, "entra.risky_users.total", "{user}", start, twin)
+	for _, offset := range []time.Duration{0, time.Minute} {
+		at := start.Add(7*24*time.Hour + offset)
+		if c := poll(t, family, world, at); len(c.metrics)+len(c.logs) != 0 {
+			t.Fatalf("expired risky user still appears at %v: %+v", at, c)
 		}
-		previous = seen
 	}
 }
 

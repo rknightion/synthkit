@@ -3,6 +3,8 @@
 package common
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -95,5 +97,74 @@ func TestWorldResolvesFictionalJoinsAndStableTenant(t *testing.T) {
 	cfg.Sites[1].Subnets = []string{"192.0.0.0/8"} // Supernet of a documentation range is not reserved.
 	if _, err := NewWorld(seed, cfg); err == nil || !strings.Contains(err.Error(), "CIDRs") {
 		t.Fatalf("accepted a subnet escaping the documentation range: %v", err)
+	}
+}
+
+func TestTenantPhonePools(t *testing.T) {
+	site := func(name, country, pool string, count int) SiteConfig {
+		return SiteConfig{Name: name, Country: country, TimeZone: "UTC", PhonePool: pool, PhoneCount: count}
+	}
+	cfg := TenantConfig{Sites: []SiteConfig{
+		site("East", "US", "US", 60), site("Central", "DE", "DE", 1000),
+		site("West", "US", "US", 40), site("Legacy", "US", "", 1000),
+	}}
+	w, err := NewWorld("regional", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, allocation := range w.PhoneRanges {
+		for _, n := range allocation.Numbers {
+			if got[n] {
+				t.Fatal("duplicate reservation across sites")
+			}
+			got[n] = true
+		}
+	}
+	for _, pool := range []struct {
+		prefix      string
+		first, last int
+	}{
+		{"+441632960", 0, 999}, {"+496990009", 0, 999}, {"+12125550", 100, 199},
+	} {
+		for suffix := pool.first; suffix <= pool.last; suffix++ {
+			if !got[fmt.Sprintf("%s%03d", pool.prefix, suffix)] {
+				t.Fatalf("missing reserved suffix %d in %s", suffix, pool.prefix)
+			}
+		}
+	}
+	for _, extra := range []SiteConfig{
+		site("Overflow", "US", "US", 1), site("Overflow", "DE", "DE", 1),
+		site("Overflow", "GB", "GB", 1),
+	} {
+		if _, err := NewWorld("regional", TenantConfig{Sites: append(cfg.Sites, extra)}); err == nil {
+			t.Fatalf("accepted exhausted %s pool", extra.PhonePool)
+		}
+	}
+	for _, invalid := range []SiteConfig{site("Wrong", "DE", "US", 1), site("Unknown", "JP", "JP", 1)} {
+		if _, err := NewWorld("regional", TenantConfig{Sites: []SiteConfig{invalid}}); err == nil {
+			t.Fatal("accepted mismatched or unsupported phone pool")
+		}
+	}
+}
+
+// The runner hashes the JSON declaration for graph2otel.startup. Adding an
+// optional pool must preserve the fingerprint of existing declarations.
+func TestPhonePoolStartupDeclaration(t *testing.T) {
+	site := SiteConfig{Name: "East", Country: "US", TimeZone: "America/New_York", PhoneCount: 2}
+	legacy, err := json.Marshal(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(legacy), `"PhonePool"`) {
+		t.Fatal("omitted phone pool changed the startup declaration")
+	}
+	site.PhonePool = "US"
+	regional, err := json.Marshal(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(regional), `"PhonePool":"US"`) {
+		t.Fatal("explicit phone pool missing from the startup declaration")
 	}
 }

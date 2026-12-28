@@ -17,7 +17,9 @@ const (
 )
 
 type parseState struct {
+	gauges              common.GaugeSnapshot
 	start, through      time.Time
+	watermark           time.Time
 	pendingID           string
 	pendingUpload       time.Time
 	lastSuccess         time.Time
@@ -28,6 +30,7 @@ type parseState struct {
 func (s *parseState) emit(tick *common.Tick, source *estate) {
 	to := tick.Now.Truncate(parseInterval).Add(-parseLag)
 	if !to.After(s.through) {
+		s.gauges.Observe(tick)
 		return
 	}
 	from := s.through
@@ -37,13 +40,21 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 	} else if to.Sub(from) > day {
 		from = to.Add(-day) // Pinned max catch-up window.
 	}
+	result := common.PollEmpty
 	for slot := from.Truncate(hour); !slot.After(to); slot = slot.Add(hour) {
 		b := source.batch(slot)
-		if b.uploaded.After(from) && !b.uploaded.After(to) {
+		queued := b.uploaded.After(from) && !b.uploaded.After(to)
+		settled := b.verdict.After(from) && !b.verdict.After(to)
+		if queued || settled {
+			result = common.PollSuccess
+			// The source checkpoint tracks task creation, even for a later verdict.
+			s.watermark = b.uploaded
+		}
+		if queued {
 			s.pendingUpload, s.pendingID = b.uploaded, ledger.NewEventGUID()
 			source.logParse(tick, s.pendingID, b.uploaded, "Cloud Discovery parse queued", otlp.SeverityInfo, map[string]any{"state": "pending"})
 		}
-		if !b.verdict.After(from) || b.verdict.After(to) {
+		if !settled {
 			continue
 		}
 		id := s.pendingID
@@ -69,7 +80,10 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 		source.logParse(tick, id, b.verdict, "Cloud Discovery parse succeeded", otlp.SeverityInfo, attrs)
 	}
 	s.through = to
-	s.emitHealth(tick, source.streamID)
+	s.emitHealth(s.gauges.Poll(tick), source.streamID)
+	tick.RecordCompletedPoll(common.CompletedPoll{
+		Collector: parseCollector, Finished: tick.Now, Result: result, Watermark: &s.watermark,
+	})
 }
 
 func (e *estate) logParse(tick *common.Tick, id string, at time.Time, body string, severity otlp.Severity, attrs map[string]any) {

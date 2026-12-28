@@ -13,6 +13,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -187,7 +188,22 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 		{time.Hour, true, true, false}, {6 * time.Hour, true, true, true},
 	} {
 		c := emitAt(t, f, w, start.Add(step.elapsed))
-		if (len(c.metrics["intune.autopilot.devices"].Numbers) > 0) != step.halfHour ||
+		for _, name := range []string{"intune.autopilot.devices", "intune.windows_updates.update_policies", "intune.feature_update_devices.states"} {
+			want := first.metrics[name]
+			want.Numbers = slices.Clone(want.Numbers)
+			for i := range want.Numbers {
+				want.Numbers[i].Time = start.Add(step.elapsed)
+			}
+			if len(want.Numbers) == 0 || !reflect.DeepEqual(c.metrics[name], want) {
+				t.Errorf("%s lost its standing snapshot at %v", name, step.elapsed)
+			}
+		}
+		var wantAge float64
+		if step.halfHour {
+			wantAge = step.elapsed.Seconds()
+		}
+		age := c.metrics["intune.driver_update.sync_staleness_seconds"].Numbers
+		if len(age) != 1 || age[0].Value != wantAge ||
 			(len(c.logs["intune.windows_update_policy"]) > 0) != step.hourly ||
 			(len(c.logs["intune.feature_update_device"]) > 0) != step.reports {
 			t.Errorf("incorrect poll cadence at %v", step.elapsed)
@@ -195,6 +211,9 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 		if step.reports && !reflect.DeepEqual(first.logs["intune.feature_update_device"], c.logs["intune.feature_update_device"]) {
 			t.Error("unchanged feature device facts did not repeat on the next report")
 		}
+	}
+	if again := emitAt(t, f, w, start.Add(6*time.Hour)); len(again.metrics)+len(again.logs) != 0 {
+		t.Error("duplicate observation at the same instant")
 	}
 	wantUPN := map[string]bool{}
 	for _, u := range w.Users {
@@ -213,6 +232,12 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 		devices[id] = l
 		if a["latest_alert_message"] != "0" || (a["aggregate_state"] == "Success") != (l.Severity == otlp.SeverityInfo) {
 			t.Errorf("unexpected feature update state or severity: %+v", l)
+		}
+	}
+	for i, d := range roster(t, w, len(w.Users)) {
+		_, reported := devices[string(d.IntuneID)]
+		if reported != devicefacts.CohortAt(w.Seed, i).IsWindows() {
+			t.Fatalf("feature update membership disagrees with the Windows census at ordinal %d", i)
 		}
 	}
 	for _, m := range []string{"intune.autopilot.devices", "intune.update_ring.status", "intune.feature_update_summary.devices", "intune.quality_update_summary.devices", "intune.driver_update_summary.devices", "intune.feature_update_devices.states", "intune.feature_update_devices.update_status", "intune.feature_update_devices.alerts"} {
@@ -288,6 +313,25 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 			}
 		} else if a["deployment_state_matches_request"] != "false" || l.Severity != otlp.SeverityWarn || a["deployment_state_reasons"] != "safeguardHold" {
 			t.Error("deployment state mismatch did not preserve string flag, joined reasons and WARN")
+		}
+	}
+}
+
+func TestPauseExpirySnapshotReplacement(t *testing.T) {
+	w := testWorld(t)
+	f := buildFullProjection(t, w)
+	end := time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC).Truncate(28 * 24 * time.Hour).Add(48 * time.Hour)
+	const expiry = "intune.update_ring.pause_expiry_seconds"
+	for _, offset := range []time.Duration{-30 * time.Minute, -time.Minute, 0, time.Minute} {
+		at := end.Add(offset)
+		c := emitAt(t, f, w, at)
+		m, present := c.metrics[expiry]
+		if offset < 0 {
+			if len(m.Numbers) != 1 || m.Numbers[0].Value != 1800 || !m.Numbers[0].Time.Equal(at) {
+				t.Fatalf("pause expiry at %v must hold the last sampled 1800 seconds", offset)
+			}
+		} else if present {
+			t.Fatalf("expired pause survived its replacement snapshot at %v", offset)
 		}
 	}
 }

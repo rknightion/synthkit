@@ -1,46 +1,62 @@
 # Graph2otel Intune devices [slug: graph2otel-intune-devices]
 
-The Intune devices model takes an explicit shared roster from the same synthetic tenant census. The roster selects the managed laptops; directory membership alone does not create a managed device. It places a laptop with a synthetic user and site without adding a location observation to the telemetry. The tenant fixture supplies the user fields. Platform, compliance and report eligibility follow the original census profile, not the device ID. An empty roster does not create a fleet.
+Enable `integrations.graph2otel.intune_devices.enabled` to register 16 collectors on the shared tenant roster. By default each user has one managed laptop. Set `integrations.graph2otel.device_count` to select the first users in census order. Zero keeps the tenant summaries and enrolment configuration without creating any endpoints. The standalone `Config.Build()` has no roster and registers only the hourly inventory interval.
 
-The roster's Intune managed-device ID is the `id` on the blob-owned inventory twin and the `device_id` on hardware, protection and other supported device records. Graph inventory still supplies counts, not competing twins. The Graph protection lookup uses the Intune managed-device ID even though it describes Defender state. The synthetic DefenderAgents export describes the same selected managed endpoint, not an XDR hunting row. Neither path substitutes a Defender machine ID or an Entra registration ID. IDs do not become metric dimensions. See the [shared wire contract](graph2otel-selfobs-exporter.md) for resource, scope, tenant and transport attributes.
+The inventory twin carries the Intune managed-device ID in `id`. Other device records use the same key in `device_id`, including the Graph protection lookup and DefenderAgents report. The roster keeps Entra registration and Defender machine IDs separate. The tenant supplies user identity. Census position determines the platform and report eligibility. Site placement adds no location observation.
 
-This model is exercised with an explicitly composed offline fixture. The existing blueprint switch, `integrations.graph2otel.intune_devices.enabled`, still registers only the interval until tenant composition supplies the roster.
+## Collector reference
 
-The source links below pin graph2otel to `752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`. Names are native OTLP names, not receiver-projected Prometheus names. All instruments are gauges. An observed zero count is a point; a report with no rows for a dimension does not gain a made-up bucket. `intune.devices.sync_staleness_seconds` is an upstream name exception: its unit is `{device}`, and the value counts devices in a staleness bucket, not seconds.
+Each collector replaces its gauges on its own poll schedule. Between polls each advancing tick reports the latest values with a fresh timestamp, including the daily hardware inventory. A replacement drops missing series. Logs appear only on source polls.
 
-## Managed inventory and compliance
+Each collector name links to its source at graph2otel `752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`. All instruments are native OTLP gauges with numeric points at observation time. Parentheses list string dimensions in addition to `tenant_id`. The upstream `sync_staleness_seconds` gauge counts devices by bucket despite the suffix. Explicit zero counts are measurements. Absent readings have no point.
 
-| Pinned collector source | Poll and transport | Native instruments | Native events |
+Logs use the `intune` event domain, string attributes including `tenant_id` and `ingest_transport`, and the collection tick as observed time. See the [shared wire contract](graph2otel-selfobs-exporter.md) for resource and scope. Graph and report-export snapshots omit source time and carry reported dates as attributes. Blob inventory and both event streams set source time.
+
+| Collector and source | Poll and transport | Gauge, unit and dimensions | Log event |
 |---|---|---|---|
-| [manageddevices.go][devices] | 1 h, `graph` | `intune.devices.count`, `intune.devices.encrypted.count`, `intune.devices.os_version.count`, `intune.devices.sync_staleness_seconds`, `intune.devices.overview.total`, `intune.devices.overview.enrolled_device_count`, `intune.devices.overview.mdm_enrolled_device_count`, `intune.devices.overview.dual_enrolled_device_count` | The blob twin owns the log in this model |
-| [manageddevices/blob.go][devices-blob] | 15 min, `blob` | None | `intune.managed_device` |
-| [compliance.go][compliance] | 15 min, `graph` | `intune.compliance.devices`, `intune.compliance.policy.devices`, `intune.compliance.policy.users`, `intune.compliance.policy.version`, `intune.compliance.setting.devices` | None |
-| [compliancealerts.go][alerts] | 15 min, `blob` | None | `intune.compliance_alert` |
-| [deviceswithoutcompliancepolicy.go][without] | 6 h, `report_export` | `intune.devices_without_compliance_policy.devices` | `intune.devices_without_compliance_policy` |
-| [noncompliantsettings.go][settings] | 6 h, `report_export` | `intune.noncompliant_settings.count` | `intune.noncompliant_setting` |
-| [enrollment.go][enrolment] | 15 min, `graph` | `intune.enrollment_config.count`, `intune.enrollment_config.priority`, `intune.enrollment_config.version` | None |
-| [enrollmentevents.go][enrolment-events] | 20 min, `graph` | None | `intune.enrollment_event` |
-| [detectedapps.go][apps] | 1 h, `graph` | `intune.detected_apps.catalog_size`, `intune.detected_apps.device_count` | None |
+| [`intune.devices`][devices] | 1 h, `graph` | `intune.devices.count` `{device}` (`compliance_state`, `operating_system`), `intune.devices.encrypted.count` `{device}` (`operating_system`), `intune.devices.os_version.count` `{device}` (`operating_system`, `os_version`), `intune.devices.sync_staleness_seconds` `{device}` (`staleness_bucket`), `intune.devices.overview.total` `{device}` (`os`), `intune.devices.overview.enrolled_device_count` `{device}`, `intune.devices.overview.mdm_enrolled_device_count` `{device}`, `intune.devices.overview.dual_enrolled_device_count` `{device}` | None |
+| [`intune.devices_blob`][devices-blob] | 15 min, `blob` | None | `intune.managed_device` |
+| [`intune.compliance`][compliance] | 15 min, `graph` | `intune.compliance.devices` `{device}` (`state`), `intune.compliance.policy.devices` `{device}` (`policy_name`, `state`), `intune.compliance.policy.users` `{user}` (`policy_name`, `state`), `intune.compliance.policy.version` `1` (`policy_name`), `intune.compliance.setting.devices` `{device}` (`platform`, `setting_name`, `state`) | None |
+| [`intune.compliance_alerts`][alerts] | 15 min, `blob` | None | `intune.compliance_alert` |
+| [`intune.devices_without_compliance_policy`][without] | 6 h, `report_export` | `intune.devices_without_compliance_policy.devices` `{device}` (`os`) | `intune.devices_without_compliance_policy` |
+| [`intune.noncompliant_settings`][settings] | 6 h, `report_export` | `intune.noncompliant_settings.count` `{setting}` (`os`, `setting_status`) | `intune.noncompliant_setting` |
+| [`intune.enrollment`][enrolment] | 15 min, `graph` | `intune.enrollment_config.count` `{config}` (`config_type`), `intune.enrollment_config.priority` `1` (`config_name`, `config_type`), `intune.enrollment_config.version` `1` (`config_name`) | None |
+| [`intune.enrollment_events`][enrolment-events] | 20 min, `graph` | None | `intune.enrollment_event` |
+| [`intune.detected_apps`][apps] | 1 h, `graph` | `intune.detected_apps.catalog_size` `{app}`, `intune.detected_apps.device_count` `{device}` (`app_name`, `platform`) | None |
+| [`intune.device_boot_security`][boot] | 6 h, `report_export` | `intune.device_boot_security.devices` `{device}` (`os`, `posture`, `status`) | `intune.device_boot_security` |
+| [`intune.device_attestation`][attestation] | 6 h, `report_export` | `intune.device_attestation.devices` `{device}` (`attestation_status`, `os`) | `intune.device_attestation` |
+| [`intune.device_encryption`][encryption] | 1 h, `graph` | `intune.device_encryption.devices` `{device}` (`device_type`, `encryption_readiness_state`, `encryption_state`), `intune.device_encryption.policy_state` `{device}` (`encryption_policy_setting_state`) | `intune.device_encryption` |
+| [`intune.defender_agents`][defender] | 6 h, `report_export` | `intune.defender_agents.count` `{device}` (`signal`), `intune.defender_agents.product_status` `{device}` (`status`) | `intune.defender_agent` |
+| [`intune.firewall_status`][firewall] | 6 h, `report_export` | `intune.firewall_status.devices` `{device}` (`firewall_status`) | `intune.firewall_status` |
+| [`intune.hardware_inventory`][hardware] | 24 h, `graph` | `intune.hardware_inventory.devices` `{device}` (`manufacturer`, `operating_system`), `intune.hardware_inventory.tpm_devices` `{device}` (`tpm_specification_version`), `intune.hardware_inventory.device_guard_devices` `{device}` (`credential_guard_state`, `vbs_state`), `intune.hardware_inventory.storage_bytes` `By` (`operating_system`, `storage_state`) | `intune.device_hardware` |
+| [`intune.malware`][malware] | 30 min, `graph` | `intune.defender.product_status` `{device}` (`status`), `intune.defender.protection_state` `{device}` (`signal`), `intune.malware.overview.by_category` `{device}` (`category`), `intune.malware.overview.by_severity` `{detection}` (`severity`), `intune.malware.overview.detected_devices` `{device}`, `intune.malware.overview.total` `{detection}` | `intune.device_malware_state` |
 
-The Graph inventory counts by bounded OS and compliance dimensions. The blob reader models one fresh inventory batch per hour and does not duplicate it at each 15-minute check. Its twin uses the source timestamp; it omits Graph-only threat state, absent Wi-Fi identifiers and unknown check-in times. Grace deadlines appear only for devices still in grace. Fleet compliance includes unassigned devices; policy and setting totals exclude them. The snapshots use each source's own state vocabulary, including `noncompliant`, `non_compliant` and `not_compliant` on different surfaces.
+## Populations and timing
 
-Failed pre-enrolment authentication carries a directory user and fresh event and correlation IDs but no assigned device ID or reported OS build. It uses the upstream 15-minute source lag. Compliance alerts refer to managed-device and user IDs and carry their own source time; they are sparse failed policy re-evaluations, not an alert for every failing snapshot. The [pinned mapper][alerts] emits `scenario_name` only when the source supplies a non-empty `ScenarioName`. The synthetic report does not model that source fact and omits the attribute. The enrolment and compliance streams do not backfill missed windows.
+Every 100 laptops include 80 Windows and 20 macOS devices. The model represents a staged office rollout. Two devices await first check-in and have no assigned policy, three fail encryption and two have 48 hours of grace from first observation. The rest comply. Fleet counts include all devices. Policy, user and setting totals cover the assigned population. A grace deadline appears only during grace. After expiry those devices join the failing cohort. The inventory, fleet and setting vocabularies respectively use `noncompliant`, `non_compliant` and `not_compliant`.
 
-## Hardware and protection
+- Inventory, encryption and hardware each produce one record per managed laptop on a fresh snapshot. The blob reader checks every 15 minutes and sees one fresh batch per hour, timestamped five minutes before the hour. Check-ins follow eight-hour phases. Unreported check-ins and storage measurements stay absent. Hardware totals sum reported byte values.
+- The no-policy report covers unassigned devices. The setting export emits one row per failed encryption setting. Each laptop has three office applications. Two browser versions coexist during staged upgrades. The tenant has three enrolment configurations.
+- Boot, attestation, firewall and Defender reports cover Windows devices with a check-in. Each boot record contributes five posture counts. Two laptops per hundred have overdue signatures and produce Defender warning rows. One of these has a historical quarantined detection. DefenderAgents uses `True` for enabled flags. The Graph twin uses `true`.
+- The [malware collector][malware] always polls the tenant overview. It skips the protection sweep above 3,000 Windows devices, including those awaiting check-in in that threshold. At or below the threshold it emits one twin per readable Windows device. With no readable states it omits both `intune.defender` gauges and the twins. The independent DefenderAgents export still runs.
+- Enrolment failures model occasional refresh attempts, one per Windows laptop per 1,080 days. The source window spans 20 minutes and ends 15 minutes before the poll. Failed encryption re-evaluations alert once per 30 days per failing device. Their 15-minute window ends five minutes before the poll. Both streams use event time in the selected window and skip missed windows.
 
-| Pinned collector source | Poll and transport | Native instruments | Native events |
-|---|---|---|---|
-| [bootsecurity.go][boot] | 6 h, `report_export` | `intune.device_boot_security.devices` | `intune.device_boot_security` |
-| [deviceattestation.go][attestation] | 6 h, `report_export` | `intune.device_attestation.devices` | `intune.device_attestation` |
-| [deviceencryption.go][encryption] | 1 h, `graph` | `intune.device_encryption.devices`, `intune.device_encryption.policy_state` | `intune.device_encryption` |
-| [defenderreport.go][defender] | 6 h, `report_export` | `intune.defender_agents.count`, `intune.defender_agents.product_status` | `intune.defender_agent` |
-| [firewallstatus.go][firewall] | 6 h, `report_export` | `intune.firewall_status.devices` | `intune.firewall_status` |
-| [hardwareinventory.go][hardware] | 24 h, `graph` | `intune.hardware_inventory.devices`, `intune.hardware_inventory.tpm_devices`, `intune.hardware_inventory.device_guard_devices`, `intune.hardware_inventory.storage_bytes` | `intune.device_hardware` |
-| [malware.go][malware] | 30 min, `graph` | `intune.defender.product_status`, `intune.defender.protection_state`, `intune.malware.overview.by_category`, `intune.malware.overview.by_severity`, `intune.malware.overview.detected_devices`, `intune.malware.overview.total` | `intune.device_malware_state` |
+Inventory and encryption warn on unencrypted laptops. Protection warns on overdue signatures. Alerts, enrolment failures, unhealthy Defender exports and both compliance exception reports are warnings. Other modelled state records are informational.
 
-The Windows-only reports use the Windows subset. Defender entity twins render protection flags as lowercase strings; the Defender export uses its raw `True` and `False` spellings and emits a log only for an unhealthy row. The product-status flag label still agrees across both transports. Hardware storage totals derive from the same byte measurements as the individual device logs. Devices without storage measurements omit both byte attributes. Unsupported cellular, firmware and other optional measurements are not simulated. Graph and report-export state twins leave the source timestamp absent, as the pinned mappers do, and carry any source date as an attribute instead.
+## Optional catalogue fields
 
-The [family contract test](../internal/construct/graph2otel/intune-devices/family_test.go) exercises the pinned metric units and dimension sets, source-time boundaries, optional omissions and the shared device joins. [Expected interval](graph2otel-selfobs-collectors.md) describes configured polls only; it is not a claim of live collection or delivery.
+The pinned mappers omit missing source facts. These fields remain absent from the synthetic records.
+
+| Source | Reason |
+|---|---|
+| [Inventory blob][devices-blob] | The Devices category lacks `partner_reported_threat_state`. This roster has no Wi-Fi interface identifiers for `wifi_mac_address`. |
+| [Compliance alerts][alerts] | The source event has a host name but no separate `device_net_bios_name`, service `scale_unit` or `scenario_name`. The mapper copies these only from non-empty source properties. |
+| [Enrolment events][enrolment-events] | Authentication fails before assignment of `device_id` or reporting of `os_version`. |
+| [Noncompliant settings][settings] | The setting evaluates successfully to code `4`. There is no evaluation `error_code`. |
+| [Attestation][attestation] | Completed attestation has no diagnostic `attestation_status_detail`. The generic TPM reports its version without a `tpm_manufacturer`. |
+| [Encryption][encryption] | The pinned mapper documents null `fileVaultStates`. No `file_vault_states` flags are known. Unprotected Windows volumes supply `advanced_bitlocker_states`. |
+| [Hardware][hardware] | The laptops have no cellular service or wired address inventory, so `cellular_technology`, `esim_identifier`, `imei`, `phone_number`, `subscriber_carrier` and `wired_ipv4_addresses` are absent. The hardware response contains no battery sample for `battery_level_percentage`. |
+| [Hardware][hardware] | The generic profile supplies a TPM specification and Guard states without vendor firmware or licensing details. The mapper omits empty `tpm_manufacturer`, `tpm_version`, `system_management_bios_version`, `device_guard_hardware_requirement_state`, `device_licensing_status`, `operating_system_edition` and `operating_system_language`. |
 
 [devices]: https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/intune/manageddevices/manageddevices.go
 [devices-blob]: https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/intune/manageddevices/blob.go
