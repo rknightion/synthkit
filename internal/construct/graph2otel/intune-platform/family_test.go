@@ -5,6 +5,7 @@ package intuneplatform
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -123,17 +124,37 @@ func TestPlatformCollectorCadence(t *testing.T) {
 	if len(first.logs["intune.connector"]) != 1 || len(first.logs["intune.device_certificate"]) < 2 || len(first.metrics["intune.cloud_pki.days_until_expiry"].Numbers) != 2 {
 		t.Fatal("initial poll omitted snapshot families")
 	}
-	quiet := platformTick(t, f, w, start.Add(time.Minute))
-	if len(quiet.logs) != 0 || len(quiet.metrics) != 0 {
-		t.Fatal("repeated output before poll interval")
+	at := start.Add(time.Minute)
+	quiet := platformTick(t, f, w, at)
+	if len(quiet.logs) != 0 || len(quiet.metrics["intune.epm_elevation_events.count"].Numbers) != 0 {
+		t.Fatal("logs or cumulative EPM sum repeated before poll interval")
+	}
+	for name, metric := range first.metrics {
+		if metric.Kind == otlp.MetricGauge {
+			metric.Numbers = slices.Clone(metric.Numbers)
+			for i := range metric.Numbers {
+				metric.Numbers[i].Time = at
+			}
+			if !reflect.DeepEqual(quiet.metrics[name], metric) {
+				t.Errorf("%s lost its standing value or current timestamp", name)
+			}
+		}
+	}
+	if again := platformTick(t, f, w, at); len(again.metrics)+len(again.logs) != 0 {
+		t.Fatal("duplicate observation at the same instant")
 	}
 	at15 := platformTick(t, f, w, start.Add(15*time.Minute))
 	if len(at15.logs["intune.connector"]) != 1 || len(at15.logs["intune.device_certificate"]) != 0 {
 		t.Fatal("15-minute connector and 30-minute certificate cadence overlap")
 	}
 	at30 := platformTick(t, f, w, start.Add(30*time.Minute))
-	if len(at30.logs["intune.device_certificate"]) == 0 || len(at30.metrics["intune.apple_token.days_until_expiry"].Numbers) != 0 {
+	const expiry = "intune.apple_token.days_until_expiry"
+	if len(at30.logs["intune.device_certificate"]) == 0 || metricTotal(at30.metrics[expiry]) != metricTotal(first.metrics[expiry]) {
 		t.Fatal("30-minute certificate and 6-hour token cadence overlap")
+	}
+	at6h := platformTick(t, f, w, start.Add(6*time.Hour))
+	if metricTotal(at6h.metrics[expiry]) != metricTotal(first.metrics[expiry])-3*0.25 {
+		t.Fatal("three token expiries did not refresh after six hours")
 	}
 }
 
