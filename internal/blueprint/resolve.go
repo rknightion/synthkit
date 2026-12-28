@@ -1441,12 +1441,13 @@ func buildDBFixture(seed string, db *DatabaseDecl, env *fixture.Env, cloud *fixt
 		Env:           env,
 		Cloud:         cloud,
 	}
-	if db.Engine == "docdb" {
+	switch db.Engine {
+	case "docdb":
 		host = fmt.Sprintf("%s.cluster-%s.%s.docdb.amazonaws.com", db.Name, fixture.HexID(seed, 12, "docdb", db.Name), region)
 		fx.InstanceKey = fmt.Sprintf("mongodb://%s:27017/%s", host, logical)
-	} else if db.Engine == "mysql" {
+	case "mysql":
 		fx.InstanceKey = fmt.Sprintf("tcp(%s:3306)/%s", host, logical)
-	} else {
+	default:
 		fx.InstanceKey = fmt.Sprintf("postgresql://%s:5432/%s", host, logical)
 	}
 	digests := defaultDigests
