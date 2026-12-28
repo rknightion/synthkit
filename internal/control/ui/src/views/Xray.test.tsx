@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { Xray } from "./Xray";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
@@ -145,6 +146,25 @@ test("renders the metric-names drill for a construct card", () => {
   expect(card.textContent).toContain("metric names");
   expect(card.textContent).toContain("aws_ec2_cpu_utilization");
   expect(card.textContent).toContain("aws_ec2_network_in");
+});
+
+test("keyboard: copy is a separate tab stop from the inventory disclosure", async () => {
+  const user = userEvent.setup();
+  const { container, getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+  expect(container.querySelector("summary button")).toBeNull();
+
+  const drill = getByTestId("drill-acme:ec2:web:metric-names");
+  const summary = drill.querySelector("summary");
+  const copy = within(getByTestId("cst-card-ec2-web")).getByRole("button", { name: "Copy all metric names" });
+
+  await user.tab();
+  expect(summary).toHaveFocus();
+  await user.tab();
+  expect(copy).toHaveFocus();
+
+  await user.keyboard(" ");
+  expect(await navigator.clipboard.readText()).toBe("aws_ec2_cpu_utilization\naws_ec2_network_in");
+  expect(drill).not.toHaveAttribute("open");
 });
 
 test("capped badge appears ONLY when the construct is capped", () => {
