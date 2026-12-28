@@ -47,11 +47,14 @@ func TestGraph2otelDirectEntraDirectoryIntervals(t *testing.T) {
 		}
 	})
 	t.Run("ordinary-Build", func(t *testing.T) {
-		stub, err := cfg.Build()
+		projection, err := cfg.Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkIntervalOnly(t, stub, start, 25, map[string]float64{"entra.organization": 900})
+		out := directIntervalTicks(t, projection, 25)(t, start, want)
+		if !out.hasMetric("entra.organization.info") || !slices.Contains(out.events, "entra.user_registration") {
+			t.Error("ordinary Build omitted the directory snapshot")
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		disabled, err := (entradirectory.Config{}).BuildWithApplications(nil)
