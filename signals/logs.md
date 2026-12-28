@@ -6,12 +6,12 @@ log sources (SM, dbo11y, CSP) are pointer stubs to their own signal files. Globa
 content-strip rules: see [`00-canon.md`](00-canon.md) `[slug: cardinality]`, `[slug: request-correlation]`,
 `[slug: content-strip]`.
 
-> `session_id` is ALWAYS a body/metadata field — never a stream label or structured-metadata key (T12).
-
 ---
 
 ## App logs — ScopeBlueprint `[slug: logs-app]`
-*Provenance: predecessor SIGNALS §4.1 row 'app' + `emit/app_logs.go`.*
+*Provenance: predecessor SIGNALS §4.1 row 'app'. The session correlation field comes from
+synthkit's [web service log projection](../internal/workload/webservice/logs.go). See
+[AgentCore](agentcore.md) for synthkit's agent log contract.*
 
 **Stream labels (low-cardinality — the Loki index key):** `env`, `service_name` (⚠ standardized on
 `service_name` not `service` so ONE Tempo trace→logs mapping `service.name→service_name` covers every
@@ -65,8 +65,7 @@ ingestion alone did not satisfy native discovery.
   collector sends. Body format is **mixed per-workload**: modern apps emit JSON
   (`{"level","msg","ts"}`), infra components emit plain klog/log4j text.
 
-> ⚠ `session_id` is always a body/metadata field, never a stream label (T12). No content-bearing
-> field in any body (I23). SK-20 resolved (above); pod-log label style is config-dependent.
+> Log bodies omit content-bearing fields (I23). The pod-log label style depends on configuration.
 
 ```yaml signals
 source: app_logs
@@ -86,9 +85,9 @@ structured_metadata:
   - span_id        # 16-hex, where available
   - correlation_id  # log field key unchanged; span attr is app.correlation_id (OTLP-side; 2026-06-23)
   - request_id
+  - session_id
 body_fields_note: "correlation log lines also carry traceparent (W3C trace-context; 2026-06-23)"
 body_fields:
-  - session_id     # ALWAYS body, never label (T12)
   - msg
   - status         # success|client_error|server_error|throttled
   - phase
@@ -143,7 +142,7 @@ live capture, `{service_name="frontend"} |= "type=web-vitals"`; SK-56/57/58 RESO
 
 **Structured metadata:** `app` (all kinds), `detected_level` ∈ {info,error} (collector-set),
 `service_version`, `stack_id`; `trace_id`/`span_id` (traced events only); `hash`/`value_template`
-(kind=exception only). ⚠ `session_id` is always a body field, never a label or metadata.
+(kind=exception only).
 
 **Body — logfmt** (first field `timestamp=<ISO8601>`): `sdk_name=faro-web`, `sdk_version=2.x`,
 `app_name`, `app_namespace`, `app_version`, `app_environment`, `session_id={uuid}`, `page_id`,
@@ -200,7 +199,7 @@ body_fields:
   - app_namespace
   - app_version
   - app_environment
-  - session_id        # ALWAYS body, never label or metadata (T12)
+  - session_id        # Faro collector log body (T12)
   - page_id
   - page_url
   - view_name
@@ -246,7 +245,7 @@ structured_metadata:
   - stack_id
 body_fields:
   - timestamp
-  - session_id        # ALWAYS body, never label (T12)
+  - session_id        # Faro collector log body (T12)
   - event_name        # faro.user.action | faro.tracing.fetch
   - action_id         # = request_id (cross-system join key)
   - action_name       # low-card: submit/generate/…

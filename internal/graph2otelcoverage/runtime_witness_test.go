@@ -203,11 +203,15 @@ func (i observation) selector(r requirement, sel *queryExpr, keys []string) bool
 	// The bounded voice fixture has many points in sparse conditional branches.
 	matches := inputMatchers{context: r.context, prepared: map[matcher]func(string) bool{}}
 	if sel.op == "stream" {
+		// Pipeline stages mutate labels. Reset the selector's scratch map for
+		// every candidate so a previous record cannot supply missing fields.
+		labels := make(map[string]string)
 		for _, row := range i.records[r.signal.name] {
 			if !matches.all(sel.matchers, row.indexed) {
 				continue
 			}
-			labels := maps.Clone(row.indexed)
+			clear(labels)
+			maps.Copy(labels, row.indexed)
 			maps.Copy(labels, row.metadata)
 			if matches.stages(sel.stages, labels) && hasFields(labels, keys) {
 				return true
@@ -259,13 +263,24 @@ func (in inputMatchers) all(matchers []matcher, labels map[string]string) bool {
 
 var variablePattern = regexp.MustCompile(`\$(?:\{[^}]+\}|[a-zA-Z_][a-zA-Z_0-9]*)`)
 
-// Only the explicit All regex in the pinned current selection is resolved here.
-// Query-derived selections, pivots and formatted/compound macros are unknown, not wildcard matches.
+// A bound query only accepts the chosen literal on its corresponding field.
+// Unbound legacy queries may still use a saved explicit All regex.
 func matcherValue(m matcher, c *queryContext) (string, bool) {
 	v := m.value
 	ref := variablePattern.FindString(v)
 	if ref == "" {
 		return v, true
+	}
+	if c != nil && c.literals != nil {
+		name := strings.TrimPrefix(ref, "$")
+		value := c.literals[name]
+		if v != ref || value == "" {
+			return "", false
+		}
+		if m.op == "=~" && (name == "tenant" && m.key == "tenant_id" || name == "sites" && m.key == "site" || name == "collector" && m.key == collectorLabel) {
+			return regexp.QuoteMeta(value), true
+		}
+		return value, m.op == "=" && textFields[m.key] == name
 	}
 	if v != ref || strings.HasPrefix(v, "${") || c == nil || m.op != "=~" && m.op != "!~" {
 		return "", false
@@ -364,6 +379,8 @@ func (in inputMatchers) stages(stages []logStage, labels map[string]string) bool
 					return false
 				}
 				switch {
+				case in.textGate(f, labels):
+					labels[f.dest] = "yes"
 				case f.rename:
 					v := labels[f.value]
 					delete(labels, f.value)

@@ -76,7 +76,7 @@ func New(url, user, token string, dryRun bool, extraForbidden ...string) *Sink {
 	return &Sink{
 		url:      url,
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)),
-		hc:       &http.Client{Timeout: 15 * time.Second},
+		hc:       httpretry.NewSinkClient(15*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		dryRun:   dryRun,
 		highCard: forbidden,
@@ -84,7 +84,10 @@ func New(url, user, token string, dryRun bool, extraForbidden ...string) *Sink {
 }
 
 // SetDelivery installs policy before the first Write.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, 1)
+}
 
 // Loki push JSON: {"streams":[{"stream":{...}, "values":[["<ns>","<line>",{meta}], ...]}]}
 type pushBody struct {
@@ -209,8 +212,7 @@ func (s *Sink) Write(ctx context.Context, streams []Stream) error {
 	if s.Observe != nil {
 		start = time.Now()
 	}
-	var lastStatus int
-	retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		// Rebuild request per attempt — bytes.NewReader is re-readable only from the start,
 		// so create a fresh reader from the same gz slice each time.
 		req, err := http.NewRequestWithContext(rctx, http.MethodPost, s.url, bytes.NewReader(gz))
@@ -223,10 +225,11 @@ func (s *Sink) Write(ctx context.Context, streams []Stream) error {
 		return s.delivery.Send(rctx, s.hc, req, func(resp *http.Response) (int, error) {
 			if resp.StatusCode/100 != 2 {
 				b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-				lastStatus = resp.StatusCode
 				return resp.StatusCode, fmt.Errorf("loki push: HTTP %d: %s", resp.StatusCode, b)
 			}
-			lastStatus = resp.StatusCode
+			// Read ordinary gateway acknowledgements to EOF for HTTP/1.1 reuse.
+			// As in Faro, limit the work and keep the 2xx delivery result.
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 			return resp.StatusCode, nil
 		})
 	})

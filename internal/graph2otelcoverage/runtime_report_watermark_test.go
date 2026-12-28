@@ -60,7 +60,7 @@ func captureReportSourceGap(t *testing.T) []otlp.MetricResource {
 		}
 		for _, frame := range frames {
 			for _, m := range frame.Metrics {
-				if ((m.Name == reportWatermarkMetric || m.Name == reportErrorMetric) && len(m.Numbers) != 0) ||
+				if ((m.Name == "graph2otel.collector.availability" || m.Name == reportWatermarkMetric || m.Name == reportErrorMetric) && len(m.Numbers) != 0) ||
 					(m.Name == reportDurationMetric && len(m.Histograms) != 0) {
 					frame.Metrics = []otlp.Metric{m}
 					evidence = append(evidence, frame)
@@ -191,8 +191,8 @@ integrations:
 	}
 }
 
-// Pass the actual frames to the normal catalogue oracle. Do not expose this
-// fixture to dashboard witnesses or mix it into another tenant's observations.
+// The catalogue-only removal controls change one native input and leave
+// the separately checked dashboard selections intact.
 func reportGapCatalogueWitness(i capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
 		if r.id == reportWatermarkID || r.id == reportErrorID || r.id == reportDurationID {
@@ -216,4 +216,22 @@ func checkReportWatermarkRemoval(t *testing.T, c catalogue, pending fs.FS, reqs 
 		}
 		t.Log(problems[0])
 	})
+}
+
+// The source-gap run captures its own availability, including the degraded
+// state. Its selectors and picker must both work without the ordinary fixture.
+func reportGapWitness(c catalogue, i capture, fallback inputWitness) inputWitness {
+	native := reportGapCatalogueWitness(i, fallback)
+	bound := i.withBindings(c, i.observation, fixtureTenant, i.witness)
+	return func(r requirement) (bool, error) {
+		switch r.id {
+		case "dashboard/main/panel-454/A/metric/graph2otel.collector.availability",
+			"dashboard/main/panel-474/A/metric/graph2otel.collector.availability",
+			"dashboard/main/panel-484/A/metric/graph2otel.collector.watermark_timestamp",
+			"dashboard/main/panel-485/A/metric/io.m7kni.exporter.collector.errors",
+			"dashboard/teams/panel-130/A/metric/graph2otel.collector.watermark_timestamp":
+			return bound(r)
+		}
+		return native(r)
+	}
 }

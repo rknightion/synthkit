@@ -45,7 +45,6 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/cw"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/state"
 )
 
@@ -97,7 +96,11 @@ func Build(cfgAny any, fx *fixture.Set) (core.Construct, error) {
 	}
 	c := &Construct{db: fx.DB, cloud: fx.Cloud, env: fx.Env, st: state.NewState()}
 	if cfg, ok := cfgAny.(*Config); ok && cfg != nil && cfg.resource != "" {
-		r, err := resolveBinding(cfg, fx)
+		env := ""
+		if fx.Env != nil {
+			env = fx.Env.Name
+		}
+		r, err := cfg.set.ResolveDatabaseBinding("docdb", fx.DB.Name, cfg.resource, env)
 		if err != nil {
 			return nil, err
 		}
@@ -110,75 +113,12 @@ func Build(cfgAny any, fx *fixture.Set) (core.Construct, error) {
 	return c, nil
 }
 
-// resolveBinding checks one bound cluster against the injected causal set and returns the
-// resource it resolved. The resource is resolved the db_instance way: "<name>-<lower(env)>"
-// first, then the exact name; the model is addressed by the resolved resource's own name.
-func resolveBinding(cfg *Config, fx *fixture.Set) (causal.Resource, error) {
-	if cfg.set.Empty() {
-		return causal.Resource{}, fmt.Errorf("docdb: database %q resource %q: the blueprint declares no environments[].resources", fx.DB.Name, cfg.resource)
-	}
-	env := ""
-	if fx.Env != nil {
-		env = fx.Env.Name
-	}
-	r, _, ok := cfg.set.Resolve(cfg.resource, env)
-	if !ok {
-		return causal.Resource{}, fmt.Errorf("docdb: database %q resource %q is not a declared resource", fx.DB.Name, cfg.resource)
-	}
-	if r.Kind != causal.KindDependency && r.Kind != causal.KindPool {
-		return causal.Resource{}, fmt.Errorf("docdb: database %q resource %q is a %s resource; want kind dependency or pool", fx.DB.Name, cfg.resource, r.Kind)
-	}
-	return r, nil
-}
-
 // AdvanceCausal implements causal.Advancer: the composition root advances the model on every
 // master tick so bound consumers sample live faults at the same instants.
 func (c *Construct) AdvanceCausal(now time.Time, clk causal.Clock) {
 	if c.model != nil {
 		c.model.Advance(now, clk)
 	}
-}
-
-// advance brings the model to now before a Tick reads it (idempotent after AdvanceCausal).
-func (c *Construct) advance(now time.Time, eng *shape.Engine) {
-	if eng != nil {
-		c.model.Advance(now, eng)
-		return
-	}
-	c.model.Advance(now, causal.NeutralClock{})
-}
-
-// boundWindow is the bound resource's mean latency factor and mean in-use connections over the
-// model's grid steps inside the tick window (now - Interval, now]. haveConns reports that a
-// pool supplied the connection count. A window holding no step (a model that has not reached
-// it) reads as the baseline: factor 1 and no connection override.
-func (c *Construct) boundWindow(now time.Time) (lf, conns float64, haveConns bool) {
-	lf = 1
-	from := now.Add(-c.Interval())
-	var sumLF, sumInUse float64
-	var steps int
-	for k := floorGrid(from) + 1; k <= floorGrid(now); k++ {
-		st, ok := c.model.State(c.resource, time.Unix(0, k*int64(causal.Step)).UTC())
-		if !ok || st.At.UnixNano() != k*int64(causal.Step) {
-			continue
-		}
-		steps++
-		sumLF += st.LatencyFactor
-		sumInUse += st.InUse
-	}
-	if steps == 0 {
-		return lf, 0, false
-	}
-	return sumLF / float64(steps), sumInUse / float64(steps), c.pool
-}
-
-func floorGrid(t time.Time) int64 {
-	n, d := t.UnixNano(), int64(causal.Step)
-	q := n / d
-	if n%d != 0 && n < 0 {
-		q--
-	}
-	return q
 }
 
 func (c *Construct) Kind() string { return "docdb" }
@@ -199,13 +139,13 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	// future dbo11y construct would use for coherent incident propagation). A bound cluster
 	// reads the shared causal model instead: the latency factor scales the latency families and
 	// a pool's in-use count is the writer's connection count, so it is moved by one cause alone.
-	connMult, latMult := 1.0, 1.0
-	var poolConns float64
-	var havePool bool
-	if c.model != nil {
-		c.advance(now, w.Shape)
-		latMult, poolConns, havePool = c.boundWindow(now)
-	} else {
+	var clk causal.Clock = causal.NeutralClock{}
+	if w.Shape != nil {
+		clk = w.Shape
+	}
+	bound := c.model.ReadDatabaseWindow(c.resource, now.Add(-c.Interval()), now, clk, c.pool)
+	connMult, latMult := 1.0, bound.LatencyFactor
+	if c.model == nil {
 		connMult = w.Shape.FailFactor(now, "connection_saturation", c.db.Name, 3.0)
 		latMult = w.Shape.FailFactor(now, "slow_query_storm", c.db.Name, 4.0)
 	}
@@ -223,8 +163,8 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		// Base names sourced VERBATIM from signals/cw.md [slug: cw-docdb].
 		setGauge(c.st, "aws_docdb_cpuutilization", lbls, 18+12*bf)
 		connections := baseConns
-		if havePool && role == "WRITER" {
-			connections = poolConns
+		if bound.HasPool && role == "WRITER" {
+			connections = bound.MeanInUse
 		}
 		setGauge(c.st, "aws_docdb_database_connections", lbls, connections)
 		setGauge(c.st, "aws_docdb_freeable_memory", lbls, 8e9-2e9*bf)

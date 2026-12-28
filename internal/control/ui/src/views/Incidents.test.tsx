@@ -1,4 +1,5 @@
 import { test, expect, vi, beforeEach } from "vitest";
+import { createSignal } from "solid-js";
 import { render, fireEvent } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { Incidents } from "./Incidents";
@@ -221,6 +222,44 @@ test("disabling an active failure posts failures {[mode]:{enabled:false,...}}", 
   });
 });
 
+test.each([
+  { form: "global", scope: "" },
+  { form: "bp-alpha", scope: "worker" },
+])("keyboard: toggle an active failure from the $form form", async ({ form, scope }) => {
+  const user = userEvent.setup();
+  const f = stubFetchOK();
+  const store = fakeStore({
+    state: defaultState({ failures: { latency: { enabled: true, intensity: 0.4, scope } } }),
+    schema: schema({
+      blueprints: ["alpha"],
+      modes: [mode("latency")],
+      targets: [target({ blueprint: "alpha", name: "worker" })],
+    }),
+  });
+  const [snapshot, setSnapshot] = createSignal(store.state);
+  const { getByTestId, getByRole, findByRole } = renderIncidents({
+    ...store,
+    get state() { return snapshot(); },
+    refresh: async () => {
+      const failures = f.bodyFor("failures") as State["failures"];
+      setSnapshot({ ...snapshot(), state: defaultState({ failures }) });
+    },
+  });
+
+  getByTestId(`incidents-${form}-inject`).focus();
+  await user.tab();
+  const action = getByRole("button", { name: /^disable$/ });
+  expect(action).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(f.bodyFor("failures")).toEqual({ latency: { enabled: false, intensity: 0.4, scope } });
+  expect(await findByRole("button", { name: /^re-enable$/ })).toHaveFocus();
+
+  f.fn.mockClear();
+  await user.keyboard(" ");
+  expect(f.bodyFor("failures")).toEqual({ latency: { enabled: true, intensity: 0.4, scope } });
+});
+
 // ── on-demand: a scenario toggle posts an item mutation ──────────────────────
 test("a scenario toggle activates one scenario without posting the full list", async () => {
   const f = stubFetchOK();
@@ -260,6 +299,32 @@ test("an active scenario toggle deactivates only that scenario", async () => {
   await flush();
   expect(f.bodyFor("scenarios/deactivate")).toEqual({ scenario: "alpha/outage" });
   expect(f.pathCalled("scenarios")).toBe(false);
+});
+
+test("renders declared daily and dated schedules with slash-separated targets", async () => {
+  const port = "port:backend-a/leaf-a/swp1";
+  const gpu = "gpu:hgx-node-0000/3";
+  const store = fakeStore({
+    incidents: [
+      incident({
+        mode: "gpu_backend_congestion",
+        target: port,
+        schedule_spec: "gpu_backend_congestion@06:00/36m@" + port,
+      }),
+      incident({
+        mode: "gpu_xid_burst",
+        target: gpu,
+        schedule_spec: "gpu_xid_burst@2026-06-22T14:00:00Z/20m#0.7@" + gpu,
+      }),
+    ],
+  });
+  const { getByText } = renderIncidents(store);
+  await userEvent.click(getByText("Scheduled"));
+
+  const band = getByText("gpu_backend_congestion");
+  expect(parseFloat(band.style.left)).toBe(25);
+  expect(parseFloat(band.style.width)).toBe(2.5);
+  expect(getByText(`gpu_xid_burst · ${gpu} · 2026-06-22T14:00:00Z for 20m`)).toBeInTheDocument();
 });
 
 // ── scheduled: incident delete is ConfirmButton-gated and calls delJSON ───────

@@ -8,6 +8,7 @@ package redshift
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"strings"
@@ -29,6 +30,24 @@ type Cluster struct {
 	ReadIO        *IO        `yaml:"read_io"`
 	WriteIO       *IO        `yaml:"write_io"`
 	WLMQueues     []WLMQueue `yaml:"wlm_queues"`
+	// ExtendedMetrics adds ten cluster gauges and an optional single-node projection.
+	ExtendedMetrics *ExtendedMetrics `yaml:"extended_metrics"`
+}
+
+// ExtendedMetrics supplies fixed operator observations. All numbers are required.
+type ExtendedMetrics struct {
+	// NodeID also emits the captured NodeID profiles for a single-node cluster.
+	NodeID                                  *string  `yaml:"node_id"`
+	CommitQueueLength                       *float64 `yaml:"commit_queue_length"`
+	ConcurrencyScalingActiveClusters        *float64 `yaml:"concurrency_scaling_active_clusters"`
+	MaxConfiguredConcurrencyScalingClusters *float64 `yaml:"max_configured_concurrency_scaling_clusters"`
+	NumExceededSchemaQuotas                 *float64 `yaml:"num_exceeded_schema_quotas"`
+	NetworkReceiveBytesPerSecond            *float64 `yaml:"network_receive_bytes_per_second"`
+	NetworkTransmitBytesPerSecond           *float64 `yaml:"network_transmit_bytes_per_second"`
+	// ReadBytesPerOperation scales the configured read_io rate to the ReadThroughput observation.
+	ReadBytesPerOperation *float64 `yaml:"read_bytes_per_operation"`
+	// WriteBytesPerOperation scales the configured write_io rate to the WriteThroughput observation.
+	WriteBytesPerOperation *float64 `yaml:"write_bytes_per_operation"`
 }
 
 // Snapshot requires all six assumptions, including legitimate zero/false values.
@@ -69,6 +88,7 @@ type ioState struct {
 	// be delayed rather than rounded up. This is not numerical capture fidelity.
 	rate, carry big.Rat
 	labels      map[string]string
+	nodeLabels  map[string]string
 }
 type Construct struct {
 	stocks          []observation
@@ -107,7 +127,7 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 		return nil, fmt.Errorf("redshift: only remote_write CloudWatch export is admitted")
 	}
 	// Engineering refusal bounds, not AWS quotas or recommended loads. Maximum
-	// inventory is 100*(6+100*2+2)*5=104000 series; maximum N is 60000001
+	// inventory is 100*(6+100*2+2+10+15)*5=116500 series; maximum N is 60000001
 	// (including carry), N*latency <=216000003600, all exactly representable
 	// integral counts and finite float sums. No count-sized allocations occur.
 	if len(cfg.Clusters) < 1 || len(cfg.Clusters) > 100 {
@@ -125,6 +145,7 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 			return nil, fmt.Errorf("redshift %s: all snapshot fields required; finite percents 0..100, whole counts 0..1000000000", c.Name)
 		}
 		labels := map[string]string{"account_id": fx.Cloud.AccountID, "region": fx.Cloud.Region, "namespace": "AWS/Redshift", "job": "cloud/aws/redshift", "name": c.CollectorName, "dimension_ClusterIdentifier": c.Name}
+		start := len(out.stocks)
 		for _, v := range []struct {
 			base  string
 			value float64
@@ -137,6 +158,26 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 			{"aws_redshift_total_table_count", *s.TotalTables},
 		} {
 			out.stocks = append(out.stocks, observation{v.base, v.value, labels})
+		}
+		var node map[string]string
+		if e := c.ExtendedMetrics; e != nil {
+			if !number(e.CommitQueueLength, 1e9, true) || !number(e.ConcurrencyScalingActiveClusters, 1e9, true) ||
+				!number(e.MaxConfiguredConcurrencyScalingClusters, 1e9, true) || *e.ConcurrencyScalingActiveClusters > *e.MaxConfiguredConcurrencyScalingClusters ||
+				!number(e.NumExceededSchemaQuotas, 1e9, true) {
+				return nil, fmt.Errorf("redshift %s: extended_metrics requires whole counts 0..1000000000 and active scaling clusters at most the configured maximum", c.Name)
+			}
+			if !number(e.NetworkReceiveBytesPerSecond, 1e15, false) || !number(e.NetworkTransmitBytesPerSecond, 1e15, false) ||
+				!number(e.ReadBytesPerOperation, 1e9, true) || *e.ReadBytesPerOperation == 0 ||
+				!number(e.WriteBytesPerOperation, 1e9, true) || *e.WriteBytesPerOperation == 0 {
+				return nil, fmt.Errorf("redshift %s: extended_metrics requires network rates 0..1e15 bytes/second and whole read/write sizes 1..1e9 bytes", c.Name)
+			}
+			if e.NodeID != nil {
+				if !identity(*e.NodeID) {
+					return nil, fmt.Errorf("redshift %s: extended_metrics node_id must be nonempty and unpadded", c.Name)
+				}
+				node = maps.Clone(labels)
+				node["dimension_NodeID"] = *e.NodeID
+			}
 		}
 		for _, v := range []struct {
 			base string
@@ -154,9 +195,40 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 			if !bounded(n, 0, 60000001, true) || !bounded(n**io.LatencySeconds, 0, 216000003600, false) {
 				return nil, fmt.Errorf("redshift %s: unrepresentable I/O product", c.Name)
 			}
-			item := ioState{base: v.base, latency: *io.LatencySeconds, labels: labels}
+			item := ioState{base: v.base, latency: *io.LatencySeconds, labels: labels, nodeLabels: node}
 			item.rate.SetFloat64(io.OperationsPerSecond)
 			out.ios = append(out.ios, item)
+		}
+		if e := c.ExtendedMetrics; e != nil {
+			// Observe the nominal rates once per window, including zero. A one-second
+			// transfer at that rate gives the AWS-documented Bytes observation.
+			var reads, writes float64
+			if c.ReadIO != nil {
+				reads = c.ReadIO.OperationsPerSecond
+			}
+			if c.WriteIO != nil {
+				writes = c.WriteIO.OperationsPerSecond
+			}
+			out.stocks = append(out.stocks,
+				observation{"aws_redshift_commit_queue_length", *e.CommitQueueLength, labels},
+				observation{"aws_redshift_network_receive_throughput", *e.NetworkReceiveBytesPerSecond, labels},
+				observation{"aws_redshift_network_transmit_throughput", *e.NetworkTransmitBytesPerSecond, labels},
+				observation{"aws_redshift_read_iops", reads, labels},
+				observation{"aws_redshift_write_iops", writes, labels},
+				observation{"aws_redshift_read_throughput", reads * *e.ReadBytesPerOperation, labels},
+				observation{"aws_redshift_write_throughput", writes * *e.WriteBytesPerOperation, labels},
+			)
+			// Only the original six snapshots and these seven stocks have P11.
+			if node != nil {
+				for _, s := range out.stocks[start:] {
+					out.stocks = append(out.stocks, observation{s.base, s.value, node})
+				}
+			}
+			out.stocks = append(out.stocks,
+				observation{"aws_redshift_concurrency_scaling_active_clusters", *e.ConcurrencyScalingActiveClusters, labels},
+				observation{"aws_redshift_max_configured_concurrency_scaling_clusters", *e.MaxConfiguredConcurrencyScalingClusters, labels},
+				observation{"aws_redshift_num_exceeded_schema_quotas", *e.NumExceededSchemaQuotas, labels},
+			)
 		}
 		if len(c.WLMQueues) > 100 {
 			return nil, fmt.Errorf("redshift %s: at most 100 WLM queues", c.Name)
@@ -229,7 +301,11 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		// Build bounds prove count <=60000001 (<2^53); conversion is exact.
 		n := float64(count.Int64())
 		if n > 0 {
-			cw.EmitStats(st, io.base, io.labels, cw.StatSet{Sum: n * io.latency, Average: io.latency, Maximum: io.latency, Minimum: io.latency, SampleCount: n})
+			stats := cw.StatSet{Sum: n * io.latency, Average: io.latency, Maximum: io.latency, Minimum: io.latency, SampleCount: n}
+			cw.EmitStats(st, io.base, io.labels, stats)
+			if io.nodeLabels != nil {
+				cw.EmitStats(st, io.base, io.nodeLabels, stats)
+			}
 		}
 	}
 	return w.Metrics.Write(ctx, st.Collect(now))

@@ -2,7 +2,10 @@
 
 package pyroscope
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ProfileType describes a single pprof profile type as captured from a real Grafana Pyroscope stack.
 // The five string fields match the selector components returned by the Pyroscope series API.
@@ -177,7 +180,8 @@ func EBPFTypes() []ProfileType {
 	return []ProfileType{ProcessCPU}
 }
 
-// SDKRuntimeTypes returns the profile-type set for the SDK-push lane for the given runtime.
+// SDKRuntimeTypes returns the SDK-push types for runtime in their canonical order.
+// A non-empty allowlist selects by profile name, keeping every matching variant.
 // This is distinct from RuntimeTypes: it reflects what real SDK clients actually push, not
 // what Alloy async-profiler collectors produce.
 //
@@ -195,18 +199,15 @@ func EBPFTypes() []ProfileType {
 //   - "python"                 → [ProcessCPU] (pyroscope-io SDK reality)
 //   - "jvm", "node", "dotnet"  → [ProcessCPU] (UNCAPTURED — conservative)
 //   - default                  → [ProcessCPU]
-func SDKRuntimeTypes(runtime string) []ProfileType {
-	switch runtime {
-	case "go":
-		return []ProfileType{
-			ProcessCPU, ProcessCPUSamples,
-			MemoryAllocObjects, MemoryAllocSpace, MemoryInuseObjects, MemoryInuseSpace,
-			GoroutinesSDK,
-			MutexContentions, MutexDelay,
-			BlockContentions, BlockDelay,
-		}
-	default:
-		// python, jvm, node, dotnet — all UNCAPTURED (or captured as process_cpu only).
-		return []ProfileType{ProcessCPU}
+func SDKRuntimeTypes(runtime string, allowlist []string) []ProfileType {
+	types := []ProfileType{ProcessCPU}
+	if runtime == "go" {
+		types = RuntimeTypes(runtime)
 	}
+	if len(allowlist) == 0 {
+		return types
+	}
+	return slices.DeleteFunc(types, func(pt ProfileType) bool {
+		return !slices.Contains(allowlist, pt.Name)
+	})
 }

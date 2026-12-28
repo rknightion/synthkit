@@ -208,18 +208,23 @@ func New(collector, appKey string, dryRun bool) *Sink {
 	// CLIENT expire idle connections first (20s < 30s) so the next tick dials fresh instead of
 	// reusing a connection the collector is about to drop. The post() retry is the safety net for
 	// the residual race; this just stops it happening on the common path.
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.IdleConnTimeout = 20 * time.Second
+	hc := httpretry.NewSinkClient(15*time.Second, maxConcurrentPOSTs)
+	if tr, ok := hc.Transport.(*http.Transport); ok {
+		tr.IdleConnTimeout = 20 * time.Second
+	}
 	return &Sink{
 		url:      url,
-		hc:       &http.Client{Timeout: 15 * time.Second, Transport: tr},
+		hc:       hc,
 		delivery: httpretry.DefaultDelivery(),
 		dryRun:   dryRun,
 	}
 }
 
-// SetDelivery installs HA policy before use.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
+// SetDelivery installs the sender count and delivery policy before use.
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, maxConcurrentPOSTs)
+}
 
 // URL returns the full collect endpoint (collector + appKey) — exported for logging.
 func (s *Sink) URL() string { return s.url }
@@ -338,8 +343,7 @@ func (s *Sink) post(ctx context.Context, p Payload) error {
 	if err != nil {
 		return fmt.Errorf("faro gzip: %w", err)
 	}
-	var lastStatus int
-	err = s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, err := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		// Fresh request per attempt — bytes.NewReader rewinds from the gz slice each time.
 		req, err := http.NewRequestWithContext(rctx, http.MethodPost, s.url, bytes.NewReader(gz))
 		if err != nil {
@@ -353,7 +357,6 @@ func (s *Sink) post(ctx context.Context, p Payload) error {
 			req.Header.Set("X-Faro-Session-Id", p.Meta.Session.ID)
 		}
 		return s.delivery.Send(rctx, s.hc, req, func(resp *http.Response) (int, error) {
-			lastStatus = resp.StatusCode
 			// Got a real HTTP response — drain+close for keep-alive reuse.
 			if resp.StatusCode/100 != 2 {
 				msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))

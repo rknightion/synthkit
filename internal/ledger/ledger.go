@@ -4,6 +4,8 @@ package ledger
 
 import (
 	"hash/fnv"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -78,7 +80,8 @@ func (l *Ledger) SetTickSeconds(s float64) {
 // Mint collects this tick's batch from every registered minter, stamps the
 // deterministic RenderOffset, appends to the ring, trims, and RETURNS the fresh batch
 // so the master clock can hand it directly to ProjectBatch lanes (exactly-once by
-// construction — no Active-window phase race).
+// construction — no Active-window phase race). The single writer calls Mint with
+// non-decreasing tick times, and minters set each request's Start to that tick time.
 func (l *Ledger) Mint(now time.Time) []*Request {
 	l.mu.RLock()
 	minters := l.minters
@@ -118,7 +121,8 @@ func (l *Ledger) Mint(now time.Time) []*Request {
 
 // Active returns requests whose Start falls within (now-window, now] —
 // newest-inclusive, oldest-exclusive: the slice a metric lane ticking on `window`
-// cadence should project exactly once. Returned pointers are read-only to callers.
+// cadence should project exactly once. The slice is a snapshot and its requests
+// are read-only to callers.
 func (l *Ledger) Active(now time.Time, window time.Duration) []*Request {
 	return l.active(now, window, "")
 }
@@ -129,12 +133,31 @@ func (l *Ledger) ActiveFor(workload string, now time.Time, window time.Duration)
 }
 
 func (l *Ledger) active(now time.Time, window time.Duration, workload string) []*Request {
+	if window <= 0 {
+		return nil
+	}
 	from := now.Add(-window)
 	l.mu.RLock()
 	defer l.mu.RUnlock()
+
+	lo := sort.Search(len(l.ring), func(i int) bool {
+		return l.ring[i].Start.After(from)
+	})
+	inWindow := l.ring[lo:]
+	hi := sort.Search(len(inWindow), func(i int) bool {
+		return inWindow[i].Start.After(now)
+	})
+	if hi == 0 {
+		return nil
+	}
+	inWindow = inWindow[:hi]
+	if workload == "" {
+		return slices.Clone(inWindow)
+	}
+
 	var out []*Request
-	for _, r := range l.ring {
-		if r.Start.After(from) && !r.Start.After(now) && (workload == "" || r.Workload == workload) {
+	for _, r := range inWindow {
+		if r.Workload == workload {
 			out = append(out, r)
 		}
 	}

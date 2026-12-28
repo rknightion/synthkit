@@ -286,18 +286,19 @@ func TestFlushObservedFiresWithItemsAndError(t *testing.T) {
 }
 
 func TestFlushEventCountsOnlyFailedSubBatchesAndSanitizesFailure(t *testing.T) {
+	const batchMax = 2
 	raw := "raw-canary-should-not-escape"
 	var calls int
 	var got FlushEvent
 	obs := testObs{flushed: func(ev FlushEvent) { got = ev }}
 	flush := func(_ context.Context, b []int) error {
 		calls++
-		if len(b) == 2 {
+		if len(b) == batchMax {
 			return errors.New(raw)
 		}
 		return nil
 	}
-	q := New[int](Options{Shards: 1, BatchMax: 2, Deadline: time.Hour, Capacity: 10, Sink: "t"}, flush, func(int) uint64 { return 0 }, obs)
+	q := New[int](Options{Shards: 1, BatchMax: batchMax, Deadline: time.Hour, Capacity: 10, Sink: "t"}, flush, func(int) uint64 { return 0 }, obs)
 	pending := []int{1, 2, 3}
 	atomic.StoreInt64(&q.pending, int64(len(pending)))
 	var logs bytes.Buffer
@@ -316,6 +317,9 @@ func TestFlushEventCountsOnlyFailedSubBatchesAndSanitizesFailure(t *testing.T) {
 	}
 	if q.Depth() != 0 {
 		t.Fatalf("depth after failed flush=%d, want 0", q.Depth())
+	}
+	if cap(pending) > batchMax {
+		t.Fatalf("oversized flush kept its backing array: capacity %d", cap(pending))
 	}
 }
 

@@ -940,24 +940,40 @@ func TestSeriesBudgetTruncatesPerBlueprint(t *testing.T) {
 	subs, scs, wls := &[]*fakeConstruct{}, &[]*fakeConstruct{}, &[]*fakeWorkload{}
 	mc := &coretest.MetricCapture{}
 	r := New(Sinks{Metrics: mc}, testRegistry(subs, scs, wls), Options{})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		r.DrainQueues(ctx)
+	})
 	res := buildTestResolved("alpha")
-	res.SeriesBudget = 1 // each fake construct writes 1 series per Tick → second write within a tick window would exceed
+	res.SeriesBudget = 1
 	if err := r.AddBlueprint(res); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Unix(1_700_000_000, 0)
-	_ = r.RunOnce(context.Background(), now)
-	// 2 constructs × 1 series, budget 1 per blueprint per fixed minute → only 1 series lands.
-	if got := len(mc.All()); got != 1 {
-		t.Fatalf("series after budget: %d, want 1", got)
-	}
-	_ = r.RunOnce(context.Background(), now.Add(30*time.Second))
-	if got := len(mc.All()); got != 1 {
-		t.Fatalf("series after second RunOnce inside the same minute: %d, want 1", got)
-	}
-	_ = r.RunOnce(context.Background(), now.Add(61*time.Second))
-	if got := len(mc.All()); got != 2 {
-		t.Fatalf("series after the next fixed minute window: %d, want 2", got)
+
+	// Both constructs write a series each cycle, but only one can reach the
+	// sink in each minute anchored to the initial cycle.
+	start := time.Unix(1_700_000_000, 0)
+	for _, cycle := range []struct {
+		offset time.Duration
+		total  int
+	}{
+		{0, 1},
+		{30 * time.Second, 1},
+		{time.Minute - time.Millisecond, 1},
+		{time.Minute + 2*time.Millisecond, 2},
+		{2*time.Minute + time.Millisecond, 3},
+		// Miss two boundaries and resume late in the current window.
+		{4*time.Minute + 45*time.Second, 4},
+		{4*time.Minute + 50*time.Second, 4},
+		{5 * time.Minute, 5},
+	} {
+		if err := r.RunOnce(t.Context(), start.Add(cycle.offset)); err != nil {
+			t.Fatalf("RunOnce at %v: %v", cycle.offset, err)
+		}
+		if got := len(mc.All()); got != cycle.total {
+			t.Fatalf("series delivered at %v = %d, want %d", cycle.offset, got, cycle.total)
+		}
 	}
 }
 
