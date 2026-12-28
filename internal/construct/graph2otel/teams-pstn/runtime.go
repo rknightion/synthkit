@@ -61,17 +61,29 @@ func (r *reportRuntime) project(ctx context.Context, tick *common.Tick, batch *c
 	r.direct.pending = append(r.direct.pending, rows.DirectRouting...)
 	count := tick.AreaMode != common.AreaMuted
 	if accepted, scan := r.pstn.collect(tick.Now); !scan.to.IsZero() {
+		tick.Source(pstnCollector)
+		tick.Rows(len(accepted))
 		r.projection.acceptPSTN(accepted, tick.Emitter, count)
 		r.input.observe(tick, pstnCollector, scan, len(accepted))
 	}
 	var summaries, completePoll map[string]effectiveness
 	if accepted, scan := r.direct.collect(tick.Now); !scan.to.IsZero() {
+		tick.Source(directRoutingCollector)
+		tick.Rows(len(accepted))
 		summaries = r.projection.refreshDirectRouting(accepted, tick.Emitter, count)
 		if r.input.observe(tick, directRoutingCollector, scan, len(accepted)) {
 			completePoll = summaries
 		}
 	}
-	r.projection.acceptPSTN(fresh.PSTN, tick.Emitter, true)
+	// A resume cohort can add offers between report polls. Only a
+	// collector with new rows should bind its standing counters again.
+	if len(fresh.PSTN) != 0 {
+		tick.Source(pstnCollector)
+		r.projection.acceptPSTN(fresh.PSTN, tick.Emitter, true)
+	}
+	if len(fresh.DirectRouting) != 0 || len(summaries) != 0 {
+		tick.Source(directRoutingCollector)
+	}
 	if len(fresh.DirectRouting) != 0 {
 		r.projection.acceptEdgeRouting(fresh.DirectRouting, completePoll, tick.Emitter)
 		summaries = withEdge(summaries, r.projection.edge)
@@ -79,7 +91,13 @@ func (r *reportRuntime) project(ctx context.Context, tick *common.Tick, batch *c
 	summarizeDirectRouting(tick.Now, summaries, tick.Emitter)
 	// Standing snapshots can be exported between observations, never replayed as
 	// fresh summaries. The muted tick's emitter discards output.
-	r.projection.Export(tick.Now, tick.Emitter)
+	tick.Source("")
+	var bind func(string)
+	if tick.Handoffs != nil && count {
+		bind = tick.FreshSource
+	}
+	r.projection.export(tick.Now, tick.Emitter, bind, summaries)
+	tick.Source("")
 	return nil
 }
 

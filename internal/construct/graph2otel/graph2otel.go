@@ -103,6 +103,12 @@ func BuildWithWorld(world *common.World, families []common.Family, prepare commo
 		x.families = append(x.families, familyProjection{
 			area: family.Area, emit: family.Emit, collectors: slices.Clone(family.Collectors), signals: slices.Clone(family.Signals),
 		})
+		if family.Observer != nil {
+			if x.observer != nil || family.Observer.Series == nil || family.Observer.Delivered == nil {
+				return nil, fmt.Errorf("graph2otel: invalid or duplicate export observer")
+			}
+			x.observer = family.Observer
+		}
 		if family.AccountPolls != nil {
 			x.accountPolls = append(x.accountPolls, family.AccountPolls)
 		}
@@ -137,6 +143,7 @@ type exporter struct {
 	prepare        common.Prepare
 	accountPolls   []func(*common.Tick) error
 	afterPolls     []func(context.Context, *common.Tick) error
+	observer       *common.ExportObserver
 	process        common.ExporterProcess
 	startupOffered bool
 	logSchedule    core.NativeLogSchedule
@@ -173,7 +180,7 @@ func (x *exporter) EffectiveSignals(paused []common.Area) []core.SignalClass {
 		return x.Signals()
 	}
 	collectorPaused := x.pausedCollectorLookup(paused)
-	observerMetrics := x.process.PublishBuildInfo || slices.ContainsFunc(x.collectors, func(c common.Collector) bool {
+	observerMetrics := x.observer != nil || x.process.PublishBuildInfo || slices.ContainsFunc(x.collectors, func(c common.Collector) bool {
 		return !collectorPaused(c.Name)
 	})
 	var signals []core.SignalClass
@@ -240,6 +247,10 @@ func (x *exporter) TickWithAreas(ctx context.Context, now time.Time, w *core.Wor
 			x.process.Started = now
 		}
 		tick.Process, tick.Polls = x.process, &common.PollBatch{}
+		if x.observer != nil {
+			tick.Handoffs = make(map[string]*common.Handoff)
+			e.observer, e.polls = x.observer, tick.Polls
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -296,6 +307,6 @@ func (f familyProjection) project(ctx context.Context, tick *common.Tick, real *
 	if mode == common.AreaMuted {
 		tick.Emitter = discardEmitter{}
 	}
-	defer func() { tick.AreaMode, tick.Emitter = common.AreaNormal, real }()
+	defer func() { tick.Source(""); tick.AreaMode, tick.Emitter = common.AreaNormal, real }()
 	return f.emit(ctx, tick)
 }

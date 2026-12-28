@@ -47,7 +47,7 @@ func (c Config) Build() (common.Family, error) {
 			}
 			if !tick.Now.Before(next) {
 				next = tick.Now.Add(time.Hour - tick.Now.Sub(next)%time.Hour)
-				cache := &snapshotEmitter{Emitter: tick.Emitter}
+				cache := &snapshotEmitter{Emitter: tick.Emitter, tick: tick}
 				poll := *tick
 				poll.Emitter = cache
 				ProjectInventory(&poll, inventory)
@@ -66,6 +66,7 @@ func (c Config) Build() (common.Family, error) {
 				for i := range m.Numbers {
 					m.Numbers[i].Time = tick.Now
 				}
+				tick.RestoreGauge(m)
 				tick.Emitter.Metric(m)
 			}
 			return nil
@@ -75,10 +76,14 @@ func (c Config) Build() (common.Family, error) {
 
 type snapshotEmitter struct {
 	common.Emitter
+	tick   *common.Tick
 	gauges []otlp.Metric
 }
 
-func (e *snapshotEmitter) Metric(m otlp.Metric) { e.gauges = append(e.gauges, m) }
+func (e *snapshotEmitter) Metric(m otlp.Metric) {
+	e.tick.RememberGauge(m)
+	e.gauges = append(e.gauges, m)
+}
 
 func (v Inventory) empty(name string) bool {
 	switch name {

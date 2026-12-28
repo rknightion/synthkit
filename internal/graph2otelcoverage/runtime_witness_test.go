@@ -16,6 +16,7 @@ import (
 
 type observation struct {
 	catalogue   inventory
+	exponential map[string][]map[string]string
 	points      map[string][]map[string]string
 	records     map[string][]logRow
 	concealment [2][]map[string]string // actual 0 and 1 gauge points, not just the series name
@@ -400,13 +401,20 @@ func (in inputMatchers) stages(stages []logStage, labels map[string]string) bool
 
 var unsafeLabel = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
-func projectLabels(attrs map[string]any) (map[string]string, error) {
-	out := make(map[string]string, len(attrs))
+// Only the spelling of a projected key is shared across samples. Conflicts
+// and values are checked on each individual point or record.
+type labelProjector map[string]string
+
+func (names labelProjector) project(attrs map[string]any, keys []string, out map[string]string) error {
 	seen := make(map[string]bool, len(attrs))
-	for _, key := range slices.Sorted(maps.Keys(attrs)) {
-		label := unsafeLabel.ReplaceAllString(key, "_")
+	for _, key := range keys {
+		label, ok := names[key]
+		if !ok {
+			label = unsafeLabel.ReplaceAllString(key, "_")
+			names[key] = label
+		}
 		if seen[label] {
-			return nil, fmt.Errorf("conflicting projected attribute %q", label)
+			return fmt.Errorf("conflicting projected attribute %q", label)
 		}
 		seen[label] = true
 		switch v := attrs[key].(type) {
@@ -420,7 +428,7 @@ func projectLabels(attrs map[string]any) (map[string]string, error) {
 			// value representation cannot be assumed here.
 		}
 	}
-	return out, nil
+	return nil
 }
 
 const exponentialHistogramKind = "exponential_histogram"

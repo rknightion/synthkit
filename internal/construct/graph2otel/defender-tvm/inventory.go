@@ -41,6 +41,7 @@ func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, ap
 	for i, report := range reports {
 		collectors[i] = common.Collector{Name: report.name, Transport: common.TransportGraph, Interval: pollInterval}
 	}
+	owners := map[string]string{}
 	var gauges []otlp.Metric
 	var next time.Time
 	var inventory *estate
@@ -72,8 +73,12 @@ func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, ap
 				poll := *t
 				poll.Emitter = cache
 				for _, report := range reports {
+					t.Source(report.name)
 					before := len(cache.gauges)
 					report.project(inventory, &poll)
+					for _, m := range cache.gauges[before:] {
+						owners[m.Name] = report.name
+					}
 					if err := ctx.Err(); err != nil {
 						return err
 					}
@@ -91,6 +96,7 @@ func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, ap
 				for i := range m.Numbers {
 					m.Numbers[i].Time = t.Now
 				}
+				t.FreshSource(owners[m.Name])
 				t.Emitter.Metric(m)
 			}
 			return nil
@@ -108,6 +114,7 @@ func (e *snapshotEmitter) Metric(m otlp.Metric) { e.gauges = append(e.gauges, m)
 type attrs = map[string]any
 
 func logTwin(t *common.Tick, name, body string, fields attrs, severity otlp.Severity) {
+	t.Rows(1)
 	t.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: name, Body: body, Attrs: fields, Severity: severity})
 }
 

@@ -55,7 +55,8 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			"teams.pstn_gateway.count":          {"{gateway}", "enabled", map[string]float64{"true": 1}},
 			// Four intervals, four network gauges, four availability points, seven collection
 			// instruments per completed poll (three network and one call), and one build point.
-			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 41}},
+			// Exporter adds 4 source, 9 outcome, 5 handoff, 7 HTTP and 13 delivery series.
+			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 79}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,16 +112,34 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			}
 			missing := maps.Clone(tc.want)
 			health := map[string]otlp.Metric{}
+			exporter := map[string]int{}
+			if tc.network {
+				exporter = map[string]int{
+					"graph2otel.http.client.request.duration": 1, "graph2otel.teams_admin.http.client.request.duration": 6,
+					"graph2otel.ingest.source_records": 4, "graph2otel.record.outcomes": 9, "graph2otel.ingest.emitted_points": 5,
+					"graph2otel.series.active": 24, "graph2otel.otlp.delivery.degraded": 2,
+					"graph2otel.otlp.delivery.export_attempts": 2, "graph2otel.otlp.delivery.export_successes": 2,
+					"graph2otel.otlp.delivery.export_failures": 2, "graph2otel.otlp.delivery.force_flush_failures": 2,
+					"graph2otel.otlp.delivery.shutdown_failures": 2, "graph2otel.otlp.logs.dropped_records": 1,
+				}
+			}
 			for _, res := range resources {
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) || res.Scope != (otlp.Scope{Name: "github.com/rknightion/graph2otel"}) {
 					t.Fatalf("unexpected metric resource or scope: %+v", res)
 				}
 				for _, m := range res.Metrics {
-					if m.Name == "graph2otel.build_info" || m.Name == "graph2otel.collector.availability" || strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector.") {
+					if m.Name == "graph2otel.build_info" || m.Name == "graph2otel.collector.availability" || m.Name == "graph2otel.collector.watermark_timestamp" || strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector.") {
 						if _, duplicate := health[m.Name]; duplicate {
 							t.Fatalf("duplicate native metric: %s", m.Name)
 						}
 						health[m.Name] = m
+						continue
+					}
+					if n, ok := exporter[m.Name]; ok {
+						if len(m.Numbers)+len(m.Histograms) != n {
+							t.Errorf("%s: want %d exporter points, got %+v", m.Name, n, m)
+						}
+						delete(exporter, m.Name)
 						continue
 					}
 					want, ok := missing[m.Name]
@@ -145,6 +164,9 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 					}
 					delete(missing, m.Name)
 				}
+			}
+			if len(exporter) != 0 {
+				t.Errorf("missing exporter instruments: %v", exporter)
 			}
 			if len(missing) != 0 {
 				t.Fatalf("missing native gauges: %v", missing)
@@ -214,10 +236,21 @@ func assertGraph2otelFirstHealth(t *testing.T, got map[string]otlp.Metric, now t
 		}
 	}
 	available := map[string]point{}
+	outcomes := map[string]point{}
+	wantDur := map[string]float64{}
+	intervals := map[string]float64{}
 	if !network {
-		for name := range riskIntervals {
-			available[name] = point{map[string]any{attrCollector: name, "tenant_id": tenant, "collector.transport": "graph", "state": "starting", "reason": "no_completed_run"}, 1}
+		cursors := map[string]point{}
+		for name, interval := range riskIntervals {
+			available[name] = point{map[string]any{attrCollector: name, "tenant_id": tenant, "collector.transport": "graph", "state": "healthy_empty", "reason": "empty"}, 1}
+			outcomes[name] = point{map[string]any{attrCollector: name, "tenant_id": tenant, "result": "empty", "ingest_transport": "graph"}, 1}
+			wantDur[name], intervals[name] = 1, interval
+			if name != "entra.risk" && name != "entra.risky_agents" {
+				// All five event windows close at noon minus both 15-minute lags.
+				cursors[name] = point{map[string]any{attrCollector: name, "tenant_id": tenant}, float64(time.Date(2026, 12, 7, 11, 30, 0, 0, time.UTC).Unix())}
+			}
 		}
+		check("graph2otel.collector.watermark_timestamp", "s", false, cursors)
 	} else {
 		// Calls and call metrics share one real record poll. At cold start no
 		// source version can be ready yet, so it completes empty, not starting.
@@ -225,41 +258,40 @@ func assertGraph2otelFirstHealth(t *testing.T, got map[string]otlp.Metric, now t
 		callDuration := (100 * time.Millisecond).Seconds() // One list operation; no versions examined.
 		available[calls] = point{map[string]any{attrCollector: calls, "tenant_id": tenant, "collector.transport": "graph", "state": "healthy_empty", "reason": "empty"}, 1}
 		check("graph2otel.build_info", "1", false, map[string]point{"": {map[string]any{"version": "dev", "go.version": "go1.27.5"}, 1}})
-		outcomes := map[string]point{
-			calls: {map[string]any{attrCollector: calls, "tenant_id": tenant, "result": "empty", "ingest_transport": "graph"}, 1},
-		}
-		wantDur := map[string]float64{calls: callDuration}
+		outcomes[calls] = point{map[string]any{attrCollector: calls, "tenant_id": tenant, "result": "empty", "ingest_transport": "graph"}, 1}
+		wantDur[calls], intervals[calls] = callDuration, 300
 		for collector, duration := range graph2otelNetworkPollDurations {
 			available[collector] = point{map[string]any{attrCollector: collector, "tenant_id": tenant, "collector.transport": "teams_admin", "state": "healthy", "reason": "success"}, 1}
 			outcomes[collector] = point{map[string]any{attrCollector: collector, "tenant_id": tenant, "result": "success", "ingest_transport": "teams_admin"}, 1}
-			wantDur[collector] = duration
+			wantDur[collector], intervals[collector] = duration, 3600
 		}
-		check("graph2otel.collection.outcomes", "{run}", true, outcomes)
-		durMetric, ok := got["io.m7kni.exporter.collector.duration"]
-		delete(got, "io.m7kni.exporter.collector.duration")
-		if !ok || durMetric.Kind != otlp.MetricHistogram || durMetric.Unit != "s" || len(durMetric.Histograms) != len(wantDur) {
-			t.Errorf("incorrect io.m7kni.exporter.collector.duration instrument or census: %+v", durMetric)
-		} else {
-			for _, h := range durMetric.Histograms {
-				collector, _ := h.Attrs[attrCollector].(string)
-				d, ok := wantDur[collector]
-				delete(wantDur, collector)
-				if !ok || !maps.Equal(h.Attrs, map[string]any{attrCollector: collector, "tenant_id": tenant}) || h.Count != 1 || h.Sum != d || !h.Time.Equal(now) || !h.Start.Equal(now) {
-					t.Errorf("io.m7kni.exporter.collector.duration: unexpected point: %+v", h)
-				}
+	}
+	check("graph2otel.collection.outcomes", "{run}", true, outcomes)
+	durMetric, ok := got["io.m7kni.exporter.collector.duration"]
+	delete(got, "io.m7kni.exporter.collector.duration")
+	if !ok || durMetric.Kind != otlp.MetricHistogram || durMetric.Unit != "s" || len(durMetric.Histograms) != len(wantDur) {
+		t.Errorf("incorrect io.m7kni.exporter.collector.duration instrument or census: %+v", durMetric)
+	} else {
+		remaining := maps.Clone(wantDur)
+		for _, h := range durMetric.Histograms {
+			collector, _ := h.Attrs[attrCollector].(string)
+			d, ok := remaining[collector]
+			delete(remaining, collector)
+			if !ok || !maps.Equal(h.Attrs, map[string]any{attrCollector: collector, "tenant_id": tenant}) || h.Count != 1 || h.Sum != d || !h.Time.Equal(now) || !h.Start.Equal(now) {
+				t.Errorf("io.m7kni.exporter.collector.duration: unexpected point: %+v", h)
 			}
 		}
-		for name, gauge := range graph2otelNetworkCollectionGauges {
-			callValue := gauge.value(callDuration, now)
+	}
+	for name, gauge := range graph2otelNetworkCollectionGauges {
+		want := map[string]point{}
+		for collector, interval := range intervals {
+			value := gauge.value(wantDur[collector], now)
 			if name == "graph2otel.collection.budget" {
-				callValue = callDuration / 300 // The Graph interval, not the hourly admin interval.
+				value = wantDur[collector] / interval
 			}
-			want := map[string]point{calls: {map[string]any{attrCollector: calls, "tenant_id": tenant}, callValue}}
-			for collector, duration := range graph2otelNetworkPollDurations {
-				want[collector] = point{map[string]any{attrCollector: collector, "tenant_id": tenant}, gauge.value(duration, now)}
-			}
-			check(name, gauge.unit, false, want)
+			want[collector] = point{map[string]any{attrCollector: collector, "tenant_id": tenant}, value}
 		}
+		check(name, gauge.unit, false, want)
 	}
 	check("graph2otel.collector.availability", "{collector}", false, available)
 	if len(got) != 0 {
@@ -402,7 +434,8 @@ func TestGraph2otelProcessWriterClaims(t *testing.T) {
 		for _, m := range res.Metrics {
 			switch m.Name {
 			case "graph2otel.series.total":
-				if len(m.Numbers) != 1 || m.Numbers[0].Value != 1 || len(m.Numbers[0].Attrs) != 0 {
+				// One interval, one empty Graph read, one source counter and 13 delivery points.
+				if len(m.Numbers) != 1 || m.Numbers[0].Value != 16 || len(m.Numbers[0].Attrs) != 0 {
 					t.Fatalf("unexpected series.total points: %+v", m.Numbers)
 				}
 				processPoints++

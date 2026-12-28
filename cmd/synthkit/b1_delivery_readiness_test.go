@@ -335,7 +335,10 @@ func TestB1DeliveryReadinessQuiet(t *testing.T) {
 			}
 		}
 		wantLogs := []string{"e1ece71af38d68b0912ea9a15189e4284a5cc502f11b7f2db310f9eff2fe4b9d", "ade27bf87b8306a4da16dee87166f8ebdee7558fbe838150a23bde74c203be58"}
-		wantMetrics := "3baf86b860f6d7bc2b0046af2e9ec880d7f3b90b60f1bb1636c40d1220a2d5e3"
+		// The six-team census includes app and channel rows. The first tick
+		// makes 19 census reads, three usage reports, three collaboration
+		// reports and two health reads. The hourly total reaches 51.
+		wantMetrics := "f511cfb30362d80645b43369d854751738ab1b742073aa3363bf82dafcd2aeca"
 		// Go 1.27.5 is the modelled exporter identity pinned at graph2otel a9f64b76.
 		if runtime.Version() == "go1.27.3" {
 			wantLogs[0] = "dda70344f49f8e4ff08fed23b60849aff7aa8021d7be354f2031177dcda563b0"
@@ -499,7 +502,9 @@ func TestB1DeliveryReadinessFirstRequiredWrite(t *testing.T) {
 
 func TestB1DeliveryReadinessLiveScheduler(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := newB1Harness(t, 0)
+		// The expanded stock tenant can split the initial logs across pushes.
+		// Use the same single-push, quiet interval as the RunOnce proof.
+		h := newB1PreVoiceHarness(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- h.r.Run(ctx) }()

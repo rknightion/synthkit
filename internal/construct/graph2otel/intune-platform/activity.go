@@ -65,6 +65,7 @@ func (p poll) month(visit func(time.Time, int, int)) {
 
 func (m *platform) epmEvents(p poll) {
 	from, to := p.window(0, 30*day)
+	previous := m.elevationTotals
 	p.elevations(from, to, func(ts time.Time, i, kind int) {
 		if m.elevationStart.IsZero() {
 			m.elevationStart = from
@@ -81,14 +82,16 @@ func (m *platform) epmEvents(p poll) {
 		}, ts)
 	})
 	var points []otlp.NumberPoint
+	var observed []bool
 	for i, n := range m.elevationTotals {
 		if n == 0 {
 			continue
 		}
+		observed = append(observed, n > previous[i])
 		points = append(points, otlp.NumberPoint{Value: n, Attrs: map[string]any{"elevation_type": elevationType(i), "result": "0"}, Time: p.Now, Start: m.elevationStart})
 	}
 	if len(points) > 0 {
-		p.Emitter.Metric(otlp.Metric{Name: "intune.epm_elevation_events.count", Description: metricDescriptions["epm_elevation_events.count"], Unit: "{event}", Kind: otlp.MetricSum, Monotonic: true, Temporality: otlp.TemporalityCumulative, Numbers: points})
+		p.EmitCumulative(otlp.Metric{Name: "intune.epm_elevation_events.count", Description: metricDescriptions["epm_elevation_events.count"], Unit: "{event}", Kind: otlp.MetricSum, Monotonic: true, Temporality: otlp.TemporalityCumulative, Numbers: points}, observed)
 	}
 }
 
@@ -133,6 +136,12 @@ func (p poll) epmSummary(name, body string, extra map[string]any) {
 			continue
 		}
 		label := elevationType(kind)
+		if name == "epm_elevations_by_publisher" {
+			p.ReportRow([]string{"CompanyName", "ElevationType", "ElevationCount"}, fictionalPublisher, label, strconv.Itoa(n))
+		} else {
+			p.ReportRow([]string{"CompanyName", "ElevationType", "FileVersion", "Hash", "InternalName", "ElevationCount", "FileName", "IsBackgroundProcess"},
+				fictionalPublisher, label, "1.0.0", maintenanceHash, fictionalFile, strconv.Itoa(n), fictionalFile, "False")
+		}
 		attrs := map[string]any{"company_name": fictionalPublisher, "elevation_count": strconv.Itoa(n), "elevation_type": label}
 		maps.Copy(attrs, extra)
 		p.log(name, body, kind == 1, attrs, time.Time{})
@@ -149,6 +158,8 @@ func (*platform) epmUsers(p poll) {
 		row := rows[i]
 		managed += row[0]
 		unmanaged += row[1]
+		p.ReportRow([]string{"ManagedCount", "UnmanagedCount", "TotalCount", "Upn"},
+			strconv.Itoa(row[0]), strconv.Itoa(row[1]), strconv.Itoa(row[0]+row[1]), p.World.Users[i].UPN)
 		p.log("epm_elevations_by_user", "Intune EPM elevations by user", row[1] > 0, map[string]any{
 			"upn": p.World.Users[i].UPN, "managed_count": strconv.Itoa(row[0]), "unmanaged_count": strconv.Itoa(row[1]), "total_count": strconv.Itoa(row[0] + row[1]),
 		}, time.Time{})

@@ -322,7 +322,10 @@ func TestGraph2otelAreaCollectorMetricsIntent(t *testing.T) {
 	}{
 		{name: "tenant only", paused: LaneDisabled},
 		{name: "process writer", extra: "    selfobs_exporter: {enabled: true}\n", paused: LaneExpected,
-			offMetric: []string{"graph2otel.build_info", "graph2otel.series.total"}},
+			offMetric: []string{"graph2otel.build_info", "graph2otel.otlp.delivery.degraded",
+				"graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_failures", "graph2otel.otlp.delivery.export_successes",
+				"graph2otel.otlp.delivery.force_flush_failures", "graph2otel.otlp.delivery.shutdown_failures", "graph2otel.otlp.logs.dropped_records",
+				"graph2otel.series.active", "graph2otel.series.total"}},
 		{name: "log-only sibling", extra: "    teams_calls: {enabled: true}\n", paused: LaneExpected,
 			collector: "teams.call_records"},
 	} {
@@ -402,8 +405,44 @@ func TestGraph2otelAreaCollectorMetricsIntent(t *testing.T) {
 				for _, m := range frame.Metrics {
 					names = append(names, m.Name)
 					if tc.collector == "" {
-						if len(m.Numbers) != 1 || m.Numbers[0].Attrs["tenant_id"] != nil || m.Numbers[0].Attrs["io.m7kni.exporter.collector.name"] != nil || m.Numbers[0].Value != 1 {
-							t.Errorf("paused Exchange metric %s: want one process point of value 1, got %+v", m.Name, m.Numbers)
+						// A paused tenant still reports process health from the previous write.
+						if m.Name == "graph2otel.series.active" {
+							want := map[string]float64{"graph2otel.build_info": 1, "graph2otel.otlp.delivery.degraded": 2,
+								"graph2otel.otlp.delivery.export_attempts": 2, "graph2otel.otlp.delivery.export_successes": 2,
+								"graph2otel.otlp.delivery.export_failures": 2, "graph2otel.otlp.delivery.force_flush_failures": 2,
+								"graph2otel.otlp.delivery.shutdown_failures": 2, "graph2otel.otlp.logs.dropped_records": 1}
+							for _, p := range m.Numbers {
+								name, _ := p.Attrs["metric.name"].(string)
+								if len(p.Attrs) != 1 || want[name] != p.Value || p.Value == 0 {
+									t.Errorf("unexpected paused series: %+v", p)
+								}
+								delete(want, name)
+							}
+							if len(want) != 0 {
+								t.Errorf("missing paused series %v", want)
+							}
+							continue
+						}
+						want := map[string]float64{"metrics": 0, "logs": 0}
+						switch m.Name {
+						case "graph2otel.build_info":
+							want = map[string]float64{"": 1}
+						case "graph2otel.series.total":
+							want = map[string]float64{"": 14}
+						case "graph2otel.otlp.logs.dropped_records":
+							want = map[string]float64{"": 0}
+						case "graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes":
+							want["metrics"] = 1
+						}
+						for _, p := range m.Numbers {
+							signal, _ := p.Attrs["signal"].(string)
+							if value, ok := want[signal]; !ok || p.Value != value || p.Attrs["tenant_id"] != nil || p.Attrs["io.m7kni.exporter.collector.name"] != nil {
+								t.Errorf("unexpected paused Exchange process metric %s: %+v", m.Name, p)
+							}
+							delete(want, signal)
+						}
+						if len(want) != 0 {
+							t.Errorf("paused %s: missing points %+v", m.Name, want)
 						}
 					} else {
 						for _, point := range m.Numbers {

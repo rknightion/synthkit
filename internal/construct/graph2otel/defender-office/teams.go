@@ -55,6 +55,8 @@ func emitTeams(t *common.Tick, to time.Time, active bool) (bool, bool) {
 	at := to.Add(-4 * time.Minute)
 	id := strconv.FormatInt(at.UnixMilli(), 10)
 	key := "/teams/" + group + "/channels/" + thread + "/messages/" + id
+	t.Source(teamsEvent)
+	t.Rows(1)
 	t.Emitter.Log(common.TransportBlob, otlp.LogRecord{EventName: teamsEvent, Time: at, Severity: otlp.SeverityInfo,
 		Body: "Teams Delivered from " + user.UPN + " in space", Attrs: map[string]any{
 			"thread_sub_type": "None", "message_type": "RichText", "message_subtype": "Html", "message_version": id,
@@ -67,6 +69,8 @@ func emitTeams(t *common.Tick, to time.Time, active bool) (bool, bool) {
 		return true, false
 	}
 	const url = "https://example.org/reference"
+	t.Source(teamsURLEvent)
+	t.Rows(1)
 	t.Emitter.Log(common.TransportBlob, otlp.LogRecord{EventName: teamsURLEvent, Time: at, Severity: otlp.SeverityInfo,
 		Body: "URL " + url + " in Teams message " + key, Attrs: map[string]any{"teams_message_id": key, "url": url, "url_domain": "example.org", "report_id": ledger.NewEventGUID()}})
 	return true, true

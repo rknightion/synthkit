@@ -116,6 +116,9 @@ func (s snapshot) serviceActivity() {
 		signins += float64(n) * workFraction(at)
 	}
 	emit := func(name, unit, description string, activities ...activity) {
+		// The pinned serviceActivity collector processes one complete bucket
+		// per function, including measured zeros.
+		s.Rows(len(activities))
 		points := make([]otlp.NumberPoint, 0, len(activities))
 		for _, a := range activities {
 			points = append(points, point(math.Round(a.value), attrs{"activity": a.label, "aggregation_interval_minutes": int64(30)}))

@@ -16,6 +16,9 @@ func (e *estate) secureConfig(t *common.Tick) {
 	const category = "Application"
 	const id = "scid-fictional-01"
 	const impact = 2.0
+	if len(e.devices) > 0 {
+		t.HuntQuery("secureconfig_twin_" + category)
+	}
 	failed := 0
 	for _, d := range e.devices {
 		compliant := d.slot%7 != 0
@@ -35,11 +38,13 @@ func (e *estate) secureConfig(t *common.Tick) {
 			assessments = append(assessments, point(attrs{"configuration_category": category, "is_compliant": strconv.FormatBool(i == 1)}, float64(n)))
 		}
 	}
+	t.Rows(len(assessments))
 	gauge(t, "defender.secure_config.assessments", "{assessment}", "Applicable secure-configuration assessments, by configuration category and compliance.", assessments)
 	if failed == 0 {
 		return
 	}
 	a := attrs{"configuration_category": category}
+	t.Rows(1)
 	gauge(t, "defender.secure_config.noncompliant_devices", "{device}", "Devices failing at least one configuration, by configuration category.", []otlp.NumberPoint{point(a, float64(failed))})
 	gauge(t, "defender.secure_config.impact_at_risk", "{impact}", "Summed configuration impact of the failing assessments, by configuration category.", []otlp.NumberPoint{point(a, impact*float64(failed))})
 }
@@ -63,6 +68,8 @@ func (e *estate) advisories(t *common.Tick) {
 	if group.rows == 0 {
 		return
 	}
+	t.HuntQuery("vuln_twin_Medium")
+	t.Rows(1)
 	a := attrs{"severity": "Medium", "exploit_available": "false"}
 	for _, m := range []struct {
 		name, unit, description string

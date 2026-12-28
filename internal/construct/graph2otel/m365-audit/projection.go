@@ -51,6 +51,7 @@ func (c Config) projection() (common.Family, error) {
 			if !to.After(lastEnd) {
 				return nil
 			}
+			tick.Source(collector.Name)
 			result, err := c.emitWindow(ctx, tick, collector.Transport, from, to)
 			if err != nil {
 				return err
@@ -106,6 +107,7 @@ func (c Config) emitWindow(ctx context.Context, tick *common.Tick, transport com
 			eventTime := from.Add(time.Duration(rng.Int64N(int64(window/time.Second))+1) * time.Second)
 			user := users[rng.IntN(len(users))]
 			action := chooseAction(rng, transport)
+			tick.Rows(1)
 			tick.Emitter.Log(transport, auditRecord(tick.World.TenantID, transport, user, action, eventTime))
 		}
 	}
@@ -113,6 +115,7 @@ func (c Config) emitWindow(ctx context.Context, tick *common.Tick, transport com
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
+		tick.Rows(1)
 		tick.Emitter.Log(transport, record)
 		result = common.PollSuccess
 	}

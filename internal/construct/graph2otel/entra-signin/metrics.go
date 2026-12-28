@@ -42,11 +42,12 @@ type labelKey interface {
 }
 
 type counter[K labelKey] struct {
-	index  map[K]int
-	points []otlp.NumberPoint
+	index   map[K]int
+	points  []otlp.NumberPoint
+	updated map[int]string
 }
 
-func (c *counter[K]) add(key K, at time.Time) {
+func (c *counter[K]) add(key K, at time.Time, sourceName string) {
 	i, ok := c.index[key]
 	if !ok {
 		if c.index == nil {
@@ -57,6 +58,12 @@ func (c *counter[K]) add(key K, at time.Time) {
 		c.points = append(c.points, otlp.NumberPoint{Attrs: key.attrs(), Start: at.Truncate(fiveMinutes)})
 	}
 	c.points[i].Value++
+	if sourceName != "" {
+		if c.updated == nil {
+			c.updated = make(map[int]string)
+		}
+		c.updated[i] = sourceName
+	}
 }
 
 func (c *counter[K]) emit(t *common.Tick, name, unit, description string) {
@@ -67,8 +74,20 @@ func (c *counter[K]) emit(t *common.Tick, name, unit, description string) {
 	for i := range points {
 		points[i].Time = t.Now
 	}
-	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricSum, Monotonic: true,
-		Temporality: otlp.TemporalityCumulative, Numbers: points})
+	metric := otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricSum, Monotonic: true,
+		Temporality: otlp.TemporalityCumulative, Numbers: points}
+	if len(c.updated) == 0 {
+		t.Source("")
+		t.Emitter.Metric(metric)
+		return
+	}
+	// Several blob collectors update this shared counter. Its final value
+	// belongs to the last update of the series. Cached points have no source.
+	for i := range points {
+		t.FreshSource(c.updated[i])
+		metric.Numbers = points[i : i+1]
+		t.Emitter.Metric(metric)
+	}
 }
 
 type activityMetrics struct {
@@ -79,13 +98,25 @@ type activityMetrics struct {
 	size     histograms
 }
 
-func (m *activityMetrics) observe(r activityRecord) {
-	m.requests.add(requestLabels{r.method, r.identityType(), r.status, r.replay}, r.at)
+func (m *activityMetrics) resetUpdates() {
+	clear(m.signins.updated)
+	clear(m.requests.updated)
+	clear(m.endpoint.updated)
+	for _, h := range m.duration {
+		h.updated = ""
+	}
+	for _, h := range m.size {
+		h.updated = ""
+	}
+}
+
+func (m *activityMetrics) observe(r activityRecord, sourceName string) {
+	m.requests.add(requestLabels{r.method, r.identityType(), r.status, r.replay}, r.at, sourceName)
 	// The record and the template are chosen together from a fixed set; no
 	// untrusted URI reaches a metric label or consumes a new path slot.
-	m.endpoint.add(endpointLabels{r.template, r.method, statusClass(r.status)}, r.at)
-	m.duration.add(r.method, r.at, r.duration)
-	m.size.add(r.method, r.at, r.bytes)
+	m.endpoint.add(endpointLabels{r.template, r.method, statusClass(r.status)}, r.at, sourceName)
+	m.duration.add(r.method, r.at, r.duration, sourceName)
+	m.size.add(r.method, r.at, r.bytes, sourceName)
 }
 
 func statusClass(status int64) string {
@@ -104,11 +135,13 @@ func statusClass(status int64) string {
 }
 
 func (m *activityMetrics) emit(tick *common.Tick) {
+	tick.Source("")
 	m.signins.emit(tick, "entra.signin.count", "{signin}", "Sign-ins against the tenant, by result, conditional access status, risk level, and client app used (#187).")
 	m.requests.emit(tick, "entra.graph_activity.requests", "{request}", "Microsoft Graph API calls against the tenant, by method, response status, caller identity type, and replay flag (#128).")
 	m.endpoint.emit(tick, "entra.graph_activity.endpoint_requests", "{request}", "Microsoft Graph API calls by normalized endpoint path, method, and status class (#185).")
 	m.duration.emit(tick, "entra.graph_activity.request.duration", "ms", "Server-side duration of Microsoft Graph API calls against the tenant, by method (#186).")
 	m.size.emit(tick, "entra.graph_activity.response.size", "By", "Response size of Microsoft Graph API calls against the tenant, by method (#186).")
+	tick.Source("")
 }
 
 // The pinned graph2otel provider chooses Base2ExponentialHistogram with
@@ -117,6 +150,7 @@ func (m *activityMetrics) emit(tick *common.Tick) {
 const maxScale, maxBuckets = 20, 160
 
 type distribution struct {
+	updated          string
 	start            time.Time
 	count, zero      uint64
 	sum, min, max    int64
@@ -164,7 +198,7 @@ func (h *distribution) add(v int64) {
 
 type histograms map[string]*distribution
 
-func (hs *histograms) add(method string, at time.Time, value int64) {
+func (hs *histograms) add(method string, at time.Time, value int64, sourceName string) {
 	if *hs == nil {
 		*hs = make(histograms)
 	}
@@ -173,6 +207,7 @@ func (hs *histograms) add(method string, at time.Time, value int64) {
 		h = &distribution{start: at.Truncate(fiveMinutes), scale: maxScale}
 		(*hs)[method] = h
 	}
+	h.updated = sourceName
 	h.add(value)
 }
 
@@ -181,7 +216,8 @@ func (hs histograms) emit(t *common.Tick, name, unit, description string) {
 		return
 	}
 	points := make([]otlp.ExponentialHistogramPoint, 0, len(hs))
-	for _, method := range slices.Sorted(maps.Keys(hs)) {
+	methods := slices.Sorted(maps.Keys(hs))
+	for _, method := range methods {
 		h := hs[method]
 		p := otlp.ExponentialHistogramPoint{Attrs: map[string]any{"request_method": method}, Start: h.start, Time: t.Now,
 			Count: h.count, ZeroCount: h.zero, Sum: float64(h.sum), Min: float64(h.min), Max: float64(h.max), HasMinMax: true, Scale: h.scale}
@@ -194,6 +230,15 @@ func (hs histograms) emit(t *common.Tick, name, unit, description string) {
 		}
 		points = append(points, p)
 	}
-	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricExponentialHistogram,
-		Temporality: otlp.TemporalityCumulative, ExpHistograms: points})
+	metric := otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricExponentialHistogram,
+		Temporality: otlp.TemporalityCumulative, ExpHistograms: points}
+	if t.Handoffs == nil {
+		t.Emitter.Metric(metric)
+		return
+	}
+	for i, method := range methods {
+		t.FreshSource(hs[method].updated)
+		metric.ExpHistograms = points[i : i+1]
+		t.Emitter.Metric(metric)
+	}
 }

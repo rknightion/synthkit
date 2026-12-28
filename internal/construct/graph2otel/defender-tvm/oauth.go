@@ -91,10 +91,12 @@ func (e *estate) oauth(t *common.Tick) {
 		logTwin(t, "defender.oauth_app", fmt.Sprintf("oauth app %q (privilege=%s, publisher=%q)", a.name, a.privilege, ""), fields, severity)
 	}
 	var apps, users, risk []otlp.NumberPoint
+	t.Rows(len(order))
 	for _, k := range order {
 		apps = append(apps, point(attrs{"privilege_level": k.privilege, "app_status": k.status, "app_origin": k.origin, "admin_consented": strconv.FormatBool(k.admin)}, float64(counts[k])))
 	}
 	for _, p := range slices.Sorted(maps.Keys(byPrivilege)) {
+		t.HuntQuery("oauth_twin_" + p)
 		a := attrs{"privilege_level": p}
 		users = append(users, point(a, float64(byPrivilege[p].users)))
 		risk = append(risk, point(a, byPrivilege[p].risk))

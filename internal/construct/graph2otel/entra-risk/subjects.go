@@ -37,6 +37,7 @@ func emitSubjects(t *common.Tick, inventory *directoryfacts.ApplicationInventory
 		} else {
 			for i, found := range subjectWindow(s, boundary, c.Interval) {
 				p := inventory.Applications[subjectSlot(i, n)].Principal
+				t.EventRow(found)
 				t.Emitter.Log(c.Transport, principalDetection(p, found, i%2 == 0))
 			}
 		}
@@ -52,6 +53,7 @@ func emitSubjects(t *common.Tick, inventory *directoryfacts.ApplicationInventory
 				func(slot int, found time.Time) otlp.LogRecord { return agentTwin(inventory.Agents[slot], found) })
 		} else {
 			for i, found := range subjectWindow(s, boundary, c.Interval) {
+				t.EventRow(found)
 				t.Emitter.Log(c.Transport, agentDetection(inventory.Agents[subjectSlot(i, n)], found))
 			}
 		}
@@ -82,6 +84,7 @@ func emitSubjectSnapshot(t *common.Tick, s schedule, n int, boundary time.Time, 
 		}
 		row := twin(subjectSlot(i, n), found)
 		counts[bucket{row.Attrs["risk_level"].(string), row.Attrs["risk_state"].(string)}]++
+		t.Rows(1)
 		t.Emitter.Log(common.TransportGraph, row)
 	}
 	var points []otlp.NumberPoint

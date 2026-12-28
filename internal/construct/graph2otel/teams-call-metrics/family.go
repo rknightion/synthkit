@@ -9,6 +9,8 @@ import (
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 )
 
+const recordCollector = "teams.call_records"
+
 // Config gates the teams-call-metrics family.
 type Config struct {
 	// Enabled turns on this family. Omitted or false emits nothing for this family.
@@ -18,6 +20,6 @@ type Config struct {
 // Build returns the per-tenant teams-call-metrics family.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "teams.call_records", Transport: common.TransportGraph, Interval: 5 * time.Minute,
+		Name: recordCollector, Transport: common.TransportGraph, Interval: 5 * time.Minute,
 	}), nil
 }

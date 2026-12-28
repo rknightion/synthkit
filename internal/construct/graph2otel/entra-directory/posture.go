@@ -110,6 +110,7 @@ func (s snapshot) syncErrors() {
 	if !s.hybrid {
 		return
 	}
+	s.tick.GraphLookups(1)
 	var n int
 	for i, u := range s.world.Users {
 		_, _, synced := s.userState(i)

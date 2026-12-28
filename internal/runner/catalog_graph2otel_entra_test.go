@@ -92,11 +92,24 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		"entra.conditional_access": 900, "entra.agreements": 900, "entra.auth_methods_policy": 900, "entra.auth_strength": 900,
 		"entra.cross_tenant_access": 900, "entra.gsa": 21600, "entra.related_tenants": 21600, "entra.tenant_policy": 21600,
 	}
+	wantActive := map[string]float64{
+		"entra.deleted_items": 1800, "entra.devices": 900, "entra.directory_counts": 300,
+		"entra.domains": 900, "entra.groups": 300, "entra.licensing": 900,
+		"entra.mfa_registration": 3600, "entra.organization": 900, "entra.privileged_groups": 300,
+		"entra.signin_activity": 3600, "entra.syncerrors": 21600, "entra.users": 900,
+		"entra.app_ownership": 21600, "entra.consent": 900, "entra.credential_expiry": 900, "entra.agent_governance": 900,
+		"entra.roles": 600, "entra.recommendations": 1800, "entra.service_activity": 1800, "entra.access_reviews": 3600,
+		"entra.directory_recovery": 3600, "entra.role_definitions": 3600, "entra.secure_score": 3600,
+		"entra.pim_alerts": 21600, "entra.pim_role_policies": 21600,
+	}
+	maps.Copy(wantActive, signin)
+	maps.Copy(wantActive, riskIntervals)
+	maps.Copy(wantActive, policy)
 	completed := map[string]bool{}
 	checkSource := func(attrs map[string]any) string {
 		t.Helper()
 		name, _ := attrs["io.m7kni.exporter.collector.name"].(string)
-		if attrs["tenant_id"] != active || (policy[name] == 0 && signin[name] == 0) {
+		if attrs["tenant_id"] != active || wantActive[name] == 0 {
 			t.Fatalf("unexpected completed poll: %v", attrs)
 		}
 		return name
@@ -133,11 +146,13 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 					if m.Name == "graph2otel.collection.outcomes" && p.Time.Equal(emptyAt) && p.Attrs["result"] == "empty" {
 						emptyOutcomes[name] = p.Value
 					}
-					if m.Name == "graph2otel.collection.outcomes" && policy[name] > 0 {
-						if p.Attrs["result"] != "success" || p.Attrs["ingest_transport"] != "graph" {
-							t.Errorf("unexpected policy outcome: %v", p.Attrs)
-						}
+					if m.Name == "graph2otel.collection.outcomes" {
 						completed[name] = true
+						if policy[name] > 0 {
+							if p.Attrs["result"] != "success" || p.Attrs["ingest_transport"] != "graph" {
+								t.Errorf("unexpected policy outcome: %v", p.Attrs)
+							}
+						}
 					}
 				}
 				for _, h := range m.ExpHistograms {
@@ -187,21 +202,8 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 	if !maps.Equal(census, wantCensus) {
 		t.Errorf("directory observations = %v, want %v", census, wantCensus)
 	}
-	wantActive := map[string]float64{
-		"entra.deleted_items": 1800, "entra.devices": 900, "entra.directory_counts": 300,
-		"entra.domains": 900, "entra.groups": 300, "entra.licensing": 900,
-		"entra.mfa_registration": 3600, "entra.organization": 900, "entra.privileged_groups": 300,
-		"entra.signin_activity": 3600, "entra.syncerrors": 21600, "entra.users": 900,
-		"entra.app_ownership": 21600, "entra.consent": 900, "entra.credential_expiry": 900, "entra.agent_governance": 900,
-		"entra.roles": 600, "entra.recommendations": 1800, "entra.service_activity": 1800, "entra.access_reviews": 3600,
-		"entra.directory_recovery": 3600, "entra.role_definitions": 3600, "entra.secure_score": 3600,
-		"entra.pim_alerts": 21600, "entra.pim_role_policies": 21600,
-	}
-	maps.Copy(wantActive, signin)
-	maps.Copy(wantActive, riskIntervals)
-	maps.Copy(wantActive, policy)
-	if len(completed) != len(policy) {
-		t.Errorf("completed policy sources = %v", completed)
+	if len(completed) != len(wantActive) {
+		t.Errorf("completed Entra sources = %v", completed)
 	}
 	if !maps.Equal(gotIntervals[active], wantActive) || len(gotIntervals[held]) != 0 {
 		t.Errorf("selected intervals = %v, held intervals = %v", gotIntervals[active], gotIntervals[held])

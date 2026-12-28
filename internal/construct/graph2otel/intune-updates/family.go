@@ -92,13 +92,21 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 			}
 			if due(30 * time.Minute) {
 				poll := halfHourly.Poll(t)
+				t.Source("intune.autopilot")
+				t.Rows(len(fleet))
 				autopilot(poll, fleet)
+				t.CompleteSource(ctx, "intune.autopilot", nil)
+				t.Source("intune.updates")
+				t.Rows(6) // Two rings, one feature profile, two quality objects and a driver profile.
 				updates(poll, fleet)
+				t.CompleteSource(ctx, "intune.updates", nil)
 			} else {
 				halfHourly.Observe(t)
 			}
 			if due(time.Hour) {
+				t.Source("intune.windows_updates")
 				windowsUpdates(hourly.Poll(t))
+				t.CompleteSource(ctx, "intune.windows_updates", nil)
 			} else {
 				hourly.Observe(t)
 			}
@@ -106,11 +114,18 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				poll := reports.Poll(t)
 				deploymentReports(poll, fleet, targets)
 				updateReports(poll, fleet, targets)
+				for _, c := range collectors {
+					if c.Transport == common.TransportReportExport {
+						t.CompleteSource(ctx, c.Name, nil)
+					}
+				}
 			} else {
 				reports.Observe(t)
 			}
 			if due(20 * time.Minute) {
+				t.Source("intune.autopilot_events")
 				autopilotEvents(t, fleet, targets)
+				t.CompleteGraphWindow(ctx, "intune.autopilot_events", t.Now.Truncate(20*time.Minute))
 			}
 			return nil
 		},
@@ -149,6 +164,9 @@ func (c counts) emit(t *common.Tick, name, unit string, dimensions ...string) {
 }
 
 func snapshot(t *common.Tick, transport common.Transport, name, body string, severity otlp.Severity, attrs map[string]any) {
+	if transport == common.TransportReportExport || name == "intune.windows_update_policy" || name == "intune.windows_update_deployment" {
+		t.Rows(1)
+	}
 	t.Emitter.Log(transport, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: attrs})
 }
 

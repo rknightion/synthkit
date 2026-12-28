@@ -40,6 +40,8 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 	} else if to.Sub(from) > day {
 		from = to.Add(-day) // Pinned max catch-up window.
 	}
+	tick.Source(parseCollector)
+	beforeSuccess, beforeFailure := s.successes, s.failures
 	result := common.PollEmpty
 	for slot := from.Truncate(hour); !slot.After(to); slot = slot.Add(hour) {
 		b := source.batch(slot)
@@ -49,6 +51,12 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 			result = common.PollSuccess
 			// The source checkpoint tracks task creation, even for a later verdict.
 			s.watermark = b.uploaded
+		}
+		if queued {
+			tick.Rows(1)
+		}
+		if settled {
+			tick.Rows(1)
 		}
 		if queued {
 			s.pendingUpload, s.pendingID = b.uploaded, ledger.NewEventGUID()
@@ -80,7 +88,7 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 		source.logParse(tick, id, b.verdict, "Cloud Discovery parse succeeded", otlp.SeverityInfo, attrs)
 	}
 	s.through = to
-	s.emitHealth(s.gauges.Poll(tick), source.streamID)
+	s.emitHealth(s.gauges.Poll(tick), source.streamID, beforeSuccess, beforeFailure)
 	tick.RecordCompletedPoll(common.CompletedPoll{
 		Collector: parseCollector, Finished: tick.Now, Result: result, Watermark: &s.watermark,
 	})
@@ -93,7 +101,7 @@ func (e *estate) logParse(tick *common.Tick, id string, at time.Time, body strin
 	})
 }
 
-func (s *parseState) emitHealth(tick *common.Tick, stream string) {
+func (s *parseState) emitHealth(tick *common.Tick, stream string, beforeSuccess, beforeFailure int) {
 	if !s.lastSuccess.IsZero() {
 		const key = "input_stream_id"
 		age := point(tick.Now, key, stream, 0)
@@ -103,15 +111,17 @@ func (s *parseState) emitHealth(tick *common.Tick, stream string) {
 		gauge(tick, "mdca.discovery.parse.cloud_services", "1", point(tick.Now, key, stream, s.apps))
 	}
 	var points []otlp.NumberPoint
+	var observed []bool
 	for _, outcome := range []struct {
-		template string
-		success  string
-		count    int
+		template        string
+		success         string
+		count, previous int
 	}{
-		{successTemplate, "true", s.successes},
-		{failureTemplate, "false", s.failures},
+		{successTemplate, "true", s.successes, beforeSuccess},
+		{failureTemplate, "false", s.failures, beforeFailure},
 	} {
 		if outcome.count > 0 {
+			observed = append(observed, outcome.count > outcome.previous)
 			points = append(points, otlp.NumberPoint{
 				Time: tick.Now, Start: s.start, Value: float64(outcome.count),
 				Attrs: map[string]any{"input_stream_id": stream, "is_success": outcome.success, "template": outcome.template},
@@ -119,9 +129,9 @@ func (s *parseState) emitHealth(tick *common.Tick, stream string) {
 		}
 	}
 	if len(points) != 0 {
-		tick.Emitter.Metric(otlp.Metric{
+		tick.EmitCumulative(otlp.Metric{
 			Name: "mdca.discovery.parse.tasks", Unit: "1", Kind: otlp.MetricSum,
 			Monotonic: true, Temporality: otlp.TemporalityCumulative, Numbers: points,
-		})
+		}, observed)
 	}
 }

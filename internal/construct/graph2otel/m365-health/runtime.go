@@ -62,6 +62,7 @@ func (p *tenantPolls) emit(ctx context.Context, tick *common.Tick) error {
 	// expanded health response still contains one row per service, without logs.
 	const snapshotDuration = time.Second
 	if due(p.lastHealth, now, p.serviceHealth.Interval) {
+		tick.Source(p.serviceHealth.Name)
 		p.healthMetrics = p.health.poll(world.Seed, now, log, log)
 		p.lastHealth = now
 		recordSnapshotPoll(tick, p.serviceHealth.Name, snapshotDuration, len(services))
@@ -70,6 +71,7 @@ func (p *tenantPolls) emit(ctx context.Context, tick *common.Tick) error {
 		return err
 	}
 	if due(p.lastMessage, now, messageInterval) {
+		tick.Source(messageCollector)
 		records, metric := messageSnapshot(world.Seed, now)
 		for _, r := range records {
 			log(r)
@@ -81,6 +83,7 @@ func (p *tenantPolls) emit(ctx context.Context, tick *common.Tick) error {
 		return err
 	}
 	if due(p.lastActivity, now, activityInterval) {
+		tick.Source(activityCollector)
 		var metrics []otlp.Metric
 		var rows int
 		workloads := [...]string{"teams", "sharepoint", "onedrive"}
@@ -110,10 +113,13 @@ func (p *tenantPolls) emit(ctx context.Context, tick *common.Tick) error {
 
 	// Each export observes the latest snapshot values, whether fresh or
 	// cached. Only the gauge points get the export time; logs keep source time.
+	tick.FreshSource(p.serviceHealth.Name)
 	for _, m := range p.healthMetrics {
 		emitSnapshot(tick, m)
 	}
+	tick.FreshSource(messageCollector)
 	emitSnapshot(tick, p.messageMetric)
+	tick.FreshSource(activityCollector)
 	for _, m := range p.activityMetrics {
 		emitSnapshot(tick, m)
 	}
@@ -125,6 +131,7 @@ func recordSnapshotPoll(tick *common.Tick, collector string, duration time.Durat
 	if sourceRows > 0 {
 		result = common.PollSuccess
 	}
+	tick.Rows(sourceRows)
 	tick.RecordCompletedPoll(common.CompletedPoll{
 		Collector: collector, Finished: tick.Now, Duration: duration, Result: result,
 	})

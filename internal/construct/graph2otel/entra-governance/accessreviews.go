@@ -25,6 +25,7 @@ func (s snapshot) accessReviews() {
 		if roleIndex >= len(s.World.Users) {
 			break
 		}
+		s.GraphLookups(3) // Instances and one decision list per round.
 		id := s.id("review-definition", roleIndex)
 		roleID := s.id("role-definition", roleIndex)
 		memberQuery := roleIndex != 0

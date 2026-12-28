@@ -67,6 +67,9 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 		Collectors: collectors,
 		Signals:    signals,
 		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if bound && (tick.World == nil || tick.World.TenantID != tenant || tick.World.Seed != seed) {
 				return fmt.Errorf("defender device activity: tick does not match the bound tenant world")
 			}
@@ -82,6 +85,10 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			}
 			if err := observe(ctx, tick, devices, end, clock.CollectionTime(end).Unix()/int64(pollInterval/time.Second)); err != nil {
 				return err
+			}
+			for _, c := range collectors {
+				tick.Source(c.Name)
+				tick.CompleteSource(ctx, c.Name, nil)
 			}
 			lastPoll = end
 			return nil

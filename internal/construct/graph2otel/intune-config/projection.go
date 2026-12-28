@@ -74,7 +74,9 @@ func rosterProjection(world *common.World, facts *estate) common.Family {
 					snapshots[i].Observe(t)
 					continue
 				}
+				t.Source(p.collector.Name)
 				p.emit(snapshots[i].Poll(t), facts, p.collector.Transport)
+				t.CompleteSource(ctx, p.collector.Name, nil)
 				p.last = slot
 			}
 			return nil
@@ -104,5 +106,8 @@ func twin(t *common.Tick, transport common.Transport, name, body string, warn bo
 		severity = otlp.SeverityWarn
 	}
 	// All six twins are snapshots. The source mapper leaves Time unset.
+	if name != "app_registration" {
+		t.Rows(1)
+	}
 	t.Emitter.Log(transport, otlp.LogRecord{EventName: "intune." + name, Body: body, Severity: severity, Attrs: a})
 }

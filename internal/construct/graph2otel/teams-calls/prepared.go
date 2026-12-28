@@ -134,6 +134,11 @@ func NewPreparationForWorldWithEdge(world *common.World, inventory *voicefacts.I
 		}
 		if work != nil {
 			work.observe(tick, len(batch.Versions))
+		} else if demand.Records && batch.Edge != nil && len(batch.Edge.Versions) > 0 {
+			// Both record projectors consume this fresh cohort. Give them a
+			// handoff without adding a scheduled read or binding other families.
+			tick.Source(recordCollector)
+			tick.Source("")
 		}
 		return batch, nil
 	}, nil

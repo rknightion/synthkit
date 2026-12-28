@@ -150,7 +150,7 @@ func (i inventory) catalogueWitness(r requirement) (bool, error) {
 		}
 		// At 752c2ae, teamsusage omits an empty Deleted Date and servicehealth
 		// adds the original length only when a post exceeds the body cap. These
-		// exact catalogue obligations stay pending, not covered, until emitted.
+		// exact catalogue obligations remain uncovered until emitted.
 		if s.kind == "log" && (s.name == "m365.teams_device_usage" && k == "deleted_date" ||
 			s.name == "m365.service_health_post" && k == "description_original_length" ||
 			slices.Contains(officeCatalogueGaps[s.name], k) ||

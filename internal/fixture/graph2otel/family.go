@@ -51,6 +51,7 @@ type Family struct {
 	Collectors        []Collector
 	Signals           []core.SignalClass
 	Emit              func(context.Context, *Tick) error
+	Observer          *ExportObserver
 	AccountPolls      func(*Tick) error
 	AfterPolls        func(context.Context, *Tick) error
 	NativeLogSchedule core.NativeLogSchedule
@@ -67,6 +68,7 @@ type Tick struct {
 	AreaMode   AreaMode
 	Collectors []Collector
 	Polls      *PollBatch
+	Handoffs   map[string]*Handoff
 	Process    ExporterProcess
 	// CollectorPaused queries the exporter's immutable selection for this tick.
 	CollectorPaused func(name string) bool

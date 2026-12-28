@@ -59,7 +59,9 @@ func (e *estate) exposureGraph(t *common.Tick) {
 	if len(counts) == 0 {
 		return
 	}
+	t.HuntQuery("eg_node_twin_all")
 	if len(e.apps) > 0 {
+		t.HuntQuery("eg_edge_twin_all")
 		gauge(t, "defender.exposure_graph.edges", "{edge}", "ExposureGraphEdges rows (pruned of bulk-inventory node labels), by edge label and whether the label was twinned.", []otlp.NumberPoint{point(attrs{"edge_label": edgeLabel, "twinned": "true"}, float64(len(e.apps)))})
 	}
 	// All selected cohorts are below the pinned 10,000 rows per label cutoff.
@@ -67,6 +69,10 @@ func (e *estate) exposureGraph(t *common.Tick) {
 		point(attrs{"entity_type": "node"}, 0), point(attrs{"entity_type": "edge"}, 0),
 	})
 	var nodes []otlp.NumberPoint
+	t.Rows(len(counts))
+	if len(e.apps) > 0 {
+		t.Rows(1)
+	}
 	for _, label := range slices.Sorted(maps.Keys(counts)) {
 		nodes = append(nodes, point(attrs{"node_label": label, "twinned": "true"}, float64(counts[label])))
 	}

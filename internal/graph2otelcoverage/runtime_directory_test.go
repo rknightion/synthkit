@@ -13,6 +13,8 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
+const directoryTenant = "dddddddd-dddd-8ddd-addd-dddddddddddd"
+
 // At 752c2ae these Graph mappers leave Event.Timestamp unset, including
 // twins carrying assessment, decision or credential dates as attributes.
 func entraSnapshot(name string) bool {
@@ -45,14 +47,14 @@ func entraSnapshot(name string) bool {
 // including rare assignment conflicts and retired application registrations.
 func captureDirectory(t *testing.T, cat catalogue, start time.Time) (capture, capture) {
 	t.Helper()
-	const tenant = "dddddddd-dddd-8ddd-addd-dddddddddddd"
 	ms, ls := captureEntraFrames(t, []byte(`name: directory-census
 environments:
   - name: prod
 integrations:
   graph2otel:
+    selfobs_collectors: {enabled: true}
     tenant:
-      id: `+tenant+`
+      id: `+directoryTenant+`
       user_count: 2000
       sites:
         - {name: West, country: GB, time_zone: UTC, subnets: [192.0.2.0/24, "2001:db8::/64"]}
@@ -61,14 +63,14 @@ integrations:
     entra_policy: {enabled: true}
     entra_directory: {enabled: true}
 `), start)
-	census, err := observed(cat, tenant, ms, ls)
+	census, err := observed(cat, directoryTenant, ms, ls)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	const metric = "entra.app.credential.signin.stale.total"
 	const event = "entra.directory_sync_error"
-	without, err := observed(cat, tenant, withoutMetric(ms, metric), withoutEvent(ls, event))
+	without, err := observed(cat, directoryTenant, withoutMetric(ms, metric), withoutEvent(ls, event))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +87,8 @@ func checkDirectoryRemoval(t *testing.T, pending fs.FS, reqs []requirement, base
 	t.Logf("directory removal correctly failed: %v", problems)
 }
 
-// Keep dashboard selectors on their original fixture. Never combine two
-// tenants' log keys, picker options or native series to satisfy a requirement.
+// This override affects the catalogue alone. Each dashboard attempt uses
+// its own intact capture, including its own tenant picker.
 func withDirectoryCensus(census capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
 		// The small tenant has a single ownerless pilot and only IPv4.

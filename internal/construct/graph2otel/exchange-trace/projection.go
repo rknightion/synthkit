@@ -54,14 +54,22 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 	}
 	tick.Emitter.CollectorInterval(collector)
 	from, to := clock.EventWindow(tick.Now)
+	fresh := make(map[string]bool)
 	if to.After(m.lastWindow) {
+		tick.Source(collector.Name)
 		m.lastWindow = to
 		if m.start.IsZero() {
 			m.start = from
 		}
 		if !tick.Shape.Paused() {
 			m.projectEpisodes(tick.World.TenantID, from, to, func(row traceRow) {
+				tick.Rows(1)
 				tick.Emitter.Log(collector.Transport, row.log())
+				// The pinned emitVolume seeds both counters for each accepted
+				// status, including a missing status or an unobserved size.
+				if tick.Handoffs != nil {
+					fresh[row.status] = true
+				}
 				x := m.totals[row.status]
 				x.messages++
 				if row.hasSize {
@@ -70,31 +78,40 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 				m.totals[row.status] = x
 			})
 		}
+		// Message trace checkpoints the drained boundary even on an empty read.
+		tick.CompleteSource(ctx, collector.Name, &to)
 	}
 	// Sample known cumulative series between source polls, without adding rows.
-	if len(m.totals) != 0 {
-		tick.Emitter.Metric(m.counter(tick.Now, "m365.message_trace.messages", "{message}",
-			"Messages ingested from the Exchange Online message trace, by delivery status. Per-message detail (sender, recipient, subject, message id) is on the m365.message_trace log twin, never here.",
-			func(x volume) float64 { return x.messages }))
-		tick.Emitter.Metric(m.counter(tick.Now, "m365.message_trace.bytes", "By",
-			"Total size of the messages ingested from the Exchange Online message trace, by delivery status.",
-			func(x volume) float64 { return x.bytes }))
+	if len(fresh) == 0 {
+		tick.Source("")
 	}
+	if len(m.totals) != 0 {
+		statuses := slices.Sorted(maps.Keys(m.totals))
+		m.emitCounter(tick, statuses, fresh, "m365.message_trace.messages", "{message}",
+			"Messages ingested from the Exchange Online message trace, by delivery status. Per-message detail (sender, recipient, subject, message id) is on the m365.message_trace log twin, never here.",
+			func(x volume) float64 { return x.messages })
+		m.emitCounter(tick, statuses, fresh, "m365.message_trace.bytes", "By",
+			"Total size of the messages ingested from the Exchange Online message trace, by delivery status.",
+			func(x volume) float64 { return x.bytes })
+	}
+	tick.Source("")
 	return nil
 }
 
-func (m *model) counter(now time.Time, name, unit, description string, value func(volume) float64) otlp.Metric {
+func (m *model) emitCounter(tick *common.Tick, statuses []string, fresh map[string]bool, name, unit, description string, value func(volume) float64) {
 	metric := otlp.Metric{
 		Name: name, Unit: unit, Description: description, Kind: otlp.MetricSum,
 		Monotonic: true, Temporality: otlp.TemporalityCumulative,
 		Numbers: make([]otlp.NumberPoint, 0, len(m.totals)),
 	}
-	for _, status := range slices.Sorted(maps.Keys(m.totals)) {
-		point := otlp.NumberPoint{Start: m.start, Time: now, Value: value(m.totals[status])}
+	observed := make([]bool, len(statuses))
+	for i, status := range statuses {
+		observed[i] = fresh[status]
+		point := otlp.NumberPoint{Start: m.start, Time: tick.Now, Value: value(m.totals[status])}
 		if status != "" {
 			point.Attrs = map[string]any{"status": status}
 		}
 		metric.Numbers = append(metric.Numbers, point)
 	}
-	return metric
+	tick.EmitCumulative(metric, observed)
 }

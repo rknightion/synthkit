@@ -64,6 +64,7 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 					}
 					continue
 				}
+				t.Source(c.Name)
 				last[i] = boundary
 				poll := t
 				if snapshot != nil {
@@ -82,6 +83,12 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 					case "entra.security_alerts", "entra.security_incidents":
 						cases.emit(t, s, boundary, c)
 					}
+				}
+				switch c.Name {
+				case "entra.risk", "entra.risky_agents":
+					t.CompleteSource(ctx, c.Name, nil)
+				default:
+					t.CompleteGraphWindow(ctx, c.Name, boundary.Add(-publicationLag))
 				}
 			}
 			return nil

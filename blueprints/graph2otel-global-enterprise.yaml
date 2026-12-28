@@ -9,6 +9,10 @@ environments:
   - name: prod # One shared Teams tenant across all sites.
 integrations:
   graph2otel:
+    # Cap Defender onboarding at 1,100 workstations for a 5% pilot.
+    # Each Windows device adds a certificate snapshot every 15 minutes,
+    # even overnight. Intune shares this roster. Mail covers all staff.
+    device_count: 1100
     tenant:
       id: "0264af44-66fc-4138-9436-e5bbbfc1551d" # Generated UUID, not a directory ID.
       display_name: Example Global Manufacturer
@@ -219,8 +223,34 @@ integrations:
     # if all sites were fully active); site-local activity spreads this across the day. Graph
     # integrations and delegated reads model up to about 715 rows in that window, not a measured rate.
     entra_signin: {enabled: true}
+    # Four core apps cover workflow, reporting, builds and an assistant.
+    # One more per full 100 staff gives 224 registrations in all.
+    entra_directory: {enabled: true}
+    entra_apps: {enabled: true}
+    entra_risk: {enabled: true}
+    entra_policy: {enabled: true}
+    entra_governance: {enabled: true}
+    intune_devices: {enabled: true}
+    intune_config: {enabled: true}
+    intune_updates: {enabled: true}
+    intune_analytics: {enabled: true}
+    intune_platform: {enabled: true}
     # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
     # member (22,000 logs plus six configuration rows); bounded gauges are read every 60s.
     exchange_config: {enabled: true}
+    # Sample 100 desks at three messages per desk per working hour.
+    # Trace and Office protection observe the same deliveries.
+    exchange_trace: {enabled: true}
+    defender_office: {enabled: true}
+    # Assume one alert per 2,000 user workdays across the whole directory.
+    # Only the endpoint tables use the managed workstation cohort.
+    defender_alerts: {enabled: true}
+    defender_device_activity: {enabled: true}
+    defender_device_state: {enabled: true}
+    defender_tvm: {enabled: true}
+    mdca: {enabled: true}
+    purview: {enabled: true}
+    m365_audit: {enabled: true}
+    m365_sharepoint: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true} # Tenant poll health only; no process writer.

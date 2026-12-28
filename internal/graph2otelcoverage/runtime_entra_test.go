@@ -12,7 +12,7 @@ import (
 )
 
 // Only the pinned optional keys omitted by these tenant fixtures may remain
-// pending. Missing even one still prevents credit for the catalogue event.
+// unobserved. Missing even one still prevents credit for the catalogue event.
 // See the corresponding mapper paths and omission rules in signals/.
 var entraCatalogueGaps = map[string][]string{
 	"entra.auth_method_configuration":        {"exclude_target_count", "exclude_target_ids", "exclude_targets_truncated"},
@@ -74,7 +74,7 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 			seen[key] = true
 		}
 	}
-	// A pending field must never hide the loss of the event itself.
+	// An optional field must never hide the loss of the event itself.
 	for name := range entraCatalogueGaps {
 		if riskWindow(name) == 0 && !seen[name] {
 			t.Errorf("missing Entra snapshot %s", name)
@@ -89,7 +89,7 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 }
 
 func checkEntraActivityRemovals(t *testing.T, catalogue catalogue,
-	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness, healthWitnessFor func(capture) inputWitness) {
+	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness, healthWitnessFor func(capture) inputWitness, network capture) {
 	t.Helper()
 	for _, tc := range []struct{ kind, name string }{
 		{"log", "entra.graph_activity"},
@@ -111,12 +111,34 @@ func checkEntraActivityRemovals(t *testing.T, catalogue catalogue,
 			} else {
 				without = inventory.withoutInstrument(catalogue, tc.name)
 			}
-			problems := checkPending(pending, reqs, jointWitness(healthWitnessFor(without), voiceWitness))
-			want := "catalogue/" + tc.kind + "/" + tc.name + ": uncovered and not pending in entra-signin.json"
-			if len(problems) != 1 || problems[0].Error() != want {
-				t.Fatalf("want exactly %q after removing the native item, got %v", want, problems)
+			removed := healthWitnessFor(without)
+			blocked := network.withoutEvents(tc.name).fixtureWitness(catalogue, directoryTenant)
+			problems := checkPending(pending, reqs, jointWitness(func(r requirement) (bool, error) {
+				if tc.name == "entra.network_access_traffic" && blockedTrafficRequirement(r) {
+					return blocked(r)
+				}
+				return removed(r)
+			}, voiceWitness))
+			var want []string
+			for _, r := range reqs {
+				if r.signal.name != tc.name {
+					continue
+				}
+				label := r.id
+				if r.title != "" {
+					label += " (" + r.title + ")"
+				}
+				want = append(want, label+": uncovered and not pending in entra-signin.json")
 			}
-			t.Logf("removal correctly failed: %s", problems[0])
+			if len(want) < 2 || want[0] != "catalogue/"+tc.kind+"/"+tc.name+": uncovered and not pending in entra-signin.json" || len(problems) != len(want) {
+				t.Fatalf("want catalogue and all targets %v after removing the native item, got %v", want, problems)
+			}
+			for n, problem := range problems {
+				if problem.Error() != want[n] {
+					t.Fatalf("want %q after removal, got %v", want[n], problem)
+				}
+			}
+			t.Logf("removal correctly failed: %v", problems)
 		})
 	}
 }

@@ -48,6 +48,7 @@ func assignment(d device) assignmentState {
 
 func configProfiles(t *common.Tick, e *estate, _ common.Transport) {
 	var inventory, versions, summaries []otlp.NumberPoint
+	t.Rows(len(e.policies()))
 	for _, p := range e.policies() {
 		inventory = append(inventory, point(1, attrs{"odata_type": p.odata}))
 		versions = append(versions, point(1, attrs{"profile_name": p.name}))
@@ -164,6 +165,7 @@ func gpoAnalytics(t *common.Tick, _ *estate, _ common.Transport) {
 		{"Workstation defaults", "complete", "builtIn", 8, 8},
 		{"Office preferences", "partial", "custom", 6, 8},
 	} {
+		t.Rows(1)
 		ready = append(ready, point(1, attrs{"report_name": r.name, "readiness": r.readiness}))
 		percent := otlp.NumberPoint{Value: 100 * float64(r.supported) / float64(r.total), Attrs: attrs{"report_name": r.name}}
 		percents = append(percents, percent)
@@ -175,6 +177,7 @@ func gpoAnalytics(t *common.Tick, _ *estate, _ common.Transport) {
 }
 
 func settingsCatalog(t *common.Tick, e *estate, _ common.Transport) {
+	t.Rows(4) // Two policies and the migrated and legacy intents.
 	// The migrated Windows intent is counted only in Settings Catalog. Its
 	// device-state summary remains observable, as does the distinct legacy intent.
 	gauge(t, "settings_catalog.policy.count", "{policy}",

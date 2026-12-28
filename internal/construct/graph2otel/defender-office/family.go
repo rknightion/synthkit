@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -138,6 +139,16 @@ func sample(t *common.Tick, caches ...[]otlp.Metric) {
 			m.Numbers = slices.Clone(m.Numbers)
 			for i := range m.Numbers {
 				m.Numbers[i].Time = t.Now
+			}
+			switch {
+			case strings.HasPrefix(m.Name, "defender.mdo.rules") || m.Name == "defender.mdo.unreferenced_policies":
+				t.FreshSource("defender.mdo_rules")
+			case strings.HasPrefix(m.Name, "defender.mdo."):
+				t.FreshSource("defender.mdo_policies")
+			case strings.HasPrefix(m.Name, "defender.allow_block_list."):
+				t.FreshSource(listEvent)
+			default:
+				t.FreshSource(quarantineEvent)
 			}
 			t.Emitter.Metric(m)
 		}

@@ -82,6 +82,7 @@ func attrs(index int, values labels) map[string]any {
 
 type series struct {
 	count    uint64
+	observed uint64
 	sum      float64
 	min, max float64
 	buckets  []uint64
@@ -146,7 +147,28 @@ func (c *cumulative) emit(tick *common.Tick, start time.Time) {
 				})
 			}
 		}
-		tick.Emitter.Metric(m)
+		if tick.Handoffs == nil {
+			tick.Emitter.Metric(m)
+			continue
+		}
+		// Both counters and histograms advance their sample count on each
+		// observation. Export every point in order, binding only changed ones.
+		for i, key := range keys {
+			p := seriesByKey[key]
+			if p.count != p.observed {
+				tick.FreshSource(recordCollector)
+				p.observed = p.count
+			} else {
+				tick.Source("")
+			}
+			point := m
+			if m.Kind == otlp.MetricSum {
+				point.Numbers = m.Numbers[i : i+1]
+			} else {
+				point.Histograms = m.Histograms[i : i+1]
+			}
+			tick.Emitter.Metric(point)
+		}
 	}
 }
 

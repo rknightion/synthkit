@@ -134,6 +134,9 @@ func (s snapshot) privilegedGroups() {
 				attrs{"group_id": id, "accessible": "true", "member_count": float64(n)})
 		}
 	}
+	// One successful membership read per accessible group. The retired
+	// hybrid group has no successful response to add.
+	s.tick.GraphLookups(len(members) - 1)
 	if s.hybrid {
 		// An obsolete synthetic allowlist entry is distinguishable from a
 		// live group with zero members. No privilege failure is fabricated.
