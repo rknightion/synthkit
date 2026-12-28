@@ -451,7 +451,7 @@ func newHAView(ctx context.Context, cfg *config.Config, gate ha.LeaderGate, boun
 		return nil, err
 	}
 	v := &haView{store: store, manager: mgr, loaded: loaded, manifest: manifest, diagnostics: diags, observabilityReady: make(chan struct{}), smState: smState}
-	delivery := httpretry.Delivery{Gate: gate, HTTPTimeout: cfg.HAHTTPTimeout, RetryMaxElapsed: cfg.HARetryMaxElapsed}
+	delivery := httpretry.Delivery{Gate: gate, SendShards: cfg.SendShards, HTTPTimeout: cfg.HAHTTPTimeout, RetryMaxElapsed: cfg.HARetryMaxElapsed}
 	v.prom = promrw.New(cfg.PromRWURL, cfg.PromUser, cfg.Token, cfg.DryRun, func() int { return cfg.SeriesCap })
 	v.prom.SetDelivery(delivery)
 	v.loki = loki.New(cfg.LokiURL, cfg.LokiUser, cfg.Token, cfg.DryRun)

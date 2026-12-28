@@ -149,6 +149,64 @@ func TestScheduleGrammar(t *testing.T) {
 	}
 }
 
+func TestScheduleSlashScopes(t *testing.T) {
+	const (
+		gpu     = "gpu:hgx-node-0000/3"
+		port    = "port:backend-a/leaf-a/swp1"
+		gpuMode = "gpu_xid_burst"
+		netMode = "gpu_backend_congestion"
+	)
+	start := time.Date(2026, 6, 22, 14, 0, 0, 0, time.UTC)
+	nextDay := start.AddDate(0, 0, 1)
+	e := New("UTC", []string{
+		gpuMode + "@2026-06-22T14:00:00Z/20m#0.7@" + gpu,
+		netMode + "@14:00/20m@" + port,
+	})
+	for _, tc := range []struct {
+		name      string
+		mode      string
+		scope     string
+		at        time.Time
+		active    bool
+		intensity float64
+	}{
+		{"dated GPU", gpuMode, gpu, start, true, 0.7},
+		{"other GPU", gpuMode, "gpu:hgx-node-0000/4", start, false, 0},
+		{"unscoped GPU", gpuMode, "", start, false, 0},
+		{"dated GPU expires", gpuMode, gpu, start.Add(20 * time.Minute), false, 0},
+		{"dated GPU does not recur", gpuMode, gpu, nextDay, false, 0},
+		{"daily port", netMode, port, start, true, 1},
+		{"other port", netMode, "port:backend-a/leaf-a/swp2", start, false, 0},
+		{"daily port recurs", netMode, port, nextDay, true, 1},
+		{"daily port expires", netMode, port, nextDay.Add(20 * time.Minute), false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			active, intensity := e.Eval(tc.at, tc.mode, tc.scope)
+			if active != tc.active || intensity != tc.intensity {
+				t.Errorf("Eval(%s, %q, %q) = (%t, %g), want (%t, %g)",
+					tc.at, tc.mode, tc.scope, active, intensity, tc.active, tc.intensity)
+			}
+		})
+	}
+	if warnings := e.Warnings(); len(warnings) != 0 {
+		t.Errorf("valid slash scopes generated warnings: %v", warnings)
+	}
+
+	for _, schedule := range []string{
+		gpuMode + "@14:00@" + gpu,
+		gpuMode + "@14:00/notaduration@" + gpu,
+		gpuMode + "@14:00/20m#notanumber@" + gpu,
+	} {
+		e := New("UTC", []string{schedule})
+		if warnings := e.Warnings(); len(warnings) != 1 {
+			t.Errorf("malformed schedule %q generated %d warnings, want 1", schedule, len(warnings))
+		}
+		if active, intensity := e.Eval(start, gpuMode, gpu); active || intensity != 0 {
+			t.Errorf("malformed schedule %q was evaluated: active=%t, intensity=%g", schedule, active, intensity)
+		}
+	}
+}
+
 // TestDailyRecurringIncident proves a bare time-of-day incident ("15:04") fires every day at
 // that local wall-clock time for <dur>, independent of date — for ongoing/periodic incidents.
 func TestDailyRecurringIncident(t *testing.T) {
