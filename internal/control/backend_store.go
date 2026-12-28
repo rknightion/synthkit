@@ -100,6 +100,8 @@ func (s *Store) UsesBackend() bool { return s.backend != nil }
 // ObserveBackendError latches an unresolved source/manifest write in readiness.
 func (s *Store) ObserveBackendError(err error) {
 	if err != nil {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.recordPersist(err)
@@ -111,14 +113,16 @@ func (s *Store) updateBackend(ctx context.Context, fn func(*State)) (State, erro
 	defer cancel()
 	var out State
 	err := s.gate.Do(ctx, ha.Mutation, func(c context.Context) error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		out = cloneState(s.state)
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
 		if s.outcomeUnknown {
+			out = s.Snapshot()
 			return ErrOutcomeUnknown
 		}
-		err := s.commitControl(c, fn, &out)
-		s.recordPersist(err)
+		var next State
+		err := s.commitControl(c, fn, &next)
+		s.finishWrite(next, err)
+		out = s.Snapshot()
 		return err
 	})
 	return out, err
@@ -165,7 +169,6 @@ func (s *Store) commitControl(ctx context.Context, fn func(*State), out *State) 
 				if r.Fingerprint != fingerprint {
 					return ErrConflict
 				}
-				s.state = cloneState(doc.State)
 				*out = cloneState(doc.State)
 				return nil
 			}
@@ -200,7 +203,6 @@ func (s *Store) commitControl(ctx context.Context, fn func(*State), out *State) 
 		}
 		_, err = s.backend.CompareAndSwap(ctx, Control, snap.Revision, data)
 		if err == nil {
-			s.state = cloneState(doc.State)
 			*out = cloneState(doc.State)
 			return nil
 		}
