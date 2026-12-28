@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render, within } from "@solidjs/testing-library";
 import App from "./App";
 
 const liveSnapshot = {
@@ -67,6 +67,23 @@ test("prefixed deep links render and DOM navigation/assets/API stay under prefix
   script.src = "./assets/app.js";
   expect(new URL(script.src).pathname).toBe("/x/y/control/ui/assets/app.js");
   page.unmount();
+});
+
+test.each([
+  { mount: "root", prefix: "" },
+  { mount: "prefixed base", prefix: "/x/y/control/ui" },
+])("offers a route back to Overview for an unknown route at the $mount", ({ prefix }) => {
+  if (prefix) {
+    const base = document.createElement("base");
+    base.href = `${prefix}/`;
+    document.head.append(base);
+  }
+  window.history.replaceState({}, "", `${prefix}/does-not-exist/nested`);
+
+  const page = render(() => <App />);
+  const pane = within(page.getByRole("main"));
+  expect(pane.getByRole("heading", { name: "Page not found", level: 1 })).toBeInTheDocument();
+  expect(pane.getByRole("link", { name: "Back to Overview" })).toHaveAttribute("href", prefix || "/");
 });
 
 test.each([

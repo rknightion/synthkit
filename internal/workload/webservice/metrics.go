@@ -143,6 +143,12 @@ func (w *Workload) activeRoutes(now time.Time, world *core.World) []routeStat {
 				stats[r.Route] = rs
 			}
 			rs.total++
+			switch r.Outcome {
+			case ledger.OutcomeClientError:
+				rs.clientErrors++
+			case ledger.OutcomeThrottled:
+				rs.throttled++
+			}
 			if spanStatus(r.Outcome) == otlp.StatusError {
 				rs.errors++
 			}
@@ -171,10 +177,12 @@ func (w *Workload) activeRoutes(now time.Time, world *core.World) []routeStat {
 
 // routeStat is the per-route aggregate used to split metric volume across routes.
 type routeStat struct {
-	route     string
-	total     int
-	errors    int
-	errorRate float64
+	route        string
+	total        int
+	errors       int
+	clientErrors int
+	throttled    int
+	errorRate    float64
 }
 
 // maxExemplars bounds how many real-request exemplars we fold into a single series per tick

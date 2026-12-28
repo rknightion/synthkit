@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	. "github.com/rknightion/synthkit/internal/fleet"
 	"github.com/rknightion/synthkit/internal/ha"
@@ -322,6 +323,75 @@ func TestOwnedTeardownInterruptionAndRecovery(t *testing.T) {
 	}
 	if outcomes(receipt)["a"].Reason != ReasonAbsentBeforeDelete {
 		t.Fatalf("applied interruption not confirmed by read: %+v", receipt)
+	}
+}
+
+type releaseFailureStore struct {
+	*memoryRegistered
+	stall bool
+}
+
+func (s *releaseFailureStore) Set(ctx context.Context, id string, present bool) error {
+	if s.stall {
+		// Leave the write outstanding until its own bound expires, then join the worker.
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return errors.New("write /ledger-canary failed for https://store.invalid with token-canary")
+}
+
+func TestOwnedTeardownLedgerReleaseFailure(t *testing.T) {
+	for _, cause := range []string{"timeout", "write_error"} {
+		t.Run(cause, func(t *testing.T) {
+			fm, srv := newFakeFM(t, "owned")
+			ledger := &memoryRegistered{ids: map[string]bool{"owned": true}, gate: ha.AlwaysLeader{}}
+			store := &releaseFailureStore{memoryRegistered: ledger, stall: cause == "timeout"}
+			cfg := Config{FMURL: srv.URL, Token: "token-canary", Store: store}
+			// The non-HA CLI leaves the bound disabled. For the stalled write, give
+			// the outer teardown enough time to re-read the ledger after expiry.
+			if store.stall {
+				cfg.Bounded = ha.Bounded{Timeout: 15 * time.Second, Margin: 5 * time.Second, Crash: func() { t.Error("unexpected watchdog") }}
+			}
+			receipt, err := NewController(cfg).TeardownOwned(t.Context(), TeardownOptions{})
+			if !errors.Is(err, ErrTeardownIncomplete) || receipt == nil || receipt.Status != TeardownRemaining ||
+				!receipt.InventoryVerified || receipt.Remaining != 1 || receipt.Retired != 0 || !ledger.ids["owned"] {
+				t.Fatalf("failed release: receipt=%+v err=%v ledger=%v", receipt, err, ledger.ids)
+			}
+			entry := outcomes(receipt)["owned"]
+			if entry.Outcome != OutcomeConfirmedAbsent || entry.Reason != ReasonLedgerReleaseFailed || entry.Retired {
+				t.Fatalf("release entry=%+v", entry)
+			}
+			data, marshalErr := json.Marshal(receipt)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			for _, canary := range []string{"ledger-canary", "store.invalid", "token-canary", srv.URL} {
+				if strings.Contains(string(data), canary) || strings.Contains(err.Error(), canary) {
+					t.Fatal("ledger release disclosed sensitive data")
+				}
+			}
+			var wire struct {
+				Collectors []struct {
+					Cause string `json:"release_cause"`
+				} `json:"collectors"`
+			}
+			if err := json.Unmarshal(data, &wire); err != nil || len(wire.Collectors) != 1 {
+				t.Fatalf("unexpected receipt: %s", data)
+			}
+			if got := wire.Collectors[0].Cause; got != cause {
+				t.Errorf("release_cause = %q, want %q", got, cause)
+			}
+
+			cfg.Store = ledger
+			retry, err := NewController(cfg).TeardownOwned(t.Context(), TeardownOptions{})
+			if err != nil || retry.Status != TeardownComplete || !retry.InventoryVerified || retry.Remaining != 0 ||
+				retry.Retired != 1 || !outcomes(retry)["owned"].Retired || len(ledger.ids) != 0 {
+				t.Fatalf("retry: receipt=%+v err=%v ledger=%v", retry, err, ledger.ids)
+			}
+			if _, calls := fm.snapshot(); !reflect.DeepEqual(calls, []string{"GetCollector owned", "DeleteCollector owned", "GetCollector owned", "GetCollector owned"}) {
+				t.Fatalf("unexpected requests across retry: %v", calls)
+			}
+		})
 	}
 }
 

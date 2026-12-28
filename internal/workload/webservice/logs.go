@@ -67,10 +67,8 @@ func (w *Workload) projectLogs(ctx context.Context, world *core.World, batch []*
 		}
 	}
 
-	// Per-hop failure lines: a failed "service" hop logs in the CALLEE's stream (its own
-	// service_name), carrying the hop's own span_id so the callee log joins the callee SERVER
-	// span (trace+span id). One stream per failed service hop; appended AFTER the level-keyed
-	// streams because the service_name differs from the caller's. Request-level lines unchanged.
+	// Each failed service hop gets a line in the callee's error stream. The line
+	// carries the callee SERVER span ID when available so it can join that span.
 	for _, r := range batch {
 		ts := r.RenderStart().Add(r.Duration)
 		for i := range r.Calls {
@@ -258,11 +256,15 @@ func (w *Workload) calleeStreamLabels(callee string) map[string]string {
 	return labels
 }
 
-// hopLogMeta is the structured metadata for a per-hop callee log line: the hop's CLIENT
-// span_id (so the callee log joins the callee SERVER span via trace+span id) + correlation.
+// hopLogMeta preserves request correlation and records the callee's SERVER span ID
+// only when the hop has a peer span.
 func (w *Workload) hopLogMeta(r *ledger.Request, call ledger.Call) map[string]string {
 	metadata := w.logMeta(r)
-	metadata["span_id"] = call.SpanID
+	if call.PeerSpanID == "" {
+		delete(metadata, "span_id")
+	} else {
+		metadata["span_id"] = call.PeerSpanID
+	}
 	return metadata
 }
 

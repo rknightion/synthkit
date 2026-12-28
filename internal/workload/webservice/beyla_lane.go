@@ -325,7 +325,7 @@ func (l *beylaLaneHelper) spanMetricBase() map[string]string {
 	m := map[string]string{
 		"service_name":                         w.name,
 		"service_namespace":                    w.namespace,
-		"service_version":                      serviceVersion,
+		"service_version":                      w.version,
 		semconv.LabelDeploymentEnvironmentName: w.env,
 		"instance":                             l.beylaInstance(),
 		"job":                                  "integrations/beyla",
@@ -489,7 +489,7 @@ func (l *beylaLaneHelper) targetInfoLabels() map[string]string {
 	m := l.beylaResourceLabels()
 	m[beyla.LabelSource] = beyla.SourceValue()
 	m[beyla.LabelJob] = "integrations/beyla"
-	m[beyla.LabelServiceVersion] = serviceVersion
+	m[beyla.LabelServiceVersion] = l.w.version
 	m[beyla.LabelTelemetrySDKLanguage] = backendSDKLanguage
 	m[beyla.LabelTelemetrySDKName] = beyla.SDKNameBeyla
 	m[beyla.LabelTelemetrySDKVersion] = "v1.43.0"

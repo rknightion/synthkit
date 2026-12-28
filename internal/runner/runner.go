@@ -17,7 +17,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -655,6 +654,7 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 		}
 		bp.constructs = append(bp.constructs, bc)
 	}
+	r.bindDriverJournals(bp)
 
 	for _, wi := range res.Workloads {
 		wreg, ok := r.reg.Workload(wi.Kind)
@@ -944,10 +944,17 @@ func (r *Runner) instanceMetricInterval(bp, name string, signals []core.SignalCl
 const seriesBudgetWindow = time.Minute
 
 func (bp *bpRuntime) resetBudgetWindow(now time.Time) {
-	if bp.budgetWindowStart.IsZero() || !now.Before(bp.budgetWindowStart.Add(seriesBudgetWindow)) {
-		bp.budget.reset()
+	if bp.budgetWindowStart.IsZero() {
 		bp.budgetWindowStart = now
+	} else {
+		elapsed := now.Sub(bp.budgetWindowStart)
+		if elapsed < seriesBudgetWindow {
+			return
+		}
+		// Advance to the latest full boundary so late ticks keep the original cadence.
+		bp.budgetWindowStart = bp.budgetWindowStart.Add(elapsed.Truncate(seriesBudgetWindow))
 	}
+	bp.budget.reset()
 }
 
 // phaseOffset returns a deterministic per-instance epoch phase in [0, interval) derived from the
@@ -1482,7 +1489,7 @@ func (r *Runner) ControlIncidents() []control.IncidentInfo {
 	var out []control.IncidentInfo
 	for _, bp := range r.blueprintSet() {
 		for _, spec := range bp.incidents {
-			mode, scope, inten := splitSpec(spec)
+			mode, scope, inten := shape.ScheduleMetadata(spec)
 			out = append(out, control.IncidentInfo{
 				Source: "declared", Blueprint: bp.name, Mode: mode, Target: scope,
 				ScheduleSpec: spec, Intensity: inten,
@@ -1592,33 +1599,6 @@ func (r *Runner) ValidateRuntimeIncident(ri control.RuntimeIncident) error {
 		return fmt.Errorf("invalid schedule: %s", w[0])
 	}
 	return nil
-}
-
-// splitSpec extracts (mode, scope, intensity) from a shape schedule string
-// "mode@time/dur[#intensity][@scope]" using only the stable outer envelope markers — it does NOT
-// parse the time grammar (shape owns that). Used to render declared incidents + compute active_now.
-func splitSpec(spec string) (mode, scope string, intensity float64) {
-	intensity = 1.0
-	modeRaw, rest, found := strings.Cut(spec, "@")
-	mode = strings.TrimSpace(modeRaw)
-	if !found {
-		return mode, "", intensity
-	}
-	slash := strings.LastIndex(rest, "/")
-	if slash < 0 {
-		return mode, "", intensity
-	}
-	durPart := rest[slash+1:]
-	if i := strings.LastIndex(durPart, "@"); i >= 0 {
-		scope = strings.TrimSpace(durPart[i+1:])
-		durPart = durPart[:i]
-	}
-	if i := strings.Index(durPart, "#"); i >= 0 {
-		if f, err := strconv.ParseFloat(strings.TrimSpace(durPart[i+1:]), 64); err == nil {
-			intensity = f
-		}
-	}
-	return mode, scope, intensity
 }
 
 // modeOnAxisVocab reports whether the registry vocab declares mode on axis.

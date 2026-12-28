@@ -110,12 +110,21 @@ func fixtureApproval(t *testing.T, preview []byte, id, construction string, reco
 	return raw
 }
 
-func TestCommandFlagMatrixAndPrivateInputs(t *testing.T) {
-	// Resolve the platform temp root: a symlinked ancestor is refused by design.
+func privateTempDir(t *testing.T) string {
+	t.Helper()
+	// The command rejects symlinked ancestors and group-writable parents.
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestCommandFlagMatrixAndPrivateInputs(t *testing.T) {
+	dir := privateTempDir(t)
 	binding := privateFile(t, filepath.Join(dir, "binding"), fixtureBinding(t, "https://management.example.invalid"))
 	bp := privateFile(t, filepath.Join(dir, "blueprint"), []byte(strings.ReplaceAll(applicationBlueprint, "\n ", "\n")+managementYAML))
 	base := []string{"--blueprint-file", bp, "--blueprint-namespace", "", "--binding-file", binding}
@@ -195,12 +204,9 @@ func TestCommandFlagMatrixAndPrivateInputs(t *testing.T) {
 // A lock held by another process past the bounded wait is a refusal (exit 2):
 // nothing was attempted, so it is not the unknown outcome of exit 4.
 func TestLockTimeoutRefusesWithoutAttempt(t *testing.T) {
-	dir, e := filepath.EvalSymlinks(t.TempDir())
-	if e != nil {
-		t.Fatal(e)
-	}
+	dir := privateTempDir(t)
 	state := filepath.Join(dir, "state")
-	if e = os.Mkdir(state, 0700); e != nil {
+	if e := os.Mkdir(state, 0700); e != nil {
 		t.Fatal(e)
 	}
 	lock, e := os.OpenFile(filepath.Join(state, "lock"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)

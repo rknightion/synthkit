@@ -194,11 +194,8 @@ func (r *Ratings) ListConversationRatings(ctx context.Context, conversationID st
 // do sends one request through the HA delivery gate with the idempotent retry policy and
 // returns the final status and body. A body is returned only for a 2xx status.
 func (r *Ratings) do(ctx context.Context, method, target string, body []byte) (int, []byte, error) {
-	var (
-		lastStatus int
-		lastBody   []byte
-	)
-	err := r.delivery.Policy(r.policy).Do(ctx, func(ctx context.Context) (int, error) {
+	var lastBody []byte
+	lastStatus, err := r.delivery.Policy(r.policy).DoStatus(ctx, func(ctx context.Context) (int, error) {
 		var reader io.Reader
 		if body != nil {
 			reader = bytes.NewReader(body)
@@ -215,7 +212,6 @@ func (r *Ratings) do(ctx context.Context, method, target string, body []byte) (i
 			req.Header.Set("X-Scope-OrgID", r.tenantID)
 		}
 		return r.delivery.Send(ctx, r.hc, req, func(resp *http.Response) (int, error) {
-			lastStatus = resp.StatusCode
 			data, err := io.ReadAll(io.LimitReader(resp.Body, maxRatingResponseBytes+1))
 			if err != nil {
 				return resp.StatusCode, err

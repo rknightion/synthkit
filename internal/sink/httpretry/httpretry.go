@@ -13,17 +13,21 @@ package httpretry
 import (
 	"context"
 	"errors"
-	"github.com/rknightion/synthkit/internal/ha"
+	"math"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/rknightion/synthkit/internal/ha"
 )
 
 // Policy describes a bounded-retry strategy.
 //
 // MaxElapsed: total wall-clock budget from the first call to Do.
 // InitialDelay: first inter-attempt sleep.
-// MaxDelay: upper bound on any single sleep (clamped before jitter).
+// MaxDelay: cap on local backoff. Retry-After may exceed it within MaxElapsed.
 // Multiplier: each sleep is multiplied by this before the next attempt (≥1.0 or Do degenerates).
 // Jitter: fractional jitter — sleep ±= Jitter*sleep (0 = deterministic).
 // Retryable: if non-nil, called after every failed attempt; false = give up immediately.
@@ -46,8 +50,15 @@ type Policy struct {
 // io.Reader). attempt returns the HTTP status (0 for transport errors) and any error.
 // Do returns the last non-nil error, or nil on success.
 func (p Policy) Do(ctx context.Context, attempt func(context.Context) (status int, err error)) error {
+	_, err := p.DoStatus(ctx, attempt)
+	return err
+}
+
+// DoStatus also returns the final attempt's HTTP status, including zero if
+// there was no response. A previous response must not mask a transport error.
+func (p Policy) DoStatus(ctx context.Context, attempt func(context.Context) (int, error)) (int, error) {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return 0, ctx.Err()
 	}
 
 	now := time.Now
@@ -57,29 +68,28 @@ func (p Policy) Do(ctx context.Context, attempt func(context.Context) (status in
 	deadline := now().Add(p.MaxElapsed)
 	delay := p.InitialDelay
 
-	var lastErr error
 	for {
 		status, err := attempt(ctx)
 		if err == nil {
-			return nil
+			return status, nil
 		}
-		lastErr = err
 		if errors.Is(err, ha.ErrNotLeader) || errors.Is(err, context.Canceled) {
-			return err
+			return status, err
 		}
 		if ctx.Err() != nil {
-			return errors.Join(err, ctx.Err())
+			return status, errors.Join(err, ctx.Err())
 		}
 
 		// Check retryability predicate.
 		if p.Retryable != nil && !p.Retryable(status, err) {
-			return lastErr
+			return status, err
 		}
 
 		// Check remaining budget.
-		remaining := deadline.Sub(now())
+		current := now()
+		remaining := deadline.Sub(current)
 		if remaining <= 0 {
-			return lastErr
+			return status, err
 		}
 
 		// Compute sleep with optional jitter.
@@ -101,14 +111,25 @@ func (p Policy) Do(ctx context.Context, attempt func(context.Context) (status in
 			sleep = remaining
 		}
 
+		// The server sets a minimum wait. If it cannot fit, keep the
+		// throttling failure instead of retrying before the requested time.
+		var hint *retryAfterError
+		if errors.As(err, &hint) {
+			wait := hint.delay(current)
+			if wait > remaining {
+				return status, err
+			}
+			sleep = max(sleep, wait)
+		}
+
 		if p.sleep != nil {
-			if err := p.sleep(ctx, sleep); err != nil {
-				return errors.Join(lastErr, err)
+			if sleepErr := p.sleep(ctx, sleep); sleepErr != nil {
+				return status, errors.Join(err, sleepErr)
 			}
 		} else {
 			select {
 			case <-ctx.Done():
-				return errors.Join(lastErr, ctx.Err())
+				return status, errors.Join(err, ctx.Err())
 			case <-time.After(sleep):
 			}
 		}
@@ -124,14 +145,67 @@ func (p Policy) Do(ctx context.Context, attempt func(context.Context) (status in
 	}
 }
 
+// Keep retry hints local to the failed attempt and out of the error text.
+type retryAfterError struct {
+	error
+	value string
+}
+
+func (e *retryAfterError) Unwrap() error { return e.error }
+
+func (e *retryAfterError) delay(now time.Time) time.Duration {
+	if strings.Trim(e.value, "0123456789") == "" {
+		seconds, err := strconv.ParseInt(e.value, 10, 64)
+		if err != nil || seconds > math.MaxInt64/int64(time.Second) {
+			return time.Duration(math.MaxInt64)
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if when, err := http.ParseTime(e.value); err == nil {
+		return when.Sub(now)
+	}
+	return 0
+}
+
 // Delivery is injected before use. A zero configuration is not a runtime gate;
 // constructors explicitly install AlwaysLeader for compatibility.
 type Delivery struct {
 	Gate                         ha.LeaderGate
+	SendShards                   int
 	HTTPTimeout, RetryMaxElapsed time.Duration
 }
 
 func DefaultDelivery() Delivery { return Delivery{Gate: ha.AlwaysLeader{}} }
+
+// NewSinkClient gives a queue its own idle pool. A custom default RoundTripper
+// stays in control through the client's nil Transport.
+func NewSinkClient(timeout time.Duration, postsPerShard int) *http.Client {
+	hc := &http.Client{Timeout: timeout}
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		hc.Transport = tr.Clone()
+		DefaultDelivery().ConfigureSinkClient(hc, postsPerShard)
+	}
+	return hc
+}
+
+// ConfigureSinkClient sizes a NewSinkClient pool before its first request.
+// Fleet and other unsharded callers use ConfigureClient directly.
+func (d Delivery) ConfigureSinkClient(hc *http.Client, postsPerShard int) {
+	d.ConfigureClient(hc)
+	tr, ok := hc.Transport.(*http.Transport)
+	if !ok {
+		return
+	}
+	shards := d.SendShards
+	if shards <= 0 {
+		shards = 8 // queue.Options default for callers without explicit wiring
+	}
+	tr.MaxIdleConnsPerHost = shards * postsPerShard
+	if tr.MaxIdleConns > 0 {
+		tr.MaxIdleConns = max(tr.MaxIdleConns, tr.MaxIdleConnsPerHost)
+	}
+}
+
 func (d Delivery) ConfigureClient(hc *http.Client) {
 	if d.HTTPTimeout > 0 {
 		hc.Timeout = d.HTTPTimeout
@@ -168,6 +242,11 @@ func (d Delivery) SendTracked(ctx context.Context, hc *http.Client, req *http.Re
 		}
 		defer resp.Body.Close()
 		status, e = consume(resp)
+		if e != nil && (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) {
+			if value := strings.TrimSpace(resp.Header.Get("Retry-After")); value != "" {
+				e = &retryAfterError{error: e, value: value}
+			}
+		}
 		if c.Err() != nil {
 			return errors.Join(e, c.Err())
 		}

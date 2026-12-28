@@ -145,25 +145,7 @@ func (c *Construct) emitBound(b *boundRuntime, from, to time.Time) {
 // SampleCount is 60. With no failures every stat is the completing hold alone, so a healthy
 // window is unchanged.
 func (c *Construct) boundLatency(resource string, from, to time.Time, n, failed float64) cw.StatSet {
-	var holdW, holdN, failW, failN float64
-	for k := floorGrid(from) + 1; k <= floorGrid(to); k++ {
-		o, ok := c.model.Occupancy(resource, time.Unix(0, k*int64(causal.Step)).UTC())
-		if !ok || o.At.UnixNano() != k*int64(causal.Step) {
-			continue
-		}
-		holdW += o.HoldMS * o.CompletedRPS
-		holdN += o.CompletedRPS
-		failW += o.FailedHoldMS * o.FailedRPS
-		failN += o.FailedRPS
-	}
-	newest, _ := c.model.Occupancy(resource, to)
-	completing, failing := newest.HoldMS, newest.HoldMS
-	if holdN > 0 {
-		completing = holdW / holdN
-	}
-	if failN > 0 {
-		failing = failW / failN
-	}
+	completing, failing := c.model.OccupancyWindow(resource, from, to)
 	stats := func(mean, lo, hi float64) cw.StatSet {
 		return cw.StatSet{Sum: mean, Average: mean, Minimum: lo, Maximum: hi, SampleCount: 60}
 	}
@@ -175,13 +157,4 @@ func (c *Construct) boundLatency(resource string, from, to time.Time, n, failed 
 	default:
 		return stats((succeeded*completing+failed*failing)/n, math.Min(completing, failing), math.Max(completing, failing))
 	}
-}
-
-func floorGrid(t time.Time) int64 {
-	n, d := t.UnixNano(), int64(causal.Step)
-	q := n / d
-	if n%d != 0 && n < 0 {
-		q--
-	}
-	return q
 }

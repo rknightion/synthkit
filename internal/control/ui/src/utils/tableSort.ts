@@ -15,10 +15,9 @@ export function createTableSort<Key extends string>(initialKey: Key) {
     }
   }
 
-  function sortIcon(key: Key) {
-    if (sortKey() !== key) return " ↕";
-    return sortDir() === "asc" ? " ↑" : " ↓";
+  function columnSort(key: Key): SortDir | undefined {
+    return sortKey() === key ? sortDir() : undefined;
   }
 
-  return { sortKey, sortDir, toggleSort, sortIcon };
+  return { sortKey, sortDir, toggleSort, columnSort };
 }

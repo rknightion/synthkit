@@ -15,7 +15,7 @@ type routedCall struct {
 }
 
 type queueState struct {
-	until []time.Time
+	waits []interval
 	next  int
 }
 
@@ -24,13 +24,42 @@ type queueArrival struct {
 	at   time.Time
 }
 
-type queueModel struct {
-	busyThrough map[string]time.Time
-	queues      map[string]*queueState
-	arrivals    []queueArrival
+type queuePlan struct {
+	arrivals []queueArrival
 }
 
-func (m *queueModel) plan(call routedCall) []voiceLeg {
+type queueModel struct {
+	talks  map[string][]interval
+	queues map[string]*queueState
+}
+
+type interval struct {
+	start, end time.Time
+}
+
+// Switch-on activity can arrive up to five minutes behind ordinary
+// entries. Keep recent intervals so a later reservation does not hide
+// earlier gaps. Retain the latest past release for longest-idle routing.
+const resumeWindow = 5 * time.Minute
+
+func (m *queueModel) available(id string, entry, end time.Time) time.Time {
+	cutoff := entry.Add(-resumeWindow)
+	var release, past time.Time
+	for _, talk := range m.talks[id] {
+		// An answer reserves the agent through the source call's end.
+		// Reservations starting at or after that end cannot conflict.
+		if talk.start.Before(end) && talk.end.After(release) {
+			release = talk.end
+		}
+		if !talk.end.After(cutoff) && talk.end.After(past) {
+			past = talk.end
+		}
+	}
+	m.talks[id] = slices.DeleteFunc(m.talks[id], func(t interval) bool { return t.end.Before(past) })
+	return release
+}
+
+func (m *queuePlan) add(call routedCall) []voiceLeg {
 	if call.start.IsZero() || !call.end.After(call.start) {
 		return nil
 	}
@@ -57,7 +86,7 @@ func (m *queueModel) plan(call routedCall) []voiceLeg {
 	return out
 }
 
-func (m *queueModel) drain(through time.Time, configs map[string]queueConfig) []voiceLeg {
+func (m *queuePlan) drain(through time.Time, configs map[string]queueConfig, model *queueModel) []voiceLeg {
 	slices.SortStableFunc(m.arrivals, func(a, b queueArrival) int { return a.at.Compare(b.at) })
 	var out []voiceLeg
 	n := 0
@@ -67,7 +96,7 @@ func (m *queueModel) drain(through time.Time, configs map[string]queueConfig) []
 		}
 		n++
 		if cfg, ok := configs[a.call.queue]; ok {
-			out = append(out, m.enter(a.call, cfg, a.at))
+			out = append(out, model.enter(a.call, cfg, a.at))
 		}
 	}
 	m.arrivals = slices.Delete(m.arrivals, 0, n)
@@ -77,14 +106,23 @@ func (m *queueModel) drain(through time.Time, configs map[string]queueConfig) []
 func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) voiceLeg {
 	if m.queues == nil {
 		m.queues = make(map[string]*queueState)
-		m.busyThrough = make(map[string]time.Time)
+		m.talks = make(map[string][]interval)
 	}
 	state := m.queues[cfg.id]
 	if state == nil {
 		state = &queueState{}
 		m.queues[cfg.id] = state
 	}
-	state.until = slices.DeleteFunc(state.until, func(t time.Time) bool { return !t.After(entry) })
+	cutoff := entry.Add(-resumeWindow)
+	state.waits = slices.DeleteFunc(state.waits, func(wait interval) bool { return !wait.end.After(cutoff) })
+	waiting := 0
+	if cfg.overflow > 0 {
+		for _, wait := range state.waits {
+			if !wait.start.After(entry) && wait.end.After(entry) {
+				waiting++
+			}
+		}
+	}
 	count, optedIn := len(cfg.agents), 0
 	for _, a := range cfg.agents {
 		if a.optedIn {
@@ -93,7 +131,7 @@ func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) vo
 	}
 	leg := voiceLeg{queue: true, app: call.queue, identity: call.queueUPN, conference: call.conference, dialog: call.dialog,
 		start: entry, end: call.end, agents: &count, optedIn: &optedIn, target: "Disconnect"}
-	if cfg.overflow > 0 && len(state.until) >= cfg.overflow {
+	if cfg.overflow > 0 && waiting >= cfg.overflow {
 		leg.wait, leg.end, leg.result = new(float64), entry, "overflown"
 		return leg
 	}
@@ -107,7 +145,7 @@ func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) vo
 	// answered, reserve that specific user until the admitted call ends; an
 	// opted-out user contributes to roster size but never to capacity.
 	firstAnswer := entry.Add(2 * time.Second)
-	var answer time.Time
+	var answer, chosenRelease time.Time
 	chosen := -1
 	for offset := range cfg.agents {
 		i := (state.next + offset) % len(cfg.agents)
@@ -115,7 +153,7 @@ func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) vo
 		if !a.optedIn {
 			continue
 		}
-		available := m.busyThrough[a.id]
+		available := m.available(a.id, entry, call.end)
 		start := firstAnswer
 		if available.After(start) {
 			start = available
@@ -123,8 +161,8 @@ func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) vo
 		if !start.Before(leg.end) {
 			continue
 		}
-		if chosen < 0 || start.Before(answer) || (cfg.routing != nil && *cfg.routing == 3 && start.Equal(answer) && available.Before(m.busyThrough[cfg.agents[chosen].id])) {
-			answer, chosen = start, i
+		if chosen < 0 || start.Before(answer) || (cfg.routing != nil && *cfg.routing == 3 && start.Equal(answer) && available.Before(chosenRelease)) {
+			answer, chosen, chosenRelease = start, i, available
 		}
 	}
 	waitUntil := leg.end
@@ -132,13 +170,15 @@ func (m *queueModel) enter(call routedCall, cfg queueConfig, entry time.Time) vo
 		a := cfg.agents[chosen]
 		leg.end, leg.result, leg.target = call.end, "agent_joined_conference", "User"
 		leg.secondUPN, leg.firstIsCaller = a.upn, new(bool)
-		m.busyThrough[a.id] = call.end
+		m.talks[a.id] = append(m.talks[a.id], interval{answer, call.end})
 		if cfg.routing != nil && *cfg.routing == 2 {
 			state.next = (chosen + 1) % len(cfg.agents)
 		}
 		waitUntil = answer
 	}
-	state.until = append(state.until, waitUntil)
+	if cfg.overflow > 0 {
+		state.waits = append(state.waits, interval{entry, waitUntil})
+	}
 	wait := waitUntil.Sub(entry).Seconds()
 	leg.wait = &wait
 	return leg

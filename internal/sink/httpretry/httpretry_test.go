@@ -431,3 +431,59 @@ func TestCancelledCtxReturnedImmediately(t *testing.T) {
 		t.Errorf("calls = %d, want 0 (ctx already cancelled before first attempt)", n)
 	}
 }
+
+func TestPolicyRetryAfter(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	for _, tc := range []struct {
+		name, header string
+		status       int
+		wantDelay    time.Duration
+	}{
+		{"seconds", "4", 429, 4 * time.Second},
+		{"date", start.Add(5 * time.Second).Format(http.TimeFormat), 503, 5 * time.Second},
+		{"malformed", "-8", 429, time.Second},
+		{"past", start.Add(-time.Second).Format(http.TimeFormat), 503, time.Second},
+		{"budget", "6", 429, 0},
+		{"overflow", "9999999999999999999999999", 503, 0},
+		{"permanent", "2", 500, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("Retry-After", tc.header)
+					w.WriteHeader(tc.status)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+			clock := start
+			p := OTLPPolicy()
+			p.InitialDelay, p.MaxDelay, p.Jitter = time.Second, 2*time.Second, 0
+			p.now = func() time.Time { return clock }
+			p.sleep = func(_ context.Context, d time.Duration) error { clock = clock.Add(d); return nil }
+			d := Delivery{Gate: ha.AlwaysLeader{}, HTTPTimeout: 2 * time.Second, RetryMaxElapsed: 5 * time.Second}
+			failure := errors.New("HTTP failure")
+			err := d.Policy(p).Do(t.Context(), func(ctx context.Context) (int, error) {
+				req, e := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, nil)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return d.Send(ctx, srv.Client(), req, func(resp *http.Response) (int, error) {
+					if resp.StatusCode != http.StatusOK {
+						return resp.StatusCode, failure
+					}
+					return resp.StatusCode, nil
+				})
+			})
+			if tc.wantDelay == 0 {
+				if !errors.Is(err, failure) || calls.Load() != 1 || clock != start {
+					t.Fatalf("unexpected retry: calls=%d delay=%s err=%v", calls.Load(), clock.Sub(start), err)
+				}
+			} else if err != nil || calls.Load() != 2 || clock.Sub(start) != tc.wantDelay {
+				t.Fatalf("Retry-After delay=%s, want %s (calls=%d err=%v)", clock.Sub(start), tc.wantDelay, calls.Load(), err)
+			}
+		})
+	}
+}

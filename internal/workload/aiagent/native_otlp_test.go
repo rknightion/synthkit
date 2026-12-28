@@ -13,6 +13,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/core/coretest"
+	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sigil"
@@ -413,5 +414,75 @@ func TestNativeClientAccounting(t *testing.T) {
 	got := w.codingEvents(a, []sigil.Generation{g}, nil)
 	if len(got.Records) != 2 || got.Records[0].Attrs["input_token_count"] != "100" || got.Records[0].Attrs["cached_token_count"] != int64(60) || got.Records[1].Attrs["call_id"] != "tool-1" {
 		t.Fatal("Codex completion or tool correlation lost")
+	}
+}
+
+func TestAINativeResourceParity(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		resource ResourceID
+		groups   int
+	}{
+		{"defaults", ResourceID{}, 2},
+		{"serviceOnly", ResourceID{ServiceName: "shared"}, 2},
+		{"shared", ResourceID{ServiceName: "shared", Job: "agents"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := aiNativeConfig(true)
+			cfg.Resource = tc.resource
+			cfg.Agents[0].Subagents = []string{"reviewer"}
+			cfg.Agents = append(cfg.Agents, generalOrchAgent())
+			binding := core.Binding{Name: "ai-fleet", Env: coretest.Env(), Cluster: coretest.Cluster()}
+			var batch []*ledger.Request
+			for i := range cfg.Agents {
+				a := &cfg.Agents[i]
+				a.Activity.TurnsP50, a.Activity.TurnsP95 = 1, 1
+				r := fixedReq(a.Name, time.Second)
+				r.Env, r.Cluster = binding.Env.Name, binding.Cluster.Name
+				r.Route, r.Provider, r.Model = a.Name, a.Provider, a.Models[0]
+				batch = append(batch, r)
+			}
+			w, err := Registration().Build(cfg, binding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			traces, metrics := &declarationTraceCapture{}, &aiNativeMetricCapture{}
+			world := &core.World{Shape: shape.New("", nil), Traces: traces, OTLPMetrics: metrics}
+			now := batch[0].Start.Add(time.Minute)
+			if err := w.ProjectBatch(t.Context(), now, world, batch); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Tick(t.Context(), now, world); err != nil {
+				t.Fatal(err)
+			}
+			byAgent := map[string]map[string]any{}
+			for _, res := range traces.resources {
+				for _, span := range res.Spans {
+					if name, ok := span.Attrs[genai.AttrAgentName].(string); ok {
+						byAgent[name] = res.Attrs
+					}
+				}
+			}
+			if len(metrics.resources) != tc.groups {
+				t.Errorf("got %d native metric resources, want %d", len(metrics.resources), tc.groups)
+			}
+			for _, family := range []string{"gen_ai.client.token.usage", "gen_ai.client.operation.duration"} {
+				seen := map[string]bool{}
+				for _, res := range metrics.resources {
+					for _, point := range aiNativeMetric(t, res, family).Histograms {
+						name, _ := point.Attrs[genai.AttrAgentName].(string)
+						if !reflect.DeepEqual(res.Attrs, byAgent[name]) {
+							t.Errorf("%s for %q has resource %v, trace has %v", family, name, res.Attrs, byAgent[name])
+						}
+						seen[name] = true
+					}
+				}
+				for _, name := range []string{"claude-code", "claude-code/reviewer", "product_agent", "pricing_agent", "inventory_agent"} {
+					if !seen[name] {
+						t.Errorf("missing %s for %q", family, name)
+					}
+				}
+			}
+		})
 	}
 }

@@ -3,11 +3,9 @@
 package dbo11ymysql
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/causal"
-	"github.com/rknightion/synthkit/internal/fixture"
 )
 
 // BindResource records the resolver-selected database resource; no telemetry identity changes.
@@ -28,24 +26,6 @@ func (c *Config) ResourceBindings(ctx causal.BindContext) []causal.Binding {
 		return nil
 	}
 	return []causal.Binding{{Resource: c.resource, Identity: map[string]string{"db_instance_identifier": ctx.Instance}}}
-}
-
-func resolveBinding(cfg *Config, fx *fixture.Set) (causal.Resource, error) {
-	if cfg.set.Empty() {
-		return causal.Resource{}, fmt.Errorf("dbo11y_mysql: database %q resource %q: the blueprint declares no environments[].resources", fx.DB.Name, cfg.resource)
-	}
-	env := ""
-	if fx.Env != nil {
-		env = fx.Env.Name
-	}
-	r, _, ok := cfg.set.Resolve(cfg.resource, env)
-	if !ok {
-		return causal.Resource{}, fmt.Errorf("dbo11y_mysql: database %q resource %q is not a declared resource", fx.DB.Name, cfg.resource)
-	}
-	if r.Kind != causal.KindDependency && r.Kind != causal.KindPool {
-		return causal.Resource{}, fmt.Errorf("dbo11y_mysql: database %q resource %q is a %s resource; want kind dependency or pool", fx.DB.Name, cfg.resource, r.Kind)
-	}
-	return r, nil
 }
 
 // AdvanceCausal receives every master tick, including ticks without emission.

@@ -136,7 +136,7 @@ func (w *Workload) beylaResourceAttrs() map[string]any {
 	a := map[string]any{
 		semconv.AttrServiceName:      w.name,
 		semconv.AttrServiceNamespace: w.namespace,
-		semconv.AttrServiceVersion:   serviceVersion,
+		semconv.AttrServiceVersion:   w.version,
 		"telemetry.sdk.language":     backendSDKLanguage,
 		"telemetry.sdk.name":         beyla.SDKNameBeyla,
 		beyla.AttrDistroName:         beyla.DistroName,
