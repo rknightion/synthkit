@@ -56,22 +56,22 @@
       "m365.teams.installed_apps.total": [6, "ce6934b8ec5d19c1"],
       "m365.teams.membership.total": [3, "42868ef109f5d61e"],
       "m365.teams.ownerless.total": [1, "009fbd099a9b979b"],
-      "m365.teams.phone_numbers.total": [3, "9ccbaedcdfc550f6"],
-      "m365.teams.phone_numbers.unassigned": [1, "b15435ea20f4c0e1"],
+      "m365.teams.phone_numbers.total": [4, "cc4e802dd6917123"],
+      "m365.teams.phone_numbers.unassigned": [1, "a3f628532a33b341"],
       "m365.teams.total": [3, "72ac7425e1183922"],
       "m365.teams.user_configuration.effective_policy_assignments": [3, "aa173b096c2fedd7"],
-      "m365.teams.user_configuration.users": [2, "2e88151d9ad9c0f8"],
+      "m365.teams.user_configuration.users": [2, "c9fe7213fd53f0a2"],
       "m365.teams.with_guests.total": [1, "60611a54b935dec2"],
       "m365.teams_usage.activity.users": [150, "01daf1e07a05c432"],
       "m365.teams_usage.names_concealed": [1, "bda370ced1bfb11c"],
       "m365.teams_usage.report_refresh_timestamp": [2, "b1ea2473a9951ce6"],
-      "teams.call_queue.count": [1, "f29995134cc3f710"],
+      "teams.call_queue.count": [1, "c3adbe23debe91e8"],
       "teams.device_usage.users": [7, "edcf3f2d76340256"],
       "teams.network_subnet.csv_coverage": [3, "20604f3b91e54a6f"],
       "teams.pstn_gateway.count": [1, "3f089b8fba2f63c0"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [171381, "028f86c704167fbb"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [171393, "676a051f5ffa5434"]
     }
   }
 }
