@@ -184,6 +184,26 @@ func TestControlIncidentsDeclared(t *testing.T) {
 	}
 }
 
+func TestControlIncidentsDeclaredSlashScope(t *testing.T) {
+	const target = "gpu:hgx-node-0000/3"
+	spec := "latency_spike@00:00/" + fullDayIncidentFor + "#0.7@" + target
+	r := newTestRunnerWithDeclaredIncident(t, "starter", spec, []string{target})
+	infos := r.ControlIncidents()
+	if len(infos) != 1 {
+		t.Fatalf("got %d declared incidents, want 1", len(infos))
+	}
+	got := infos[0]
+	if got.Target != target {
+		t.Errorf("declared incident target = %q, want %q", got.Target, target)
+	}
+	if got.Intensity != 0.7 {
+		t.Errorf("declared incident intensity = %g, want 0.7", got.Intensity)
+	}
+	if !got.ActiveNow {
+		t.Error("declared incident with slash scope should be active_now")
+	}
+}
+
 func TestDailyIncidentCoversFinalMinute(t *testing.T) {
 	e := shape.New("UTC", []string{"latency_spike@00:00/" + fullDayIncidentFor})
 	for _, finalMinute := range []time.Time{
