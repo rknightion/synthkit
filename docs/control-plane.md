@@ -267,6 +267,20 @@ when the target node has no matching emitted metric or log family.
 The root path `/` serves the Infinity JSON host. Every Infinity data route requires the same Basic
 auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 
+### Test connections
+
+Choose **Config → Test connections** or send an empty `POST /control/preflight` without
+query parameters. This action requires a configured `CONTROL_TOKEN` and Basic authentication
+even on loopback. A missing token or failed sign-in returns HTTP 401. A second request during
+a check returns HTTP 409.
+
+The server sends empty authenticated requests to the configured Prometheus, Loki and OTLP
+destinations, even in dry run. Opening or refreshing the page sends no probes. The response
+maps `prometheus`, `loki` and `otlp` to `ready` or a failure code. A ready result means the
+endpoint accepted the probe. Check [sink readiness](#check-sink-readiness) for delivery status.
+Missing or invalid mandatory settings return `{"code":"not-configured"}` before any probe.
+Correct the [credentials and URLs](credentials.md) in the deployment, restart and test again.
+
 ### Mutations (POST / DELETE — guarded by CONTROL_TOKEN when set)
 
 | Endpoint | Body | Description |
