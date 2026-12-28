@@ -46,6 +46,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
 	"gopkg.in/yaml.v3"
 )
@@ -242,7 +243,7 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 	if c.DeviceCount != nil {
 		count = *c.DeviceCount
 	} else if c.IntuneDevices.Enabled || c.IntuneConfig.Enabled || c.IntuneUpdates.Enabled ||
-		c.IntuneAnalytics.Enabled || c.IntunePlatform.Enabled || c.DefenderDeviceActivity.Enabled || c.DefenderDeviceState.Enabled {
+		c.IntuneAnalytics.Enabled || c.IntunePlatform.Enabled || c.DefenderDeviceActivity.Enabled || c.DefenderDeviceState.Enabled || c.DefenderTvm.Enabled {
 		count = len(world.Users)
 	}
 	roster, err := devicefacts.NewRoster(world, count)
@@ -294,7 +295,14 @@ func buildGraph2otelWithRoster(c *graph2otelConfig, world *common.World, roster 
 	); err != nil {
 		return nil, err
 	}
-	entra, err := bindGraph2otelEntra(c, world)
+	var apps directoryfacts.ApplicationInventory
+	if c.EntraDirectory.Enabled || c.DefenderTvm.Enabled {
+		apps, err = directoryfacts.NewApplicationInventory(world)
+		if err != nil {
+			return nil, fmt.Errorf("graph2otel Entra applications: %w", err)
+		}
+	}
+	entra, err := bindGraph2otelEntra(c, &apps)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +324,7 @@ func buildGraph2otelWithRoster(c *graph2otelConfig, world *common.World, roster 
 		familyBuilder{"defender-device-state", func() (common.Family, error) { return c.DefenderDeviceState.BuildWithRoster(world.TenantID, roster) }},
 		familyBuilder{"defender-alerts", c.DefenderAlerts.Build},
 		familyBuilder{"defender-office", c.DefenderOffice.Build},
-		familyBuilder{"defender-tvm", c.DefenderTvm.Build},
+		familyBuilder{"defender-tvm", func() (common.Family, error) { return c.DefenderTvm.BuildWithFacts(world.TenantID, roster, &apps) }},
 		familyBuilder{"mdca", c.Mdca.Build},
 		familyBuilder{"selfobs-exporter", c.SelfobsExporter.Build},
 	); err != nil {

@@ -9,17 +9,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 )
 
-// Construct the read-only census once per admitted tenant, outside the
-// individual builders. Sign-in alone needs only the world supplied at tick time.
-func bindGraph2otelEntra(c *graph2otelConfig, world *common.World) (graph2otelAreaBinding, error) {
-	var apps directoryfacts.ApplicationInventory
-	if c.EntraDirectory.Enabled {
-		var err error
-		apps, err = directoryfacts.NewApplicationInventory(world)
-		if err != nil {
-			return graph2otelAreaBinding{}, fmt.Errorf("graph2otel Entra applications: %w", err)
-		}
-	}
+func bindGraph2otelEntra(c *graph2otelConfig, apps *directoryfacts.ApplicationInventory) (graph2otelAreaBinding, error) {
 	builders := [...]struct {
 		name  string
 		build func() (common.Family, error)
@@ -29,7 +19,7 @@ func bindGraph2otelEntra(c *graph2otelConfig, world *common.World) (graph2otelAr
 		}},
 		{"entra-risk", c.EntraRisk.Build},
 		{"entra-directory", func() (common.Family, error) {
-			return c.EntraDirectory.BuildWithActivityReport(&apps)
+			return c.EntraDirectory.BuildWithActivityReport(apps)
 		}},
 		{"entra-apps", c.EntraApps.Build},
 		{"entra-policy", c.EntraPolicy.Build},
