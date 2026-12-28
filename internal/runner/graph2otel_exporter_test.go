@@ -67,6 +67,7 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						}
 					}
 				}
+				callPhases := map[string]bool{}
 				source, fetched := map[string]float64{}, map[string]float64{}
 				handoff := map[string]float64{}
 				callbacks := map[string]float64{}
@@ -88,6 +89,12 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						switch m.Name {
 						case "graph2otel.ingest.source_records":
 							source[name] += p.Value
+							if name == "teams.call_records" {
+								callPhases[p.Attrs["traffic_class"].(string)] = true
+							}
+							if name == "teams.network_topology" && p.Attrs["traffic_class"] != "steady_state" {
+								t.Fatalf("snapshot classified as backfill: %+v", p)
+							}
 						case "graph2otel.record.outcomes":
 							if p.Attrs["outcome"] == "fetched" {
 								fetched[name] += p.Value
@@ -134,6 +141,9 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 				}
 				previous = handoff
 				if fixture == "foundation" {
+					if !callPhases["cold_start_backfill"] || callPhases["steady_state"] != (i == 2) {
+						t.Fatalf("tick %d: wrong call poll traffic classes %v", i, callPhases)
+					}
 					polls := 1
 					if i == 2 {
 						polls++

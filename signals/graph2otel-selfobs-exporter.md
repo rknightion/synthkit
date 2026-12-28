@@ -49,7 +49,8 @@ metrics:
 | `report_job.jobs`, `report_job.poll_count`, `report_job.duration` | Intune exports by `report_name`. Each small report completes on its first status check. The jobs counter adds `result=completed`. | `exportjob/exportjob.go`, `collectors/intune/` |
 
 Volume, outcomes and lag share `tenant_id`, `io.m7kni.exporter.collector.name` and
-`ingest_transport`. An empty poll can report zero fetched rows. Reading a cached gauge
+`ingest_transport`. The first window poll uses `cold_start_backfill`. Later windows and
+snapshots use `steady_state` (`internal/collector/scheduler.go`). An empty poll can report zero fetched rows. Reading a cached gauge
 between polls adds no source rows or handoffs. HTTP latency and report timings are fixture
 assumptions. The model includes logical requests, without pagination or retries.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and

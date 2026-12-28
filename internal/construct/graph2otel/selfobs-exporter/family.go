@@ -28,6 +28,7 @@ func (c Config) Build() (common.Family, error) {
 	delivered := map[string]uint64{}
 	requests := make(map[request]uint64)
 	jobs := make(map[string]uint64)
+	started := map[string]bool{}
 	var premium bool
 	return common.Family{
 		Signals:  []core.SignalClass{core.OTLPMetrics},
@@ -49,7 +50,8 @@ func (c Config) Build() (common.Family, error) {
 					continue
 				}
 				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
-				if c.Name == "mdca.discovery_parse" && t.Now.Equal(p.start) {
+				if windowCollector(c.Name) && !started[c.Name] {
+					started[c.Name] = true
 					a.TrafficClass = ColdStartBackfill
 				}
 				if h.Rows < 0 || h.Dropped < 0 {

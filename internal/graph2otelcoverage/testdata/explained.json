@@ -101,13 +101,6 @@
     ]
   },
   {
-    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/license/emit.go",
-    "reason": "The gauge is emitted for detected capabilities only. This fixture supplies no premium tier observation.",
-    "ids": [
-      "dashboard/teams/panel-4115/A/metric/graph2otel.tenant.license_tier"
-    ]
-  },
-  {
     "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
     "reason": "Neither a changed source start time nor an exhausted call capacity triggered a skipped metric increment.",
     "ids": [
