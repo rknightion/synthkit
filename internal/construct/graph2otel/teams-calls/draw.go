@@ -90,15 +90,20 @@ func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env
 	// Only internal collaboration samples additional employees. The phone
 	// roster is the addressed endpoint and the external caller/callee, not
 	// an implied answering agent or a random subscriber behind an app.
+	var expandGroup bool
 	if c.Phone == nil {
 		users := s.p.sites[local.site].users
 		target := 2
 		if c.Type == "groupCall" {
 			target = 3
-			// Assume half of internal groups have four to six people.
-			// Phone pairs still dominate the overall roster (issue #894).
-			if r.Float64() < .5 {
+			// Half of internal groups have four to six people. Keep the
+			// original 6% on the shared stream. Additional participants
+			// and their sessions must not shift later phone outcomes.
+			switch u := r.Float64(); {
+			case u < .06:
 				target += 1 + r.IntN(3)
+			case u < .50 && len(users) > target:
+				expandGroup = true
 			}
 		}
 		for next := 1; len(members) < target && next < len(users); next++ {
@@ -137,6 +142,20 @@ func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env
 	}
 	for _, other := range members[1:] {
 		c.Sessions = append(c.Sessions, s.drawSession(c, members[0], other, env))
+	}
+	if expandGroup {
+		// Append after guest selection so the original sessions keep their
+		// endpoint kinds and draw counts, even when a guest joins.
+		p := s.p
+		p.seed ^= uint64(c.Start.UnixNano()) ^ 0x524f53544552
+		extra := newBoundScheduler(p, s.mint, s.assess)
+		users := p.sites[local.site].users
+		target := min(len(users), len(members)+1+extra.rng.IntN(3))
+		for i := len(members); i < target; i++ {
+			other := member{users[(userIndex+i)%len(users)], local.site}
+			c.Roster = append(c.Roster, callfacts.Participant{ID: s.mint(), Identity: other.id})
+			c.Sessions = append(c.Sessions, extra.drawSession(c, local, other, env))
+		}
 	}
 	return c
 }

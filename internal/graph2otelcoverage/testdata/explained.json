@@ -258,13 +258,6 @@
   },
   {
     "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
-    "reason": "The poor-stream selector needs a row with both endpoint principal fields for the user gate. No such poor row was observed.",
-    "ids": [
-      "dashboard/teams/panel-4006/A/log/teams.call_stream"
-    ]
-  },
-  {
-    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/logs.go",
     "reason": "The mapper only stamps shared_reflexive_ip after observing a shared address. This fixture supplies none.",
     "ids": [
       "catalogue/log/teams.call",

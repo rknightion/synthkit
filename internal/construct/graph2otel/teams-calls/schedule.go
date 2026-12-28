@@ -95,6 +95,11 @@ func newScheduler(p population, mint func() string) *scheduler {
 	for i, site := range p.sites {
 		p.sites[i].reflexiveIP = ownedReflexiveIP(site.Site, a.Sites)
 	}
+	return newBoundScheduler(p, mint, a)
+}
+
+// newBoundScheduler shares a resolved site population without repeating site lookup.
+func newBoundScheduler(p population, mint func() string, a Assessor) *scheduler {
 	s := &scheduler{p: p, mint: mint, assess: a, rng: rand.New(rand.NewPCG(p.seed, 0x5445414d53))}
 	// Calibrated media choices must not consume the shared draws that
 	// determine later call clocks and routing outcomes.
