@@ -102,10 +102,10 @@ for that transport-specific compatibility contract.
 
 ### Correlation key-set (end-to-end request correlation) [slug: request-correlation]
 
-`{correlation_id, trace_id, span_id, session_id, request_id}` are span attributes / log structured
-metadata — **span/log FIELDS, NEVER labels** (I9, I14). They are minted ONLY by the per-blueprint
-ledger; constructs and workloads read them, never mint (I9). On browser spans the user-action id
-equals the `request_id` (the cross-system join key — §4.8).
+The per-blueprint ledger mints `{correlation_id, trace_id, span_id, session_id, request_id}` for
+constructs and workloads to use for request correlation (I9, I14). `web_service` projects these IDs
+as span attributes and as log structured metadata. On browser spans, the user-action ID equals the
+`request_id` used to join browser and backend activity (§4.8).
 
 ⚠ **Span attr (2026-06-23 §4.1):** The OTLP span attribute is `app.correlation_id` (vendor-neutral
 application-level correlation). The log structured-metadata field stays `correlation_id` (unchanged).
@@ -114,15 +114,16 @@ Correlation log lines also carry a `traceparent` W3C field. AgentCore JSON bodie
 
 ### Hard cardinality rule (I14, I15) [slug: cardinality]
 
-UUID-class keys (`trace_id`, `span_id`, `request_id`, `session_id`, `correlation_id`, KSM pod `uid`,
-dbo11y `digest`/`queryid`, …) are NEVER Mimir labels or Loki **stream** labels → carried as span
-attributes or Loki **structured metadata** only. The Loki sink asserts no high-card key ever lands in
-`Stream.Labels` on every push.
+Mimir labels and Loki **stream** labels exclude UUID-class keys such as `trace_id`, `span_id`,
+`request_id`, `session_id`, `correlation_id`, KSM pod `uid` and dbo11y `digest`/`queryid`.
+The Loki sink checks `Stream.Labels` for high-cardinality keys on every push.
 
 **Per-sink forbidden sets (I15):** legal-in-Mimir ≠ legal-in-Loki-stream. A key may be a Mimir label
-and simultaneously forbidden as a Loki stream label (it must ride as structured metadata there).
-`session_id` in particular is always a **body field**, never a label or structured metadata, in both
-Faro/RUM and app logs (§3, §4).
+and simultaneously forbidden as a Loki stream label.
+
+`web_service` request logs and AgentCore logs carry `session_id` in **structured metadata**. The
+Faro collector writes it into the **log body** for RUM logs. See the [log contracts](logs.md) for
+placement by source.
 
 ### Content-strip rule + sentinel (I23) [slug: content-strip]
 

@@ -76,7 +76,7 @@ These constructs are **blueprint-scoped** (they carry the `blueprint` selector l
 
 | Kind | Description | Signal area |
 |---|---|---|
-| `glue` | AWS Glue job and crawler CloudWatch metrics. | [cw](signal-areas.md) |
+| `glue` | AWS Glue job CloudWatch metrics. | [cw](signal-areas.md) |
 | `mwaa` | Amazon Managed Workflows for Apache Airflow CloudWatch metrics. | [cw](signal-areas.md) |
 | `lambda` | 11 FunctionName/account bases; optional `cloud.lambda.functions`. Remote-write only. | [cw](signal-areas.md) |
 | `sqs` | Nine ordinary queue bases; optional `cloud.sqs.queues`. Remote-write only. | [cw](signal-areas.md) |
@@ -240,6 +240,10 @@ The declaration switches above select families individually. The console groups 
 calls and voice output under one control; Teams Phone inventory has its own control. See the
 [Graph2otel area switch](control-plane.md#pause-a-graph2otel-area) for what pauses and which
 fresh observations can be published when the exporter applies the change back to on.
+
+For H264S screen sharing, the model adjusts `video_frame_rate` for the sender's connection,
+transport, platform and site. Healthy streams remain above 1 frame per second; a site incident
+can reduce the rate below that threshold.
 
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
