@@ -67,9 +67,10 @@ metrics:
 Volume, outcomes and lag share `tenant_id`, `io.m7kni.exporter.collector.name` and
 `ingest_transport`. The first window poll uses `cold_start_backfill`. Later windows and
 snapshots use `steady_state` (`internal/collector/scheduler.go`). An empty poll can report zero fetched rows. Reading a cached gauge
-between polls adds no source rows or handoffs. When a resumed area offers fresh output
-without a scheduled read, the exporter counts the point or log handoff. Source records,
-HTTP requests and report jobs advance only for completed polls.
+between polls adds no source rows or handoffs. A fresh point or log offered on resume counts
+as a handoff. If a scheduled poll runs on the same tick, only rows read from its source
+window count towards that poll. Source records, HTTP requests and report jobs advance only
+for completed polls.
 HTTP latency and report timings are fixture
 assumptions. The model includes logical requests, without pagination or retries.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and
@@ -80,7 +81,10 @@ activity at ages from zero through 20 minutes inclusive. Older sign-ins still ap
 The gate counters first appear on a positive observation. Fresh records produce the age gauge
 and fresh Graph activity also reports the lifetime path count. These collector points carry
 `tenant_id` and `io.m7kni.exporter.collector.name`. They enter handoff volume only on a fresh
-offer (`internal/telemetry/volume.go`).
+offer (`internal/telemetry/volume.go`). The reader continues to export cumulative Graph
+activity counters and histograms after an empty poll. Only series updated on this tick
+contribute new handoffs. The path gauge retains distinct normalised paths across polls,
+excluding the overflow bucket (`internal/collectors/entra/graphactivity/endpoints.go`).
 
 ## Report archive measurements
 
