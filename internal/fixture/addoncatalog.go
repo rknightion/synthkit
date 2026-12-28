@@ -123,3 +123,41 @@ func MonitoringBaselineWorkloads(metricsReplicas int) []Workload {
 		{Name: "alloy-logs", Namespace: "monitoring", Replicas: 0, Controller: "daemonset", Container: "alloy"},
 	}
 }
+
+// GPUOperatorOperands binds the GPU Operator v26.7.3 DaemonSets after pool
+// resolution. The ordinary add-on pass runs before GPU nodes exist.
+func GPUOperatorOperands(cl *Cluster, nodes []*GPUNode) []Workload {
+	if len(nodes) == 0 {
+		return nil
+	}
+	var indices []int
+	var hosts []Node
+	selected := make(map[string]bool, len(nodes))
+	for _, node := range nodes {
+		selected[node.Node.Hostname] = true
+	}
+	for i, node := range cl.Nodes {
+		if selected[node.Hostname] {
+			indices = append(indices, i)
+			hosts = append(hosts, node)
+		}
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	operands := []Workload{
+		{Name: "nvidia-driver-daemonset", Container: "nvidia-driver-ctr"},
+		{Name: "nvidia-device-plugin-daemonset", Container: "nvidia-device-plugin"},
+		{Name: "nvidia-dcgm-exporter", Container: "nvidia-dcgm-exporter"},
+		{Name: "gpu-feature-discovery", Container: "gpu-feature-discovery"},
+	}
+	for i := range operands {
+		w := &operands[i]
+		w.Namespace = "gpu-operator"
+		w.Controller = "daemonset"
+		w.NodeIdx = indices
+		w.Replicas = len(indices)
+		w.PodNames = WorkloadPodNames(cl.Seed+":"+cl.Name, *w, hosts)
+	}
+	return operands
+}

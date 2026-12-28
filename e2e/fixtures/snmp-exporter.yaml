@@ -1,0 +1,15 @@
+name: snmp-proof
+shape: business_hours_plateau
+timezone: UTC
+environments:
+  - name: prod
+integrations:
+  network_topology:
+    instance: discovery:9100
+    devices:
+      - {id: &leaf leaf-01, vendor: arista, os_version: 4.36.0F, site: lab}
+  snmp_exporter:
+    devices:
+      - {id: *leaf, modules: [if_mib], interfaces: 2}
+      - {id: pdu-01, modules: [infrapower_pdu], location: rack-01}
+      - {id: pdu-02, modules: [if_mib, infrapower_pdu], location: rack-02}

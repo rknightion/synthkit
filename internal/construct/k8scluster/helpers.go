@@ -136,19 +136,7 @@ func nodeExporterPodName(idx int) string {
 	return fmt.Sprintf("%s-%d", nodeExporterDS, idx)
 }
 
-// podUID returns a stable synthetic UID for a pod/object (bounded-deterministic, not a real UUID).
-// The cluster is folded into the hash so UIDs are globally unique across clusters — real k8s assigns
-// every object a distinct UUID even when names collide (e.g. a StatefulSet/addon "-0" pod has the
-// same name in every cluster but a different UID). Deployment pod names are already cluster-distinct;
-// this makes the UID derivation cluster-aware uniformly so an identity join keyed on uid never
-// conflates two real pods from different clusters.
-func podUID(cluster, ns, pod string) string {
-	h := 0
-	for _, c := range cluster + "/" + ns + pod {
-		h = (h*31 + int(c)) & 0x7fffffff
-	}
-	return fmt.Sprintf("%08x-0000-4000-8000-%012x", h&0xffffffff, (h*0x1234567)&0xffffffffffff)
-}
+func podUID(cluster, ns, pod string) string { return fixture.PodUID(cluster, ns, pod) }
 
 // resolvedPodUID returns the runner-prepared lifecycle UID when one exists for this ordinal.
 // The nil/empty fallback is the established deterministic name-derived identity.

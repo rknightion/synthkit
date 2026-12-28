@@ -32,18 +32,19 @@ const (
 )
 
 var gpuContracts = []GPUFailureContract{
+	{"vllm_kv_cache_exhaustion", []failuremode.Axis{AxisGPUWorkload}, []string{"inference_serving"}, "KV cache pressure on a serving pod"},
 	{"gpu_xid_burst", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster"}, "nonfatal event"},
-	{"gpu_fallen_off_bus", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster", "gpuoperator", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
-	{"gpu_node_drain", []failuremode.Axis{AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "k8s_cluster", "gpuoperator", "bcm", "redfish", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
-	{"gpu_operand_unavailable", []failuremode.Axis{AxisGPUNode}, []string{"gpuoperator", "k8s_cluster", "dcgm", "runai", "inference_serving"}, "unavailable"},
+	{"gpu_fallen_off_bus", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster", "gpu_operator", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
+	{"gpu_node_drain", []failuremode.Axis{AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "k8s_cluster", "gpu_operator", "bcm", "redfish", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
+	{"gpu_operand_unavailable", []failuremode.Axis{AxisGPUNode}, []string{"gpu_operator", "k8s_cluster", "dcgm", "runai", "inference_serving"}, "unavailable"},
 	{"gpu_preemption_storm", []failuremode.Axis{AxisGPUScheduler, AxisGPUProject, AxisGPUWorkload}, []string{"runai", "slurm", "dcgm", "k8s_cluster", "inference_serving", "mission_control"}, "preemption"},
 	{"gpu_quota_exhaustion", []failuremode.Axis{AxisGPUProject}, []string{"runai", "slurm", "dcgm", "k8s_cluster", "inference_serving"}, "quota"},
 	{"gpu_backend_congestion", []failuremode.Axis{AxisGPUFabric, AxisGPUSwitch, AxisGPUPort}, []string{"spectrumx", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
 	{"gpu_storage_latency", []failuremode.Axis{AxisGPUStorage}, []string{"vast", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
 	{"gpu_cooling_fault", []failuremode.Axis{AxisGPURack, AxisGPUDevice}, []string{"rack_facility", "snmp_exporter", "bcm", "dcgm", "redfish", "runai", "inference_serving"}, "cooling"},
 	{"gpu_leak_detected", []failuremode.Axis{AxisGPURack, AxisGPUDevice}, []string{"rack_facility", "snmp_exporter", "bcm", "mission_control"}, "health event"},
-	{"gpu_nvlink_degraded", []failuremode.Axis{AxisNVLinkDomain, AxisNVLinkPartition}, []string{"nvlink", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
-	{"gpu_nvswitch_tray_failure", []failuremode.Axis{AxisGPUTray}, []string{"nvlink", "dcgm", "mission_control", "runai", "slurm", "inference_serving"}, "slowdown"},
+	{"gpu_nvlink_degraded", []failuremode.Axis{AxisNVLinkDomain, AxisNVLinkPartition}, []string{"nvlink", "bcm", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
+	{"gpu_nvswitch_tray_failure", []failuremode.Axis{AxisGPUTray}, []string{"nvlink", "bcm", "dcgm", "mission_control", "runai", "slurm", "inference_serving"}, "slowdown"},
 	{"gpu_nvlink_error_burst", []failuremode.Axis{AxisGPU, AxisNVLinkDomain, AxisNVLinkPartition, AxisNVLinkSwitch, AxisNVLinkPort}, []string{"nvlink", "dcgm"}, "confirmed edge errors"},
 }
 
@@ -264,9 +265,12 @@ func gpuAffectsGPU(t *GPUTopology, mode, target string, g GPU) bool {
 		n, _ := t.Node(g.NodeKey)
 		return n.StorageClient != nil && n.StorageClient.StorageClusterKey == target
 	}
-	if mode == "gpu_preemption_storm" || mode == "gpu_quota_exhaustion" {
+	if mode == "gpu_preemption_storm" || mode == "gpu_quota_exhaustion" || mode == "vllm_kv_cache_exhaustion" {
 		for _, s := range t.Schedulers {
 			for _, w := range s.Workloads {
+				if mode == "vllm_kv_cache_exhaustion" && w.Role != "inference" {
+					continue
+				}
 				if gpuWorkloadTarget(s, w, target) {
 					for _, worker := range w.Workers {
 						if slices.Contains(worker.GPUKeys, g.Key) {
@@ -342,6 +346,14 @@ func (s *GPUSelection) CoversTarget(kind, mode, key string) bool {
 		}
 		return false
 	}
+	if kind == "bcm" && (mode == "gpu_nvlink_degraded" || mode == "gpu_nvswitch_tray_failure") {
+		for _, d := range s.CompleteNVL72Domains() {
+			if key == d.Key || slices.Contains(x.ParentKeys, d.Key) {
+				return true
+			}
+		}
+		return false
+	}
 	if kind == "nvlink" {
 		for _, d := range s.Domains() {
 			if mode == "gpu_nvlink_error_burst" {
@@ -375,7 +387,7 @@ func (s *GPUSelection) CoversTarget(kind, mode, key string) bool {
 		}
 	}
 	for _, n := range s.Nodes() {
-		if (kind == "gpuoperator" || kind == "networkoperator" || kind == "k8s_cluster") && n.KubernetesCluster == "" {
+		if (kind == "gpu_operator" || kind == "networkoperator" || kind == "k8s_cluster") && n.KubernetesCluster == "" {
 			continue
 		}
 		if kind == "host" && (n.KubernetesCluster != "" || n.Host == nil) {
@@ -426,5 +438,27 @@ func GPUFaults(t *GPUTopology, at time.Time, eval GPUFailureEval) []GPUFault {
 		}
 		return out[i].Mode < out[j].Mode
 	})
+	return out
+}
+
+// CompleteNVL72Domains restricts rack-wide health reporting and fault targets
+// to NVL72 racks whose compute trays are all selected, even across pools.
+func (s *GPUSelection) CompleteNVL72Domains() map[string]NVLinkDomain {
+	selected := map[string]int{}
+	for _, n := range s.Nodes() {
+		selected[n.RackKey]++
+	}
+	complete := map[string]bool{}
+	for _, r := range s.Racks() {
+		if r.Shape == "nvl72" && selected[r.Key] == len(r.ComputeTrayKeys) {
+			complete[r.DomainKey] = true
+		}
+	}
+	out := map[string]NVLinkDomain{}
+	for _, d := range s.Domains() {
+		if complete[d.Key] {
+			out[d.Key] = d
+		}
+	}
 	return out
 }
