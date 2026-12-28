@@ -13,6 +13,14 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
+// graph2otel 752c2ae, internal/collectors/entra. The user and principal
+// snapshots share a collector, while the agent snapshot has its own.
+var riskIntervals = map[string]float64{
+	"entra.risk": 900, "entra.risk_detections": 1800, "entra.security_alerts": 600,
+	"entra.security_incidents": 720, "entra.service_principal_risk_detections": 1800,
+	"entra.risky_agents": 900, "entra.agent_risk_detections": 1800,
+}
+
 func TestGraph2otelEntraSelection(t *testing.T) {
 	const active = "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa"
 	const held = "bbbbbbbb-bbbb-8bbb-abbb-bbbbbbbbbbbb"
@@ -25,13 +33,20 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			t.Fatalf("strict load accepted or misdiagnosed %q: %v", decl, err)
 		}
 	}
-	selected := loadGraph2otelCase(t, reg, "signin-selected", active, "    entra_signin: {enabled: true}\n    entra_directory: {enabled: true}\n    selfobs_collectors: {enabled: true}\n")
-	control := loadGraph2otelCase(t, reg, "signin-disabled", held, `    entra_signin: {enabled: false}
+	selected := loadGraph2otelCase(t, reg, "signin-selected", active, `    entra_signin: {enabled: true}
+    entra_directory: {enabled: true}
     entra_risk: {enabled: true}
-    entra_directory: {enabled: false}
     entra_apps: {enabled: true}
     entra_policy: {enabled: true}
     entra_governance: {enabled: true}
+    selfobs_collectors: {enabled: true}
+`)
+	control := loadGraph2otelCase(t, reg, "signin-disabled", held, `    entra_signin: {enabled: false}
+    entra_directory: {enabled: false}
+    entra_risk: {enabled: false}
+    entra_apps: {enabled: false}
+    entra_policy: {enabled: false}
+    entra_governance: {enabled: false}
     selfobs_collectors: {enabled: true}
 `)
 	metrics, logs := otlp.NewMetrics("", "", "", true), otlp.NewLogs("", "", "", true)
@@ -54,6 +69,19 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		}
 	}
 	var censusPolls int
+	policy := map[string]float64{
+		"entra.conditional_access": 900, "entra.agreements": 900, "entra.auth_methods_policy": 900, "entra.auth_strength": 900,
+		"entra.cross_tenant_access": 900, "entra.gsa": 21600, "entra.related_tenants": 21600, "entra.tenant_policy": 21600,
+	}
+	completed := map[string]bool{}
+	checkSource := func(attrs map[string]any) string {
+		t.Helper()
+		name, _ := attrs["io.m7kni.exporter.collector.name"].(string)
+		if attrs["tenant_id"] != active || policy[name] == 0 {
+			t.Fatalf("unexpected completed poll: %v", attrs)
+		}
+		return name
+	}
 	gotIntervals := map[string]map[string]float64{active: {}, held: {}}
 	for _, res := range metrics.Captured() {
 		for _, m := range res.Metrics {
@@ -67,7 +95,18 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 					gotIntervals[id][p.Attrs["io.m7kni.exporter.collector.name"].(string)] = p.Value
 				}
 			case strings.HasPrefix(m.Name, "graph2otel.collection.") || strings.HasPrefix(m.Name, "io.m7kni.exporter.collector."):
-				t.Errorf("advertising an interval invented a completed poll: %s", m.Name)
+				for _, p := range m.Numbers {
+					name := checkSource(p.Attrs)
+					if m.Name == "graph2otel.collection.outcomes" {
+						if p.Attrs["result"] != "success" || p.Attrs["ingest_transport"] != "graph" {
+							t.Errorf("unexpected policy outcome: %v", p.Attrs)
+						}
+						completed[name] = true
+					}
+				}
+				for _, h := range m.Histograms {
+					checkSource(h.Attrs)
+				}
 			case strings.HasPrefix(m.Name, "entra."):
 				if !maps.Equal(res.Attrs, map[string]any{"service.name": "graph2otel"}) {
 					t.Errorf("Entra metric resource attributes: %v", res.Attrs)
@@ -106,12 +145,17 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 		"entra.signins.interactive": 300, "entra.signins.non_interactive.blob": 300,
 		"entra.signins.service_principal.blob": 300, "entra.signins.managed_identity.blob": 300,
 		"entra.signins.microsoft_service_principal": 300, "entra.graph_activity": 300,
+		"entra.app_ownership": 21600, "entra.consent": 900, "entra.credential_expiry": 900, "entra.agent_governance": 900,
+		"entra.roles": 600, "entra.recommendations": 1800, "entra.service_activity": 1800, "entra.access_reviews": 3600,
+		"entra.directory_recovery": 3600, "entra.role_definitions": 3600, "entra.secure_score": 3600,
+		"entra.pim_alerts": 21600, "entra.pim_role_policies": 21600,
 	}
-	wantHeld := map[string]float64{
-		"entra.risk": 900, "entra.app_ownership": 21600,
-		"entra.conditional_access": 900, "entra.secure_score": 3600,
+	maps.Copy(wantActive, riskIntervals)
+	maps.Copy(wantActive, policy)
+	if len(completed) != len(policy) {
+		t.Errorf("completed policy sources = %v", completed)
 	}
-	if !maps.Equal(gotIntervals[active], wantActive) || !maps.Equal(gotIntervals[held], wantHeld) {
+	if !maps.Equal(gotIntervals[active], wantActive) || len(gotIntervals[held]) != 0 {
 		t.Errorf("selected intervals = %v, held intervals = %v", gotIntervals[active], gotIntervals[held])
 	}
 	seen := map[string]bool{}
@@ -126,9 +170,37 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			seen[record.EventName] = true
 		}
 	}
-	for _, want := range []string{"entra.signin", "entra.graph_activity", "entra.user_registration", "entra.app_signin_activity"} {
+	for _, want := range []string{"entra.signin", "entra.graph_activity", "entra.user_registration", "entra.app_signin_activity", "entra.consent_grant", "entra.role_member", "entra.conditional_access_policy"} {
 		if !seen[want] {
 			t.Errorf("registered selection did not emit %s", want)
 		}
+	}
+}
+
+func TestGraph2otelEntraIndependentFamilies(t *testing.T) {
+	reg := Catalog()
+	for _, tc := range []struct{ key, metric string }{
+		{"entra_risk", "entra.risky_users.total"},
+		{"entra_apps", "entra.consent.grants.total"},
+		{"entra_policy", "entra.ca.policies.total"},
+		{"entra_governance", "entra.roles.members.total"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			bp := loadGraph2otelCase(t, reg, "independent-entra", "", "    tenant: {user_count: 1000}\n    "+tc.key+": {enabled: true}\n")
+			found := false
+			for _, res := range captureGraph2otelSet(t, reg, bp) {
+				for _, m := range res.Metrics {
+					if m.Name == "entra.directory.objects.total" {
+						t.Error("independent family enabled directory telemetry")
+					}
+					if m.Name == tc.metric && len(m.Numbers) > 0 {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Errorf("missing %s with only %s enabled", tc.metric, tc.key)
+			}
+		})
 	}
 }

@@ -13,11 +13,28 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-// Pinned directory mappers leave Event.Timestamp unset for inventory twins.
-func directorySnapshot(name string) bool {
+// At 752c2ae these Graph mappers leave Event.Timestamp unset, including
+// twins carrying assessment, decision or credential dates as attributes.
+func entraSnapshot(name string) bool {
 	switch name {
 	case "entra.deleted_item", "entra.domain", "entra.license_group_error", "entra.user_registration",
 		"entra.privileged_group", "entra.app_signin_activity", "entra.directory_sync_error":
+		return true
+	case "entra.risky_agent", "entra.risky_service_principal", "entra.risky_user":
+		return true
+	case "entra.agent_blueprint", "entra.agent_blueprint_principal", "entra.agent_identity",
+		"entra.app_credential", "entra.application", "entra.consent_grant",
+		"entra.federated_identity_credential", "entra.service_principal":
+		return true
+	case "entra.auth_method_configuration", "entra.auth_methods_policy", "entra.auth_strength_policy",
+		"entra.conditional_access_policy", "entra.cross_tenant_access_default", "entra.cross_tenant_access_policy",
+		"entra.gsa_filtering_policy", "entra.gsa_forwarding_profile", "entra.named_location",
+		"entra.related_tenant", "entra.tenant_policy":
+		return true
+	case "entra.access_review", "entra.access_review_decision", "entra.access_review_instance",
+		"entra.directory_recovery_job", "entra.directory_recovery_snapshot", "entra.pim_alert",
+		"entra.pim_role_policy", "entra.recommendation", "entra.role_definition",
+		"entra.role_member", "entra.secure_score_control", "entra.secure_score_control_profile":
 		return true
 	}
 	return false
@@ -29,33 +46,21 @@ func directorySnapshot(name string) bool {
 func captureDirectory(t *testing.T, cat catalogue, start time.Time) (capture, capture) {
 	t.Helper()
 	const tenant = "dddddddd-dddd-8ddd-addd-dddddddddddd"
-	reg := runner.Catalog()
-	bp, err := blueprint.Load([]byte(`name: directory-census
+	ms, ls := captureEntraFrames(t, []byte(`name: directory-census
 environments:
   - name: prod
 integrations:
   graph2otel:
-    tenant: {id: `+tenant+`, user_count: 2000}
+    tenant:
+      id: `+tenant+`
+      user_count: 2000
+      sites:
+        - {name: West, country: GB, time_zone: UTC, subnets: [192.0.2.0/24, "2001:db8::/64"]}
+        - {name: East, country: GB, time_zone: UTC, subnets: [198.51.100.0/24]}
+    entra_apps: {enabled: true}
+    entra_policy: {enabled: true}
     entra_directory: {enabled: true}
-`), reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	metrics, logs := otlp.NewMetrics("", "", "", true), otlp.NewLogs("", "", "", true)
-	metrics.Capture, logs.Capture = true, true
-	run := runner.New(runner.Sinks{OTLPMetrics: metrics, OTLPLogs: logs}, reg, runner.Options{SendShards: 1, SendDrainDeadline: time.Second})
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		run.DrainQueues(ctx)
-	})
-	if err := run.AddBlueprint(bp); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.RunOnce(t.Context(), start); err != nil {
-		t.Fatal(err)
-	}
-	ms, ls := metrics.Captured(), logs.Captured()
+`), start)
 	census, err := observed(cat, tenant, ms, ls)
 	if err != nil {
 		t.Fatal(err)
@@ -84,9 +89,37 @@ func checkDirectoryRemoval(t *testing.T, pending fs.FS, reqs []requirement, base
 // tenants' log keys, picker options or native series to satisfy a requirement.
 func withDirectoryCensus(census capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
-		if r.signal.family == "entra-directory" && r.expr == nil {
+		// The small tenant has a single ownerless pilot and only IPv4.
+		if r.expr == nil && (r.signal.family == "entra-directory" || r.signal.name == "entra.agent_identity" || r.signal.name == "entra.named_location") {
 			return census.witness(r)
 		}
 		return fallback(r)
 	}
+}
+
+func captureEntraFrames(t *testing.T, raw []byte, ticks ...time.Time) ([]otlp.MetricResource, []otlp.LogResource) {
+	t.Helper()
+	reg := runner.Catalog()
+	bp, err := blueprint.Load(raw, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics, logs := otlp.NewMetrics("", "", "", true), otlp.NewLogs("", "", "", true)
+	metrics.Capture, logs.Capture = true, true
+	run := runner.New(runner.Sinks{OTLPMetrics: metrics, OTLPLogs: logs}, reg, runner.Options{SendShards: 1, SendDrainDeadline: time.Second})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		run.DrainQueues(ctx)
+	})
+	if err := run.AddBlueprint(bp); err != nil {
+		t.Fatal(err)
+	}
+	for _, now := range ticks {
+		if err := run.RunOnce(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+
+	}
+	return metrics.Captured(), logs.Captured()
 }

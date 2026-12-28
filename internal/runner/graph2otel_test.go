@@ -43,8 +43,9 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 		want    map[string]gauge
 	}{
 		{"default", []byte(graph2otelDecl + "    {}\n"), false, nil},
-		{"selected_stub", []byte(graph2otelDecl + "    tenant: {id: " + tenant + "}\n    entra_risk: {enabled: true}\n    selfobs_collectors: {enabled: true}\n"), false, map[string]gauge{
-			"graph2otel.collector.expected_interval": {"s", "io.m7kni.exporter.collector.name", map[string]float64{"entra.risk": 900}},
+		// The small tenant has no findings in this window. All seven Graph polls still register.
+		{"selected_risk", []byte(graph2otelDecl + "    tenant: {id: " + tenant + "}\n    entra_risk: {enabled: true}\n    selfobs_collectors: {enabled: true}\n"), false, map[string]gauge{
+			"graph2otel.collector.expected_interval": {"s", "io.m7kni.exporter.collector.name", riskIntervals},
 		}},
 		{"selected", selected, true, map[string]gauge{
 			"graph2otel.collector.expected_interval": {"s", "io.m7kni.exporter.collector.name", map[string]float64{
@@ -101,7 +102,7 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 				if tc.network {
 					assertGraph2otelNetworkLogs(t, network, now, tenant)
 				} else if len(network) != 0 {
-					t.Fatalf("registration-only declaration emitted business logs: %+v", network)
+					t.Fatalf("risk-only declaration emitted Teams logs: %+v", network)
 				}
 			}
 			resources := metrics.Captured()
@@ -214,8 +215,9 @@ func assertGraph2otelFirstHealth(t *testing.T, got map[string]otlp.Metric, now t
 	}
 	available := map[string]point{}
 	if !network {
-		const stub = "entra.risk"
-		available[stub] = point{map[string]any{attrCollector: stub, "tenant_id": tenant, "collector.transport": "graph", "state": "starting", "reason": "no_completed_run"}, 1}
+		for name := range riskIntervals {
+			available[name] = point{map[string]any{attrCollector: name, "tenant_id": tenant, "collector.transport": "graph", "state": "starting", "reason": "no_completed_run"}, 1}
+		}
 	} else {
 		// Calls and call metrics share one real record poll. At cold start no
 		// source version can be ready yet, so it completes empty, not starting.

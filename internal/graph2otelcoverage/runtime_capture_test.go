@@ -316,9 +316,9 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
-	if directorySnapshot(record.EventName) {
+	if entraSnapshot(record.EventName) {
 		if record.Attrs["ingest_transport"] != "graph" {
-			return time.Time{}, "", fmt.Errorf("directory snapshot requires graph transport")
+			return time.Time{}, "", fmt.Errorf("Entra snapshot requires graph transport")
 		}
 		collectionClock = true
 	}

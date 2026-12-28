@@ -86,10 +86,11 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	directory, reducedDirectory := captureDirectory(t, catalogue, start)
+	risk := captureEntraRisk(t, catalogue)
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
-		return withDirectoryCensus(directory, reportGapWitness(catalogue, reportGap, existing))
+		return withRiskCensus(risk, withDirectoryCensus(directory, reportGapWitness(catalogue, reportGap, existing)))
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -149,6 +150,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.FailNow()
 	}
 	checkDirectoryRemoval(t, pending, reqs, witness, reducedDirectory)
+	checkEntraCensusRemoval(t, pending, reqs, witness, risk, inventory, catalogue)
 	checkEntraActivityClocks(t, start, end, logFrames)
 	checkEntraActivityRemovals(t, catalogue, inventory, pending, reqs, voiceWitness, healthWitnessFor)
 	checkCompletedSourceCapture(t, start, metricFrames, logFrames)

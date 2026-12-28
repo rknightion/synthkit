@@ -13,7 +13,7 @@ import (
 // individual builders. Sign-in alone needs only the world supplied at tick time.
 func bindGraph2otelEntra(c *graph2otelConfig, world *common.World) (graph2otelAreaBinding, error) {
 	var apps directoryfacts.ApplicationInventory
-	if c.EntraDirectory.Enabled {
+	if c.EntraDirectory.Enabled || c.EntraRisk.Enabled || c.EntraApps.Enabled || c.EntraGovernance.Enabled {
 		var err error
 		apps, err = directoryfacts.NewApplicationInventory(world)
 		if err != nil {
@@ -27,13 +27,13 @@ func bindGraph2otelEntra(c *graph2otelConfig, world *common.World) (graph2otelAr
 		{string(graphAreaEntraSignin), func() (common.Family, error) {
 			return bindGraph2otelRuntimeArea(graphAreaEntraSignin, c.EntraSignin.BuildProjection)
 		}},
-		{"entra-risk", c.EntraRisk.Build},
+		{"entra-risk", func() (common.Family, error) { return c.EntraRisk.BuildWithInventory(&apps) }},
 		{"entra-directory", func() (common.Family, error) {
 			return c.EntraDirectory.BuildWithActivityReport(&apps)
 		}},
-		{"entra-apps", c.EntraApps.Build},
+		{"entra-apps", func() (common.Family, error) { return c.EntraApps.BuildWithInventory(&apps) }},
 		{"entra-policy", c.EntraPolicy.Build},
-		{"entra-governance", c.EntraGovernance.Build},
+		{"entra-governance", func() (common.Family, error) { return c.EntraGovernance.BuildWithInventory(&apps) }},
 	}
 	var binding graph2otelAreaBinding
 	for _, b := range builders {

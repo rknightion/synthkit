@@ -11,6 +11,21 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
+// Only the pinned optional keys omitted by these tenant fixtures may remain
+// pending. Missing even one still prevents credit for the catalogue event.
+// See the corresponding mapper paths and omission rules in signals/.
+var entraCatalogueGaps = map[string][]string{
+	"entra.auth_method_configuration":        {"exclude_target_count", "exclude_target_ids", "exclude_targets_truncated"},
+	"entra.conditional_access_policy":        {"exclude_groups", "exclude_locations", "exclude_roles", "exclude_users", "include_roles", "template_id"},
+	"entra.tenant_policy":                    {"guest_user_role_id"},
+	"entra.access_review_instance":           {"arrays_truncated"},
+	"entra.risk_detection":                   {"correlation_id", "request_id", "location_city", "location_country_or_region", "location_latitude", "location_longitude", "location_state", "mitre_techniques", "user_agent"},
+	"entra.service_principal_risk_detection": {"mitre_techniques"},
+	"entra.agent_risk_detection":             {"mitre_techniques", "risk_evidence"},
+	"entra.security_alert":                   {"category", "classification", "detection_source", "determination", "evidence_count"},
+	"entra.security_incident":                {"assigned_to", "priority_score", "system_tags"},
+}
+
 func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.LogResource) {
 	t.Helper()
 	seen := map[string]bool{}
@@ -19,10 +34,15 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 			if !strings.HasPrefix(r.EventName, "entra.") {
 				continue
 			}
-			if directorySnapshot(r.EventName) {
+			if entraSnapshot(r.EventName) {
+				seen[r.EventName] = true
 				if _, _, err := logObservationTime(r); err != nil {
 					t.Fatal(err)
 				}
+				continue
+			}
+			if riskWindow(r.EventName) > 0 {
+				checkRiskClock(t, r)
 				continue
 			}
 			route, _ := r.Attrs["ingest_transport"].(string)
@@ -48,6 +68,12 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 				t.Fatalf("%s source %s, observed %s: outside its activity window", key, r.Time, r.ObservedTime)
 			}
 			seen[key] = true
+		}
+	}
+	// A pending field must never hide the loss of the event itself.
+	for name := range entraCatalogueGaps {
+		if riskWindow(name) == 0 && !seen[name] {
+			t.Errorf("missing Entra snapshot %s", name)
 		}
 	}
 	for _, want := range []string{"entra.signin/graph", "entra.signin/blob", "entra.graph_activity/blob"} {
