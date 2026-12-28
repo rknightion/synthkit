@@ -368,28 +368,25 @@ test("collapses a blueprint with the keyboard while preserving filters and heade
   expect(queryByTestId("bp-section-beta")).not.toBeInTheDocument();
 });
 
-test("reports copy success on the activated button and then clears it", async () => {
-  vi.useFakeTimers();
-  try {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
-    const card = within(getByTestId("cst-card-ec2-web"));
-    const copy = card.getByRole("button", { name: "Copy all metric names" });
-    const otherCopy = card.getByRole("button", { name: "Copy all metric label keys" });
+test("reports copy success on the activated button and then clears it", async ({ onTestFinished }) => {
+  userEvent.setup(); // Install the clipboard stub before faking the feedback timer.
+  const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+  const card = within(getByTestId("cst-card-ec2-web"));
+  const copy = card.getByRole("button", { name: "Copy all metric names" });
+  const otherCopy = card.getByRole("button", { name: "Copy all metric label keys" });
 
-    await user.click(copy);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  copy.click();
 
-    expect(await navigator.clipboard.readText()).toBe("aws_ec2_cpu_utilization\naws_ec2_network_in");
-    expect(copy).toHaveTextContent("Copied");
-    expect(otherCopy).toHaveTextContent(/^Copy$/);
-    expect(getByTestId("drill-acme:ec2:web:metric-names")).not.toHaveAttribute("open");
+  expect(await navigator.clipboard.readText()).toBe("aws_ec2_cpu_utilization\naws_ec2_network_in");
+  expect(copy).toHaveTextContent("Copied");
+  expect(otherCopy).toHaveTextContent(/^Copy$/);
+  expect(getByTestId("drill-acme:ec2:web:metric-names")).not.toHaveAttribute("open");
 
-    await vi.runOnlyPendingTimersAsync();
+  await vi.runOnlyPendingTimersAsync();
 
-    expect(copy).toHaveTextContent(/^Copy$/);
-  } finally {
-    vi.useRealTimers();
-  }
+  expect(copy).toHaveTextContent(/^Copy$/);
 });
 
 test("reports copy failure when the clipboard rejects the write", async () => {
