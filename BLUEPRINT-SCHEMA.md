@@ -292,6 +292,7 @@ The blueprint YAML document. Strict-decoded: any key not listed here fails to lo
 | `gpu_compute.pools[].operating.constraints.requested_memory_clock_mhz` | float |  |  |
 | `gpu_compute.pools[].operating.constraints.full_demand_power_w` | float |  |  |
 | `gpu_compute.pools[].operating.constraints.power_fault_demand_w` | float |  |  |
+| `gpu_compute.pools[].operating.constraints.cooling_fault_core_temp_c` | float | yes |  |
 | `gpu_compute.pools[].operating.constraints.software_thermal_clock_cap` | object | yes |  |
 | `gpu_compute.pools[].operating.constraints.software_thermal_clock_cap.sm` | float |  |  |
 | `gpu_compute.pools[].operating.constraints.software_thermal_clock_cap.memory` | float |  |  |
@@ -2372,6 +2373,7 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `gpu_fallen_off_bus` | axis: gpu |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_node |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_tray |  | unavailable |
+| `gpu_job_failure` | axis: gpu |  | fail the job holding this GPU without losing device telemetry |
 | `gpu_leak_detected` | axis: gpu_device |  | health event |
 | `gpu_leak_detected` | axis: gpu_rack |  | health event |
 | `gpu_node_drain` | axis: gpu_node |  | unavailable |

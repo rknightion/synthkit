@@ -7,6 +7,7 @@ import (
 	acmeaieval "github.com/rknightion/synthkit/dashboards/examples/acme_ai_eval"
 	acmeaiplatform "github.com/rknightion/synthkit/dashboards/examples/acme_ai_platform"
 	acmeaiplatformeval "github.com/rknightion/synthkit/dashboards/examples/acme_ai_platform_eval"
+	aifactory "github.com/rknightion/synthkit/dashboards/examples/ai_factory"
 	"github.com/rknightion/synthkit/dashboards/examples/netobs"
 	"github.com/rknightion/synthkit/dashboards/examples/otlp_native"
 )
@@ -19,6 +20,7 @@ func templateCatalog() map[string][]dashboard.Template {
 		"acme-ai-platform":      acmeaiplatform.Templates(),
 		"acme-ai-platform-eval": acmeaiplatformeval.Templates(),
 		"acme-ai-eval":          acmeaieval.Templates(),
+		"ai-factory":            aifactory.Templates(),
 		"netobs-global":         netobs.Templates(),
 		"otlp-native":           otlp_native.Templates(),
 	}

@@ -664,6 +664,47 @@ incidents:
     intensity: 0.5
 ```
 
+## AI Factory exercises
+
+The [reference estate](ai-factory.md) starts healthy. Activate one scenario at a
+time through [live control](control-plane.md) using its full ID, for example
+`ai-factory/cooling-throttle`. Allow a minute for collection, then deactivate it
+and compare the next minute. For a scheduled exercise use the short name in
+`incidents:`. The [offline schedule](https://github.com/rknightion/synthkit/blob/main/e2e/fixtures/ai-factory-incidents.yaml)
+appends seven separate windows to the reference blueprint during an overlap of
+the two jobs.
+
+Check the allocation first. The serving replica needs GPU 0 on `hgx-node-0000`.
+The training job needs both `nvl-node-0000` and `nvl-node-0001` on `batch-a`.
+Outside a job's running window, a hardware alarm can appear without a workload
+impact.
+
+| Scenario | What to compare in the same minute |
+|---|---|
+| `xid-job-failure` | Match `DCGM_FI_DEV_XID_ERRORS` code 48 to the [kernel journal](ai-factory/driver.md) by hostname and GPU UUID. Run:ai's `runai_allocated_gpu_count_per_gpu` falls to zero on GPU 0 and the vLLM replica stops reporting. New journal events stop when cleared. The last Xid gauge persists. |
+| `backend-slow-job` | On the [Spectrum-X](ai-factory/spectrumx.md) resource `backend-leaf-0`, `nvswitch_interface_shared_buffer_port_tc_curr_occupancy` rises while the other rails stay quiet. The two training workers lose 60% of effective utilisation. |
+| `storage-slow-job` | On [VAST](ai-factory/vast.md) cluster `storage-a`, divide the increase in `vast_view_metrics_ViewMetrics_read_md_latency_sum` by the increase in its `_count`. The interval mean rises tenfold and training utilisation halves. |
+| `nvlink-degraded` | In [BCM](ai-factory/nvlink.md) partition `base`, the degraded counts for `nmxm_domain_health_count` and `nmxm_gpu_health_count` reach 1 and 72. Both workers belong to `domain-a` in rack `nvl-a`. |
+| `bmc-node-drain` | Join the iDRAC PSU0003 event's device to the [Redfish](ai-factory/redfish.md) host. Supply `redfish_health` and BCM `devicestatus` rise to 1. The HGX node releases the replica and DCGM clocks disappear until the drain clears. |
+| `cooling-throttle` | In rack `hgx-a`, inlet `redfish_temperature` rises from 25 to 35 °C. The loaded GPU reaches 92 °C on `DCGM_FI_DEV_GPU_TEMP` and `DCGM_FI_DEV_SM_CLOCK` falls from 1,980 to 1,500 MHz. Idle boards keep their clocks. |
+| `gateway-wan-outage` | For both `pilot-gateway` members on `ai-factory-pilot`, compare `otelcol_exporter_queue_size` for metrics with increments of `otelcol_exporter_send_failed_metric_points_total` on the same instance. The queue drains when sending resumes. These are simulated gateway observations. |
+
+During all three training slowdowns, `slurm_jobs_running` stays at one and
+`rf_summary_metrics_power` falls across the six shelves in `nvl-a`. The shared
+[GPU model](ai-factory/fixture.md) reduces useful work while preserving the
+reservation and its scheduled end. Slurm exposes no per-job throughput here.
+
+The Xid exercise pairs a nonfatal burst with `gpu_job_failure`, an explicit
+application abort on the selected Run:ai GPU. A burst alone leaves the job
+running. A failed job can resume within its running window once the fault clears.
+No recovery service runs.
+
+For a busy GPU, the optional `operating.constraints.cooling_fault_core_temp_c`
+interpolates the core temperature towards a full-intensity endpoint. It must
+cover ambient plus both declared temperature rises and stay below the qualified
+shutdown limit. Idle GPUs and pools without this setting use the additive model.
+The endpoint and clock cap model a synthetic cooling loss.
+
 ## H100 HGX DCGM failures
 
 The [DCGM integration](ai-factory/dcgm.md) uses the shared GPU topology and constraint

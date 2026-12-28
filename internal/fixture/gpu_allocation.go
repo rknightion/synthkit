@@ -245,7 +245,8 @@ func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSn
 	unavailable := map[string]bool{}
 	excluded := map[string]bool{}
 	for _, fault := range out.Faults {
-		if fault.Mode == "gpu_fallen_off_bus" || fault.Mode == "gpu_node_drain" || fault.Mode == "gpu_operand_unavailable" {
+		unavailableDevice := fault.Mode == "gpu_fallen_off_bus" || fault.Mode == "gpu_node_drain" || fault.Mode == "gpu_operand_unavailable"
+		if unavailableDevice {
 			for _, n := range t.Nodes {
 				for _, g := range n.GPUs {
 					if gpuAffectsGPU(t, fault.Mode, fault.Target, g) {
@@ -253,6 +254,8 @@ func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSn
 					}
 				}
 			}
+		}
+		if unavailableDevice || fault.Mode == "gpu_job_failure" {
 			for _, w := range workloads {
 				if !baseline[w.Key] {
 					continue

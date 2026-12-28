@@ -1,0 +1,10 @@
+# Schedule overlay for blueprints/ai-factory.yaml. Append before loading.
+# Both jobs hold their declared allocations during these UTC minutes.
+incidents:
+  - {scenario: xid-job-failure, at: "2026-10-03T00:01", for: 1m}
+  - {scenario: backend-slow-job, at: "2026-10-03T00:03", for: 1m}
+  - {scenario: storage-slow-job, at: "2026-10-03T00:05", for: 1m}
+  - {scenario: nvlink-degraded, at: "2026-10-03T00:07", for: 1m}
+  - {scenario: bmc-node-drain, at: "2026-10-03T00:09", for: 1m}
+  - {scenario: cooling-throttle, at: "2026-10-03T00:11", for: 1m}
+  - {scenario: gateway-wan-outage, at: "2026-10-03T00:13", for: 1m}

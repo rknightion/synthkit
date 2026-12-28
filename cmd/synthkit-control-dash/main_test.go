@@ -24,14 +24,22 @@ import (
 // TestShortWarmupMatchesFullDeriveOnShippedScenarioBlueprints on every shipped scenario blueprint
 // (outside the race build, where the full derive is the cost being avoided). Convergence is
 // blueprint-dependent, so the shortcut is only sound while both hold.
-const impactWarmupCycles = 3
+func impactWarmupCycles(path string) int {
+	switch filepath.Base(path) {
+	case "ai-factory.yaml":
+		// The serving workload is pending in cycle nine. Its allocation adds the
+		// DCGM pod labels, Run:ai pod metrics and vLLM families in cycle ten.
+		return 10
+	case "grot-coding.yaml":
+		// The first native session in this fixed input lands in cycle six.
+		return 6
+	default:
+		return 3
+	}
+}
 
 func deriveForImpactTest(path string) (*dashboard.Manifest, error) {
-	// The first native session in this fixed input lands in cycle six.
-	if filepath.Base(path) == "grot-coding.yaml" {
-		return dashgen.DeriveWarm(path, 6)
-	}
-	return dashgen.DeriveWarm(path, impactWarmupCycles)
+	return dashgen.DeriveWarm(path, impactWarmupCycles(path))
 }
 
 func TestGenerateWritesValidV2Dashboard(t *testing.T) {
@@ -231,10 +239,10 @@ func TestShortWarmupMatchesFullDerive(t *testing.T) {
 		t.Fatalf("fixture derived %d metrics and %d log sources; want both", len(full.Metrics), len(full.LogSources))
 	}
 	if !reflect.DeepEqual(full.Metrics, short.Metrics) {
-		t.Errorf("metric inventory differs between %d and the full warmup (%d vs %d families)", impactWarmupCycles, len(short.Metrics), len(full.Metrics))
+		t.Errorf("metric inventory differs between %d and the full warmup (%d vs %d families)", impactWarmupCycles(path), len(short.Metrics), len(full.Metrics))
 	}
 	if !reflect.DeepEqual(full.LogSources, short.LogSources) {
-		t.Errorf("log-source inventory differs between %d and the full warmup (%d vs %d sources)", impactWarmupCycles, len(short.LogSources), len(full.LogSources))
+		t.Errorf("log-source inventory differs between %d and the full warmup (%d vs %d sources)", impactWarmupCycles(path), len(short.LogSources), len(full.LogSources))
 	}
 }
 

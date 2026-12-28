@@ -21,11 +21,19 @@ func RequireGPUFaultProfile(s *GPUSelection, driver string) error {
 				return fmt.Errorf("GPU fault profile unsupported for %s driver %s", gpu.Model, driver)
 			}
 			normal := node.Operating.AmbientTempC + node.Operating.FullPowerRiseC
-			fault := normal + node.Operating.CoolingFaultRiseC
+			fault := node.Operating.maxCoreTemperature()
 			if !gpuFinite(normal, fault) || node.Operating.AmbientTempC < -273.15 || normal > profile.MaxOperatingTempC || fault >= profile.ShutdownTempC {
 				return fmt.Errorf("GPU fault profile exceeds normal operating or shutdown boundary")
 			}
 		}
 	}
 	return nil
+}
+
+func (o GPUOperatingSpec) maxCoreTemperature() float64 {
+	peak := o.AmbientTempC + o.FullPowerRiseC + o.CoolingFaultRiseC
+	if c := o.Constraints; c != nil && c.CoolingFaultCoreTempC != nil {
+		peak = max(peak, *c.CoolingFaultCoreTempC)
+	}
+	return peak
 }
