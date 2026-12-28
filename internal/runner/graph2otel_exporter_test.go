@@ -71,7 +71,7 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 				source, fetched := map[string]float64{}, map[string]float64{}
 				handoff := map[string]float64{}
 				callbacks := map[string]float64{}
-				reports, baselines := map[string]bool{}, map[string]bool{}
+				reports, baselines, archives := map[string]bool{}, map[string]bool{}, map[string]bool{}
 				var losses int
 				var points, lagCount, active, total int
 				var lagSum float64
@@ -137,9 +137,11 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 							}
 							baselines[report] = true
 						case "graph2otel.report_job.bytes":
-							if p.Value <= 0 || fixture != "coverage" || name == "" || len(p.Attrs) != 2 || p.Attrs["tenant_id"] != "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa" {
+							report, _ := p.Attrs["report_name"].(string)
+							if p.Value <= 0 || fixture != "coverage" || report == "" || archives[report] || len(p.Attrs) != 2 || p.Attrs["tenant_id"] != "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa" {
 								t.Fatalf("unexpected report ZIP measurement: %+v", p)
 							}
+							archives[report] = true
 						case "graph2otel.otlp.retry_attempts", "graph2otel.otlp.transmitted_payload.bytes":
 							t.Fatalf("unexpected transport measurement %s", m.Name)
 						case "graph2otel.series.active":
@@ -196,6 +198,14 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 					}
 					if callbacks[key+"/metrics"] != wantMetrics || callbacks[key+"/logs"] != wantLogs {
 						t.Fatalf("tick %d: %s report %v, want %v metric and %v log batches", i, key, callbacks, wantMetrics, wantLogs)
+					}
+				}
+				if fixture == "coverage" && !archives["AllDeviceCertificates"] {
+					t.Fatal("missing certificate report ZIP")
+				}
+				for report := range archives {
+					if !reports[report] {
+						t.Fatalf("ZIP without completed report %q", report)
 					}
 				}
 				if !maps.Equal(reports, baselines) || (fixture == "coverage") != (len(reports) > 0) {
