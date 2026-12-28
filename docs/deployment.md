@@ -354,9 +354,10 @@ and stable tags; ordinary unprotected main-SHA edge images retain their seven-da
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-The `VERSION` build-arg is stamped as `service.version` in self-observability and profiling data;
-`REVISION` supplies the complete source commit reported by `synthkit -version`. Published images have
-both stamped by CI.
+The `VERSION` build-arg is stamped as `service.version` in self-observability and as the default
+`version` tag in synthkit's own process profiles. Go SDK-push workload profiles use the
+[workload version](workloads.md) instead. `REVISION` supplies the complete source commit reported
+by `synthkit -version`. Published images have both stamped by CI.
 
 ---
 
