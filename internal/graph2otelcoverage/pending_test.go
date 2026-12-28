@@ -4,6 +4,7 @@ package graph2otelcoverage
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
@@ -141,4 +142,36 @@ func decodePending(f fs.FS, name string) ([]string, error) {
 	var ids []string
 	err = json.Unmarshal(data, &ids)
 	return ids, err
+}
+
+// The shared ratchet still exercises the transitional state in its controls.
+// The registered fixtures have graduated from that state. Even a valid ID
+// whose witness has disappeared must never go back on a family list.
+func requireEmptyPending(pending fs.FS) error {
+	for family := range familyPackages {
+		name := family + ".json"
+		ids, err := decodePending(pending, name)
+		if err != nil {
+			return err
+		}
+		if ids == nil || len(ids) != 0 {
+			return fmt.Errorf("%s: expected an empty pending array, got %s", name, ids)
+		}
+	}
+	return nil
+}
+
+func checkPendingReintroduction(t *testing.T) {
+	t.Helper()
+	files := fstest.MapFS{}
+	for family := range familyPackages {
+		files[family+".json"] = &fstest.MapFile{Data: []byte("[]")}
+	}
+	const name = "selfobs-exporter.json"
+	for _, id := range []string{"catalogue/metric/graph2otel.report_job.bytes", "dashboard/main/panel-504/A/metric/graph2otel.report_job.bytes"} {
+		files[name].Data = []byte(`["` + id + `"]`)
+		if err := requireEmptyPending(files); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), id) {
+			t.Fatalf("reintroduced %s: expected a family-specific rejection, got %v", id, err)
+		}
+	}
 }

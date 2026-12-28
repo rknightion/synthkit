@@ -74,6 +74,10 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	reqs := pinnedRequirements(t)
 	loadExplanations(t, reqs)
 	pending := os.DirFS("testdata/pending")
+	if err := requireEmptyPending(pending); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("reject_reintroduced_pending", checkPendingReintroduction)
 	// Each requirement's entire expression must be witnessed within the
 	// capture for its family. Never pool rows (or their keys) across tenants.
 	// The first standing export after the cold census poll and the dedicated
@@ -189,6 +193,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	t.Run("report_archive_bytes", func(t *testing.T) { checkReportArchive(t, start, metricFrames, logFrames) })
 	checkMainExporter(t, catalogue, reqs, metricFrames, inventory, witness, healthWitnessFor)
 	checkMainBindings(t, catalogue, reqs, inventory, devices, directory, risk, network, queryAudit)
 	checkPartialEvents(t, catalogue, inventory, risk)
