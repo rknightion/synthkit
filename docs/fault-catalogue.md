@@ -168,7 +168,8 @@ incidents:
 contention. Every node that calls it takes longer, and every pool, concurrency limit or queue that
 holds a unit of work across it holds that unit longer.
 
-The effective hold is `hold_ms + latency_ms x (factor - 1)`. In the example the validator goes from
+The effective hold is `baseline hold + latency_ms x (factor - 1)`. The baseline is `hold_ms`
+unless a concurrency resource declares [`hold_ms_idle`](blueprints.md#resources-and-faults). In the example the validator goes from
 350 ms to 1050 ms at intensity 1, so each message holds a consumer for `400 + 350 x 2 = 1100 ms`,
 the queue serves `4 / 1.1 = 3.6` msg/s and the 8 msg/s peak builds a backlog. The queue declares no
 fault of its own. The worked example in [Declaring causes](blueprints.md#declaring-causes) does the

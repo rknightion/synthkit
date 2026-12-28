@@ -99,6 +99,32 @@ The [`otlp_native/`](./otlp_native) template completes the Quick Start blueprint
 service view. Its documentation distinguishes the native HTTP gateway projection from the
 remote-write inventory view and records the offline query proof and deployed verification limits.
 
+## AI Factory
+
+Generate the [operational views](./ai_factory) from the [reference blueprint](../../blueprints/ai-factory.yaml).
+
+```bash
+go run ./cmd/synthkit-dash -blueprint blueprints/ai-factory.yaml -out codex/ai-factory \
+  -datasource prometheus='<Prometheus datasource UID>' -datasource loki='<Loki datasource UID>' </dev/null
+```
+
+Start at `ai-factory-overview`. The **AI Factory** menu carries the time range and selections
+between views. Start with **All** to include both Kubernetes clusters. The pilot hosts the
+gateways and the compute cluster hosts serving. Platform and rack narrow the node picker.
+Choose an HGX node to follow a Run:ai allocation through GPU slot, kernel journal and BMC.
+The project and job pickers apply to Run:ai. Slurm reports scheduler totals.
+
+The [fabric](../../signals/fabric.md) sends switch gauges over native OTLP. The fabric view
+shows switch syslog alongside frontend storage NIC state and NVL72 shelf power. A drop in
+power during training can also reflect storage latency or NVLink degradation. Compare the
+storage and rack views over the same interval before attributing a slowdown. The rack view
+uses BCM for NVLink health. DCGM covers HGX only.
+
+Allow at least two samples a minute apart for the five-minute rates. Switches log initial state and
+transitions. The support view can be quiet until a driver or power fault occurs. The
+[scheduled exercises](../../e2e/fixtures/ai-factory-incidents.yaml) supply those events in
+offline checks. Live panel results require separate verification on the target stack.
+
 ## Control dashboard (self-serve knobs)
 
 [`control/synthkit-customer-control.json`](./control) is a different kind of dashboard: not a view of

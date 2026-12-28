@@ -1,11 +1,11 @@
-# AI Factory reference estate, assembled incrementally as source-gated lanes land.
-# This initial CPU controller substrate has no GPU exporter/support claim.
+# A management cluster, an HGX Kubernetes service and a separate Slurm batch estate.
+# Use the default 60-second metric floor for one observation per series per minute.
 name: ai-factory
 label: ai-factory
 shape: business_hours_plateau
 timezone: UTC
 metadata:
-  description: "AI Factory platform automation with source-gated infrastructure additions."
+  description: "GPU compute, scheduling, inference, storage, networks and platform automation."
   owner: platform-observability
   category: reference
   tags: [ai-factory, platform-automation]
@@ -74,10 +74,10 @@ environments:
     cluster:
       type: baremetal
       name: compute-user
-      # Explicitly retain canonical inventory without unadapted K8s collection.
-      # k8s_monitoring.enabled controls monitoring features, not base emission.
-      emit: false
-      # One fixed inventory: two PCIe servers, one NVL72 rack and one HGX server.
+      # One HGX node hosts the inference pilot. GPU Operator requires one
+      # supported driver profile across the cluster. Slurm owns the other pools.
+      emit: true
+      addons: [gpu_operator]
       # Platform versions below are explicit operator reference settings, not
       # GPU catalogue facts. CPU/GPU/RAM/arch are per-node declarations below.
       platform:
@@ -87,9 +87,10 @@ environments:
         kubernetes_version: "1.35"
         kubelet_version: v1.35.2
         kernel_version: "6.8.0"
-      k8s_monitoring: {enabled: false}
-# GPU substrate is declared but not collected until source-gated consumers and
-# capacity/log adapters land. No disabled consumer is an incident coverage claim.
+      k8s_monitoring:
+        enabled: true
+        alloy: true
+        features: {cluster_metrics: true, node_logs: true}
 
 # Singleton controllers and policy probabilities below are explicit pilot planning
 # assumptions, not vendor-measured fleet rates. Test-only forcing is in e2e/fixtures.
@@ -247,6 +248,16 @@ gpu_compute:
       site: site-a
       shape: nvl72
       cooling: liquid
+      # One rack loop with a 100 W controller allowance. Six shelves
+      # share the rack draw, one per three compute trays in this model.
+      facility_devices:
+        - {name: loop-a, kind: cdu, static_power_w: 100}
+        - {name: shelf-1, kind: power_shelf}
+        - {name: shelf-2, kind: power_shelf}
+        - {name: shelf-3, kind: power_shelf}
+        - {name: shelf-4, kind: power_shelf}
+        - {name: shelf-5, kind: power_shelf}
+        - {name: shelf-6, kind: power_shelf}
       physics:
         # Operator estimate for NVSwitch trays/power losses/auxiliaries.
         # Not an NVIDIA rack rating and not a tuned cardinality multiplier.
@@ -270,6 +281,20 @@ gpu_compute:
       site: site-a
       shape: hgx
       cooling: air
+      # Two independent 230 V feeds share one eight-GPU server.
+      facility_devices:
+        - name: meter-a
+          kind: pdu
+          collection: &meter
+            protocol: snmp
+            port: 161
+            module: infrapower_pdu
+            source:
+              url: https://raw.githubusercontent.com/prometheus/snmp_exporter/v0.30.1/snmp.yml
+              revision: v0.30.1
+              sha256: 4e03eb0b87f44c1489c2bbc651550931c1ae9df8f4553e08640ca1a22b9c22d4
+              section: infrapower_pdu
+        - {name: meter-b, kind: pdu, collection: *meter}
       # Ordinary operator-supplied rack, not an HGX baseboard fact.
       height_u: 42
       physics:
@@ -285,7 +310,6 @@ gpu_compute:
       node_count: 2
       gpus_per_node: 4
       hostname_prefix: pcie-node
-      kubernetes_cluster: compute-user
       scalable_unit: unit-a
       node_ips: {cidr: 10.10.0.0/24, start_offset: 10}
       placements:
@@ -330,7 +354,6 @@ gpu_compute:
       node_count: 18
       gpus_per_node: 4
       hostname_prefix: nvl-node
-      kubernetes_cluster: compute-user
       scalable_unit: unit-a
       node_ips: {cidr: 10.10.1.0/24, start_offset: 10}
       placements:
@@ -390,7 +413,22 @@ gpu_compute:
       # Illustrative dual-socket host capacity, not captured host hardware.
       hardware: {cpus: 128, memory_gib: 1024, arch: x86_64}
       operating:
-        # Synthetic transfer assumptions; worst core 70 C is below 87 C.
+        # Use the qualified HGX driver and requested clocks. At full load
+        # budget the 700 W board limit, with 10% excess demand under a fault.
+        constraints:
+          driver_version: 595.91.07
+          requested_sm_clock_mhz: 1980
+          requested_memory_clock_mhz: 2619
+          full_demand_power_w: 700
+          power_fault_demand_w: 770
+          power_clock_cap: {sm: 1500, memory: 2400}
+          # Fan loss under sustained load: model a 92 C core between the
+          # captured 89 C slowdown and 95 C shutdown points. The software
+          # controller sheds about a quarter of the requested SM clock.
+          cooling_fault_core_temp_c: 92
+          software_thermal_clock_cap: {sm: 1500, memory: 2400}
+        # At normal full power the core reaches 60 C. A cooling fault adds
+        # 10 C at the inlet and idle boards retain that additive response.
         idle_power_fraction: 0.12
         ambient_temp_c: 25
         full_power_rise_c: 35
@@ -436,6 +474,8 @@ gpu_compute:
       devices:
         - name: frontend-leaf-a
           kind: leaf
+          vendor: NVIDIA
+          os_version: Cumulus Linux 5.16
           management_ip: 10.20.2.1
           # Explicit switch interface names. This example needs 21
           # node/storage access ports; these are declared port values.
@@ -470,6 +510,8 @@ gpu_compute:
         # two PCIe nodes. YAML anchors share port declarations, not devices.
         - name: backend-leaf-0
           kind: leaf
+          vendor: NVIDIA
+          os_version: Cumulus Linux 5.16
           rail: 0
           scalable_unit: unit-a
           ports: &backend_ports
@@ -494,14 +536,16 @@ gpu_compute:
             - {name: swp19, speed_gbps: 400}
             - {name: swp20, speed_gbps: 400}
             - {name: swp21, speed_gbps: 400}
-        - {name: backend-leaf-1, kind: leaf, rail: 1,
+        - {name: backend-leaf-1, kind: leaf, vendor: NVIDIA, os_version: Cumulus Linux 5.16, rail: 1,
            scalable_unit: unit-a, ports: *backend_ports}
-        - {name: backend-leaf-2, kind: leaf, rail: 2,
+        - {name: backend-leaf-2, kind: leaf, vendor: NVIDIA, os_version: Cumulus Linux 5.16, rail: 2,
            scalable_unit: unit-a, ports: *backend_ports}
-        - {name: backend-leaf-3, kind: leaf, rail: 3,
+        - {name: backend-leaf-3, kind: leaf, vendor: NVIDIA, os_version: Cumulus Linux 5.16, rail: 3,
            scalable_unit: unit-a, ports: *backend_ports}
         - name: backend-spine-a
           kind: spine
+          vendor: NVIDIA
+          os_version: Cumulus Linux 5.16
           ports:
             - {name: swp1, speed_gbps: 400}
             - {name: swp2, speed_gbps: 400}
@@ -522,21 +566,24 @@ gpu_compute:
       site: site-a
       fabric: frontend-a
       devices:
-        - name: storage-endpoint-a
-          kind: storage_endpoint
+        # A single client endpoint fronts a redundant pair of data nodes.
+        - name: cnode-a
+          kind: cnode
           management_ip: 10.20.2.10
           nics:
             - {name: eth0, ip: 10.30.2.10, fabric: frontend-a,
                switch: frontend-leaf-a, port: swp21, speed_gbps: 400}
 
+        - {name: dnode-a, kind: dnode, management_ip: 10.20.2.11}
+        - {name: dnode-b, kind: dnode, management_ip: 10.20.2.12}
+
   schedulers:
-    - name: scheduler-a
-      kind: runai
+    - name: batch-a
+      kind: slurm
       pools: [pcie-pool, nvl-pool]
       projects:
-        # Eight-GPU training and one-GPU serving examples leave spare capacity.
-        - {name: research, department: compute, gpu_quota: 8}
-        - {name: serving, department: compute, gpu_quota: 4}
+        # One two-tray training reservation on a shared batch partition.
+        - {name: research, partition: batch, gpu_quota: 8}
       workloads:
         - name: training-a
           project: research
@@ -547,8 +594,6 @@ gpu_compute:
           pending_for: 2m
           running_min: 2h
           running_max: 4h
-          namespace: research
-          container: trainer
           demand:
             utilization_base: 0.7
             utilization_amplitude: 0.1
@@ -562,10 +607,18 @@ gpu_compute:
             - {name: worker-b, pool: nvl-pool, node_ordinal: 1,
                gpu_slots: [0, 1, 2, 3]}
 
+    - name: scheduler-a
+      kind: runai
+      pools: [hgx-pool]
+      projects:
+        # Reserve one of eight GPUs for a small single-replica chat service.
+        - {name: serving, department: compute, gpu_quota: 1}
+      workloads:
         - name: serving-a
           project: serving
           role: inference
           priority: 20
+          # Daily rollout with an hour for staging and maintenance.
           cycle: 24h
           pending_for: 1m
           running_min: 23h
@@ -582,5 +635,82 @@ gpu_compute:
             memory_dynamic_fraction: 0.2
             requests_per_second_at_full_utilization: 10
           workers:
-            - {name: replica-a, pool: pcie-pool, node_ordinal: 0,
+            - {name: replica-a, pool: hgx-pool, node_ordinal: 0,
                gpu_slots: [0]}
+
+integrations:
+  bcm:
+    # One management head polls all 21 compute nodes and their racks.
+    head_node: head-a
+    gpu_pools: [pcie-pool, nvl-pool, hgx-pool]
+  snmp_exporter:
+    gpu_pools: [hgx-pool]
+  redfish:
+    gpu_pools: [hgx-pool]
+    # Illustrative iDRAC chassis and firmware for an eight-GPU server.
+    profile: idrac
+    server_model: PowerEdge XE9680
+    firmware_version: "7.00.00.00"
+  dcgm:
+    gpu_pools: [hgx-pool]
+    profile: stock
+    # One double-bit ECC observation per scrape during the Xid exercise.
+    xid_code: 48
+    mode: kubernetes
+    # Synthetic HBM offset for a warm air-cooled board. Model short
+    # single-GPU inference with no inter-GPU activation exchange.
+    memory_temperature_offset_c: 7
+    tensor_activity_fraction: 0.6
+    memory_copy_activity_fraction: 0.3
+  runai:
+    gpu_schedulers: [scheduler-a]
+    # One eighth of the host's CPU and memory follows its one-GPU quota.
+    queues:
+      - {project: serving, cpu_quota: "16", memory_quota: "128Gi"}
+  inference_serving:
+    gpu_pools: [hgx-pool]
+    served_model_name: sample-chat
+  slurm:
+    gpu_schedulers: [batch-a]
+  spectrumx:
+    gpu_fabrics: [frontend-a, backend-a]
+    path: direct
+  vast:
+    gpu_storage_clusters: [storage-a]
+    version: "4.4"
+    view_path: /tenant-01/view-01
+
+# Operator exercises only. The estate has no scheduled faults. Binary failures
+# and the full declared slowdown endpoints use unit intensity.
+scenarios:
+  - name: xid-job-failure
+    title: Xid interrupts serving
+    effects:
+      # Model an application abort, leaving the GPU visible to DCGM.
+      - {mode: gpu_xid_burst, target: "gpu:hgx-node-0000/0", intensity: 1}
+      - {mode: gpu_job_failure, target: "gpu:hgx-node-0000/0", intensity: 1}
+  - name: backend-slow-job
+    title: Congestion on the training rail
+    effects:
+      - {mode: gpu_backend_congestion, target: "switch:backend-a/backend-leaf-0", intensity: 1}
+  - name: storage-slow-job
+    title: Metadata latency stalls training
+    effects:
+      - {mode: gpu_storage_latency, target: "storage:storage-a", intensity: 1}
+  - name: nvlink-degraded
+    title: Reduced NVL72 domain performance
+    effects:
+      - {mode: gpu_nvlink_degraded, target: "domain:site-a/nvl-a/domain-a", intensity: 1}
+  - name: bmc-node-drain
+    title: Drain the HGX server on supply failure
+    effects:
+      - {mode: redfish_psu_failure, target: "node:hgx-node-0000", intensity: 1}
+      - {mode: gpu_node_drain, target: "node:hgx-node-0000", intensity: 1}
+  - name: cooling-throttle
+    title: HGX cooling loss and thermal throttling
+    effects:
+      - {mode: gpu_cooling_fault, target: "rack:site-a/hgx-a", intensity: 1}
+  - name: gateway-wan-outage
+    title: Both gateway members lose cloud connectivity
+    effects:
+      - {mode: gateway_wan_outage, target: ai-factory-pilot, intensity: 1}

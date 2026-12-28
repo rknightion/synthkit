@@ -20,8 +20,9 @@ type GPUConstraintOperatingSpec struct {
 	// PowerFaultDemandW replaces full-demand power during gpu_power_constraint.
 	PowerFaultDemandW float64 `yaml:"power_fault_demand_w"` // Full-demand watts during the shared power-constraint incident.
 	// These explicit controller setpoints do not assert a hardware response curve.
-	SoftwareThermalClockCap *GPUClocks `yaml:"software_thermal_clock_cap"` // Explicit software thermal controller setpoint; no inferred response curve.
-	PowerClockCap           *GPUClocks `yaml:"power_clock_cap"`            // Explicit power-budget controller setpoint.
+	CoolingFaultCoreTempC   *float64   `yaml:"cooling_fault_core_temp_c,omitempty" json:",omitempty"` // Optional core temperature of a busy GPU at full cooling fault intensity, below shutdown.
+	SoftwareThermalClockCap *GPUClocks `yaml:"software_thermal_clock_cap"`                            // Explicit software thermal controller setpoint; no inferred response curve.
+	PowerClockCap           *GPUClocks `yaml:"power_clock_cap"`                                       // Explicit power-budget controller setpoint.
 }
 
 const GPUPowerConstraintMode = "gpu_power_constraint"
@@ -67,6 +68,9 @@ func validateGPUConstraintOperating(o GPUOperatingSpec, model string) error {
 	p := LookupGPUConstraintProfile(model, spec.DriverVersion)
 	if p == nil {
 		return fmt.Errorf("unsupported GPU constraint model/driver")
+	}
+	if temp := spec.CoolingFaultCoreTempC; temp != nil && (!gpuFinite(*temp) || *temp < o.AmbientTempC+o.FullPowerRiseC+o.CoolingFaultRiseC || *temp >= p.ShutdownTempC) {
+		return fmt.Errorf("cooling fault core temperature must cover the additive envelope and stay below shutdown")
 	}
 	requested := GPUClocks{SM: spec.RequestedSMClockMHz, Memory: spec.RequestedMemoryClockMHz}
 	if !gpuFinite(requested.SM, requested.Memory, spec.FullDemandPowerW, spec.PowerFaultDemandW) || requested.SM <= 0 || requested.Memory <= 0 || requested.SM > p.MaxClocks.SM || requested.Memory > p.MaxClocks.Memory {

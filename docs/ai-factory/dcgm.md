@@ -42,7 +42,7 @@ Host identity is fixture-owned. Kubernetes mode adds the actual worker pod,
 namespace and container while it owns the GPU, then removes those dimensions on
 release. It does not emit `pod_uid`. Public runner tests verify the join against
 KSM pod output. Other GPU compute collection adapters still have separate admission
-requirements; the shipped AI Factory compute cluster remains `emit: false`.
+requirements; the [AI Factory reference](../ai-factory.md) selects only the HGX pool.
 
 ## Incidents and time
 

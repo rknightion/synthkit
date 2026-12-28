@@ -27,6 +27,49 @@ The [scrape health gauge][health] is collector output. No HTTP request takes pla
 | `rf_leakdetector` | `base_type="Device"`, `category`, `hostname`, `type="PhysicalNode"`, `parameter="Chassis_0_LeakDetector_1_ColdPlate"` | [Leak example][leak] shows this gauge and value 0. The model uses 1 for detection and the [setup example][setup] category `default`. |
 | `deviceswithleaks` | `base_type="Rack"`, `name` | [Leak example][leak] counts devices with a leak. The model counts selected affected nodes in this rack. |
 
+These single-word gauge names have no wire prefix. The projected label sets
+remain assumptions where the source omits a full sample.
+
+```yaml signals
+family: bcm
+scope: substrate
+sink: promrw
+labels:
+  job: external-bcmexporter
+  instance: "<head_node>:8081"
+  hostname: <node hostname>
+metrics:
+  - {root: devicestatus, type: gauge, unit: status, v: assumed}
+  - {root: loadone, type: gauge, unit: load, v: assumed}
+  - {root: blockedprocesses, type: gauge, unit: count, v: assumed}
+```
+
+```yaml signals
+family: bcm
+scope: substrate
+sink: promrw
+labels:
+  job: external-bcmexporter
+  instance: "<head_node>:8081"
+  hostname: <node hostname>
+  parameter: count
+metrics:
+  - {root: alertlevel, type: gauge, unit: count, v: assumed}
+```
+
+```yaml signals
+family: bcm
+scope: substrate
+sink: promrw
+labels:
+  job: external-bcmexporter
+  instance: "<head_node>:8081"
+  base_type: Rack
+  name: <rack name>
+metrics:
+  - {root: deviceswithleaks, type: gauge, unit: count, v: ok}
+```
+
 ## Evidence for the projection
 
 [Monitoring §10.6.2.1][alerts] shows the entity and parameter columns in
@@ -93,6 +136,20 @@ for the separate PSU input power total, which this model omits.
 | `cduliquidsupplytemperature` | Table 11.5, `CDULiquidSupplyTemperature` | Supply temperature in degrees Celsius. |
 | `cduliquidreturntemperature` | Table 11.5, `CDULiquidReturnTemperature` | Return temperature in degrees Celsius. |
 | `rf_summary_metrics_power` | Table 11.4, `RF_Summary_Metrics_Power` | Watts per shelf, assuming equal sharing and negligible conversion loss. |
+
+```yaml signals
+family: bcm
+scope: substrate
+sink: promrw
+labels:
+  job: external-bcmexporter
+  instance: "<head_node>:8081"
+  hostname: <CDU name>
+metrics:
+  - {root: cduliquidflow, type: gauge, unit: litres_per_minute, v: assumed}
+  - {root: cduliquidsupplytemperature, type: gauge, unit: celsius, v: assumed}
+  - {root: cduliquidreturntemperature, type: gauge, unit: celsius, v: assumed}
+```
 
 Each minute, the [DeviceStatus convention][enum] supplies lowercase spellings.
 The [device example][setup] supplies the projected `hostname` label, here the

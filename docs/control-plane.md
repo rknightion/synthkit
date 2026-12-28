@@ -469,7 +469,8 @@ builds an emitting projection for it. The switch does not enable families that w
 - `teams-calls-voice` groups the configured call records, call metrics, PSTN and Direct Routing
   reports, and auto attendant and call queue analytics and Admin inventory. It also supports a
   blueprint that emits only call metrics. It does not include Teams Phone inventory.
-- The other controls are `entra-signin` (Entra sign-ins and Graph activity), `exchange-config`
+- The other controls are `entra-signin` (Entra sign-ins, directory audit, provisioning, network
+  access and Graph activity and notifications), `exchange-config`
   (Exchange configuration), `teams-phone` (Teams Phone inventory) and `m365-teams` (Teams census
   and usage). These are independent of the calls and voice control. Teams Network and its
   readiness witness, M365 service health and the process-wide exporter writer are outside these
@@ -501,7 +502,8 @@ again. Change the blueprint declaration when the area must remain off across tho
 #### Source times on switch-on
 
 For demos, switching on the Teams calls and voice area or the Entra sign-in area can generate
-just-completed synthetic calls, voice activity, sign-ins or Graph activity. Their source event times
+just-completed synthetic calls, voice activity, sign-ins, directory audit, provisioning, network
+access or Graph activity and notifications. Their source event times
 fall within the five minutes before the model time of the exporter dispatch that applies the
 off-to-on change, not the time of the switch request. A call and its related streams, phone
 reports and voice legs keep consistent times and joins. New queue rows describe a separate observation,
