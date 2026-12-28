@@ -225,3 +225,68 @@ func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
 	}
 	t.Fatal("fixture did not exercise a dormant histogram label")
 }
+
+// A 30-day elevation report and a seven-day startup report reach this
+// exporter on different schedules. A late row still contributes to source
+// and lag accounting, but cannot make a valid batch fail at the receiver.
+func TestGraph2otelEventHorizon(t *testing.T) {
+	for _, tc := range []struct {
+		family, event, collector, transport string
+	}{
+		{"intune_platform", "intune.epm_elevation_events", "intune.epm_elevation_events", "report_export"},
+		{"intune_analytics", "intune.device_startup", "intune.endpoint_analytics", "graph"},
+	} {
+		t.Run(tc.family, func(t *testing.T) {
+			run := remainingRunner(t, tc.family)
+			start := time.Date(2026, 12, 28, 15, 2, 11, 0, time.UTC)
+			var wire, old, lag int
+			for _, elapsed := range []time.Duration{0, time.Minute, time.Hour} {
+				at := start.Add(elapsed)
+				frames := run(at)
+				for _, batch := range graph2otelWireLogs(t, frames) {
+					for _, row := range batch {
+						if row.EventName != tc.event {
+							continue
+						}
+						source := time.Unix(0, int64(row.TimeUnixNano))
+						if source.Before(at.Add(-165*time.Hour)) || !source.Before(at) || row.ObservedTimeUnixNano != uint64(at.UnixNano()) {
+							t.Fatalf("%s at %s: source %v, observed %d", row.EventName, elapsed, source, row.ObservedTimeUnixNano)
+						}
+						wire++
+					}
+				}
+				previous := old
+				old, lag = 0, 0
+				for _, m := range graph2otelWireMetrics(t, frames) {
+					switch m.Name {
+					case "graph2otel.event.over_horizon":
+						for _, p := range m.GetSum().GetDataPoints() {
+							if graph2otelString(p.Attributes, entraCollectorKey) != tc.collector {
+								continue
+							}
+							if m.Unit != "{record}" || !m.GetSum().IsMonotonic || graph2otelString(p.Attributes, "ingest_transport") != tc.transport ||
+								graph2otelString(p.Attributes, "tenant_id") == "" || len(p.Attributes) != 3 || p.TimeUnixNano != uint64(at.UnixNano()) ||
+								p.StartTimeUnixNano != uint64(start.UnixNano()) {
+								t.Fatalf("invalid over-horizon counter: %v", p)
+							}
+							old += int(p.GetAsDouble())
+						}
+					case "graph2otel.event.lag":
+						for _, p := range m.GetHistogram().GetDataPoints() {
+							if graph2otelString(p.Attributes, entraCollectorKey) == tc.collector {
+								lag += int(p.Count)
+							}
+						}
+					}
+				}
+				t.Logf("%s: %d delivered, %d over horizon, %d lag observations", elapsed, wire, old, lag)
+				if old == 0 || wire == 0 || lag != wire+old {
+					t.Fatalf("source event reconciliation failed for %s", tc.event)
+				}
+				if elapsed != 0 && ((tc.family == "intune_analytics" && elapsed == time.Hour) != (old > previous) || old < previous) {
+					t.Fatalf("%s: over horizon %d after %d", elapsed, old, previous)
+				}
+			}
+		})
+	}
+}

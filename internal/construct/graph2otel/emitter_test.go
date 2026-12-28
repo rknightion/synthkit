@@ -32,3 +32,22 @@ func TestSeriesTotalDistinguishesAttributes(t *testing.T) {
 		t.Fatalf("want two string series and three mixed series, got %+v", got)
 	}
 }
+
+// The pinned horizon wrapper compares event time to collection, not export.
+// Neither a boundary event nor a source without an event clock is expired.
+func TestEmitterEventHorizon(t *testing.T) {
+	at := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	want := []time.Time{{}, at.Add(-165 * time.Hour), at.Add(-time.Minute)}
+	e := newEmitter("sample", at, new(bool))
+	for _, stamp := range append([]time.Time{want[1].Add(-time.Nanosecond)}, want...) {
+		e.Log("graph", otlp.LogRecord{EventName: "intune.device_startup", Time: stamp})
+	}
+	if got := len(e.logs["intune"]); e.err != nil || got != len(want) {
+		t.Fatalf("admitted %d logs, want %d, error %v", got, len(want), e.err)
+	}
+	for i, row := range e.logs["intune"] {
+		if !row.Time.Equal(want[i]) || !row.ObservedTime.Equal(at) {
+			t.Errorf("row %d: source %v observed %v", i, row.Time, row.ObservedTime)
+		}
+	}
+}
