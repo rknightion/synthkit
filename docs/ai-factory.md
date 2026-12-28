@@ -15,18 +15,20 @@ H100 SXM GPUs. Slurm owns another 80 GPUs on two four-GPU PCIe hosts and
 
 ## Collection matrix
 
-| Plane | What to look for | Boundary |
-| --- | --- | --- |
-| [Kubernetes](https://github.com/rknightion/synthkit/blob/main/signals/k8s.md) and [GPU Operator](ai-factory/fixture.md#gpu-operator) | [GPU capacity and operand pods](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) on `hgx-node-0000` | The operator requires the same supported driver across its cluster. Network Operator is outside this profile. |
-| [Run:ai](ai-factory/runai.md) and [vLLM](ai-factory/inferenceserving.md) | The `serving` queue, pod allocation and request histograms | Inference metrics depend on a held allocation. Run:ai uses remote write while its native OTLP support remains unverified. |
-| [Slurm](ai-factory/slurm.md) | The `batch` partition, job and node counts | These 20 batch nodes have no Kubernetes worker pods. |
-| [DCGM](ai-factory/dcgm.md) and [driver journal](ai-factory/driver.md) | Stock exporter and kernel events on the eight HGX GPUs | Only H100 SXM with driver 595.91.07 qualifies. PCIe and NVL72 have no DCGM samples. Healthy operation need not produce Xids. |
-| [Base Command Manager](ai-factory/bcm.md) and [NVLink](ai-factory/nvlink.md) | One head polls 21 nodes and reports NVL72 partition totals | No per-port NVSwitch exporter, MIG or Grace telemetry. |
-| [Redfish](ai-factory/redfish.md) and [syslog](ai-factory/syslog.md) | HGX chassis power, health and iDRAC events | Hardware events depend on faults. |
-| [Power and cooling](ai-factory/rackfacility.md) and [SNMP](ai-factory/snmpexporter.md) | One liquid loop and six shelves on the NVL72 rack, two metered feeds on HGX | These meters cover different racks. |
-| [Spectrum-X](ai-factory/spectrumx.md) | One frontend leaf and four backend rail leaves with one spine | Direct native OTLP gauges and switch syslog. No duplicate NetQ forwarding. |
-| [VAST](ai-factory/vast.md) | A client endpoint and two data nodes in `storage-a` | External exporter profile 4.4. |
-| [Gateway](ai-factory/alloyhealth.md) and [automation](ai-factory/automation.md) | Receiver, queue and peer health, plus five operational workflows | Sparse schedules can leave a short trace window empty. Gateway health alone cannot confirm delivery. |
+| Plane | What to look for | Boundary | Signal contracts |
+| --- | --- | --- | --- |
+| Kubernetes and [GPU Operator](ai-factory/fixture.md#gpu-operator) | GPU capacity and operand pods on `hgx-node-0000` | The operator requires the same supported driver across its cluster. Network Operator is outside this profile. | [Cluster](https://github.com/rknightion/synthkit/blob/main/signals/k8s.md), [operator](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) |
+| [Run:ai](ai-factory/runai.md) and [vLLM](ai-factory/inferenceserving.md) | The `serving` queue, pod allocation and request histograms | Inference metrics depend on a held allocation. Run:ai uses remote write while its native OTLP support remains unverified. | [Scheduler](https://github.com/rknightion/synthkit/blob/main/signals/runai.md), [inference](https://github.com/rknightion/synthkit/blob/main/signals/inferenceserving.md) |
+| [Slurm](ai-factory/slurm.md) | The `batch` partition, job and node counts | These 20 batch nodes have no Kubernetes worker pods. | [Slurm](https://github.com/rknightion/synthkit/blob/main/signals/slurm.md) |
+| [DCGM](ai-factory/dcgm.md) and [driver journal](ai-factory/driver.md) | Stock exporter and host kernel events on the eight HGX GPUs | Only H100 SXM with driver 595.91.07 qualifies. PCIe and NVL72 have no DCGM samples. Healthy operation need not produce Xids. | [GPU](https://github.com/rknightion/synthkit/blob/main/signals/dcgm.md), [host journal](https://github.com/rknightion/synthkit/blob/main/signals/host.md) |
+| [Base Command Manager](ai-factory/bcm.md) and [NVLink](ai-factory/nvlink.md) | One head polls 21 nodes and reports NVL72 partition totals | No per-port NVSwitch exporter, MIG or Grace telemetry. | [BCM](https://github.com/rknightion/synthkit/blob/main/signals/bcm.md), [NVLink](https://github.com/rknightion/synthkit/blob/main/signals/nvlink.md) |
+| [Platform alerts and recovery](ai-factory/bcm.md#forward-synthetic-alerts) | Set `integrations.bcm.forward_alerts` to `true` to emit Alertmanager webhook logs for rack leaks and link degradation | The reference leaves forwarding off. No recovery service runs or emits recovery events. | [Forwarded alerts](https://github.com/rknightion/synthkit/blob/main/signals/nvlink.md) |
+| [Redfish](ai-factory/redfish.md) and [syslog](ai-factory/syslog.md) | HGX chassis power, health and iDRAC events | Hardware events depend on faults. | [BMC](https://github.com/rknightion/synthkit/blob/main/signals/redfish.md), [syslog](https://github.com/rknightion/synthkit/blob/main/signals/logs.md) |
+| [Power and cooling](ai-factory/rackfacility.md) and [SNMP](ai-factory/snmpexporter.md) | One liquid loop and six shelves on the NVL72 rack, two metered feeds on HGX | These meters cover different racks. | [Cooling and shelves](https://github.com/rknightion/synthkit/blob/main/signals/bcm.md), [PDU](https://github.com/rknightion/synthkit/blob/main/signals/snmpexporter.md) |
+| [Spectrum-X](ai-factory/spectrumx.md) | One frontend leaf and four backend rail leaves with one spine | Direct native OTLP gauges and switch syslog. No duplicate NetQ forwarding. | [Fabric](https://github.com/rknightion/synthkit/blob/main/signals/fabric.md) |
+| [VAST](ai-factory/vast.md) | A client endpoint and two data nodes in `storage-a` | External exporter profile 4.4. | [Storage](https://github.com/rknightion/synthkit/blob/main/signals/vast.md) |
+| [Gateway](ai-factory/alloyhealth.md) | Receiver, queue and peer health for the Alloy pair | Gateway health alone cannot confirm delivery. | [Alloy health](https://github.com/rknightion/synthkit/blob/main/signals/fm.md) |
+| [Automation](ai-factory/automation.md) | Workflow and task spans from five controllers in `platform-automation` | Sparse schedules can leave a short trace window empty. | [Traces](https://github.com/rknightion/synthkit/blob/main/signals/traces.md), [span metrics](https://github.com/rknightion/synthkit/blob/main/signals/apm.md) |
 
 Use the [topology](ai-factory/fixture.md) to join site, rack, fabric, storage
 cluster and node. Match GPU UUIDs within the [qualified profile](ai-factory/gpu-constraints.md)
