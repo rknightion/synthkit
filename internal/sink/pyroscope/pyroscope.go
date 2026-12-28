@@ -86,8 +86,7 @@ func (s *Sink) Write(ctx context.Context, batch []Series) error {
 	if s.Observe != nil {
 		start = time.Now()
 	}
-	var lastStatus int
-	retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		httpReq, rerr := http.NewRequestWithContext(rctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 		if rerr != nil {
 			return 0, rerr
@@ -99,7 +98,6 @@ func (s *Sink) Write(ctx context.Context, batch []Series) error {
 		// NOTE: do NOT set X-Scope-OrgID — Grafana Cloud resolves tenant from basic auth.
 		return s.delivery.Send(rctx, s.hc, httpReq, func(resp *http.Response) (int, error) {
 			_, _ = io.Copy(io.Discard, resp.Body)
-			lastStatus = resp.StatusCode
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				return resp.StatusCode, nil
 			}

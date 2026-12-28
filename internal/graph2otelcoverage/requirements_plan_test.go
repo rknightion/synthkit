@@ -13,10 +13,12 @@ import (
 type queryContext struct {
 	query, wrapper, timeSettings, queryOptions object
 	variables                                  map[string]object
+	literals                                   map[string]string
 	instant, rangeQuery                        bool
 }
 
 type requirement struct {
+	explained bool
 	context   *queryContext
 	id, title string
 	signal    signalSpec

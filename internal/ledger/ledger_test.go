@@ -3,6 +3,8 @@
 package ledger
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -149,6 +151,51 @@ func TestActiveWindowing(t *testing.T) {
 	}
 }
 
+func TestActiveWindowBoundsAndSnapshots(t *testing.T) {
+	l := New(eng(), 16, time.Hour)
+	now := time.Date(2026, 6, 13, 12, 1, 0, 0, time.UTC)
+	const window = time.Minute
+	if got := l.Active(now, window); got != nil {
+		t.Fatalf("empty ledger returned %#v, want nil", got)
+	}
+
+	l.AddMinter(&fakeMinter{name: "api", perTick: 2})
+	l.AddMinter(&fakeMinter{name: "web", perTick: 1})
+	l.Mint(now.Add(-window))
+	middle := l.Mint(now.Add(-time.Second))
+	end := l.Mint(now)
+	l.Mint(now.Add(time.Second))
+
+	all := append(slices.Clone(middle), end...)
+	api := []*Request{middle[0], middle[1], end[0], end[1]}
+	for _, tc := range []struct {
+		name string
+		read func() []*Request
+		want []*Request
+	}{
+		{"active", func() []*Request { return l.Active(now, window) }, all},
+		{"recent", func() []*Request { return l.Recent(now, window) }, all},
+		{"all workloads", func() []*Request { return l.ActiveFor("", now, window) }, all},
+		{"one workload", func() []*Request { return l.ActiveFor("api", now, window) }, api},
+		{"no matching workload", func() []*Request { return l.ActiveFor("other", now, window) }, nil},
+		{"zero window", func() []*Request { return l.Active(now, 0) }, nil},
+		{"negative window", func() []*Request { return l.Active(now, -time.Second) }, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.read()
+			if !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
+				t.Fatalf("window returned %#v, want %#v in mint order", got, tc.want)
+			}
+			if len(got) > 0 {
+				got[0] = nil
+				if again := tc.read(); !slices.Equal(again, tc.want) {
+					t.Fatalf("changing the result slice changed a later read: %#v, want %#v", again, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestActiveForFiltersByWorkload(t *testing.T) {
 	l := New(eng(), 0, 0)
 	l.AddMinter(&fakeMinter{name: "api", perTick: 2})
@@ -163,6 +210,39 @@ func TestActiveForFiltersByWorkload(t *testing.T) {
 		if r.Workload != "web" {
 			t.Fatalf("foreign workload %q leaked into ActiveFor(web)", r.Workload)
 		}
+	}
+}
+
+func BenchmarkActiveFor(b *testing.B) {
+	const (
+		tick   = 5 * time.Second
+		window = time.Minute
+	)
+	for _, tc := range []struct {
+		requests int
+		calls    int
+	}{
+		{1_000, 1},
+		{20_000, 1},
+		{20_000, 100},
+	} {
+		b.Run(fmt.Sprintf("requests=%d/calls=%d", tc.requests, tc.calls), func(b *testing.B) {
+			l := New(eng(), tc.requests, 8*time.Hour)
+			l.AddMinter(&fakeMinter{name: "api", perTick: 5})
+			now := time.Date(2026, 6, 13, 12, 0, 0, 0, time.UTC)
+			for i := tc.requests/5 - 1; i >= 0; i-- {
+				l.Mint(now.Add(-time.Duration(i) * tick))
+			}
+			if retained, active := l.Len(), len(l.ActiveFor("api", now, window)); retained != tc.requests || active != 60 {
+				b.Fatalf("retained %d, active %d, want %d and 60", retained, active, tc.requests)
+			}
+
+			for b.Loop() {
+				for range tc.calls {
+					_ = l.ActiveFor("api", now, window)
+				}
+			}
+		})
 	}
 }
 

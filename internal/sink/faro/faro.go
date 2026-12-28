@@ -338,8 +338,7 @@ func (s *Sink) post(ctx context.Context, p Payload) error {
 	if err != nil {
 		return fmt.Errorf("faro gzip: %w", err)
 	}
-	var lastStatus int
-	err = s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, err := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		// Fresh request per attempt — bytes.NewReader rewinds from the gz slice each time.
 		req, err := http.NewRequestWithContext(rctx, http.MethodPost, s.url, bytes.NewReader(gz))
 		if err != nil {
@@ -353,7 +352,6 @@ func (s *Sink) post(ctx context.Context, p Payload) error {
 			req.Header.Set("X-Faro-Session-Id", p.Meta.Session.ID)
 		}
 		return s.delivery.Send(rctx, s.hc, req, func(resp *http.Response) (int, error) {
-			lastStatus = resp.StatusCode
 			// Got a real HTTP response — drain+close for keep-alive reuse.
 			if resp.StatusCode/100 != 2 {
 				msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
