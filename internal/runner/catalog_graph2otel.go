@@ -330,7 +330,7 @@ func buildGraph2otelWithRoster(c *graph2otelConfig, world *common.World, roster 
 			return c.DefenderOffice.BuildWithEpisodes(officeEpisodes(messages))
 		}},
 		familyBuilder{"defender-tvm", func() (common.Family, error) { return c.DefenderTvm.BuildWithFacts(world.TenantID, roster, &apps) }},
-		familyBuilder{"mdca", c.Mdca.Build},
+		familyBuilder{"mdca", func() (common.Family, error) { return c.Mdca.Build(world.TenantID) }},
 		familyBuilder{"selfobs-exporter", c.SelfobsExporter.Build},
 	); err != nil {
 		return nil, err

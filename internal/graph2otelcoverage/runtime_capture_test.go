@@ -401,6 +401,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		// The teams, servicemessage and collaborationactivity mappers at the same pin
 		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
 		collectionClock = true
+	case "mdca.discovery_stream", "mdca.discovered_app":
+		// At graph2otel 752c2ae, clouddiscovery streamTwin and emitApp leave Event.Timestamp unset.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("MDCA inventory snapshot requires graph transport")
+		}
+		collectionClock = true
 	case "m365.sharepoint_settings", "m365.drive_storage":
 		// At 752c2ae sharepointsettings.Collect and storage.emitTwin leave
 		// Event.Timestamp unset. The storage activity date is a report field.
