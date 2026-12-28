@@ -365,17 +365,10 @@ func (s *scheduler) device(m member) callfacts.Device {
 func (s *scheduler) measure(media string, sender member, n callfacts.Network, platform string, severity float64, duration time.Duration) callfacts.Measurements {
 	r := s.rng
 	m := callfacts.Measurements{}
-	if media == "sharing" {
-		m.VideoCodec = "h264s"
-		m.VideoFrameRate = observed(max(.1, 2+r.Float64()*5-6*severity))
+	if media != "audio" && media != "video" && media != "sharing" {
 		return m
 	}
-	if media != "audio" && media != "video" {
-		return m
-	}
-	// Live medians around 16 ms RTT/1 ms jitter for audio and 31 ms RTT
-	// for video. Transport, access, platform and site change the same draw,
-	// never a separate metric-only value.
+	// Transport, access, platform and site shape the shared stream observation.
 	penalty := .9 + float64(max(sender.site, 0)%7)*.05
 	switch n.ConnectionType {
 	case "wifi":
@@ -389,6 +382,16 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	if platform == "web" {
 		penalty *= 1.15
 	}
+	if media == "sharing" {
+		// Scale the headroom above the CQD minimum so healthy streams remain
+		// above it, then subtract the incident loss.
+		baseFPS := 2 + r.Float64()*5
+		fps := vbssFrameRate + (baseFPS-vbssFrameRate)/penalty - 6*severity
+		m.VideoCodec = "h264s"
+		m.VideoFrameRate = observed(max(.1, fps))
+		return m
+	}
+	// Live medians around 16 ms RTT/1 ms jitter for audio and 31 ms RTT for video.
 	if media == "video" {
 		penalty *= 1.8
 	}

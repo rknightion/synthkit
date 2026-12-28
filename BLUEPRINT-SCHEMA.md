@@ -1121,6 +1121,7 @@ aws_glue_* CloudWatch metrics for AWS Glue ETL jobs (namespace: Glue, no AWS/ pr
 | key | type | optional | description |
 |---|---|---|---|
 | `jobs[]` | string |  | Jobs is the list of AWS Glue job names to emit. If empty, one synthetic job derived from fx.Seed is used. |
+| `extended_metrics` | bool |  | ExtendedMetrics adds 25 captured Glue families, including executor, resource, throughput and successful-run metrics. Requires CloudWatch remote_write. |
 
 ## graph2otel config
 
