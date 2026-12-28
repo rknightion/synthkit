@@ -72,3 +72,25 @@ The total includes both infrastructure buckets. The coverage gauge counts
 partners by measurement kind, including zero for billing. Registration, sign-in
 and application gauges each have inbound and outbound totals. Their values
 come from the same measured partner as the corresponding log attributes.
+
+## Catalogue fields still pending
+
+The tenant emits all three logs below. Their catalogue entries remain pending
+because the pinned mappers omit fields that the tenant has no values for.
+
+- `entra.auth_method_configuration` has no excluded targets. In
+  [authmethodspolicy.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/authmethodspolicy/authmethodspolicy.go),
+  `configTwin` calls `setTargetIDs`. An empty target list omits
+  `exclude_target_ids`, `exclude_target_count` and `exclude_targets_truncated` together.
+- `entra.conditional_access_policy` covers users and office locations. The policies
+  have no exclusions, role assignments or source template. In
+  [conditionalaccess.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/conditionalaccess/conditionalaccess.go),
+  `setCappedStrs` omits the empty lists `exclude_users`, `exclude_groups`,
+  `exclude_locations`, `exclude_roles` and `include_roles`. The mapper also
+  omits `template_id` when the template ID is empty.
+- `entra.tenant_policy` reports the guest invitation policy without a guest role
+  identifier. In
+  [tenantpolicy.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/tenantpolicy/tenantpolicy.go),
+  `applyAuthorizationPolicy` passes the source ID to
+  [`SetStr`](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/attrs_helpers.go),
+  which omits `guest_user_role_id` when the ID is empty.

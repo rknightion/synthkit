@@ -75,3 +75,13 @@ the poll time. Historical dates stay in the attributes.
 | `entra.pim_alert` | Log | INFO or WARN | [`entra.pim_alerts`](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/pimalerts/pimalerts.go) | 360 min |
 | `entra.pim.role_policy.requirement` | `{policy}` | `caller`, `enabled`, `requirement` | [`entra.pim_role_policies`](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/pimrolepolicies/pimrolepolicies.go) | 360 min |
 | `entra.pim_role_policy` | Log | INFO | [`entra.pim_role_policies`](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/pimrolepolicies/pimrolepolicies.go) | 360 min |
+
+## Catalogue field still pending
+
+The tenant emits `entra.access_review_instance` for the current and previous
+quarterly reviews. Each review covers a small group of role members. In
+[accessreviews.go](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/entra/accessreviews/accessreviews.go),
+`instanceTwin` sets `arrays_truncated` only when the collector trims a definition's
+list of instances to 50 or an instance's list of decisions to 5,000. Both lists
+fit within those limits, so the field is absent and the catalogue entry remains
+pending.
