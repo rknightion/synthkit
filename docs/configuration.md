@@ -106,7 +106,7 @@ RUM is disabled when either variable is empty.
 | `DRY_RUN` | `true` | Set to `false` to push live data. **Defaults to `true`** — live push is always opt-in. |
 | `TICK_DEFAULT` | `5s` | Master-clock cadence. Go duration string (`5s`, `1m`, `30s`). All constructs tick at a multiple of this. |
 | `MAX_DPM_PER_SERIES` | `6` | Maximum per-series cadence an explicit blueprint `high_dpm.metric_interval` may request. The default permits a 10-second interval. This is a validation ceiling, not a series-count cap. |
-| `SERIES_CAP` | _(empty, unlimited)_ | Optional global per-push series backstop. Set a positive integer to truncate an individual metric push — a kill switch for runaway cardinality. It does not change cadence or enforce DPM per series. |
+| `SERIES_CAP` | _(empty, unlimited)_ | A positive value limits each Prometheus remote-write batch after sharding. It does not apply to OTLP metrics. |
 | `BLUEPRINTS` | `./blueprints` | Directory containing available bundled-style `*.yaml` blueprints. In Docker Compose this is `/app/blueprints`. Availability does not enable emission. |
 | `BLUEPRINT_NAMES` | _(empty)_ | Runtime selection: empty/unset starts setup mode and emits nothing; a comma-separated exact-name list loads only those identities; `*` explicitly loads the complete available catalog. |
 | `STARTUP_DISABLED_KINDS` | _(empty)_ | Comma-separated bare construct kinds (for example `synthetic_monitoring,fleet_management`) disabled from the first tick, before any control call. Any construct kind the catalog registers is accepted, whether or not a selected blueprint declares it; an unregistered kind (a typo) fails startup with an error naming it. The list is unioned with the `disabled_kinds` already persisted at `CONFIG_SNAPSHOT_PATH`, and `POST /control/kinds` still replaces the whole list for the run. See [Disabling kinds at startup](control-plane.md#disabling-kinds-at-startup). Compose passes this through its selected `env_file`. |
@@ -120,12 +120,17 @@ RUM is disabled when either variable is empty.
 | `READINESS_BLUEPRINT_FLAGS` | `false` | Opt-in. `true` adds `blueprint_emitting` (loaded blueprint plain name to one boolean) to the public `GET /control/readiness` probe so an operator with no `CONTROL_TOKEN` can see which blueprints are emitting. It publishes blueprint names unauthenticated. `false` leaves the probe byte-identical. Invalid values fail config loading. See [control-plane.md](control-plane.md#per-blueprint-flags-on-the-public-probe). |
 | `TICK_TIMEOUT` | _(empty, disabled)_ | Optional per-blueprint per-tick backstop in seconds (integer). Set `>0` only as a coarse safety net for a stuck tick. The per-sink 15 s HTTP timeout already bounds hung pushes under normal operation. |
 
-`SERIES_CAP` and `MAX_DPM_PER_SERIES` protect different dimensions. `SERIES_CAP` truncates the
-number of series in an individual push after a construct emits it. `MAX_DPM_PER_SERIES` bounds how
-often each series may be sampled when a blueprint explicitly declares `high_dpm.metric_interval`.
-It does not make a blueprint high-DPM on its own. The per-blueprint `series_budget` is separate again:
-it is a fixed one-minute data-point allowance, so a 115-series blueprint at 6 DPM needs a budget of
-at least 690 to sustain every scheduled sample.
+`SERIES_CAP` applies to each batch a remote-write sender receives. A tick can span several
+shards and batches, so its total can exceed the cap. A cap at or above `SEND_BATCH_MAX`
+never truncates a queued batch.
+
+The blueprint’s `series_budget` counts remote-write samples and OTLP metric data points together
+before sharding. Each OTLP histogram or summary point costs one, regardless of bucket or quantile count.
+The allowance resets every fixed minute. Omit it or set it to zero to disable this budget.
+
+`MAX_DPM_PER_SERIES` limits how often a blueprint with an explicit `high_dpm.metric_interval`
+can sample a series. Each repeat spends budget again, so 115 series at 6 DPM need a
+`series_budget` of at least 690.
 
 ---
 
