@@ -24,6 +24,7 @@ hardware does not establish a collection adapter or vendor telemetry profile.
   profiles retain absent achieved clocks; this is not a vendor telemetry adapter.
 - [H100 HGX DCGM](ai-factory/dcgm.md): pinned stock/DCP/fault profiles, shared clock constraints,
   allocation-safe pod labels and source-supported collection events. Other products remain unsupported.
+- [Redfish](ai-factory/redfish.md) joins chassis power and component health to iDRAC hardware events.
 - [Gateway pools](ai-factory/alloyhealth.md): an optional declared Alloy process pool
   with role-specific receiver, queue, peer, scrape and remote-configuration health.
   The pilot uses a two-member HA pool. Queues retain synthetic requests for the

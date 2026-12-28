@@ -68,6 +68,7 @@ var otlpNativeAllowed = map[string]bool{
 // core.OTLPMetrics.
 var otlpScrapeOnlyForbidden = map[string]bool{
 	"dcgm":               true,
+	"redfish":            true,
 	"alloy_health":       true,
 	"fleet_management":   true,
 	"argocd":             true,

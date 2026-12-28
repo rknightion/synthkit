@@ -1470,6 +1470,18 @@ aws_rds_* CloudWatch metrics for one database instance
 
 _(no configurable fields)_
 
+## redfish config
+
+**Location:** `integrations.redfish`  ·  **group:** integration
+
+SAPCC Redfish exporter metrics and iDRAC syslog for H100 HGX nodes
+
+| key | type | optional | description |
+|---|---|---|---|
+| `profile` | string |  | idrac (default), Dell iDRAC on H100 HGX nodes. |
+| `server_model` | string |  | Required synthetic server model. |
+| `firmware_version` | string |  | Required installed iDRAC version. |
+
 ## redshift config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -2300,6 +2312,10 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `queue_consumer_stall` | axis: queue |  | the queue's consumers stop draining (rate x (1-intensity)): depth and spool usage grow until the spool quota discards |
 | `queue_publish_drop` | axis: queue |  | publishes into the queue stop (rate x (1-intensity)): spooled messages flatten and the backlog drains |
 | `quota_reduced` | axis: resource |  | quota: admitted rate shrinks to limit_rps x (1 - intensity) |
+| `redfish_drive_fault` | axis: gpu_node |  | Fault detected on the first drive |
+| `redfish_fan_failure` | axis: gpu_node |  | Critical cooling fan health |
+| `redfish_psu_failure` | axis: gpu_node |  | Loss of input power on the first supply |
+| `redfish_unreachable` | axis: gpu_node |  | BMC poll failed |
 | `replication_lag` | axis: database |  | replica falls behind primary |
 | `retry_storm` | axis: service |  | elevated gateway retry rate on the targeted service node |
 | `rule_regression` | axis: resource |  | rule: share intensity x reject_share of arrivals fail validation |
