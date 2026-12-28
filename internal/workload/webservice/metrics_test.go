@@ -4,6 +4,7 @@ package webservice
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // tickWS builds a workload (rum optional) and Ticks the metric lane once with a populated
@@ -131,7 +133,7 @@ func TestSpanMetricSuccessStatusMatchesTraceLane(t *testing.T) {
 func TestSpanMetricLatencyAndSizeSplitByTraceStatus(t *testing.T) {
 	w, _ := buildWS(t, nil)
 	now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
-	w.tickSpanMetrics(now, 10, []routeStat{{route: "GET /split", errorRate: 0.4}}, shape.New("", nil), nil)
+	w.tickSpanMetrics(now, 10, []routeStat{{route: "GET /split", errorRate: 0.4}}, &core.World{Shape: shape.New("", nil)}, nil)
 
 	series := w.st.Collect(now)
 	wantStatus := map[string]bool{
@@ -395,7 +397,31 @@ func metricLabelSig(m map[string]string) string {
 // strictly increase across two consecutive ticks. This is the cumulative-discipline
 // invariant (I3): state.Add must be used, not state.Set.
 func TestCounterFamiliesStrictlyIncreaseAcrossTicks(t *testing.T) {
-	mc1, mc2 := buildAndTick2(t)
+	// A batch minted at the previous tick has aged out of the open-left
+	// ledger window. Supply both statuses in each active window, then let
+	// the last batch expire to check that no new CLIENT errors accrue.
+	w, _ := buildWS(t, nil)
+	led := ledger.New(shape.New("", nil), 0, 0)
+	led.AddMinter(failedLastHopMinter{w.Minter()})
+	tick := func(now time.Time, mint bool) *coretest.MetricCapture {
+		t.Helper()
+		if mint {
+			if len(led.Mint(now)) < 2 {
+				t.Fatal("need both failed and successful requests")
+			}
+		}
+		mc := &coretest.MetricCapture{}
+		world := coretest.World(mc, nil, nil)
+		world.Ledger = led
+		if err := w.Tick(t.Context(), now, world); err != nil {
+			t.Fatal(err)
+		}
+		return mc
+	}
+	now := time.Date(2026, 6, 13, 12, 0, 0, 0, time.UTC)
+	mc1 := tick(now, true)
+	mc2 := tick(now.Add(time.Minute), true)
+	mc3 := tick(now.Add(2*time.Minute), false)
 	counterNames := []string{
 		"traces_spanmetrics_calls_total",
 		"traces_spanmetrics_size_total",
@@ -413,16 +439,38 @@ func TestCounterFamiliesStrictlyIncreaseAcrossTicks(t *testing.T) {
 		for _, s := range s1 {
 			prev[metricLabelSig(s.Labels)] = s.Value
 		}
+		next := make(map[string]float64)
+		for _, s := range mc3.Find(name) {
+			next[metricLabelSig(s.Labels)] = s.Value
+		}
+		var sawClientError bool
 		for _, s := range s2 {
 			sig := metricLabelSig(s.Labels)
-			v1, ok := prev[sig]
-			if !ok {
-				continue
+			v1, first := prev[sig]
+			v3, last := next[sig]
+			if !first || !last {
+				t.Errorf("counter %q missing at tick 1 or 3: %s", name, sig)
 			}
+			delete(prev, sig)
+			delete(next, sig)
 			if s.Value <= v1 {
-				t.Errorf("counter %q did NOT strictly increase: tick1=%.6f tick2=%.6f",
-					name, v1, s.Value)
+				t.Errorf("counter %q did NOT strictly increase: tick1=%.6f tick2=%.6f labels=%s",
+					name, v1, s.Value, sig)
 			}
+			if s.Labels["span_kind"] == spanKindClient && s.Labels["status_code"] == statusCodeError {
+				sawClientError = true
+				if v3 != s.Value {
+					t.Errorf("counter %q changed without failed hops: %v -> %v", name, s.Value, v3)
+				}
+			} else if v3 <= s.Value {
+				t.Errorf("counter %q did not increase at tick 3: %s", name, sig)
+			}
+		}
+		if len(prev) != 0 || len(next) != 0 {
+			t.Errorf("counter %q missing at tick 2: %v %v", name, prev, next)
+		}
+		if strings.HasPrefix(name, "traces_spanmetrics_") && !sawClientError {
+			t.Errorf("counter %q missing CLIENT error row", name)
 		}
 	}
 }
@@ -755,5 +803,96 @@ func TestSpanHistogramsEmitNativeAndClassic(t *testing.T) {
 	}
 	if !sawGenAI {
 		t.Fatal("no gen_ai_* series in capture — the classic-only guard is vacuous (AI binding must emit gen_ai histograms)")
+	}
+}
+
+// Pin one failed final hop before the ledger publishes the batch. Earlier
+// hops succeed even on the request with the failed final hop.
+type failedLastHopMinter struct{ ledger.Minter }
+
+func (m failedLastHopMinter) Mint(now time.Time, seconds float64, eng *shape.Engine) []*ledger.Request {
+	batch := m.Minter.Mint(now, seconds, eng)
+	for i, r := range batch {
+		r.Outcome, r.StatusCode, r.ErrorKind = ledger.OutcomeSuccess, 200, ""
+		if i == 0 {
+			r.Outcome, r.StatusCode, r.ErrorKind = ledger.OutcomeServerError, 500, "upstream_5xx"
+		}
+		r.Calls[len(r.Calls)-1].Failed = i == 0
+	}
+	return batch
+}
+
+func TestClientSpanMetricsMatchProjectedHops(t *testing.T) {
+	for _, source := range []string{"tempo", "beyla"} {
+		t.Run(source, func(t *testing.T) {
+			cfg := NewConfig().(*Config)
+			cfg.Traffic = Traffic{OffPeakRPS: 1, PeakRPS: 1}
+			cfg.Endpoints = []Endpoint{{Route: "GET /checkout", P95ms: 100}}
+			if source == "beyla" {
+				cfg.Observability = &struct {
+					Beyla *BeylaObs `yaml:"beyla"`
+				}{Beyla: &BeylaObs{Context: "ebpf_only"}}
+			}
+			b := testBinding(nil)
+			b.Calls = append(b.Calls, fixture.CallTarget{Kind: "service", Service: "payments", ParentHop: -1})
+			built, err := build(cfg, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := built.(*Workload)
+			mc, tc := &coretest.MetricCapture{}, &coretest.TraceCapture{}
+			world := coretest.World(mc, nil, tc)
+			led := ledger.New(world.Shape, 0, 0)
+			led.SetTickSeconds(4)
+			led.AddMinter(failedLastHopMinter{w.Minter()})
+			world.Ledger = led
+			now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
+			batch := led.Mint(now)
+			if err := w.ProjectBatch(t.Context(), now, world, batch); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Tick(t.Context(), now, world); err != nil {
+				t.Fatal(err)
+			}
+
+			type row struct{ name, status string }
+			want := map[row]float64{}
+			traces := map[row]map[string]bool{}
+			for _, res := range tc.Resources {
+				for _, sp := range res.Spans {
+					if sp.Kind != otlp.KindClient {
+						continue
+					}
+					key := row{sp.Name, spanMetricStatus(sp.Status)}
+					// Four ledger requests model a minute at one request per second.
+					want[key] += 15
+					if traces[key] == nil {
+						traces[key] = map[string]bool{}
+					}
+					traces[key][sp.TraceID] = true
+				}
+			}
+			if want[row{"POST /payments", "STATUS_CODE_ERROR"}] != 15 || want[row{"POST /payments", "STATUS_CODE_OK"}] != 45 || want[row{"SELECT " + b.Calls[0].DB.Name, "STATUS_CODE_OK"}] != 60 {
+				t.Errorf("unexpected projected CLIENT spans %v", want)
+			}
+			for _, metric := range []string{"traces_spanmetrics_calls_total", "traces_spanmetrics_latency_count"} {
+				got := map[row]float64{}
+				for _, s := range mc.Find(metric) {
+					if s.Labels["span_kind"] != "SPAN_KIND_CLIENT" || s.Labels["source"] != source {
+						continue
+					}
+					key := row{s.Labels["span_name"], s.Labels["status_code"]}
+					got[key] += s.Value
+					for _, ex := range s.Exemplars {
+						if !traces[key][ex.Labels["trace_id"]] {
+							t.Errorf("%s exemplar has no matching CLIENT span for %v", metric, key)
+						}
+					}
+				}
+				if !maps.Equal(got, want) {
+					t.Errorf("%s CLIENT rows disagree with projected spans: got %v, want %v", metric, got, want)
+				}
+			}
+		})
 	}
 }

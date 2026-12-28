@@ -7,7 +7,6 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -79,7 +78,7 @@ func (w *stampedMetrics) Write(ctx context.Context, batch []promrw.Series) error
 	// Record inventory from the UNSTAMPED source (before blueprint label is added) so the
 	// blueprint label this writer adds is not counted as part of the construct's own labels.
 	for _, s := range batch {
-		w.inv.recordMetric(s.Name, sortedLabelPairs(s.Labels))
+		w.inv.recordMetric(s.Name, s.Labels)
 	}
 	stamped := make([]promrw.Series, len(batch))
 	for i, s := range batch {
@@ -143,8 +142,7 @@ type stampedLogs struct {
 func (w *stampedLogs) Write(ctx context.Context, streams []loki.Stream) error {
 	// Record inventory from the UNSTAMPED source before blueprint label is added.
 	for _, st := range streams {
-		keys := slices.AppendSeq(make([]string, 0, len(st.Labels)), maps.Keys(st.Labels))
-		w.inv.recordLog(st.Labels["source"], keys)
+		w.inv.recordLog(st.Labels)
 	}
 	if w.label != "" {
 		stamped := make([]loki.Stream, len(streams))
@@ -201,17 +199,6 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 		resources = stamped
 	}
 	return w.sink.Write(ctx, resources)
-}
-
-// sortedLabelPairs returns [key,value] pairs sorted by key, used for stable metric
-// signature hashing (values are hashed but never stored/exposed).
-func sortedLabelPairs(m map[string]string) [][2]string {
-	out := make([][2]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, [2]string{k, v})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
-	return out
 }
 
 // stampedOTLPMetrics stamps the blueprint label as a RESOURCE attribute on OTLP metric blocks

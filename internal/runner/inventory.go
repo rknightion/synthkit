@@ -82,41 +82,31 @@ func cloneQueryIdentity(identity *control.QueryIdentity) *control.QueryIdentity 
 }
 
 // recordMetric folds one emitted series (PRE-stamp; label values hashed but never stored) into the inventory.
-// labelPairs must be sorted by key for a stable signature; each entry is [key, value].
-func (ci *constructInv) recordMetric(name string, labelPairs [][2]string) {
+func (ci *constructInv) recordMetric(name string, labels map[string]string) {
 	if ci == nil {
 		return
 	}
 	ci.mu.Lock()
 	defer ci.mu.Unlock()
 	ci.metricNames[name] = struct{}{}
-	var h maphash.Hash
-	h.SetSeed(ci.seed)
-	_, _ = h.WriteString(name)
-	for _, kv := range labelPairs { // sorted by key for a stable signature
-		ci.metricLabels[kv[0]] = struct{}{}
-		_, _ = h.WriteString("\x00")
-		_, _ = h.WriteString(kv[0])
-		_, _ = h.WriteString("\x00")
-		_, _ = h.WriteString(kv[1]) // hash values to count distinct series (values not stored/exposed)
+	for k := range labels {
+		ci.metricLabels[k] = struct{}{}
 	}
-	if !ci.capped {
-		if len(ci.sigs) >= maxSigsPerConstruct {
-			ci.capped = true
-		} else {
-			ci.sigs[h.Sum64()] = struct{}{}
-		}
+	if len(ci.sigs) >= maxSigsPerConstruct {
+		ci.capped = true
+		return
 	}
+	ci.sigs[seriesHash(ci.seed, name, labels)] = struct{}{}
 }
 
-func (ci *constructInv) recordLog(source string, labelKeys []string) {
+func (ci *constructInv) recordLog(labels map[string]string) {
 	if ci == nil {
 		return
 	}
 	ci.mu.Lock()
 	defer ci.mu.Unlock()
-	ci.logSources[source] = struct{}{}
-	for _, k := range labelKeys {
+	ci.logSources[labels["source"]] = struct{}{}
+	for k := range labels {
 		ci.logLabelKeys[k] = struct{}{}
 	}
 }

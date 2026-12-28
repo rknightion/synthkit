@@ -54,8 +54,8 @@ connection metrics are not emitted by this decoded renderer.
 ## Consumer rendering contract
 
 Owning device consumers select `syslog.Config` within their own configuration and
-supply synthetic `Message` facts. Device integrations outside this lane remain
-parked. The health addon must not be used as a parallel device emitter.
+supply synthetic `Message` facts. [Redfish](redfish.md) uses the Loki profile for
+iDRAC hardware faults. The health addon must not be used as a parallel device emitter.
 
 - Loki defaults to message text. Its five optional stream assignments (`site`,
   `device`, `source_type`, `severity`, `service`) are fixed operator configuration,

@@ -62,7 +62,7 @@ func (l *beylaLaneHelper) tick(now time.Time, world *core.World) {
 		l.tickRED(totalCalls, routes, shp)
 	}
 	if l.em.SpanMetrics {
-		l.tickSpanMetrics(totalCalls, routes, shp)
+		l.tickSpanMetrics(now, totalCalls, routes, world)
 	}
 	if l.em.ServiceGraph {
 		l.tickServiceGraph(totalCalls, shp)
@@ -288,7 +288,8 @@ func (l *beylaLaneHelper) redClientLabels(kind, target string) map[string]string
 // tickSpanMetrics emits the traces_spanmetrics_* families directly with source="beyla". It
 // mirrors the tempo lane's label SHAPE but stamps the Beyla source + distro markers. It does
 // NOT call metrics.go's spanMetricBase (that is source="tempo", SDK-lane owned).
-func (l *beylaLaneHelper) tickSpanMetrics(totalCalls int, routes []routeStat, shp *shape.Engine) {
+func (l *beylaLaneHelper) tickSpanMetrics(now time.Time, totalCalls int, routes []routeStat, world *core.World) {
+	shp := world.Shape
 	w := l.w
 	if totalCalls <= 0 || len(routes) == 0 {
 		return
@@ -300,10 +301,16 @@ func (l *beylaLaneHelper) tickSpanMetrics(totalCalls int, routes []routeStat, sh
 		l.emitSpanCalls(spanKindServer, rs.route, statusCodeError, perRoute*rs.errorRate)
 		l.observeSpanLatency(l.spanLabels(spanKindServer, rs.route, statusCodeOK), perRoute, shp)
 	}
-	for _, cs := range w.m.calls {
+	hops := w.activeHops(now, world)
+	for i, cs := range w.m.calls {
 		name := clientSpanName(cs)
-		l.emitSpanCalls(spanKindClient, name, statusCodeOK, float64(totalCalls))
-		l.observeSpanLatency(l.spanLabels(spanKindClient, name, statusCodeOK), float64(totalCalls), shp)
+		for _, split := range hops[i].splits(totalCalls) {
+			if split.calls <= 0 {
+				continue
+			}
+			l.emitSpanCalls(spanKindClient, name, split.status, split.calls)
+			l.observeSpanLatency(l.spanLabels(spanKindClient, name, split.status), float64(split.observations), shp)
+		}
 	}
 }
 

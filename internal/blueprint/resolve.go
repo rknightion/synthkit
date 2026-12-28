@@ -1569,6 +1569,9 @@ func resolveSection(r *Resolved, d *Decl, reg *core.Registry, seed string, secti
 		if selection != nil && (forEach || len(envSubset) > 0) {
 			return fmt.Errorf("blueprint %q: GPU-consuming integration prohibits physical fan-out", d.Name)
 		}
+		if key == "snmp_exporter" {
+			inlineSNMPDeviceIDs(rest)
+		}
 		// mk emits one construct instance; env/cloud are nil for the aggregate (non-fanned) case.
 		mk := func(env *fixture.Env, cloud *fixture.Cloud, scopeSeed, name string) error {
 			cfg := creg.NewConfig()
@@ -1942,4 +1945,29 @@ func sortedNodeKeys(m map[string]yaml.Node) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// inlineSNMPDeviceIDs preserves a scalar ID anchored on a topology device.
+// strictDecode marshals each integration separately, outside the anchor's
+// document. Leave mappings, unknown fields and all other aliases to the decoder.
+func inlineSNMPDeviceIDs(config *yaml.Node) {
+	for i := 0; i+1 < len(config.Content); i += 2 {
+		devices := config.Content[i+1]
+		if config.Content[i].Value != "devices" || devices.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, device := range devices.Content {
+			if device.Kind != yaml.MappingNode {
+				continue
+			}
+			for j := 0; j+1 < len(device.Content); j += 2 {
+				id := device.Content[j+1]
+				if device.Content[j].Value == "id" && id.Kind == yaml.AliasNode && id.Alias != nil && id.Alias.Kind == yaml.ScalarNode {
+					value := *id.Alias
+					value.Anchor = ""
+					device.Content[j+1] = &value
+				}
+			}
+		}
+	}
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/rknightion/synthkit/internal/construct/extdns"
 	"github.com/rknightion/synthkit/internal/construct/fleetmgmt"
 	"github.com/rknightion/synthkit/internal/construct/glue"
+	"github.com/rknightion/synthkit/internal/construct/gpuoperator"
 	"github.com/rknightion/synthkit/internal/construct/host"
 	"github.com/rknightion/synthkit/internal/construct/k8scluster"
 	"github.com/rknightion/synthkit/internal/construct/k8sprofiling"
@@ -49,6 +50,7 @@ import (
 	"github.com/rknightion/synthkit/internal/construct/redshift"
 	"github.com/rknightion/synthkit/internal/construct/scheduler"
 	"github.com/rknightion/synthkit/internal/construct/sm"
+	"github.com/rknightion/synthkit/internal/construct/snmpexporter"
 	"github.com/rknightion/synthkit/internal/construct/snowflake"
 	"github.com/rknightion/synthkit/internal/construct/solace"
 	"github.com/rknightion/synthkit/internal/construct/sqs"
@@ -156,6 +158,7 @@ func Catalog() *core.Registry {
 	reg.RegisterConstruct(withMetricProducer(certmanager.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducer(etcd.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducer(clusterautoscaler.Registration(), producerPromRW))
+	reg.RegisterConstruct(withMetricProducer(gpuoperator.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducer(karpenter.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducer(argocd.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducers(envoygateway.Registration(), producerPromRW, producerOTLPNative))
@@ -193,6 +196,7 @@ func Catalog() *core.Registry {
 	reg.RegisterConstruct(withMetricProducer(qualificationpipeline.Registration(), producerPromRW))
 	reg.RegisterConstruct(withMetricProducers(beylaagent.Registration(), producerPromRW, producerOTLPNative))
 	reg.RegisterConstruct(withMetricProducer(nettopo.Registration(), producerPromRW))
+	reg.RegisterConstruct(withMetricProducer(snmpexporter.Registration(), producerPromRW))
 	registerGraph2otel(reg)
 
 	// AI Factory registrations are isolated in single-owner wiring files.

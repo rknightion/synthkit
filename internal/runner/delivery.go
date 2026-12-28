@@ -6,8 +6,7 @@ import (
 	"context"
 	"errors"
 	"hash/fnv"
-	"io"
-	"sort"
+	"hash/maphash"
 	"sync/atomic"
 	"time"
 
@@ -48,36 +47,33 @@ type drainable interface {
 	SetObserver(queue.Observer)
 }
 
-func hashStringMap(h io.Writer, m map[string]string) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// Only routing within this process must agree. Keep a single seed across all
+// writers, even when two constructs emit the same series or stream.
+var routingSeed = maphash.MakeSeed()
+
+// Hash each pair as a tuple so even embedded NULs preserve field boundaries.
+// Addition is independent of map iteration order, and pairing before adding
+// distinguishes swapping two labels' values.
+func labelHash(seed maphash.Seed, labels map[string]string) uint64 {
+	var sum uint64
+	for k, v := range labels {
+		sum += maphash.Comparable(seed, [2]string{k, v})
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		_, _ = h.Write([]byte(k))
-		_, _ = h.Write([]byte{0})
-		_, _ = h.Write([]byte(m[k]))
-		_, _ = h.Write([]byte{0})
-	}
+	return sum
 }
 
-// shardSeries routes by metric identity (name + sorted labels) so consecutive snapshots of
-// the same series always reach the same ordered sender — preserving the cumulative-counter
-// timestamp order required by ARCHITECTURE I3.
+func seriesHash(seed maphash.Seed, name string, labels map[string]string) uint64 {
+	return maphash.String(seed, name) + labelHash(seed, labels)
+}
+
+// shardSeries routes consecutive snapshots to the same ordered sender (I3).
 func shardSeries(s promrw.Series) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(s.Name))
-	_, _ = h.Write([]byte{0})
-	hashStringMap(h, s.Labels)
-	return h.Sum64()
+	return seriesHash(routingSeed, s.Name, s.Labels)
 }
 
 // shardStream routes by Loki stream identity (preserves per-stream line order).
 func shardStream(s loki.Stream) uint64 {
-	h := fnv.New64a()
-	hashStringMap(h, s.Labels)
-	return h.Sum64()
+	return labelHash(routingSeed, s.Labels)
 }
 
 // shardProfile routes by Pyroscope series identity.
