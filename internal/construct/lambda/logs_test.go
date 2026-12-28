@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/construct/lambda"
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/shape"
@@ -113,4 +114,55 @@ func TestInvocationLogsAdmission(t *testing.T) {
 		}
 	}
 	loadFunction(t, "    invocations_per_min: 15000\n    logs: {memory_size_mb: 128, max_memory_used_mb: 64}\n")
+}
+
+// The 120 ms dependency takes at least 12 ms to fail, even when the holder
+// does no work before the call. The completed path always takes 900 ms.
+func TestInvocationLogsFailedHold(t *testing.T) {
+	config := func(slots int, preCall float64) *lambda.Config {
+		set := causalSet()
+		r := &set.Envs[0].Resources[1]
+		r.Size = slots
+		r.FailedHoldMS = &preCall
+		cfg := &lambda.Config{Functions: []lambda.Function{{Name: "worker", Resource: "fn-conc", Logs: &lambda.InvocationLogs{MemorySizeMB: 256, MaxMemoryUsedMB: 87}}}}
+		cfg.UseResources(set)
+		return cfg
+	}
+	// At 100x live volume the offered 1,000 rps can fill every slot.
+	// For 20 slots, anything under 80 ms exceeds 15,000 invocations/min.
+	for _, ms := range []float64{0, 67} {
+		if _, err := lambda.Build(config(20, ms), fx()); err == nil || !strings.Contains(err.Error(), "line budget") {
+			t.Errorf("unsafe failed_hold_ms=%g accepted at load, want line budget error, got %v", ms, err)
+		}
+	}
+	build(t, config(20, 68))
+	build(t, config(3, 0))
+	// If failures take 912 ms, the 900 ms healthy path determines the peak.
+	if _, err := lambda.Build(config(226, 900), fx()); err == nil || !strings.Contains(err.Error(), "line budget") {
+		t.Errorf("healthy path exceeds line budget, got %v", err)
+	}
+	c := build(t, config(20, 900))
+	logs := loki.New("", "", "", true)
+	logs.Capture = true
+	metrics := &capture{}
+	engine := shape.New("UTC", []string{"dependency_unavailable@2026-10-24T09:00/30m#0.25@dep"})
+	if err := c.Tick(t.Context(), time.Date(2026, 10, 24, 9, 5, 0, 0, time.UTC), &core.World{Metrics: metrics, Logs: logs, Shape: engine}); err != nil {
+		t.Fatal(err)
+	}
+	// 10 rps for one minute. A quarter fail after the longer hold.
+	counts := map[string]int{}
+	for _, stream := range logs.Captured() {
+		for _, line := range stream.Lines {
+			if strings.HasPrefix(line.Body, "REPORT ") {
+				fields := strings.Fields(line.Body)
+				if len(fields) < 5 {
+					t.Fatal(line.Body)
+				}
+				counts[fields[4]]++
+			}
+		}
+	}
+	if !maps.Equal(counts, map[string]int{"900.00": 450, "912.00": 150}) || value(metrics.batch, "aws_lambda_duration_sum") != 450*900+150*912 {
+		t.Fatalf("wrong completed and failed holds: reports %v, metrics %v", counts, seriesByName(metrics, "worker"))
+	}
 }
