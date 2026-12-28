@@ -1580,6 +1580,16 @@ Solace event-broker telemetry (solace_prometheus_exporter v1.21.0: per-queue and
 | `brokers[].vpns[].queues[].drain_schedule.window` | duration |  | Window is how long each drain window stays open (> 0 and <= period). |
 | `brokers[].vpns[].queues[].drain_schedule.phase` | duration |  | Phase offsets the window opening from the epoch-aligned period boundary, in [0, period). Default 0. |
 
+## spectrumx config
+
+**Location:** `integrations.spectrumx`  ·  **group:** integration
+
+Spectrum-X Cumulus 5.16 switch gauges and syslog, direct or via NetQ 5.3
+
+| key | type | optional | description |
+|---|---|---|---|
+| `path` | string |  | One metric route for every selected fabric, direct or netq. |
+
 ## sqs config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -2307,6 +2317,11 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `run_failure` | axis: pipeline_stage |  | runs completing the stage fail (fraction = intensity) and end with a FAILED outcome |
 | `site_network_degraded` | axis: site |  | Degrade synthetic call network quality at the selected tenant site |
 | `slow_query_storm` | axis: database |  | query latency right-tail spikes |
+| `spectrumx_fan_failure` | axis: gpu_switch |  | Fan tray failure |
+| `spectrumx_link_flap` | axis: gpu_port |  | Carrier loss and recovery |
+| `spectrumx_netq_outage` | axis: gpu_fabric |  | NetQ forwarding gap, switch continues sampling |
+| `spectrumx_optic_degradation` | axis: gpu_port |  | Low transceiver voltage and symbol errors |
+| `spectrumx_psu_failure` | axis: gpu_switch |  | PSU fan failure |
 | `stage_stall` | axis: pipeline_stage |  | stage starts nothing: arriving runs wait and age, later stages complete nothing until cleared |
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |

@@ -622,6 +622,7 @@
   "github.com/rknightion/synthkit/internal/construct/solace.resolvedQueue.resource": "bound causal queue resource; empty: the legacy model",
   "github.com/rknightion/synthkit/internal/construct/solace.resolvedQueue.rxRemainder": "bound-queue whole-message carries (admitted, rejected, served fractions)",
   "github.com/rknightion/synthkit/internal/construct/solace.resolvedQueue.txRemainder": "bound-queue whole-message carries (admitted, rejected, served fractions)",
+  "github.com/rknightion/synthkit/internal/construct/spectrumx.Config.Path": "One metric route for every selected fabric, direct or netq.",
   "github.com/rknightion/synthkit/internal/construct/sqs.Burst.Duty": "Duty is the on-fraction of each period, in (0,1]. Arrivals are concentrated into it, so the on-window rate is arrivals_per_second / duty; 1 is a continuous stream.",
   "github.com/rknightion/synthkit/internal/construct/sqs.Burst.Period": "Period is the repeat interval as a Go duration, 1s to 168h (\"30m\" gives two bursts an hour).",
   "github.com/rknightion/synthkit/internal/construct/sqs.Burst.Phase": "Phase offsets the start of the on-window within the period as a Go duration, 0 <= phase < period (default \"\": the burst starts on each epoch-aligned period boundary).",
