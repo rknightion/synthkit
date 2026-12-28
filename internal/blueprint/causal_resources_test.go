@@ -255,6 +255,13 @@ func TestShippedBlueprintResourceTargets(t *testing.T) {
 		}
 	}
 	want := []string{"grot-matchdesk.yaml/grot-odds-cache"}
+	// resourceTargets exposes the shared alias as well as each environment.
+	want = append(want, "acme-ai-platform.yaml/document-read")
+	for _, env := range []string{"dev1", "bve", "dev2", "tst1", "trn", "prd", "tst2"} {
+		want = append(want, "acme-ai-platform.yaml/document-read-"+env)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("shipped resource targets = %v, want %v", got, want)
 	}
