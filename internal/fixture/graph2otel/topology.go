@@ -57,7 +57,7 @@ type SiteConfig struct {
 	// PhoneCount reserves fictional numbers for this site. Sites share each pool within a tenant.
 	PhoneCount int `yaml:"phone_count,omitempty"`
 	// PhonePool selects a fictional range matching the site country (GB or DE, 1,000 each, or US, 100). Omitted uses GB at any site.
-	PhonePool string `yaml:"phone_pool,omitempty"`
+	PhonePool string `yaml:"phone_pool,omitempty" json:",omitempty"`
 }
 
 // TrunkConfig describes a fictional gateway attached to one declared site.
