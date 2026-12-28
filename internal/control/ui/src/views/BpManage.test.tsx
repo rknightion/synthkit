@@ -260,14 +260,14 @@ test("Validate blocks an empty-YAML submit with an inline field error (no POST)"
 });
 
 // ── Save posts {namespace, name, yaml} and validates name client-side ─────────
-test("Save posts {namespace,name,yaml} to blueprints/custom", async () => {
+test("accessible names: Save posts {namespace,name,yaml} to blueprints/custom", async () => {
   const f = stubFetch({ status: "staged" });
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getByRole, getByTestId } = renderBpManage(store);
 
-  fireEvent.input(getByTestId("bpm-ns"), { target: { value: "team-a" } });
-  fireEvent.input(getByTestId("bpm-name"), { target: { value: "myapp" } });
-  fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "name: myapp" } });
+  fireEvent.input(getByRole("textbox", { name: "Namespace (optional)" }), { target: { value: "team-a" } });
+  fireEvent.input(getByRole("textbox", { name: "Blueprint name (must match YAML name)" }), { target: { value: "myapp" } });
+  fireEvent.input(getByRole("textbox", { name: "Blueprint YAML" }), { target: { value: "name: myapp" } });
   await userEvent.click(getByTestId("bpm-save"));
   await flush();
 
@@ -313,18 +313,18 @@ test("the sources panel renders only the token env-var NAME — never a secret t
   expect(getByTestId("bpm-src-tokenenv").getAttribute("type")).toBe("text");
 });
 
-test("Add source validates required lifecycle identity and then fetches it", async () => {
+test("accessible names: Add source validates required lifecycle identity and then fetches it", async () => {
   const f = stubFetch({ status: "ok" });
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getByRole, getByTestId } = renderBpManage(store);
 
-  fireEvent.input(getByTestId("bpm-src-id"), { target: { value: "my-org" } });
-  fireEvent.input(getByTestId("bpm-src-name"), { target: { value: "My org blueprints" } });
-  fireEvent.input(getByTestId("bpm-src-url"), { target: { value: "https://x/blueprints.git" } });
-  fireEvent.input(getByTestId("bpm-src-ref"), { target: { value: "refs/heads/main" } });
-  fireEvent.input(getByTestId("bpm-src-subpath"), { target: { value: "blueprints///" } });
-  fireEvent.input(getByTestId("bpm-src-namespace"), { target: { value: "team-a" } });
-  fireEvent.input(getByTestId("bpm-src-tokenenv"), { target: { value: "MY_GITHUB_TOKEN" } });
+  fireEvent.input(getByRole("textbox", { name: "Stable source ID" }), { target: { value: "my-org" } });
+  fireEvent.input(getByRole("textbox", { name: "Source name" }), { target: { value: "My org blueprints" } });
+  fireEvent.input(getByRole("textbox", { name: "URL" }), { target: { value: "https://x/blueprints.git" } });
+  fireEvent.input(getByRole("textbox", { name: "Ref (branch/tag; required)" }), { target: { value: "refs/heads/main" } });
+  fireEvent.input(getByRole("textbox", { name: "Subpath" }), { target: { value: "blueprints///" } });
+  fireEvent.input(getByRole("textbox", { name: "Namespace prefix (lowercase slug; required)" }), { target: { value: "team-a" } });
+  fireEvent.input(getByRole("textbox", { name: "Token env var name (NOT the token)" }), { target: { value: "MY_GITHUB_TOKEN" } });
   await userEvent.click(getByTestId("bpm-src-add"));
   await flush();
 

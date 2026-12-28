@@ -92,13 +92,16 @@ export function Config(): JSX.Element {
               <input
                 class="cfg-filter"
                 type="text"
+                aria-label="Filter config by key or value"
                 placeholder="Filter by key or value…"
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
                 data-testid="config-filter"
               />
               <Show when={filter()}>
-                <button class="cfg-filter-clear" onClick={() => setFilter("")}>✕</button>
+                <button type="button" class="cfg-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                  <span aria-hidden="true">✕</span>
+                </button>
               </Show>
             </div>
 

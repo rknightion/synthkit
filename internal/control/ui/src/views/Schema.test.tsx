@@ -212,23 +212,29 @@ test("empty section shows '(no configurable fields)' message", async () => {
 
 // ── Filter tests ─────────────────────────────────────────────────────────────
 
-test("filter input narrows visible rows by key substring", async () => {
+test("accessible names: filter input narrows visible rows by key substring", async () => {
   mockFetchOk(FAKE_SCHEMA);
 
-  const { getByTestId, queryByTestId } = renderSchema();
+  const { findByRole, getByRole, queryByTestId } = renderSchema();
 
-  await waitFor(() => expect(getByTestId("schema-filter")).toBeInTheDocument());
+  const filterInput = await findByRole("textbox", { name: "Filter schema by key, type, or description" });
 
   // Before filtering: nested rows visible
   expect(queryByTestId("schema-row-envs[].name")).toBeInTheDocument();
   expect(queryByTestId("schema-row-envs[].region")).toBeInTheDocument();
   expect(queryByTestId("schema-row-engine")).toBeInTheDocument();
 
-  fireEvent.input(getByTestId("schema-filter"), { target: { value: "engine" } });
+  fireEvent.input(filterInput, { target: { value: "engine" } });
 
   // Only the engine row should remain (key "engine" matches "engine")
   expect(queryByTestId("schema-row-engine")).toBeInTheDocument();
   expect(queryByTestId("schema-row-envs[].name")).not.toBeInTheDocument();
+
+  const clear = getByRole("button", { name: "Clear filter" });
+  expect(clear).toHaveAttribute("type", "button");
+  await userEvent.click(clear);
+  expect(filterInput).toHaveValue("");
+  expect(queryByTestId("schema-row-envs[].name")).toBeInTheDocument();
 });
 
 test("filter matches against description/doc text", async () => {
