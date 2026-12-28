@@ -2,6 +2,100 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [3.1.0](https://github.com/rknightion/synthkit/compare/v3.0.0...v3.1.0) (2026-12-28)
+
+
+### Features
+
+* **causal:** connect request failures, shared limits and document reads ([#1451](https://github.com/rknightion/synthkit/issues/1451)) ([3776f47](https://github.com/rknightion/synthkit/commit/3776f47c9f15e851fc07d1d607c342d0cee3fb2b))
+* **causal:** declare failed work per pool or concurrency resource ([#1409](https://github.com/rknightion/synthkit/issues/1409)) ([9bfaf30](https://github.com/rknightion/synthkit/commit/9bfaf309324eb509e03471ca3f223c148887e1be))
+* **datadogreceiver:** report disk merge rates for the host fixture ([#1407](https://github.com/rknightion/synthkit/issues/1407)) ([161657d](https://github.com/rknightion/synthkit/commit/161657dbf655e01ee03631fd3856d87f1a5c5411))
+* **factory:** connect rack, storage and scheduler telemetry in the shared catalogue ([#1448](https://github.com/rknightion/synthkit/issues/1448)) ([3c9a131](https://github.com/rknightion/synthkit/commit/3c9a1312632af6dc25f4ab0e76c0b52c842deeb3))
+* **factory:** connect the reference estate, seven incidents and nine dashboard views ([#1458](https://github.com/rknightion/synthkit/issues/1458)) ([71a24db](https://github.com/rknightion/synthkit/commit/71a24dbb98cbf42f68c05a11b18e7bb623f9e3ae))
+* **glue:** add opt-in CloudWatch job metrics ([#1359](https://github.com/rknightion/synthkit/issues/1359)) ([140ff67](https://github.com/rknightion/synthkit/commit/140ff67f97289adffd925810d84ac808e42d00c1))
+* **graph2otel:** account for completed polls and cover all stock tenant families ([#1460](https://github.com/rknightion/synthkit/issues/1460)) ([13f0fe9](https://github.com/rknightion/synthkit/commit/13f0fe9582825ddc91e0f14537ac9b3d4e2ff939))
+* **graph2otel:** connect tenant inventories, activity and poll evidence ([#1450](https://github.com/rknightion/synthkit/issues/1450)) ([a55c031](https://github.com/rknightion/synthkit/commit/a55c03162005adc0b732098b691628d9a25ce25d))
+* **graph2otel:** emit Defender findings and phased identity updates ([#1390](https://github.com/rknightion/synthkit/issues/1390)) ([8207b35](https://github.com/rknightion/synthkit/commit/8207b35f6be87da52dc643799646000b5575c83b))
+* **graph2otel:** model Purview inventory and case health ([#1391](https://github.com/rknightion/synthkit/issues/1391)) ([3094596](https://github.com/rknightion/synthkit/commit/3094596387fb632db7f945288655d8c001538ecd))
+* **graph2otel:** model Teams ratings and call health transitions ([#1396](https://github.com/rknightion/synthkit/issues/1396)) ([289dbb1](https://github.com/rknightion/synthkit/commit/289dbb11b87195ecf7c30faf3fa9d2df98544403))
+* **graph2otel:** project SharePoint and drive snapshots ([#1388](https://github.com/rknightion/synthkit/issues/1388)) ([b5ee0e8](https://github.com/rknightion/synthkit/commit/b5ee0e86f45b7b4253fb2d0ff23165589e512e26))
+* **host:** correlate GPU driver events with DCGM observations ([#1433](https://github.com/rknightion/synthkit/issues/1433)) ([0fc0005](https://github.com/rknightion/synthkit/commit/0fc000597fb4710982024bf2f4b505382e967f84))
+* **redshift:** expand cluster and node CloudWatch metrics ([#1397](https://github.com/rknightion/synthkit/issues/1397)) ([cc1f412](https://github.com/rknightion/synthkit/commit/cc1f412f98d244203962a1b12c50a694e51abfff))
+* **spectrumx:** emit Cumulus gauges and NetQ forwarding gaps ([#1440](https://github.com/rknightion/synthkit/issues/1440)) ([388f93e](https://github.com/rknightion/synthkit/commit/388f93e53cf08319cb570f365be33ce485a4c9bc))
+
+
+### Bug Fixes
+
+* **aiagent:** group native histograms by trace resource ([#1349](https://github.com/rknightion/synthkit/issues/1349)) ([f6fea7a](https://github.com/rknightion/synthkit/commit/f6fea7a24f941ed25e900533e94dd39867e780c8))
+* **aiagent:** project the final provider turn across signals ([#1419](https://github.com/rknightion/synthkit/issues/1419)) ([7c653bf](https://github.com/rknightion/synthkit/commit/7c653bf779906388a330e8ec533f75ba221a83d6))
+* **blueprint:** align name scan diagnostics with blueprint loading ([#1375](https://github.com/rknightion/synthkit/issues/1375)) ([73c4537](https://github.com/rknightion/synthkit/commit/73c4537d2bf1230f5f50da1713ce1ee8a82989ae))
+* **control:** keep console readback, keyboard focus and live actions consistent ([#1453](https://github.com/rknightion/synthkit/issues/1453)) ([41bb81b](https://github.com/rknightion/synthkit/commit/41bb81b2a219162da8cfbd3f69008498ce36b0fb))
+* **control:** keep published state readable during persistence ([#1362](https://github.com/rknightion/synthkit/issues/1362)) ([2bc6706](https://github.com/rknightion/synthkit/commit/2bc6706e66f281dd6c85928826c7998ecd0ff84c))
+* **cspgcp:** preserve cumulative distribution snapshots ([#1418](https://github.com/rknightion/synthkit/issues/1418)) ([d59e9af](https://github.com/rknightion/synthkit/commit/d59e9af5c7139db9c832ca1ff9eda0e6792b5c06))
+* **dbo11y:** quote MySQL log values and align schema output ([#1358](https://github.com/rknightion/synthkit/issues/1358)) ([472f42d](https://github.com/rknightion/synthkit/commit/472f42d4a51ceb16ccfc914862369d7f001bf013))
+* **fleet:** classify failed ledger releases in teardown receipts ([#1404](https://github.com/rknightion/synthkit/issues/1404)) ([73da835](https://github.com/rknightion/synthkit/commit/73da8350fc3d70e7eca38552b465100335767bdc))
+* **graph2otel:** reflect stream conditions in sharing frame rates ([#1355](https://github.com/rknightion/synthkit/issues/1355)) ([60916b8](https://github.com/rknightion/synthkit/commit/60916b81a9159334a229ef26e061125bdd221422))
+* **graph2otel:** share Teams queue reservations on switch-on ([#1350](https://github.com/rknightion/synthkit/issues/1350)) ([d12f8f3](https://github.com/rknightion/synthkit/commit/d12f8f3ac3f8f69afda20b327a1ff6981e71a3f8))
+* **incidents:** preserve slash-separated scheduled targets ([#1434](https://github.com/rknightion/synthkit/issues/1434)) ([33438be](https://github.com/rknightion/synthkit/commit/33438bee2f0e3182809a584a85b3362b26805710))
+* **profiles:** honour configured service versions ([#1401](https://github.com/rknightion/synthkit/issues/1401)) ([7b6831d](https://github.com/rknightion/synthkit/commit/7b6831db5727e49be431fb7ade92a6198b553ed9))
+* **release:** wait for image verification before attaching notices ([#1385](https://github.com/rknightion/synthkit/issues/1385)) ([5576900](https://github.com/rknightion/synthkit/commit/5576900723c2d478af12bb79b537df387ebbd0e9))
+* **runner:** allow Kubernetes journal delivery without a metrics sink ([#1455](https://github.com/rknightion/synthkit/issues/1455)) ([b014095](https://github.com/rknightion/synthkit/commit/b01409574e40272950fd91f3312c23920d7c51d1))
+* **runner:** anchor series budgets to minute boundaries ([#1376](https://github.com/rknightion/synthkit/issues/1376)) ([eed921d](https://github.com/rknightion/synthkit/commit/eed921de1d3b002232360d8dabde1645f04d20fd))
+* **runner:** preserve trace scope when stamping blueprints ([#1395](https://github.com/rknightion/synthkit/issues/1395)) ([f6fa799](https://github.com/rknightion/synthkit/commit/f6fa799d4f6c8ff2c683762bae02c276c4c85b65))
+* **runner:** share blueprint budgets with OTLP metrics ([#1416](https://github.com/rknightion/synthkit/issues/1416)) ([8d379bc](https://github.com/rknightion/synthkit/commit/8d379bc017c5d21ef0884c6333ffd4d149987809))
+* **sink:** classify terminal attempts and respect retry hints ([#1368](https://github.com/rknightion/synthkit/issues/1368)) ([25b8a91](https://github.com/rknightion/synthkit/commit/25b8a916bbf2d935c50f1c8474eb0cbd77786d8b))
+* **sinks:** retain idle connections for the configured senders ([#1406](https://github.com/rknightion/synthkit/issues/1406)) ([1e87cc0](https://github.com/rknightion/synthkit/commit/1e87cc0f6d9a4971c07f51abe1410d66a7c56ed0))
+* **status:** count delivered items and age out shard bursts ([#1363](https://github.com/rknightion/synthkit/issues/1363)) ([53e53c5](https://github.com/rknightion/synthkit/commit/53e53c53699c3a7135b3b1e3495be321fb236098))
+* **ui:** contain keyboard focus in search and confirmation ([#1356](https://github.com/rknightion/synthkit/issues/1356)) ([6c9b398](https://github.com/rknightion/synthkit/commit/6c9b398c37ed75644926b1cce2e1944a925e720a))
+* **ui:** distinguish dry-run previews from readiness failures ([#1371](https://github.com/rknightion/synthkit/issues/1371)) ([ad8abad](https://github.com/rknightion/synthkit/commit/ad8abad719cf346e5036217e32b6be3a0f1c18d1))
+* **ui:** provide a route back from missing pages ([#1386](https://github.com/rknightion/synthkit/issues/1386)) ([8d468a3](https://github.com/rknightion/synthkit/commit/8d468a339119d7510913c1b9d520ed09bcaaf0f2))
+* **ui:** support keyboard sorting and incident actions ([#1357](https://github.com/rknightion/synthkit/issues/1357)) ([a0a0f8c](https://github.com/rknightion/synthkit/commit/a0a0f8ce118cb77ac2c61aa062fc623825eaaa07))
+* **webservice:** join callee errors to peer server spans ([#1353](https://github.com/rknightion/synthkit/issues/1353)) ([61fb97e](https://github.com/rknightion/synthkit/commit/61fb97efb376466a960fb6fd108b399f8cb1dcd9))
+* **webservice:** match client metrics to projected hop spans ([#1360](https://github.com/rknightion/synthkit/issues/1360)) ([52b45a8](https://github.com/rknightion/synthkit/commit/52b45a86ef3da4373d42260ec33ae9a6d408d470))
+* **webservice:** preserve HTTP outcomes in native durations ([#1354](https://github.com/rknightion/synthkit/issues/1354)) ([f611b33](https://github.com/rknightion/synthkit/commit/f611b33b2ad55ae794dcf17815fa9addc8af4ab2))
+
+
+### Performance
+
+* **ledger:** limit active request scans to the tick window ([#1369](https://github.com/rknightion/synthkit/issues/1369)) ([6db5b7c](https://github.com/rknightion/synthkit/commit/6db5b7ce2d33260ae31612515f9cf1f00b4efb55))
+* **promrw:** remove unused series tracking across shards ([#1399](https://github.com/rknightion/synthkit/issues/1399)) ([f1caf39](https://github.com/rknightion/synthkit/commit/f1caf390a4b4de206a00bac72d2019a662e29ddf))
+* **queue:** release flushed payloads and grow batches on demand ([#1366](https://github.com/rknightion/synthkit/issues/1366)) ([979f8ea](https://github.com/rknightion/synthkit/commit/979f8ea8d62b047f5cc4a8abe45f7768081dc75b))
+* **runner:** hash ordered label pairs without sorting writer batches ([#1437](https://github.com/rknightion/synthkit/issues/1437)) ([b694adb](https://github.com/rknightion/synthkit/commit/b694adb7a35383f8523d1e44f419b7339061b4ee))
+* **test:** reuse validated graph2otel observations ([#1430](https://github.com/rknightion/synthkit/issues/1430)) ([b4efd84](https://github.com/rknightion/synthkit/commit/b4efd845bdad5aa2e351301111ad206b032d9d90))
+
+
+### Refactor
+
+* **causal:** share database bindings and occupancy windows ([#1387](https://github.com/rknightion/synthkit/issues/1387)) ([8084a05](https://github.com/rknightion/synthkit/commit/8084a056593764a6906ab095484ad1aff37a5d56))
+* **fixture:** remove unused service class lookups ([#1364](https://github.com/rknightion/synthkit/issues/1364)) ([241f96f](https://github.com/rknightion/synthkit/commit/241f96faf00da6cf05d6ef526fe96e38b7c65432))
+* **pyroscope:** share SDK profile selection and labelling ([#1372](https://github.com/rknightion/synthkit/issues/1372)) ([0359374](https://github.com/rknightion/synthkit/commit/03593743f65188c9ac910e62eafeddbb753cc16e))
+
+
+### Documentation
+
+* distinguish app log and Faro session placement ([#1383](https://github.com/rknightion/synthkit/issues/1383)) ([be58b26](https://github.com/rknightion/synthkit/commit/be58b2621c47d1ae3a4f4d9eaa7c822aa9501f02))
+* **factory:** link the signal contracts and clarify recovery coverage ([#1461](https://github.com/rknightion/synthkit/issues/1461)) ([0e15ded](https://github.com/rknightion/synthkit/commit/0e15ded58a770f5f584cdf0613f1f3aa4ae3ab43))
+* make the offline blueprint preview easier to find ([#1347](https://github.com/rknightion/synthkit/issues/1347)) ([8936be1](https://github.com/rknightion/synthkit/commit/8936be19346084fee87264329fb0493f40b0c7a2))
+* refresh documentation for changes since 022f61c8c30b ([#1447](https://github.com/rknightion/synthkit/issues/1447)) ([7d2d642](https://github.com/rknightion/synthkit/commit/7d2d6427694ba53dcf1a994b625c7daf2f66e574))
+* refresh documentation for changes since 7d2d6427694b ([#1459](https://github.com/rknightion/synthkit/issues/1459)) ([f103d61](https://github.com/rknightion/synthkit/commit/f103d61f1753cfda7450c677a689819f9f482d26))
+* refresh documentation for changes since c573f67762c0 ([#1441](https://github.com/rknightion/synthkit/issues/1441)) ([022f61c](https://github.com/rknightion/synthkit/commit/022f61c8c30bd3bcffcafac7afa9a65649595f11))
+* refresh documentation for changes since f103d61f1753 ([#1462](https://github.com/rknightion/synthkit/issues/1462)) ([9afe08a](https://github.com/rknightion/synthkit/commit/9afe08ac782f1b086fb8a2bb9f1fd4cc58b29361))
+* refresh documentation for changes since v3.0.0 ([#1398](https://github.com/rknightion/synthkit/issues/1398)) ([c573f67](https://github.com/rknightion/synthkit/commit/c573f67762c0f472a3ffbee2d9ec97011693ff37))
+* remove empty AI Factory navigation entries ([#1373](https://github.com/rknightion/synthkit/issues/1373)) ([5421fc5](https://github.com/rknightion/synthkit/commit/5421fc5e41f88eaad32baf4b204e8fc1d4adc588))
+* repair the dashboard generator section link ([#1382](https://github.com/rknightion/synthkit/issues/1382)) ([556c4ca](https://github.com/rknightion/synthkit/commit/556c4ca7fe57cb8c7e0cf59f7928972433106285))
+* set the CI budget to the measured 96 minutes ([#1457](https://github.com/rknightion/synthkit/issues/1457)) ([6e5d3ce](https://github.com/rknightion/synthkit/commit/6e5d3ce7504a960eb26f1f1b08a0a2290ac4f60d))
+* trace facility cooling measurements from MQTT to Grafana Cloud ([#1408](https://github.com/rknightion/synthkit/issues/1408)) ([4ea1b25](https://github.com/rknightion/synthkit/commit/4ea1b25766f5e05af3fdd228104c6a9031c4ab15))
+
+
+### Build & CI
+
+* build and smoke test the capture image on application changes ([#1367](https://github.com/rknightion/synthkit/issues/1367)) ([6287a67](https://github.com/rknightion/synthkit/commit/6287a67adfd0d4f3fcd3c3a28d350d89c072333f))
+* check changed Go lines with modernize ([#1381](https://github.com/rknightion/synthkit/issues/1381)) ([7ed0a76](https://github.com/rknightion/synthkit/commit/7ed0a764ebec14a92fc421f70d5a1354595b4971))
+* check race shard coverage in the Go job ([#1403](https://github.com/rknightion/synthkit/issues/1403)) ([36c2aac](https://github.com/rknightion/synthkit/commit/36c2aace5d60ccf1c09d6eef6b113dea69886e4a))
+* **deps:** migrate YAML v3 imports to the maintained module ([#1436](https://github.com/rknightion/synthkit/issues/1436)) ([cea0bc2](https://github.com/rknightion/synthkit/commit/cea0bc220608b2cd9f34efa2816f1e49b5c515ca))
+* enable cgo in race and coverage recipes ([#1380](https://github.com/rknightion/synthkit/issues/1380)) ([8b056ed](https://github.com/rknightion/synthkit/commit/8b056edd1a9ff0dfdfeb325a9b750182ab0207c4))
+* serialise release-please jobs ([#1374](https://github.com/rknightion/synthkit/issues/1374)) ([12612f6](https://github.com/rknightion/synthkit/commit/12612f67f60472f8eba4cf4395e486b1d2c0d0a2))
+
 ## [3.0.0](https://github.com/rknightion/synthkit/compare/v2.1.0...v3.0.0) (2026-12-27)
 
 
