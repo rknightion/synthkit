@@ -114,6 +114,9 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 			tick.RecordCompletedPoll(p)
 		})
 		var input voiceInput
+		if tick.Handoffs != nil {
+			input.bind = tick.FreshSource
+		}
 		var edge queuePlan
 		if batch != nil {
 			input.source = batch.Source
@@ -139,6 +142,7 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 			tick.Source(voiceCollector)
 			tick.Rows(rows)
 		}
+		tick.Source("")
 		return nil
 	}
 }

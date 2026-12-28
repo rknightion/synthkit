@@ -145,10 +145,14 @@ type voicePoll struct {
 type voiceInput struct {
 	ordinary, edge []voiceLeg
 	source         callfacts.SourceBatch
+	bind           func(string)
 }
 
 func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, input voiceInput, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) int {
 	active := mode != common.AreaMuted
+	out := voiceOutput{metric: metric, bind: input.bind}
+	clear(p.metrics.freshAA)
+	clear(p.metrics.freshWait)
 	if p.start.IsZero() {
 		p.start = now
 	}
@@ -205,7 +209,7 @@ func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, inp
 	}
 	if active {
 		if due || resumed {
-			p.metrics.emitCumulative(p.start, now, metric)
+			p.metrics.emitCumulative(p.start, now, out)
 		}
 		for id, q := range ordinary {
 			if _, replaced := edge[id]; !replaced {
@@ -216,7 +220,7 @@ func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, inp
 			log(cqBatch, q.log(now, tenant, id))
 		}
 	}
-	p.observeQueueRates(now, active, metric)
+	p.observeQueueRates(now, active, out, due, len(edge) != 0)
 	if due {
 		complete(poll)
 	}
@@ -308,8 +312,10 @@ type waitSeries struct {
 	buckets       [10]uint64
 }
 type voiceMetrics struct {
-	aa    map[aaSeries]uint64
-	waits map[string]waitSeries
+	aa        map[aaSeries]uint64
+	waits     map[string]waitSeries
+	freshAA   map[aaSeries]bool
+	freshWait map[string]bool
 }
 
 // resourceID accepts a non-nil hyphenated GUID and canonicalises only the
@@ -345,13 +351,17 @@ func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts, active
 		}
 		if m.aa == nil {
 			m.aa = make(map[aaSeries]uint64)
+			m.freshAA = make(map[aaSeries]bool)
 		}
-		m.aa[aaSeries{id, outcome}]++
+		key := aaSeries{id, outcome}
+		m.aa[key]++
+		m.freshAA[key] = true
 		return
 	}
 	if active && leg.wait != nil && *leg.wait >= 0 && !math.IsInf(*leg.wait, 0) {
 		if m.waits == nil {
 			m.waits = make(map[string]waitSeries)
+			m.freshWait = make(map[string]bool)
 		}
 		w := m.waits[id]
 		x := *leg.wait
@@ -364,6 +374,7 @@ func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts, active
 		i, _ := slices.BinarySearch(waitBuckets, x)
 		w.buckets[i]++
 		m.waits[id] = w
+		m.freshWait[id] = true
 	}
 	q := batch[id]
 	switch leg.result {
@@ -381,21 +392,53 @@ func (m *voiceMetrics) record(leg voiceLeg, batch map[string]queueCounts, active
 	batch[id] = q
 }
 
-func (m *voiceMetrics) emitCumulative(start, now time.Time, metric func(otlp.Metric)) {
+type voiceOutput struct {
+	metric func(otlp.Metric)
+	bind   func(string)
+}
+
+// The tenant emitter appends in call order. A retained point still goes
+// on the wire, but has no source handoff until its next observation.
+func (out voiceOutput) emit(m otlp.Metric, fresh []bool) {
+	if out.bind == nil {
+		out.metric(m)
+		return
+	}
+	numbers, histograms := m.Numbers, m.Histograms
+	for i, updated := range fresh {
+		if updated {
+			out.bind(voiceCollector)
+		} else {
+			out.bind("")
+		}
+		if m.Kind == otlp.MetricHistogram {
+			m.Histograms = histograms[i : i+1]
+		} else {
+			m.Numbers = numbers[i : i+1]
+		}
+		out.metric(m)
+	}
+}
+
+func (m *voiceMetrics) emitCumulative(start, now time.Time, out voiceOutput) {
+	var fresh []bool
 	aa := otlp.Metric{Name: "teams.auto_attendant.calls", Unit: "1", Kind: otlp.MetricSum, Monotonic: true, Description: "Auto attendant call legs by bounded outcome."}
 	for k, n := range m.aa {
+		fresh = append(fresh, m.freshAA[k])
 		aa.Numbers = append(aa.Numbers, otlp.NumberPoint{Start: start, Time: now, Value: float64(n), Attrs: map[string]any{"auto_attendant": k.app, "voice_outcome": k.outcome}})
 	}
 	if len(aa.Numbers) != 0 {
-		metric(aa)
+		out.emit(aa, fresh)
 	}
 	wait := otlp.Metric{Name: "teams.call_queue.wait_time", Unit: "s", Kind: otlp.MetricHistogram, Description: "Time a call leg waited in the Teams queue."}
+	fresh = fresh[:0]
 	for id, w := range m.waits {
+		fresh = append(fresh, m.freshWait[id])
 		wait.Histograms = append(wait.Histograms, otlp.HistogramPoint{Start: start, Time: now, Count: w.count, Sum: w.sum, Min: w.min, Max: w.max, HasMinMax: true,
 			Bounds: slices.Clone(waitBuckets), BucketCounts: slices.Clone(w.buckets[:]), Attrs: map[string]any{"queue": id}})
 	}
 	if len(wait.Histograms) != 0 {
-		metric(wait)
+		out.emit(wait, fresh)
 	}
 }
 
@@ -411,7 +454,7 @@ func (q queueCounts) log(now time.Time, tenant, id string) otlp.LogRecord {
 	return otlp.LogRecord{Time: now, Severity: otlp.SeverityInfo, Body: eventBody(tenant, cqBatch, id), Attrs: a}
 }
 
-func (p *voicePoll) observeQueueRates(now time.Time, active bool, metric func(otlp.Metric)) {
+func (p *voicePoll) observeQueueRates(now time.Time, active bool, out voiceOutput, ordinaryFresh, edgeFresh bool) {
 	// Dispatch owns the observation cadence (including high-DPM overrides).
 	// Do not duplicate points if an explicit tick repeats or moves backwards.
 	if !now.After(p.lastObservation) {
@@ -423,8 +466,11 @@ func (p *voicePoll) observeQueueRates(now time.Time, active bool, metric func(ot
 	}
 	answer := otlp.Metric{Name: "teams.call_queue.answer_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that were answered."}
 	abandon := otlp.Metric{Name: "teams.call_queue.abandon_rate", Unit: "1", Kind: otlp.MetricGauge, Description: "Share of newly seen queue legs with known results that abandoned."}
-	appendRate := func(id string, q queueCounts) {
+	// The ordinary snapshot and resume cohort can be refreshed independently.
+	var fresh []bool
+	appendRate := func(id string, q queueCounts, updated bool) {
 		if q.known > 0 {
+			fresh = append(fresh, updated)
 			a, b := q.shares()
 			answer.Numbers = append(answer.Numbers, otlp.NumberPoint{Time: now, Value: a, Attrs: map[string]any{"queue": id}})
 			abandon.Numbers = append(abandon.Numbers, otlp.NumberPoint{Time: now, Value: b, Attrs: map[string]any{"queue": id}})
@@ -432,14 +478,14 @@ func (p *voicePoll) observeQueueRates(now time.Time, active bool, metric func(ot
 	}
 	for id, q := range p.ordinary {
 		if _, replaced := p.edge[id]; !replaced {
-			appendRate(id, q)
+			appendRate(id, q, ordinaryFresh)
 		}
 	}
 	for id, q := range p.edge {
-		appendRate(id, q)
+		appendRate(id, q, edgeFresh)
 	}
 	if len(answer.Numbers) != 0 {
-		metric(answer)
-		metric(abandon)
+		out.emit(answer, fresh)
+		out.emit(abandon, fresh)
 	}
 }
