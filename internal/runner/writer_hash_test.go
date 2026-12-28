@@ -139,10 +139,16 @@ func TestWriterInventoryCap(t *testing.T) {
 	inv := newConstructInv("test", "kind", "name", nil, nil)
 	w := stampedMetrics{sink: &capSink{}, inv: inv, budget: newSeriesBudget(1)}
 	// Fill the set without retaining a large batch or hashing 200,000 fixtures.
-	for i := range 200_000 {
+	for i := range 199_999 {
 		inv.sigs[uint64(i)] = struct{}{}
 	}
-	if err := w.Write(t.Context(), []promrw.Series{{Name: "m"}, {Name: "n", Labels: map[string]string{"code": "200"}}}); err != nil {
+	if err := w.Write(t.Context(), []promrw.Series{{Name: "m"}}); err != nil {
+		t.Fatal(err)
+	}
+	if snap := inv.snapshot(); snap.Capped || snap.DistinctSeries != 200_000 {
+		t.Fatalf("last slot was not admitted: %+v", snap)
+	}
+	if err := w.Write(t.Context(), []promrw.Series{{Name: "n"}, {Name: "n", Labels: map[string]string{"code": "200"}}}); err != nil {
 		t.Fatal(err)
 	}
 	snap := inv.snapshot()
