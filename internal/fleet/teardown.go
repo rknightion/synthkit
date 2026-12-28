@@ -61,10 +61,11 @@ const (
 // TeardownEntry is one recorded identity's result. It carries the collector ID (a synthetic,
 // non-secret identity), never a credential, destination, response body or upstream message.
 type TeardownEntry struct {
-	ID         string          `json:"id"`
-	Outcome    TeardownOutcome `json:"outcome"`
-	Reason     string          `json:"reason"`
-	HTTPStatus int             `json:"http_status,omitempty"`
+	ID           string          `json:"id"`
+	Outcome      TeardownOutcome `json:"outcome"`
+	Reason       string          `json:"reason"`
+	HTTPStatus   int             `json:"http_status,omitempty"`
+	ReleaseCause string          `json:"release_cause,omitempty"`
 	// Retired is true only when the ledger entry was released after confirmed absence.
 	Retired bool `json:"retired"`
 }
@@ -220,6 +221,12 @@ func (c *Controller) release(ctx context.Context, entry TeardownEntry, reason st
 	entry.Outcome, entry.Reason = OutcomeConfirmedAbsent, reason
 	if err := c.persist(ctx, entry.ID, false); err != nil {
 		entry.Reason = ReasonLedgerReleaseFailed
+		// Bounded can join a store error with the expired write deadline.
+		// Report only a fixed category, never the underlying store message.
+		entry.ReleaseCause = "write_error"
+		if errors.Is(err, context.DeadlineExceeded) || operationalerr.CodeOf(err) == operationalerr.CodeTimeout {
+			entry.ReleaseCause = "timeout"
+		}
 		return entry
 	}
 	entry.Retired = true
