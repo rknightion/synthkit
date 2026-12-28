@@ -65,11 +65,11 @@ func requireShortWarmupMatchesFull(t *testing.T, path string) {
 	}
 	if !reflect.DeepEqual(full.Metrics, short.Metrics) {
 		t.Errorf("%s: metric inventory differs between %d cycles and the full warmup (%d vs %d families; first difference: %s)",
-			path, impactWarmupCycles, len(short.Metrics), len(full.Metrics), firstMetricDifference(full, short))
+			path, impactWarmupCycles(path), len(short.Metrics), len(full.Metrics), firstMetricDifference(full, short))
 	}
 	if !reflect.DeepEqual(full.LogSources, short.LogSources) {
 		t.Errorf("%s: log-source inventory differs between %d cycles and the full warmup (%d vs %d sources)",
-			path, impactWarmupCycles, len(short.LogSources), len(full.LogSources))
+			path, impactWarmupCycles(path), len(short.LogSources), len(full.LogSources))
 	}
 }
 
