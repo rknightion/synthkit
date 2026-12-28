@@ -13,6 +13,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -213,6 +214,12 @@ func TestSnapshotTwinsAndCadence(t *testing.T) {
 		devices[id] = l
 		if a["latest_alert_message"] != "0" || (a["aggregate_state"] == "Success") != (l.Severity == otlp.SeverityInfo) {
 			t.Errorf("unexpected feature update state or severity: %+v", l)
+		}
+	}
+	for i, d := range roster(t, w, len(w.Users)) {
+		_, reported := devices[string(d.IntuneID)]
+		if reported != devicefacts.CohortAt(w.Seed, i).IsWindows() {
+			t.Fatalf("feature update membership disagrees with the Windows census at ordinal %d", i)
 		}
 	}
 	for _, m := range []string{"intune.autopilot.devices", "intune.update_ring.status", "intune.feature_update_summary.devices", "intune.quality_update_summary.devices", "intune.driver_update_summary.devices", "intune.feature_update_devices.states", "intune.feature_update_devices.update_status", "intune.feature_update_devices.alerts"} {

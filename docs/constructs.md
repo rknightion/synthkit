@@ -246,8 +246,17 @@ transport, platform and site. Healthy streams remain above 1 frame per second; a
 can reduce the rate below that threshold.
 
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
-Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
-from the reserved UK drama range. Do not enter real phone numbers. `voice.numbers` selects existing
+Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves fictional
+numbers. Omit `phone_pool` to keep the UK range at any site. An explicit pool must match the site's
+country. Sites draw from the same tenant pool in declaration order, independently of the other pools.
+
+| `phone_pool` | Fictional range | Tenant capacity |
+| --- | --- | --- |
+| `GB` | [Ofcom no-area numbers](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama) | 1,000 |
+| `DE` | [Bundesnetzagentur Frankfurt numbers](https://www.bundesnetzagentur.de/DE/Fachthemen/Telekommunikation/Nummerierung/DramaNumbers/artikel.html) | 1,000 |
+| `US` | [NANPA fictional numbers](https://www.nanpa.com/numbering/555-line-numbers) in the New York 212 area | 100 |
+
+Do not enter real phone numbers. `voice.numbers` selects existing
 reservations by exact `site` name and one-based integer `slot`. Set `route` to `calling_plan`
 (Calling Plan), `operator_connect` (Operator Connect) or `direct_routing` (Direct Routing).
 Only an assigned Direct Routing number needs a declared trunk at its site. Assign at
@@ -265,6 +274,11 @@ and `offered_inbound_per_busy_hour` (per tenant) separately. Set both shares bet
 `employee_outbound_share` applies to employee starts by subscribers with assigned numbers.
 Positive inbound demand needs assigned numbers for each class it uses. Base rates on the scenario,
 not on trying to fill every family in a single tick.
+
+The [global enterprise blueprint](https://github.com/rknightion/synthkit/blob/main/blueprints/graph2otel-global-enterprise.yaml) splits 36 offered
+calls per busy hour equally across three attendants. Each site's local clock shapes its share.
+The UK uses Calling Plan. Germany and the US use their regional Direct Routing trunks.
+Each attendant transfers to its own two-agent consumer care queue. APAC has employee calls only.
 
 This inventory-only example reserves a staff line and a spare. The empty workload block sets
 zero demand even if you later enable a call family for the same blueprint.

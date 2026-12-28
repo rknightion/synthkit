@@ -1,9 +1,4 @@
 [
-  "catalogue/log/defender.device_file",
-  "catalogue/log/defender.device_file_certificate",
-  "catalogue/log/defender.device_image_load",
-  "catalogue/log/defender.device_process",
-  "catalogue/log/defender.device_registry",
   "dashboard/main/panel-556/A/log/defender.device_file",
   "dashboard/main/panel-556/A/log/defender.device_file_certificate",
   "dashboard/main/panel-556/A/log/defender.device_image_load",

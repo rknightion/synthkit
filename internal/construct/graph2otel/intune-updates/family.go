@@ -25,16 +25,14 @@ type Config struct {
 
 var autopilotRegistration = common.Collector{Name: "intune.autopilot", Transport: common.TransportGraph, Interval: 30 * time.Minute}
 
-// Build returns only the existing Autopilot interval registration. It does not
-// activate the prepared product response model.
+// Build registers only the Autopilot interval for callers without a world.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, autopilotRegistration), nil
 }
 
-// BuildWithRoster prepares an opt-in offline projection bound to this world.
+// BuildWithRoster binds update and Autopilot reports to the runner’s tenant.
 // The roster must be its exact devicefacts.NewRoster prefix. An empty roster
 // leaves managed-device references absent without dropping observations.
-// The runner does not call this builder.
 func (c Config) BuildWithRoster(w *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil

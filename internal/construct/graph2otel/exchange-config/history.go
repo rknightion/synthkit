@@ -19,8 +19,7 @@ func fictionalInventory(world *common.World) InventoryFacts {
 		offsetDate = "2006-01-02T15:04:05.0000000-07:00"
 		version    = "15.2.0.0"
 	)
-	day := sha256.Sum256([]byte(world.TenantID + "/exchange/configuration-history"))
-	commissioned := time.Date(2024, 1, 1, 9, 0, 0, 0, time.UTC).AddDate(0, 0, int(day[0]))
+	commissioned := commissioningDate(world)
 	date := func(days int, layout string) string { return commissioned.AddDate(0, 0, days).Format(layout) }
 	facts := InventoryFacts{
 		TenantID: world.TenantID,
@@ -67,4 +66,9 @@ func fictionalInventory(world *common.World) InventoryFacts {
 		facts.Mailboxes[user.ID] = mailbox
 	}
 	return facts
+}
+
+func commissioningDate(world *common.World) time.Time {
+	day := sha256.Sum256([]byte(world.TenantID + "/exchange/configuration-history"))
+	return time.Date(2024, 1, 1, 9, 0, 0, 0, time.UTC).AddDate(0, 0, int(day[0]))
 }

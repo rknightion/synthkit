@@ -13,22 +13,23 @@ import (
 )
 
 const (
-	discoveryInterval = time.Hour
-	parseInterval     = 10 * time.Minute
-	parseLag          = 5 * time.Minute
+	discoveryCollector = "mdca.cloud_discovery"
+	parseCollector     = "mdca.discovery_parse"
+	discoveryInterval  = time.Hour
+	parseInterval      = 10 * time.Minute
+	parseLag           = 5 * time.Minute
 )
 
-// NewPassiveProjection prepares one unregistered tenant projection. It observes
+// NewPassiveProjection prepares one tenant projection. It observes
 // fictional aggregate snapshots and parse verdicts without calling either source.
-// Config.Build continues to expose only the existing interval stub.
 func NewPassiveProjection(tenantID string) (common.Family, error) {
 	tenantID = common.CanonicalTenantID(tenantID)
 	if tenantID == "" {
 		return common.Family{}, fmt.Errorf("mdca projection requires a tenant ID")
 	}
 	collectors := []common.Collector{
-		{Name: "mdca.cloud_discovery", Transport: common.TransportGraph, Interval: discoveryInterval},
-		{Name: "mdca.discovery_parse", Transport: common.TransportMDCA, Interval: parseInterval},
+		{Name: discoveryCollector, Transport: common.TransportGraph, Interval: discoveryInterval},
+		{Name: parseCollector, Transport: common.TransportMDCA, Interval: parseInterval},
 	}
 	var source *estate
 	var lastDiscovery time.Time
@@ -50,6 +51,10 @@ func NewPassiveProjection(tenantID string) (common.Family, error) {
 			if discovery.After(lastDiscovery) {
 				source.emitDiscovery(tick, discovery)
 				lastDiscovery = discovery
+				// Every snapshot polls the configured upload stream, even if it contains no apps.
+				tick.RecordCompletedPoll(common.CompletedPoll{
+					Collector: discoveryCollector, Finished: tick.Now, Result: common.PollSuccess,
+				})
 			}
 			parse.emit(tick, source)
 			return nil

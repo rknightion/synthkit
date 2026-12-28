@@ -213,6 +213,11 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 		capture(wantA, wantB)
 	}
 	capture(true, true)
+	hourly := []string{"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config", "m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox",
+		"m365.exchange_audit_bypass", "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy",
+		"m365.exchange_remote_domain", "m365.exchange_transport_rule",
+	}
+	reports := []string{"m365.inbox_rule", "m365.mailbox_delegation", "m365.mailbox_usage"}
 	lastLog := 0
 	readInventory := func(when time.Time, startupAllowed bool) map[string][]otlp.LogRecord {
 		t.Helper()
@@ -224,7 +229,12 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 					continue
 				}
 				tenant, _ := row.Attrs["tenant_id"].(string)
-				if (tenant != tenantA && tenant != tenantB) || !strings.HasPrefix(row.EventName, "m365.exchange_") ||
+				route := "exchange_online"
+				if row.EventName == "m365.mailbox_usage" {
+					route = "graph"
+				}
+				if (tenant != tenantA && tenant != tenantB) || row.Attrs["ingest_transport"] != route ||
+					(!slices.Contains(hourly, row.EventName) && !slices.Contains(reports, row.EventName)) ||
 					!row.Time.IsZero() || !row.ObservedTime.Equal(when) {
 					t.Fatalf("unexpected inventory at %s: %s tenant=%q source=%s observed=%s", when, row.EventName, tenant, row.Time, row.ObservedTime)
 				}
@@ -237,7 +247,7 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 	}
 	initialInventory := readInventory(at, true)
 	for _, tenant := range []string{tenantA, tenantB} {
-		for _, event := range []string{"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config", "m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox"} {
+		for _, event := range slices.Concat(hourly, reports) {
 			if !slices.ContainsFunc(initialInventory[tenant], func(row otlp.LogRecord) bool { return row.EventName == event }) {
 				t.Fatalf("baseline is missing %s for %s", event, tenant)
 			}
@@ -247,7 +257,13 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 		t.Helper()
 		want := map[string][]otlp.LogRecord{}
 		for _, tenant := range tenants {
-			want[tenant] = initialInventory[tenant]
+			// A resume repeats the full snapshot. The next scheduled hour
+			// refreshes only the configuration, leaving six-hour reports alone.
+			for _, row := range initialInventory[tenant] {
+				if step != time.Hour || slices.Contains(hourly, row.EventName) {
+					want[tenant] = append(want[tenant], row)
+				}
+			}
 		}
 		got := readInventory(at.Add(step), false)
 		if !reflect.DeepEqual(got, want) {

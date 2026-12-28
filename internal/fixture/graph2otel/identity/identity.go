@@ -78,6 +78,26 @@ func (g Generator) PhoneNumber(index uint64) string {
 	return fmt.Sprintf("+441632960%03d", g.slot(index, 1_000))
 }
 
+// PhonePool returns an indexed fictional number source and its tenant capacity.
+// A zero capacity means the country has no supported pool. The US uses a
+// different area code from the external caller pool.
+func (g Generator) PhonePool(country string) (func(uint64) string, int) {
+	switch country {
+	case "GB":
+		return g.PhoneNumber, 1000
+	case "DE":
+		// Frankfurt am Main: (0)69 90009 000 through 999.
+		// https://www.bundesnetzagentur.de/DE/Fachthemen/Telekommunikation/Nummerierung/DramaNumbers/artikel.html
+		return func(index uint64) string { return fmt.Sprintf("+496990009%03d", g.slot(index, 1000)) }, 1000
+	case "US":
+		// New York: 555-0100 through 555-0199.
+		// https://www.nanpa.com/numbering/555-line-numbers
+		return func(index uint64) string { return fmt.Sprintf("+121255501%02d", g.slot(index, 100)) }, 100
+	default:
+		return nil, 0
+	}
+}
+
 // SiteSubnet returns a /24 from the RFC 1918 private 10/8 block, unique for
 // the first 65,536 indices: https://www.rfc-editor.org/rfc/rfc1918.html#section-3.
 func (g Generator) SiteSubnet(index uint64) netip.Prefix {
