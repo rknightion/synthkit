@@ -1,6 +1,7 @@
 import { afterEach, test, expect, vi } from "vitest";
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import { MemoryRouter, Route } from "@solidjs/router";
+import type { State } from "../api/types";
 import { createControlStore, StoreProvider, type ControlStore } from "../store/store";
 import { TopBar } from "./TopBar";
 
@@ -61,4 +62,73 @@ test("control freshness: manual refresh restarts the age after core readback", a
 
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("halt faults appears after activation and waits for state readback", async () => {
+  const settings: Partial<State> = {
+    volume_multiplier: 2,
+    disabled_blueprints: ["demo"],
+    failures: { inactive: { enabled: false, intensity: 0.4, scope: "" } },
+    active_scenarios: [],
+    runtime_incidents: [{
+      id: "scheduled", blueprint: "demo", mode: "latency_spike",
+      target: "", at: "12:00", for: "15m", intensity: 0.7,
+    }],
+  };
+  const activeState = {
+    ...settings,
+    failures: { ...settings.failures, live: { enabled: true, intensity: 0.8, scope: "" } },
+    active_scenarios: ["demo/drill"],
+  };
+  let state = settings;
+  let rechecking = false;
+  const haltResponse = Promise.withResolvers<Response>();
+  const readback = Promise.withResolvers<Response>();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (url === "/control/faults/halt" && init?.method === "POST") {
+      return haltResponse.promise;
+    }
+    if (init?.method === "POST") throw new Error(`Unexpected mutation ${url}`);
+    if (url === "/control/state") return rechecking ? readback.promise : Response.json(state);
+    return Response.json({});
+  });
+  const store = createControlStore();
+  const page = renderTopBar(store);
+  const haltButton = () => page.queryByRole("button", { name: "Halt faults" });
+  await store.refresh();
+  expect(haltButton()).not.toBeInTheDocument();
+
+  state = activeState;
+  await store.refresh();
+  fireEvent.click(page.getByRole("button", { name: "Halt faults" }));
+  const dialog = page.getByRole("dialog", { name: "Halt 2 live faults?" });
+  expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Halt faults" }));
+  expect(page.getByRole("button", { name: "Halting faults…" })).toBeDisabled();
+
+  rechecking = true;
+  haltResponse.resolve(Response.json(settings));
+  await page.findByText("Refreshing");
+  expect(haltButton()).toBeInTheDocument();
+  readback.resolve(Response.json(settings));
+  await waitFor(() => expect(haltButton()).not.toBeInTheDocument());
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => url))
+    .toEqual(["/control/faults/halt"]);
+});
+
+test("halt faults reports a refused request and leaves the active action available", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return new Response("State unavailable", { status: 503 });
+    if (url === "/control/state") return Response.json({ active_scenarios: ["demo/drill"] });
+    return Response.json({});
+  });
+  const store = createControlStore();
+  const page = renderTopBar(store);
+  await store.refresh();
+  fireEvent.click(page.getByRole("button", { name: "Halt faults" }));
+  const dialog = page.getByRole("dialog", { name: "Halt 1 live fault?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Halt faults" }));
+
+  expect(await page.findByRole("alert")).toHaveTextContent("State unavailable");
+  expect(page.getByRole("button", { name: "Halt faults" })).toBeEnabled();
 });

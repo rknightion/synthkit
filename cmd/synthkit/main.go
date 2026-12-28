@@ -907,6 +907,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	// This handler is constructed only after all fatal boot steps above complete.
 	// Reaching it over HTTP proves serving too; it claims nothing about delivery.
 	handler := control.NewHandler(store, r.ApplyControl, cfg.ControlToken, r).
+		SetPreflight(cfg, preflight.Options{}).
 		SetStartup(func() bool { return true }).
 		SetBasePath(cfg.ControlBasePath).
 		SetAllowedOrigins(cfg.ControlAllowedOrigins).
