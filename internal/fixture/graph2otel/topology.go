@@ -259,20 +259,23 @@ func (w *World) buildSites(seed string, gen identity.Generator, configs []SiteCo
 		if capacity == 0 {
 			return fmt.Errorf("tenant.sites[%d].phone_pool must be GB, DE or US", i)
 		}
-		if sc.PhoneCount < 0 || sc.PhoneCount > capacity-numberIndex[pool] {
+		first := numberIndex[pool]
+		if first < 0 || sc.PhoneCount < 0 || sc.PhoneCount > capacity-first {
 			return fmt.Errorf("tenant.sites[%d].phone_count exceeds tenant pool of %d or is negative", i, capacity)
 		}
 		if sc.PhoneCount != 0 {
 			allocation := PhoneRange{SiteID: site.ID, Numbers: make([]string, 0, sc.PhoneCount)}
+			next := uint64(first)
 			for range sc.PhoneCount {
-				number := numberAt(uint64(numberIndex[pool]))
+				number := numberAt(next)
 				if seenNumbers[number] {
 					return fmt.Errorf("tenant.sites[%d].phone_count exhausted the fictional number pool", i)
 				}
 				seenNumbers[number] = true
 				allocation.Numbers = append(allocation.Numbers, number)
-				numberIndex[pool]++
+				next++
 			}
+			numberIndex[pool] = first + sc.PhoneCount
 			w.PhoneRanges = append(w.PhoneRanges, allocation)
 		}
 		w.Sites = append(w.Sites, site)
