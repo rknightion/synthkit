@@ -221,11 +221,12 @@ a correlated profile requires complete sourced mapping. Synthetic cooling factor
 must not be translated into unsourced hardware throttle codes.
 
 Generic topology/physics support does not prove vendor exporter or renderer
-acceptance. Root immutable master-tick state/time capture and network-topology
-adapters, standalone/cluster driver logs, and operator/KSM capacity/lifecycle
-adapters have separate owners and gates. See [Run:ai](runai.md) for scheduler joins. Other correlated
-NVLink profiles, Slurm job-labelled mapping and other thermal/framebuffer envelopes
-retain their source/policy barriers. HGX physical inventory is not NVSwitch
-exporter exposition or entity-ID admission. Actual DCGM/KSM joins, driver logs and
-operator-resource adaptation still require their independent consumer gates; a
-stub emitting nothing is not a consumer pass.
+acceptance. [Driver logs](driver.md) support the admitted H100 HGX profile on
+standalone Linux hosts and Kubernetes nodes. The [GPU Operator](#gpu-operator)
+requires a bound HGX pool for device capacity and operand lifecycle signals.
+See [Run:ai](runai.md) for scheduler joins.
+
+Master-tick state capture and network adapters have separate checks. Other
+NVLink profiles, Slurm job labels and additional thermal or framebuffer limits
+still need source evidence. HGX physical inventory alone cannot establish
+NVSwitch exporter fields or entity IDs.

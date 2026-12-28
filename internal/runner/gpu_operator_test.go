@@ -120,3 +120,53 @@ func TestGPUOperatorBoundOperands(t *testing.T) {
 		}
 	}
 }
+
+func TestGPUOperatorOptionalMetricsSink(t *testing.T) {
+	data, err := os.ReadFile("../../e2e/fixtures/gpu-operator.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)
+	run := func(t *testing.T, sinks Sinks) {
+		t.Helper()
+		reg := Catalog()
+		res, err := blueprint.Load(data, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := New(sinks, reg, Options{})
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			r.DrainQueues(ctx)
+		})
+		if err := r.AddBlueprint(res); err != nil {
+			t.Fatal(err)
+		}
+		// Isolate the Operator from the other collectors declared by the shared fixture.
+		state := control.DefaultState()
+		for _, decl := range res.Constructs {
+			if decl.Kind != "gpu_operator" {
+				state.DisabledKinds = append(state.DisabledKinds, decl.Kind)
+			}
+		}
+		r.ApplyControl(state)
+		if err := r.RunOnce(t.Context(), at); err != nil {
+			t.Fatalf("run GPU Operator: %v", err)
+		}
+	}
+
+	t.Run("metrics-and-logs", func(t *testing.T) {
+		metrics := &coretest.MetricCapture{}
+		run(t, Sinks{Metrics: metrics, Logs: &coretest.LogCapture{}})
+		got := metrics.Find("gpu_operator_gpu_nodes_total")
+		if len(got) != 1 || got[0].Kind != promrw.KindGauge || got[0].Value != 1 ||
+			got[0].Labels["cluster"] != "compute-cluster" || !got[0].T.Equal(at) {
+			t.Fatalf("GPU node count = %v, want one gauge for compute-cluster at %v with value 1", got, at)
+		}
+	})
+
+	t.Run("logs-only", func(t *testing.T) {
+		run(t, Sinks{Logs: &coretest.LogCapture{}})
+	})
+}

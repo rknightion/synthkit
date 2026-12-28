@@ -65,7 +65,7 @@ func (*operator) Signals() []core.SignalClass { return []core.SignalClass{core.M
 func (*operator) Interval() time.Duration     { return time.Minute }
 
 func (op *operator) Tick(ctx context.Context, now time.Time, w *core.World) error {
-	if len(op.nodes) == 0 {
+	if w == nil || w.Metrics == nil || len(op.nodes) == 0 {
 		return nil
 	}
 	status := 1.0
