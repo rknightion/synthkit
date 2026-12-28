@@ -16,7 +16,10 @@ import (
 )
 
 func sharedLambdaFixture() string {
+	// The runner parses zone-less incident times in the blueprint timezone.
+	// Match the UTC clock used by lambdaCausalCaptures and the RunOnce timestamp.
 	return strings.NewReplacer(
+		"environments:", "timezone: UTC\nenvironments:",
 		"      lambda:", "      lambda:\n        reserved_concurrency: 7",
 		"          - name: legacy-fn", `          - {name: neighbour, resource: neighbour}
           - {name: dedicated, resource: dedicated}
