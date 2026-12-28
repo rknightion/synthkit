@@ -1220,6 +1220,9 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `intune_platform.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
 | `m365_audit` | object |  |  |
 | `m365_audit.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
+| `m365_audit.transport` | string |  | Transport selects one audit feed, audit_query (default) or o365_activity. |
+| `m365_audit.activity_general` | bool |  | ActivityGeneral adds Teams records from Audit.General to o365_activity. |
+| `m365_audit.activity_directory` | bool |  | ActivityDirectory adds Audit.AzureActiveDirectory records to o365_activity. |
 | `exchange_config` | object |  |  |
 | `exchange_config.enabled` | bool |  | Enabled turns on this family. Omitted or false emits nothing for this family. |
 | `exchange_trace` | object |  |  |
