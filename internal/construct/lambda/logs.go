@@ -44,7 +44,14 @@ func (c *construct) validateLogs(set causal.Set) error {
 			r, _, _ := set.Lookup(f.resource)
 			hold := r.HoldMS
 			if r.HeldAcross != "" {
-				hold *= causal.PreWorkFraction
+				if ms := r.FailedHoldMS; ms != nil {
+					// causal.failedHold adds at least one dependency attempt, even
+					// with zero pre-call work. Completion can be faster than failure.
+					dep, _, _ := set.Lookup(r.HeldAcross)
+					hold = math.Min(hold, *ms+causal.PreWorkFraction*dep.LatencyMS)
+				} else {
+					hold *= causal.PreWorkFraction
+				}
 			}
 			peak = math.Ceil(float64(r.Size) * 60000 / hold)
 		} else {
