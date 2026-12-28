@@ -20,7 +20,16 @@ At the one-hour collection cadence, `m365.service_message` repeats each still-ac
 
 Each six-hour poll emits the current D7 snapshot with `m365.collaboration_activity_user` INFO records. The report date changes daily and trails the collection date by about two days. Repeated polls of the same source report repeat its values. The native event time is unset, and the report dates are strings on the record. A never-active row has no `last_activity_date`; unsupported fields are omitted.
 
-Teams rows carry `user_id`, `user_principal_name` and five action counts: team chat, private chat, calls, meetings organised and meetings attended. Teams rows do not carry file-sharing counts, even though the Teams dashboard lists those columns. SharePoint and OneDrive supply the file actions; only SharePoint supplies page visits. The four snapshot gauges are `m365.collaboration_activity.users` (`{user}`), `.actions` (`{action}`), `.users.deleted` (`{user}`) and `.shared_externally` (`{file}`). Every point has `workload`. User counts add `activity_state`, and action sums add `action`. External sharing has no Teams point. The shared roster models current users, so the reports can measure zero deleted rows without inventing deleted accounts.
+Teams rows carry `user_id`, `user_principal_name` and counts of team chats, private chats, calls, meetings organised and meetings attended. The Teams dashboard lists file-sharing columns, but only SharePoint and OneDrive supply file actions. Only SharePoint supplies page visits.
+
+| Snapshot gauge | Unit | Attributes |
+| --- | --- | --- |
+| `m365.collaboration_activity.users` | `{user}` | `workload`, `activity_state` |
+| `m365.collaboration_activity.actions` | `{action}` | `workload`, `action` |
+| `m365.collaboration_activity.users.deleted` | `{user}` | `workload` |
+| `m365.collaboration_activity.shared_externally` | `{file}` | `workload` |
+
+The external sharing gauge has no Teams point. The shared roster models current users, so the reports measure zero deleted rows.
 
 ## Collector health
 
