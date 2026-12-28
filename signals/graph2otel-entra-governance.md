@@ -2,9 +2,14 @@
 
 Set `integrations.graph2otel.entra_governance.enabled` to `true` to emit
 native OTLP governance snapshots. Each collector takes a snapshot on the
-first tick and repeats its gauges and log records at the interval below.
+first tick and refreshes it at the interval below.
 A late tick takes one current snapshot. Each tick reports the collectors'
 [expected intervals](graph2otel-selfobs-collectors.md) over the Graph transport.
+
+On each advancing metrics tick, the reader exports the latest gauge values
+with the current timestamp. Each collector replaces its own snapshot on poll,
+dropping series that have disappeared. Only a source poll emits log records.
+See the [pinned gauge reader](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/emitter.go).
 
 ## Reading a snapshot
 

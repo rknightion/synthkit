@@ -62,6 +62,7 @@ func newProjection(standing *standingPrincipal) common.Family {
 		collector common.Collector
 		run       func(snapshot)
 		next      time.Time
+		gauges    common.GaugeSnapshot
 	}
 	var polls []poller
 	var collectors []common.Collector
@@ -102,6 +103,7 @@ func newProjection(standing *standingPrincipal) common.Family {
 				p := &polls[i]
 				tick.Emitter.CollectorInterval(p.collector)
 				if tick.Now.Before(p.next) {
+					p.gauges.Observe(tick)
 					continue
 				}
 				// Take one current snapshot after a missed poll; do not replay past state.
@@ -110,7 +112,7 @@ func newProjection(standing *standingPrincipal) common.Family {
 				}
 				interval := p.collector.Interval
 				p.next = tick.Now.Add(interval - tick.Now.Sub(p.next)%interval)
-				p.run(snapshot{Tick: tick, standing: standing})
+				p.run(snapshot{Tick: p.gauges.Poll(tick), standing: standing})
 			}
 			return nil
 		},

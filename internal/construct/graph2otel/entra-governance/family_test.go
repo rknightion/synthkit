@@ -296,15 +296,35 @@ func TestCollectorOwnershipAndCadence(t *testing.T) {
 		if tc.elapsed == 6*time.Hour {
 			assertGovernanceSnapshot(t, got, inventory.Applications[1].Principal)
 		}
-		_, metric := got.metrics[tc.metric]
+		for name, initial := range first.metrics {
+			points := got.metrics[name].Numbers
+			if len(points) != len(initial.Numbers) {
+				t.Fatalf("at %s: %s has %d points, want %d", tc.elapsed, name, len(points), len(initial.Numbers))
+			}
+			for _, p := range points {
+				if !p.Time.Equal(at.Add(tc.elapsed)) {
+					t.Fatalf("%s observed at %s after %s", name, p.Time, tc.elapsed)
+				}
+			}
+		}
+		if got.metrics[tc.metric].Numbers[0].Value != first.metrics[tc.metric].Numbers[0].Value {
+			t.Errorf("at %s: unexpected change to %s", tc.elapsed, tc.metric)
+		}
+		if tc.elapsed == time.Minute && len(got.logs) != 0 {
+			t.Fatal("reader repeated governance logs")
+		}
+		if duplicate := poll(t, f, w, at.Add(tc.elapsed)); len(duplicate.metrics)+len(duplicate.logs) != 0 {
+			t.Fatal("duplicate governance observation")
+		}
+
 		event := false
 		for _, r := range got.logs {
 			if r.EventName == tc.event {
 				event = true
 			}
 		}
-		if metric != tc.want || event != tc.want {
-			t.Errorf("at %s: %s present=%t, %s present=%t; both want %t", tc.elapsed, tc.metric, metric, tc.event, event, tc.want)
+		if event != tc.want {
+			t.Errorf("at %s: %s present=%t, want %t", tc.elapsed, tc.event, event, tc.want)
 		}
 	}
 }
@@ -393,5 +413,26 @@ func TestGovernanceInventoryGate(t *testing.T) {
 	}
 	if _, err := (gov.Config{Enabled: true}).BuildWithInventory(empty); err == nil {
 		t.Fatal("accepted a supplied census without an ordinary application")
+	}
+}
+
+func TestRecoverySnapshotReplacement(t *testing.T) {
+	f, w := family(t), estate()
+	// The quarter changes at midnight. Recovery polls hourly, while roles
+	// refresh every ten minutes and service activity every half hour.
+	at := time.Date(2030, 3, 31, 23, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		minutes   int
+		jobs, age float64
+	}{
+		{0, 1, 5400}, {30, 1, 5400}, {60, 0, 9000}, {61, 0, 9000},
+	} {
+		got := poll(t, f, w, at.Add(time.Duration(tc.minutes)*time.Minute))
+		jobs := got.metrics["entra.directory_recovery.jobs"].Numbers
+		age := got.metrics["entra.directory_recovery.newest_snapshot_age"].Numbers
+		status := got.metrics["entra.directory_recovery.jobs_by_status"].Numbers
+		if len(jobs) != 1 || jobs[0].Value != tc.jobs || len(status) != int(tc.jobs) || len(age) != 1 || age[0].Value != tc.age {
+			t.Fatalf("minute %d: recovery jobs %v, status %v, age %v", tc.minutes, jobs, status, age)
+		}
 	}
 }
