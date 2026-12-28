@@ -87,7 +87,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 	}
 	empty := map[string]bool{}
 	emptyOutcomes := map[string]float64{}
-	var censusPolls int
+	census := map[time.Time]int{}
 	policy := map[string]float64{
 		"entra.conditional_access": 900, "entra.agreements": 900, "entra.auth_methods_policy": 900, "entra.auth_strength": 900,
 		"entra.cross_tenant_access": 900, "entra.gsa": 21600, "entra.related_tenants": 21600, "entra.tenant_policy": 21600,
@@ -156,7 +156,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 						if p.Value != 5 {
 							t.Errorf("service principal census = %v, want 5", p.Value)
 						}
-						censusPolls++
+						census[p.Time]++
 					}
 					if p.Attrs["tenant_id"] != active {
 						t.Errorf("Entra point outside selected tenant: %s %v", m.Name, p.Attrs)
@@ -178,8 +178,14 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			t.Errorf("%s missing healthy empty poll at %v", name, emptyAt)
 		}
 	}
-	if censusPolls != 7 {
-		t.Errorf("directory snapshots = %d, want seven distinct due ticks", censusPolls)
+	// The metrics reader re-observes the last census even at minute one,
+	// when no new directory poll is due. A repeated tick stays silent.
+	wantCensus := map[time.Time]int{}
+	for _, minute := range []time.Duration{0, 1, 5, 10, 15, 35, 60, 75} {
+		wantCensus[start.Add(minute*time.Minute)] = 1
+	}
+	if !maps.Equal(census, wantCensus) {
+		t.Errorf("directory observations = %v, want %v", census, wantCensus)
 	}
 	wantActive := map[string]float64{
 		"entra.deleted_items": 1800, "entra.devices": 900, "entra.directory_counts": 300,
