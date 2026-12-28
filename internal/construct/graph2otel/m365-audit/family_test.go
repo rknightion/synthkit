@@ -4,6 +4,7 @@ package m365audit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -255,6 +256,29 @@ func TestAuditActivitySubscriptions(t *testing.T) {
 		}
 		if seenGeneral != tc.general || seenDirectory != tc.directory {
 			t.Fatalf("subscriptions %+v produced general=%t directory=%t", tc, seenGeneral, seenDirectory)
+		}
+	}
+}
+
+// The runner fingerprints the JSON of the typed declaration at startup.
+// Before audit transport selection, only Enabled contributed bytes.
+func TestAuditStartupDeclaration(t *testing.T) {
+	for _, tc := range []struct {
+		config Config
+		want   string
+	}{
+		{Config{}, `{"Enabled":false}`},
+		{Config{Enabled: true}, `{"Enabled":true}`},
+		{Config{Enabled: true, Transport: common.TransportAuditQuery}, `{"Enabled":true,"Transport":"audit_query"}`},
+		{Config{Enabled: true, Transport: common.TransportO365Activity, ActivityGeneral: true}, `{"Enabled":true,"Transport":"o365_activity","ActivityGeneral":true}`},
+		{Config{Enabled: true, Transport: common.TransportO365Activity, ActivityDirectory: true}, `{"Enabled":true,"Transport":"o365_activity","ActivityDirectory":true}`},
+	} {
+		got, err := json.Marshal(tc.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("audit startup declaration = %s, want %s", got, tc.want)
 		}
 	}
 }
