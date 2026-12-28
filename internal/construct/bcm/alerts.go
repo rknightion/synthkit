@@ -65,7 +65,7 @@ func (e *exporter) writeAlerts(ctx context.Context, now time.Time, logs core.Log
 func webhook(now time.Time, labels, annotations map[string]string) ([]byte, error) {
 	h := fnv.New64a()
 	for _, k := range slices.Sorted(maps.Keys(labels)) {
-		fmt.Fprintf(h, "%s\xff%s\xff", k, labels[k])
+		_, _ = fmt.Fprintf(h, "%s\xff%s\xff", k, labels[k])
 	}
 	name, target := labels["alertname"], labels["instance"]
 	return json.Marshal(map[string]any{

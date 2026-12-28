@@ -10,8 +10,8 @@ import (
 )
 
 func TestRackFeedTransfer(t *testing.T) {
-	a := target{Device: Device{ID: "a", peer: "b"}}
-	b := target{Device: Device{ID: "b", peer: "a"}}
+	a := target{ID: "a", peer: "b"}
+	b := target{ID: "b", peer: "a"}
 	now := time.Unix(0, 0)
 	e, err := build(&Config{Devices: []Device{{ID: "a", Modules: []string{"infrapower_pdu"}, Location: "dry"}}}, nil)
 	if err != nil {
