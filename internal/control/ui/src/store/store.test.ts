@@ -149,3 +149,40 @@ test("control freshness: ignores a late success from before a newer failed core 
     errors: { state: "Unavailable" },
   });
 });
+
+test("console polling skips only outstanding keys and always issues explicit readback", async () => {
+  const slow = Promise.withResolvers<Response>();
+  let pending = true;
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    url === "/control/state" && pending ? slow.promise : Response.json({ volume_multiplier: 2 }));
+  const count = (path: string) => fetchSpy.mock.calls.filter(([url]) => url === "/control/" + path).length;
+  const store = createControlStore();
+  store.start();
+  try {
+    const first = store.refresh();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(1);
+    expect(count("status")).toBe(2);
+    expect(store.state.lastSuccessMs).toBeUndefined();
+    expect(store.state.refreshing).toBe(true);
+
+    pending = false;
+    await store.refresh();
+    expect(count("state")).toBe(2);
+    expect(count("config")).toBe(2);
+    const success = store.state.lastSuccessMs;
+    expect(success).toBe(Date.now());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(2);
+    expect(count("status")).toBe(4);
+    expect(store.state.lastSuccessMs).toBe(success);
+    slow.resolve(Response.json({ volume_multiplier: 1 }));
+    await first;
+    expect(store.state.state?.volume_multiplier).toBe(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(3);
+    expect(store.state.lastSuccessMs).toBe(Date.now());
+  } finally {
+    store.stop();
+  }
+});
