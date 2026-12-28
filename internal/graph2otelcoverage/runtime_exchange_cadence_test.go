@@ -87,28 +87,38 @@ integrations:
 	wantNames := []string{
 		"m365.exchange.accepted_domains", "m365.exchange.audit_config.enabled", "m365.exchange.connectors", "m365.exchange.connectors.without_tls",
 		"m365.exchange.dkim.signing", "m365.exchange.mailboxes", "m365.exchange.mailboxes.setting_enabled", "m365.exchange.org_config.setting_enabled",
+		"m365.exchange.audit_bypass.enabled_count", "m365.exchange.audit_bypass.examined",
+		"m365.exchange.connection_filter.ip_allow_list_length", "m365.exchange.connection_filter.ip_block_list_length",
+		"m365.exchange.connection_filter.policies", "m365.exchange.outbound_spam.policies", "m365.exchange.outbound_spam.recipient_limit",
+		"m365.exchange.remote_domains", "m365.exchange.transport_rules", "m365.exchange.transport_rules.redirecting",
+		"m365.inbox_rules.mailboxes_covered", "m365.inbox_rules.mailboxes_total", "m365.inbox_rules.rules",
+		"m365.mailbox.delegation.assignments", "m365.mailbox.delegation.mailboxes_covered", "m365.mailbox.delegation.mailboxes_total",
+		"m365.mailbox_usage.quota_status.mailboxes", "m365.mailbox_usage.storage_used_bytes",
 	}
 	type series struct{ tenant, name, dimensions string }
 	var standing map[series]float64
 	start := time.Date(2026, 12, 21, 0, 0, 17, 0, time.UTC)
 	for _, tick := range []struct {
-		offset     time.Duration
-		gauge, log bool
+		offset                time.Duration
+		gauge, hourly, report bool
 	}{
-		{0, true, true},
-		{5 * time.Second, false, false},
-		{59 * time.Second, false, false},
-		{65 * time.Second, true, false},
-		{65 * time.Second, false, false},
-		{119 * time.Second, false, false},
-		{121 * time.Second, true, false},
-		{8*time.Minute + 45*time.Second, true, false},
-		{9*time.Minute + time.Second, true, false},
-		{time.Hour + 3*time.Second, true, true},
-		{time.Hour + 3*time.Second, false, false},
-		{time.Hour + time.Minute, true, false},
-		{2 * time.Hour, true, false},
-		{2*time.Hour + 3*time.Second, false, true},
+		{0, true, true, true},
+		{5 * time.Second, false, false, false},
+		{59 * time.Second, false, false, false},
+		{65 * time.Second, true, false, false},
+		{65 * time.Second, false, false, false},
+		{119 * time.Second, false, false, false},
+		{121 * time.Second, true, false, false},
+		{8*time.Minute + 45*time.Second, true, false, false},
+		{9*time.Minute + time.Second, true, false, false},
+		{time.Hour + 3*time.Second, true, true, false},
+		{time.Hour + 3*time.Second, false, false, false},
+		{time.Hour + time.Minute, true, false, false},
+		{2 * time.Hour, true, false, false},
+		{2*time.Hour + 3*time.Second, false, true, false},
+		{6*time.Hour - time.Second, true, true, false},
+		{6 * time.Hour, true, false, true},
+		{6 * time.Hour, false, false, false},
 	} {
 		at := start.Add(tick.offset)
 		if err := run.RunOnce(t.Context(), at); err != nil {
@@ -124,7 +134,7 @@ integrations:
 		for _, frame := range metricFrames {
 			for _, scope := range frame.ScopeMetrics {
 				for _, m := range scope.Metrics {
-					if !strings.HasPrefix(m.Name, "m365.exchange.") {
+					if !strings.HasPrefix(m.Name, "m365.") {
 						continue
 					}
 					gauge := m.GetGauge()
@@ -192,23 +202,35 @@ integrations:
 							transport = a.Value.GetStringValue()
 						}
 					}
-					if !tick.log || r.TimeUnixNano != 0 || r.ObservedTimeUnixNano != uint64(at.UnixNano()) || transport != "exchange_online" {
+					wantTransport := "exchange_online"
+					if r.EventName == "m365.mailbox_usage" {
+						wantTransport = "graph"
+					}
+					if r.TimeUnixNano != 0 || r.ObservedTimeUnixNano != uint64(at.UnixNano()) || transport != wantTransport {
 						t.Fatalf("%v: unexpected log or wrong route/clock: %s", tick.offset, r.EventName)
 					}
 					rows[[2]string{tenant, r.EventName}]++
 				}
 			}
 		}
-		if tick.log {
-			want := map[[2]string]int{}
-			for tenant, count := range users {
-				for name, n := range map[string]int{"accepted_domain": 1, "audit_config": 1, "connector": 2, "dkim_config": 1, "mailbox": count, "org_config": 1} {
+		want := map[[2]string]int{}
+		for tenant, count := range users {
+			if tick.hourly {
+				for name, n := range map[string]int{
+					"accepted_domain": 1, "audit_config": 1, "connector": 2, "dkim_config": 1, "mailbox": count, "org_config": 1,
+					"audit_bypass": 1, "connection_filter_policy": 1, "outbound_spam_policy": 1, "remote_domain": 1, "transport_rule": 3,
+				} {
 					want[[2]string{tenant, "m365.exchange_" + name}] = n
 				}
 			}
-			if !reflect.DeepEqual(rows, want) {
-				t.Errorf("%v: unexpected native log counts: got %v, want %v", tick.offset, rows, want)
+			if tick.report {
+				want[[2]string{tenant, "m365.inbox_rule"}] = (count + 3) / 4
+				want[[2]string{tenant, "m365.mailbox_delegation"}] = 2 // One deputy with FullAccess and SendAs.
+				want[[2]string{tenant, "m365.mailbox_usage"}] = count
 			}
+		}
+		if !reflect.DeepEqual(rows, want) {
+			t.Errorf("%v: unexpected native log counts: got %v, want %v", tick.offset, rows, want)
 		}
 	}
 }

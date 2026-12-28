@@ -327,11 +327,19 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		}
 		collectionClock = true
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
-		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config":
-		// These six direct Exchange Online mappers at graph2otel 752c2ae leave
+		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config",
+		"m365.exchange_audit_bypass", "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy",
+		"m365.exchange_remote_domain", "m365.exchange_transport_rule", "m365.inbox_rule", "m365.mailbox_delegation":
+		// These direct Exchange Online mappers at graph2otel 752c2ae leave
 		// Event.Timestamp unset. Configuration dates are attributes, not clocks.
 		if record.Attrs["ingest_transport"] != "exchange_online" {
 			return time.Time{}, "", fmt.Errorf("Exchange snapshot requires exchange_online transport")
+		}
+		collectionClock = true
+	case "m365.mailbox_usage":
+		// The Graph report has activity dates but no source event timestamp.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("mailbox usage snapshot requires graph transport")
 		}
 		collectionClock = true
 	case "teams.network_region", "teams.network_site", "teams.network_subnet", "teams.pstn_gateway", "teams.ip_phone_policy", "teams.sip_devices_configuration":

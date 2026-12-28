@@ -22,9 +22,13 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 			route, _ := r.Attrs["ingest_transport"].(string)
 			key := r.EventName + "/" + route
 			age := r.ObservedTime.Sub(r.Time)
+			interval := 5 * time.Minute
 			var lo, hi time.Duration
 			switch key {
-			case "entra.signin/graph":
+			case "entra.provisioning/graph":
+				interval = 15 * time.Minute
+				lo, hi = 15, 30
+			case "entra.signin/graph", "entra.directory_audit/graph", "entra.network_access_traffic/graph":
 				lo, hi = 15, 20
 			case "entra.signin/blob":
 				// The model also receives a later cohort, eight minutes behind.
@@ -32,19 +36,20 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 				if age >= 15*time.Minute {
 					lo, hi = 18, 23
 				}
-			case "entra.graph_activity/blob":
+			case "entra.graph_activity/blob", "entra.graph_notifications/blob":
 				lo, hi = 5, 10
 			default:
 				t.Fatalf("unexpected Entra event or route: %s", key)
 			}
 			if r.Time.IsZero() || r.ObservedTime.Before(start) || r.ObservedTime.After(end) ||
-				r.ObservedTime.Sub(start)%(5*time.Minute) != 0 || age < lo*time.Minute || age >= hi*time.Minute {
+				r.ObservedTime.Sub(start)%interval != 0 || age < lo*time.Minute || age >= hi*time.Minute {
 				t.Fatalf("%s source %s, observed %s: outside its activity window", key, r.Time, r.ObservedTime)
 			}
 			seen[key] = true
 		}
 	}
-	for _, want := range []string{"entra.signin/graph", "entra.signin/blob", "entra.graph_activity/blob"} {
+	for _, want := range []string{"entra.signin/graph", "entra.signin/blob", "entra.graph_activity/blob",
+		"entra.directory_audit/graph", "entra.network_access_traffic/graph", "entra.provisioning/graph", "entra.graph_notifications/blob"} {
 		if !seen[want] {
 			t.Errorf("no registered event-time witness for %s", want)
 		}
@@ -56,6 +61,10 @@ func checkEntraActivityRemovals(t *testing.T, catalogue catalogue,
 	t.Helper()
 	for _, tc := range []struct{ kind, name string }{
 		{"log", "entra.graph_activity"},
+		{"log", "entra.directory_audit"},
+		{"log", "entra.network_access_traffic"},
+		{"log", "entra.provisioning"},
+		{"log", "entra.graph_notifications"},
 		{"log", "entra.signin"},
 		{"metric", "entra.graph_activity.endpoint_requests"},
 		{"metric", "entra.graph_activity.request.duration"},
