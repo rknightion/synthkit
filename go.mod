@@ -12,6 +12,7 @@ go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
+	github.com/go-logfmt/logfmt v0.6.1
 	github.com/golang/snappy v1.0.0
 	github.com/grafana/grafana-foundation-sdk/go v0.0.22
 	github.com/grafana/nanogit v1.7.14
