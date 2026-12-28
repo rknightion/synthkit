@@ -67,6 +67,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 		f.Collectors = append(f.Collectors, common.Collector{Name: "intune." + c.name, Transport: c.transport, Interval: c.interval})
 	}
 	last := make([]time.Time, len(collectors))
+	gauges := make([]common.GaugeSnapshot, len(collectors))
 	f.Emit = func(ctx context.Context, tick *common.Tick) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -80,12 +81,13 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 		for i, c := range collectors {
 			tick.Emitter.CollectorInterval(f.Collectors[i])
 			if !last[i].IsZero() && tick.Now.Before(last[i].Add(c.interval)) {
+				gauges[i].Observe(tick)
 				continue
 			}
 			// Late ticks collect the latest due slot once without moving the cadence.
 			slot := p.start.Add(tick.Now.Sub(p.start).Truncate(c.interval))
 			tick.Source(f.Collectors[i].Name)
-			c.render(poll{tick, c.transport, slot, last[i]})
+			c.render(poll{gauges[i].Poll(tick), c.transport, slot, last[i]})
 			if c.name == "audit_events" {
 				tick.CompleteGraphWindow(ctx, f.Collectors[i].Name, slot.Add(-15*time.Minute))
 			} else {

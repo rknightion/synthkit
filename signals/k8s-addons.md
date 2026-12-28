@@ -1057,3 +1057,38 @@ The preserved RKE2 direct capture observes the per-pod CoreDNS job with `app`, `
 families. The default synthetic envelope follows that direct scrape. Older service-discovery
 observations remain in the corpus; their additional `service` key remains coverage evidence.
 Raw capture SHA-256: `bb88dfc3ab8c1f8a11f2baa80619df5e37a3dba17dc61f68c659b829bdbcd317`.
+
+## NVIDIA GPU Operator [slug: k8s-gpu-operator]
+
+`cluster.addons: [gpu_operator]` selects the cluster's bound HGX H100 nodes.
+The [v26.7.3 controller registry](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/controllers/operator_metrics.go)
+defines two unlabelled gauges in this subset. Synthkit adds the two substrate cluster labels.
+`gpu_operator_gpu_nodes_total` counts GPU nodes, including nodes whose driver is down.
+`gpu_operator_reconciliation_status` is 1 for success and 0 while a driver is unavailable.
+The example assumes the controller has reconciled at each observation.
+
+```yaml signals
+family: gpu_operator
+scope: substrate
+sink: promrw
+labels:
+  cluster: <cluster-name>
+  k8s_cluster_name: <cluster-name>
+metrics:
+  - {root: gpu_operator_gpu_nodes_total, type: gauge, unit: count, v: ok}
+  - {root: gpu_operator_reconciliation_status, type: gauge, unit: bool, v: ok}
+```
+
+The fixture models one primary container per selected node in the `gpu-operator` namespace.
+Each v26.7.3 manifest supplies the DaemonSet, container name and GPU deployment selector.
+
+| DaemonSet | Primary container |
+|---|---|
+| [nvidia-driver-daemonset](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/assets/state-driver/0500_daemonset.yaml) | `nvidia-driver-ctr` |
+| [nvidia-device-plugin-daemonset](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/assets/state-device-plugin/0500_daemonset.yaml) | `nvidia-device-plugin` |
+| [nvidia-dcgm-exporter](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/assets/state-dcgm-exporter/0800_daemonset.yaml) | `nvidia-dcgm-exporter` |
+| [gpu-feature-discovery](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/assets/gpu-feature-discovery/0500_daemonset.yaml) | `gpu-feature-discovery` |
+
+The [KSM projection](k8s.md#gpu-extended-resources) assumes these selectors match every
+bound GPU node and no CPU-only nodes. It emits no operand logs or vendor scrape metadata.
+DCGM collection remains a separate integration. Network Operator and MIG are outside this profile.

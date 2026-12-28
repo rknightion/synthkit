@@ -33,6 +33,7 @@ func NewPassiveProjection(tenantID string) (common.Family, error) {
 	}
 	var source *estate
 	var lastDiscovery time.Time
+	var discoveryGauges common.GaugeSnapshot
 	var parse parseState
 	return common.Family{
 		Collectors: collectors,
@@ -49,12 +50,14 @@ func NewPassiveProjection(tenantID string) (common.Family, error) {
 			}
 			discovery := tick.Now.Truncate(discoveryInterval)
 			if discovery.After(lastDiscovery) {
-				source.emitDiscovery(tick, discovery)
+				source.emitDiscovery(discoveryGauges.Poll(tick), discovery)
 				lastDiscovery = discovery
 				// Every snapshot polls the configured upload stream, even if it contains no apps.
 				tick.RecordCompletedPoll(common.CompletedPoll{
 					Collector: discoveryCollector, Finished: tick.Now, Result: common.PollSuccess,
 				})
+			} else {
+				discoveryGauges.Observe(tick)
 			}
 			parse.emit(tick, source)
 			return nil

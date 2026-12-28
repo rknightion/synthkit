@@ -320,8 +320,7 @@ func TestShardSeriesStableAndLabelOrderIndependent(t *testing.T) {
 	if shardSeries(a) != shardSeries(b) {
 		t.Fatal("shardSeries not stable across label map ordering")
 	}
-	// fnv64a of these fixed, distinct vectors does not collide; asserting inequality catches a
-	// shardSeries that ignores label VALUES (a real bug). Do NOT t.Skip here.
+	// Distinct label values must contribute to the routing key.
 	if shardSeries(a) == shardSeries(c) {
 		t.Fatalf("shardSeries ignores label values: a(%d)==c(%d)", shardSeries(a), shardSeries(c))
 	}

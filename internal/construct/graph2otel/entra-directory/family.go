@@ -55,6 +55,7 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 	var d *directory
 	var boundTenant string
 	var last [len(polls)]time.Time
+	var gauges [len(polls)]common.GaugeSnapshot
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -79,7 +80,6 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 				d = newDirectory(tick.World, tick.Now.UTC(), apps, credentialReport)
 				boundTenant = tenant
 			}
-			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter, tick: tick}
 			for i, p := range polls {
 				tick.Emitter.CollectorInterval(collectors[i])
 				if tick.Now.Before(d.first) {
@@ -105,9 +105,12 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 					case "entra.directory_counts":
 						tick.Rows(5)
 					}
-					p.emit(s)
+					poll := gauges[i].Poll(tick)
+					p.emit(snapshot{directory: d, now: poll.Now.UTC(), out: poll.Emitter, tick: poll})
 					tick.CompleteSource(ctx, p.name, nil)
 					last[i] = boundary
+				} else {
+					gauges[i].Observe(tick)
 				}
 			}
 			return nil

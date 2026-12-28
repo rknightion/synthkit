@@ -17,6 +17,7 @@ const (
 )
 
 type parseState struct {
+	gauges              common.GaugeSnapshot
 	start, through      time.Time
 	watermark           time.Time
 	pendingID           string
@@ -29,6 +30,7 @@ type parseState struct {
 func (s *parseState) emit(tick *common.Tick, source *estate) {
 	to := tick.Now.Truncate(parseInterval).Add(-parseLag)
 	if !to.After(s.through) {
+		s.gauges.Observe(tick)
 		return
 	}
 	from := s.through
@@ -85,7 +87,7 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 		source.logParse(tick, id, b.verdict, "Cloud Discovery parse succeeded", otlp.SeverityInfo, attrs)
 	}
 	s.through = to
-	s.emitHealth(tick, source.streamID)
+	s.emitHealth(s.gauges.Poll(tick), source.streamID)
 	tick.RecordCompletedPoll(common.CompletedPoll{
 		Collector: parseCollector, Finished: tick.Now, Result: result, Watermark: &s.watermark,
 	})

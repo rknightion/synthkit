@@ -50,6 +50,7 @@ func rosterProjection(world *common.World, facts *estate) common.Family {
 	for _, p := range polls {
 		collectors = append(collectors, p.collector)
 	}
+	snapshots := make([]common.GaugeSnapshot, len(polls))
 	verifiedWorld := world
 	return common.Family{
 		Collectors: collectors,
@@ -70,10 +71,11 @@ func rosterProjection(world *common.World, facts *estate) common.Family {
 				t.Emitter.CollectorInterval(p.collector)
 				_, slot := (common.Clock{Interval: p.collector.Interval}).EventWindow(t.Now)
 				if !slot.After(p.last) {
+					snapshots[i].Observe(t)
 					continue
 				}
 				t.Source(p.collector.Name)
-				p.emit(t, facts, p.collector.Transport)
+				p.emit(snapshots[i].Poll(t), facts, p.collector.Transport)
 				t.CompleteSource(ctx, p.collector.Name, nil)
 				p.last = slot
 			}

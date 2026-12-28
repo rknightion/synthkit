@@ -6,6 +6,11 @@ its own interval. A late tick takes the current snapshot once. The exporter
 advertises each [expected interval](graph2otel-selfobs-collectors.md) on every
 tick, including ticks with no due snapshot.
 
+On each advancing metrics tick, the reader exports the latest gauge values
+with the current timestamp. Each collector replaces its own snapshot on poll,
+dropping series that have disappeared. Only a source poll emits log records.
+See the [pinned gauge reader](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/emitter.go).
+
 ## Signal reference
 
 The links point to the graph2otel collectors and mappers at

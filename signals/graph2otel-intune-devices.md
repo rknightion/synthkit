@@ -6,7 +6,9 @@ The inventory twin carries the Intune managed-device ID in `id`. Other device re
 
 ## Collector reference
 
-Each collector name links to its source at graph2otel `752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`. All instruments are native OTLP gauges with numeric points at poll time. Parentheses list string dimensions in addition to `tenant_id`. The upstream `sync_staleness_seconds` gauge counts devices by bucket despite the suffix. Explicit zero counts are measurements. Absent readings have no point.
+Each collector replaces its gauges on its own poll schedule. Between polls each advancing tick reports the latest values with a fresh timestamp, including the daily hardware inventory. A replacement drops missing series. Logs appear only on source polls.
+
+Each collector name links to its source at graph2otel `752c2aeca0c2d70e1e5f5db4b9557771e77f1df3`. All instruments are native OTLP gauges with numeric points at observation time. Parentheses list string dimensions in addition to `tenant_id`. The upstream `sync_staleness_seconds` gauge counts devices by bucket despite the suffix. Explicit zero counts are measurements. Absent readings have no point.
 
 Logs use the `intune` event domain, string attributes including `tenant_id` and `ingest_transport`, and the collection tick as observed time. See the [shared wire contract](graph2otel-selfobs-exporter.md) for resource and scope. Graph and report-export snapshots omit source time and carry reported dates as attributes. Blob inventory and both event streams set source time.
 

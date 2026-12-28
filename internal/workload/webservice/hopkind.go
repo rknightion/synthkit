@@ -61,18 +61,18 @@ func genaiSubject(ai *ledger.AICall) string {
 	return ai.Model
 }
 
-// asCallSpec adapts a ledger.Call to the callSpec the db.* span helpers in traces.go/metrics.go
-// take (clientSpanName/dbOperation are NOT changed — metrics.go still calls them with a callSpec
-// from w.m.calls, so changing their signature would break that call site). The helpers read only
-// Kind/Target/Engine.
-func asCallSpec(c ledger.Call) callSpec {
-	return callSpec{Kind: c.Kind, Target: c.Target, Engine: c.Engine}
+// clientSpanName uses the same stamper as the projected CLIENT span.
+// callSpecsFrom admits only registered kinds.
+func clientSpanName(cs callSpec) string {
+	return hopStampers[cs.Kind].spanName(ledger.Call{Kind: cs.Kind, Target: cs.Target, Engine: cs.Engine, AI: cs.AI})
 }
 
 // dbStamper / cacheStamper reuse the db.* semconv helpers (which stay in traces.go/metrics.go).
 type dbStamper struct{}
 
-func (dbStamper) spanName(c ledger.Call) string { return clientSpanName(asCallSpec(c)) }
+func (dbStamper) spanName(c ledger.Call) string {
+	return dbOperation(callSpec{Kind: c.Kind}) + " " + c.Target
+}
 func (dbStamper) clientAttrs(w *Workload, r *ledger.Request, c ledger.Call) map[string]any {
 	return w.dbSpanAttrs(r, c)
 }
@@ -83,7 +83,7 @@ func (dbStamper) peerSpan(*Workload, *ledger.Request, ledger.Call) (string, map[
 
 type cacheStamper struct{}
 
-func (cacheStamper) spanName(c ledger.Call) string { return clientSpanName(asCallSpec(c)) }
+func (cacheStamper) spanName(c ledger.Call) string { return dbStamper{}.spanName(c) }
 func (cacheStamper) clientAttrs(w *Workload, r *ledger.Request, c ledger.Call) map[string]any {
 	return w.dbSpanAttrs(r, c)
 }

@@ -66,6 +66,7 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 		{Name: "intune.quality_update_summary", Transport: common.TransportReportExport, Interval: 6 * time.Hour},
 	}
 	lastPoll := map[time.Duration]time.Time{}
+	var halfHourly, hourly, reports common.GaugeSnapshot
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -90,28 +91,36 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				return true
 			}
 			if due(30 * time.Minute) {
+				poll := halfHourly.Poll(t)
 				t.Source("intune.autopilot")
 				t.Rows(len(fleet))
-				autopilot(t, fleet)
+				autopilot(poll, fleet)
 				t.CompleteSource(ctx, "intune.autopilot", nil)
 				t.Source("intune.updates")
 				t.Rows(6) // Two rings, one feature profile, two quality objects and a driver profile.
-				updates(t, fleet)
+				updates(poll, fleet)
 				t.CompleteSource(ctx, "intune.updates", nil)
+			} else {
+				halfHourly.Observe(t)
 			}
 			if due(time.Hour) {
 				t.Source("intune.windows_updates")
-				windowsUpdates(t)
+				windowsUpdates(hourly.Poll(t))
 				t.CompleteSource(ctx, "intune.windows_updates", nil)
+			} else {
+				hourly.Observe(t)
 			}
 			if due(6 * time.Hour) {
-				deploymentReports(t, fleet, targets)
-				updateReports(t, fleet, targets)
+				poll := reports.Poll(t)
+				deploymentReports(poll, fleet, targets)
+				updateReports(poll, fleet, targets)
 				for _, c := range collectors {
 					if c.Transport == common.TransportReportExport {
 						t.CompleteSource(ctx, c.Name, nil)
 					}
 				}
+			} else {
+				reports.Observe(t)
 			}
 			if due(20 * time.Minute) {
 				t.Source("intune.autopilot_events")

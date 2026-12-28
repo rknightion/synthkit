@@ -190,6 +190,33 @@ chart-version-bearing series, so it does not change the SK-107 boundary.
 
 Gauges unless marked **(C)** counter. Ambient labels omitted from the per-metric label lists below.
 
+### GPU extended resources
+
+The [NVIDIA device plugin v0.18.0](https://github.com/NVIDIA/k8s-device-plugin/blob/v0.18.0/README.md)
+advertises whole GPUs as `nvidia.com/gpu`. kube-state-metrics v2.17.0
+[node](https://github.com/kubernetes/kube-state-metrics/blob/v2.17.0/internal/store/node.go)
+and [pod](https://github.com/kubernetes/kube-state-metrics/blob/v2.17.0/internal/store/pod.go)
+collectors apply [SanitizeLabelName](https://github.com/kubernetes/kube-state-metrics/blob/v2.17.0/internal/store/utils.go)
+and [UnitInteger](https://github.com/kubernetes/kube-state-metrics/blob/v2.17.0/pkg/constant/resource_unit.go).
+The resulting pair is `resource="nvidia_com_gpu", unit="integer"`.
+
+With `gpu_operator`, `kube_node_status_capacity` counts declared GPUs on each bound node.
+`kube_node_status_allocatable` excludes unavailable GPUs and includes healthy GPUs in use.
+`kube_pod_container_resource_requests` and `kube_pod_container_resource_limits` carry each
+worker's declared slot count throughout its pod lifetime. These values represent the pod spec.
+The shared allocation snapshot determines whether the worker can run.
+
+The [operand DaemonSets](k8s-addons.md#nvidia-gpu-operator-slug-k8s-gpu-operator) use the
+[KSM v2.17.0 DaemonSet families](https://github.com/kubernetes/kube-state-metrics/blob/v2.17.0/internal/store/daemonset.go).
+Synthkit models `gpu_operand_unavailable` on a node as a driver restart loop.
+Desired and scheduled counts stay fixed. Driver readiness and availability fall by one.
+The affected driver emits `kube_pod_container_status_waiting_reason` with the Kubernetes
+[v1.35.2 CrashLoopBackOff reason](https://github.com/kubernetes/kubernetes/blob/v1.35.2/pkg/kubelet/container/sync_result.go)
+and gains one restart per observation. Allocatable drops to zero on that node.
+Recovery restores availability and retires the reason.
+
+### Standard KSM families
+
 **Node objects** (3 nodes):
 | metric | type | metric-specific labels | example pair |
 |---|---|---|---|
@@ -217,10 +244,10 @@ UnexpectedAdmissionError}, baseline 0).
 Karpenter capture 2026-06-16: ContainerCreating, PodInitializing).
 Container: `kube_pod_container_info` (info:
 `container, container_id, image, image_id, image_spec`), `kube_pod_container_resource_requests` /
-`_limits` (`resource` ∈ {cpu,memory}, `unit` ∈ {core,byte}, `node`),
+`_limits` (`resource` ∈ {cpu,memory,nvidia_com_gpu}, `unit` ∈ {core,byte,integer}, `node`),
 `kube_pod_container_status_restarts_total` **(C)**.
 `kube_pod_container_status_waiting` (gauge 0/1 per container; 1 when pod is mid-startup).
-`kube_pod_container_status_waiting_reason` (gauge; `reason` label; only normal-transient reasons emitted:
+`kube_pod_container_status_waiting_reason` (gauge; `reason` label; normal-transient reasons at baseline:
 `reason` ∈ {ContainerCreating, PodInitializing}; error reasons ImagePullBackOff/CrashLoopBackOff/ErrImagePull
 are incident-only and NOT emitted at baseline. Source: kube-state-metrics standard; both reason values
 confirmed real on the reference cluster Karpenter capture 2026-06-16).
@@ -297,7 +324,7 @@ metrics:
   - {root: kube_node_created, type: gauge, unit: seconds, v: ok}
   - {root: kube_node_labels, type: gauge, unit: bool, v: ok, note: label-bag; label_* keys per node label}
   - {root: kube_node_spec_unschedulable, type: gauge, unit: bool, v: ok}
-  - {root: kube_node_status_capacity, type: gauge, unit: varies, v: ok, note: "resource∈{pods,cpu,memory,ephemeral_storage,hugepages_*}; unit∈{integer,core,byte}"}
+  - {root: kube_node_status_capacity, type: gauge, unit: varies, v: ok, note: "resource∈{pods,cpu,memory,ephemeral_storage,hugepages_*,nvidia_com_gpu}; unit∈{integer,core,byte}"}
   - {root: kube_node_status_allocatable, type: gauge, unit: varies, v: ok, note: same resource/unit set as capacity}
   - {root: kube_node_status_condition, type: gauge, unit: bool, v: ok, note: "condition∈{Ready,MemoryPressure,DiskPressure,PIDPressure}+Bottlerocket extras; status∈{true,false,unknown}; 3-way fan-out"}
   - {root: kube_node_status_addresses, type: gauge, unit: bool, v: ok, note: "type∈{Hostname,InternalDNS,InternalIP}; 3 series/node; value 1"}
@@ -309,7 +336,7 @@ metrics:
   - {root: kube_pod_status_phase, type: gauge, unit: bool, v: ok, note: "ALL 5 phases emitted per pod; Running=1, rest=0"}
   - {root: kube_pod_status_reason, type: gauge, unit: bool, v: ok, note: "5-reason fan-out; baseline 0"}
   - {root: kube_pod_container_info, type: gauge, unit: bool, v: ok, note: "info; container,container_id,image,image_id,image_spec"}
-  - {root: kube_pod_container_resource_requests, type: gauge, unit: varies, v: ok, note: "resource∈{cpu,memory}; unit∈{core,byte}"}
+  - {root: kube_pod_container_resource_requests, type: gauge, unit: varies, v: ok, note: "resource∈{cpu,memory,nvidia_com_gpu}; unit∈{core,byte,integer}"}
   - {root: kube_pod_container_resource_limits, type: gauge, unit: varies, v: ok}
   - {root: kube_pod_container_status_restarts_total, type: counter, unit: count, v: ok}
   - {root: kube_pod_container_status_last_terminated_reason, type: gauge, unit: bool, v: ok, note: "incident-only (failure-mode gated); reason=OOMKilled"}

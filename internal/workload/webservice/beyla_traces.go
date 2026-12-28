@@ -196,16 +196,15 @@ func (w *Workload) beylaClientAttrs(c ledger.Call) map[string]any {
 	return a
 }
 
-// beylaClientSpanName names a hop's CLIENT boundary span (gen_ai form for AI hops; db op +
-// target otherwise).
+// beylaClientSpanName shares the SDK and span-metric hop names.
 func beylaClientSpanName(c ledger.Call) string {
-	if c.AI != nil {
-		return genai.SpanName(genaiOp(c.AI), genaiSubject(c.AI))
-	}
-	if fixture.IsAIKind(c.Kind) {
+	if c.AI == nil && fixture.IsAIKind(c.Kind) {
 		return c.Kind + " " + c.Target
 	}
-	return beylaDBOp(c.Kind) + " " + c.Target
+	if st := hopStampers[c.Kind]; st != nil {
+		return st.spanName(c)
+	}
+	return dbStamper{}.spanName(c)
 }
 
 // beylaChildID derives a deterministic 16-hex span id for an INTERNAL boundary child from the
