@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-import { createSignal, type JSX } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { postJSON, ApiError } from "../api/client";
 import { useStore } from "../store/store";
@@ -19,19 +19,35 @@ function deviationCount(state: State | undefined): number {
 }
 
 function routeTitle(path: string): string {
-  if (path.startsWith("/bp/")) {
-    const raw = path.slice(4);
-    try { return decodeURIComponent(raw); } catch { return raw; }
+  const blueprint = /^\/bp\/([^/]+)$/.exec(path)?.[1];
+  if (blueprint) {
+    try { return decodeURIComponent(blueprint); } catch { return blueprint; }
   }
-  return ({ "/": "Overview", "/config": "Config", "/health": "Health", "/xray": "X-ray", "/global": "Global controls", "/incidents": "Incidents", "/schema": "Blueprint schema", "/blueprints": "Custom blueprints" } as Record<string, string>)[path] ?? "Control";
+  return ({ "/": "Overview", "/config": "Config", "/health": "Health", "/xray": "X-ray", "/global": "Global controls", "/incidents": "Incidents", "/schema": "Blueprint schema", "/blueprints": "Custom blueprints" } as Record<string, string>)[path] ?? "Page not found";
 }
 
 export function TopBar(props: { base?: string }): JSX.Element {
   const store = useStore();
   const location = useLocation();
   const [resetErr, setResetErr] = createSignal<string>();
+  const [now, setNow] = createSignal(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    onCleanup(() => clearInterval(timer));
+  });
+  const pollLabel = () => {
+    const { errors, refreshing, lastSuccessMs } = store.state;
+    if (errors.state !== undefined || errors.status !== undefined) return "Poll failed";
+    if (refreshing) return "Refreshing";
+    if (lastSuccessMs === undefined) return "Not yet polled";
+    const seconds = Math.floor((now() - lastSuccessMs) / 1000);
+    if (seconds < 1) return "Polled now";
+    if (seconds < 60) return `Polled ${seconds}s ago`;
+    return `Polled ${Math.floor(seconds / 60)}m ago`;
+  };
   const pagePath = () => location.pathname.slice(props.base?.length ?? 0) || "/";
-  const title = () => routeTitle(pagePath());
+  const title = () => routeTitle(pagePath().replace(/\/+$/, "") || "/");
+  createEffect(() => { document.title = `${title()} · synthkit`; });
   const resetMsg = () => {
     const count = deviationCount(store.state.state);
     return count ? `Reset ALL ${count} active deviation${count === 1 ? "" : "s"} back to defaults?` : "Everything is already at defaults. Reset anyway?";
@@ -41,7 +57,7 @@ export function TopBar(props: { base?: string }): JSX.Element {
     <span class="crumb">control / {pagePath() === "/" ? "overview" : pagePath().slice(1)}</span>
     <div class={`topbar-title${pagePath().startsWith("/bp/") ? " mono" : ""}`}>{title()}</div>
     <div class="top-actions">
-      <span class="polled">polled {store.state.loading ? "now" : "recently"}</span>
+      <span class="polled">{pollLabel()}</span>
       <button class="icon-btn" type="button" aria-label="Refresh control state" onClick={() => void store.refresh()}><Icon name="arrows-clockwise" /></button>
       <ThemeToggle />
       <ConfirmButton disabled={!!managedReason("reset")} class="destructive" testid="rail-reset" label="Reset all" confirmLabel="Reset all" message={resetMsg()} onConfirm={reset} />

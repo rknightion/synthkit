@@ -244,7 +244,7 @@ export function Status(): JSX.Element {
 const STATUS_CSS = `
 .status-panel { margin-top: 14px; }
 .status-panel .ph .badge { display:inline-block; font:700 9.5px system-ui; letter-spacing:.5px;
-  text-transform:uppercase; padding:1px 6px; border-radius:6px; background:var(--acc); color:#fff;
+  text-transform:uppercase; padding:1px 6px; border-radius:6px; background:var(--acc); color:var(--acc-ink);
   vertical-align:middle; }
 .status-panel .dot { display:inline-block; width:7px; height:7px; border-radius:50%; flex:none; }
 .status-panel .dot.ok { background:var(--ok); }

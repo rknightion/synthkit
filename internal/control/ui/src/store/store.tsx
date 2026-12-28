@@ -32,6 +32,8 @@ export interface Snapshot {
   staged?: StagedBlueprint[];
   sources?: SourceView[];
   loading: boolean;
+  refreshing?: boolean;
+  lastSuccessMs?: number;
   errors: Record<string, string>;
 }
 
@@ -40,9 +42,11 @@ export interface Snapshot {
 // routes (e.g. key "pending" ← path "blueprints/pending"), which cannot be clean field
 // names. Endpoints that 404 when unconfigured (incidents, blueprint admin) record into
 // errors[key] and leave their field undefined — the per-endpoint catch handles this.
-const ENDPOINTS: readonly { key: string; path: string }[] = [
+const CORE_ENDPOINTS = [
   { key: "state", path: "state" },
   { key: "status", path: "status" },
+] as const;
+const ENDPOINTS = [
   { key: "inventory", path: "inventory" },
   { key: "health", path: "health" },
   { key: "diagnostics", path: "diagnostics" },
@@ -135,11 +139,14 @@ export function createControlStore(
   const graph2otelAreas = createAreaResource();
   const lastPublished = new Map<string, number>();
   let refreshSequence = 0;
+  let lastSettledCore = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function refresh() {
     const sequence = ++refreshSequence;
-    await Promise.all([graph2otelAreas.refresh(), ...ENDPOINTS.map(async ({ key, path }) => {
+    setSnap("refreshing", true);
+
+    async function readEndpoint({ key, path }: { key: string; path: string }) {
       let data: unknown;
       let error: string | undefined;
       try {
@@ -148,7 +155,8 @@ export function createControlStore(
         error = e instanceof ApiError ? e.message : String(e);
       }
       // A pending read (or a result from another endpoint) must not starve this endpoint.
-      if (sequence < (lastPublished.get(key) ?? 0)) return;
+      const succeeded = error === undefined;
+      if (sequence < (lastPublished.get(key) ?? 0)) return succeeded;
       lastPublished.set(key, sequence);
       setSnap(produce((s) => {
         if (error !== undefined) {
@@ -158,7 +166,20 @@ export function createControlStore(
           delete s.errors[key];
         }
       }));
-    })]);
+      return succeeded;
+    }
+
+    // Only this refresh's core reads determine its success. Optional reads can
+    // settle independently, and an older core pair cannot overtake a newer one.
+    const core = Promise.all(CORE_ENDPOINTS.map(readEndpoint)).then((results) => {
+      if (sequence < lastSettledCore) return;
+      lastSettledCore = sequence;
+      batch(() => {
+        if (results.every(Boolean)) setSnap("lastSuccessMs", Date.now());
+        if (sequence === refreshSequence) setSnap("refreshing", false);
+      });
+    });
+    await Promise.all([core, graph2otelAreas.refresh(), ...ENDPOINTS.map(readEndpoint)]);
     setSnap("loading", false);
   }
 
