@@ -268,6 +268,7 @@
   "github.com/rknightion/synthkit/internal/construct/alloyhealth.GatewayMember.Job": "Bounded operator scrape job.",
   "github.com/rknightion/synthkit/internal/construct/alloyhealth.GatewayMember.Roles": "otlp_receive, central_scrape, syslog, cloud_forward.",
   "github.com/rknightion/synthkit/internal/construct/aoss.Config.Collections": "Collections is the list of OpenSearch Serverless collection names to emit. If empty, one synthetic collection derived from fx.Seed is used.",
+  "github.com/rknightion/synthkit/internal/construct/bcm.Config.ForwardAlerts": "Emit synthetic Alertmanager webhook logs for selected NVL72 rack leaks and domain degradation.",
   "github.com/rknightion/synthkit/internal/construct/bcm.Config.HeadNode": "Required synthetic hostname for the exporter instance. No connection is made.",
   "github.com/rknightion/synthkit/internal/construct/bedrock.ApplicationProfile.Agent": "Agent names the owning agent in the blueprint. It is not a wire label or a tag readback.",
   "github.com/rknightion/synthkit/internal/construct/bedrock.ApplicationProfile.EstimatedTPMQuotaUsagePerRequest": "EstimatedTPMQuotaUsagePerRequest is an explicit synthetic quota estimate; no formula relating it to token usage, maxTokens or pricing is inferred from the tiny capture.",
