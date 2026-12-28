@@ -76,6 +76,13 @@ assumptions. The model includes logical requests, without pagination or retries.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and
 network traffic remain unobserved.
 
+For [Teams calls](graph2otel-teams-call-metrics.md) and [phone reports](graph2otel-teams-pstn.md),
+the reader exports cumulative counters and histograms even on an empty poll. Only label sets
+with a new observation add to handoff volume. A phone report with a measured duration offers
+one minutes total even when the duration is zero. The rolling client version snapshot can
+refresh on an empty poll. Direct Routing contributes a fresh ratio for each trunk summarised
+on this tick.
+
 The [Entra blob readers](graph2otel-entra-signin.md) derive metrics from sign-ins and Graph
 activity at ages from zero through 20 minutes inclusive. Older sign-ins still appear in logs.
 The gate counters first appear on a positive observation. Fresh records produce the age gauge
