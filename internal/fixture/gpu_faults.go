@@ -32,6 +32,7 @@ const (
 )
 
 var gpuContracts = []GPUFailureContract{
+	{"vllm_kv_cache_exhaustion", []failuremode.Axis{AxisGPUWorkload}, []string{"inference_serving"}, "KV cache pressure on a serving pod"},
 	{"gpu_xid_burst", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster"}, "nonfatal event"},
 	{"gpu_fallen_off_bus", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster", "gpu_operator", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
 	{"gpu_node_drain", []failuremode.Axis{AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "k8s_cluster", "gpu_operator", "bcm", "redfish", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
@@ -264,9 +265,12 @@ func gpuAffectsGPU(t *GPUTopology, mode, target string, g GPU) bool {
 		n, _ := t.Node(g.NodeKey)
 		return n.StorageClient != nil && n.StorageClient.StorageClusterKey == target
 	}
-	if mode == "gpu_preemption_storm" || mode == "gpu_quota_exhaustion" {
+	if mode == "gpu_preemption_storm" || mode == "gpu_quota_exhaustion" || mode == "vllm_kv_cache_exhaustion" {
 		for _, s := range t.Schedulers {
 			for _, w := range s.Workloads {
+				if mode == "vllm_kv_cache_exhaustion" && w.Role != "inference" {
+					continue
+				}
 				if gpuWorkloadTarget(s, w, target) {
 					for _, worker := range w.Workers {
 						if slices.Contains(worker.GPUKeys, g.Key) {

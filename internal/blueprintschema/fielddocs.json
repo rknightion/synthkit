@@ -447,6 +447,7 @@
   "github.com/rknightion/synthkit/internal/construct/graph2otel/teams-phone.Config.Enabled": "Enabled turns on this family. Omitted or false emits nothing for this family.",
   "github.com/rknightion/synthkit/internal/construct/graph2otel/teams-pstn.Config.Enabled": "Enabled turns on this family. Omitted or false emits nothing for this family.",
   "github.com/rknightion/synthkit/internal/construct/graph2otel/teams-voiceapps.Config.Enabled": "Enabled turns on this family. Omitted or false emits nothing for this family.",
+  "github.com/rknightion/synthkit/internal/construct/inferenceserving.Config.ServedModelName": "Required vLLM model alias shared by these replicas.",
   "github.com/rknightion/synthkit/internal/construct/k8scluster.Config.DefaultAllowLists": "DefaultAllowLists projects the k8s-monitoring chart's pinned default allow-lists at the Prometheus emission boundary. Nil preserves full emission.",
   "github.com/rknightion/synthkit/internal/construct/k8scluster.Config.OTelCollectorProm": "OTelCollectorProm selects the captured Collector Prometheus envelope, exclusive with Alloy.",
   "github.com/rknightion/synthkit/internal/construct/k8scluster.Config.PrometheusOperatorRemoteWrite": "PrometheusOperatorRemoteWrite selects the observed Prometheus Operator ServiceMonitor remote-write envelope. It is intentionally a narrow per-family projection, not a replacement k8s construct or catalogue.",

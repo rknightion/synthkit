@@ -597,6 +597,7 @@ inputs. These are synthetic scenario controls, not claims of live fault inductio
 | `dcgm_health_failure` | GPU | Source-supported memory health failure with code/severity/category metadata. |
 | `gpu_nvlink_error_burst` | Selected GPU or sourced NVLink target | Shared physical edge-error rates accumulate as the declared CRC scenario, with NVLINK health metadata. |
 | `gpu_fallen_off_bus` | GPU, GPU node or supported tray | All affected GPU series disappear; no zero-valued unavailable clocks. |
+| `vllm_kv_cache_exhaustion` | GPU workload | [vLLM](ai-factory/inferenceserving.md) cache occupancy and queue time rise on the targeted inference replica. |
 
 Window expiration does not reset totals. First observations prime event edges and elapsed
 durations. The model holds the previously observed state between observations; it does not

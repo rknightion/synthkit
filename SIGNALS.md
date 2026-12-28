@@ -91,6 +91,7 @@ Cross-cutting rules that span ALL families (area files reference these by slug, 
 | [`signals/redfish.md`](./signals/redfish.md) | SAPCC exporter chassis health, power, firmware and iDRAC events | substrate | promrw / loki | `redfish` |
 | [`signals/runai.md`](./signals/runai.md) | Run:ai v2.17 project queues, workload waits and GPU ownership | substrate | promrw | runai |
 | [`signals/vast.md`](./signals/vast.md) | External VAST 4.2 to 4.4 exporter, physical health, capacity, quota and latency | substrate | promrw | vast-storage |
+| [`signals/inferenceserving.md`](./signals/inferenceserving.md) | vLLM serving engine throughput, cache and queue times on H100 HGX pods | substrate | promrw | vllm-hgx |
 | [`signals/sm.md`](./signals/sm.md) | Synthetic Monitoring (fake SM checks) | substrate | promrw + loki | `sm-checks`, `sm-logs` |
 | [`signals/fm.md`](./signals/fm.md) | Fleet Management + Alloy meta-health + optional gateway pool + content sentinel | substrate | promrw | `fm-fleet`, `fm-alloy-health`, `fm-content-sentinel`, `fm-syslog-health`, `fm-gateway` |
 | [`signals/genai.md`](./signals/genai.md) | gen_ai semconv attrs + `gen_ai_client_*`/`gen_ai_server_*` metrics (workload-emitted) | blueprint | promrw + otlp | `genai-spans`, `genai-metrics` |
