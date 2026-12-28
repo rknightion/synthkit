@@ -42,7 +42,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 		"defender.device_network":      event + " " + process + " initiating_process_account_upn initiating_process_token_elevation initiating_process_version_info_company_name local_ip local_ip_type local_port:D protocol remote_ip remote_ip_type remote_port:D",
 		"defender.device_logon":        event + " " + process + " account_domain account_name account_sid initiating_process_token_elevation logon_type",
 		"defender.device_event":        event + " " + process + " additional_fields initiating_process_logon_id:D initiating_process_version_info_company_name is_process_remote_session sha256",
-		"defender.device_info":         device + " aad_device_id connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model os_architecture os_platform os_version public_ip sensor_health_state vendor",
+		"defender.device_info":         device + " aad_device_id connectivity_type device_category device_subtype device_type exposure_level hardware_uuid is_excluded is_transient logged_on_users model onboarding_status os_architecture os_platform os_version public_ip sensor_health_state vendor",
 		"defender.device_network_info": device + " ip_addresses mac_address network_adapter_status tunnel_type",
 	}
 	world := testWorld(t, 20)
@@ -103,7 +103,7 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 				if err := json.Unmarshal([]byte(a["logged_on_users"].(string)), &users); err != nil || len(users) != 1 || users[0].UserName != account {
 					t.Fatalf("device %q user projection: %v %v", name, users, err)
 				}
-				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["os_version"] != "10.0.26100" || a["os_architecture"] != "64-bit" || a["sensor_health_state"] != "Active" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
+				if a["is_excluded"] != "false" || a["is_transient"] != "false" || a["os_platform"] != "Windows11" || a["os_version"] != "10.0.26100" || a["os_architecture"] != "64-bit" || a["sensor_health_state"] != "Active" || a["onboarding_status"] != "Onboarded" || row.Body != name+": Windows11 "+a["os_version"].(string)+", health=Active" {
 					t.Fatalf("wrong inventory state or body: %v", row)
 				}
 				assertDocumentationIP(t, a["public_ip"].(string))
@@ -167,6 +167,43 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 	}
 	if windows == len(world.Users) || len(seen) != len(fields) || len(devices) != windows || len(sids) != windows {
 		t.Fatalf("incomplete event or workstation coverage: events=%v devices=%d users observed=%d", seen, len(devices), len(sids))
+	}
+}
+
+func TestDefenderDeviceStateWeeklyVolume(t *testing.T) {
+	world := testWorld(t, 5)
+	roster, err := devicefacts.NewRoster(world, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := fullRoster(t, world)
+	// Both offices use UTC and have enough addresses. Cover a full week of
+	// source windows, including the weekend and all five inventory phases.
+	start := time.Date(2026, 4, 6, 0, 15, 0, 0, time.UTC)
+	counts := map[string]map[string]int{}
+	for at := start; at.Before(start.AddDate(0, 0, 7)); at = at.Add(15 * time.Minute) {
+		for _, row := range collect(t, model, world, at).records {
+			id := row.Attrs["device_id"].(string)
+			if counts[id] == nil {
+				counts[id] = map[string]int{}
+			}
+			counts[id][row.EventName]++
+		}
+	}
+	want := map[string]int{
+		"defender.device_info": 7 * 96, "defender.device_network_info": 7 * 96,
+		"defender.device_network": 5 * 10, "defender.device_logon": 5, "defender.device_event": 1,
+	}
+	if len(counts) != 4 {
+		t.Fatalf("got %d machines, want four Windows machines per five census users", len(counts))
+	}
+	for i, device := range roster {
+		if (37*i+int(world.Seed%100))%5 == 4 {
+			continue
+		}
+		if got := counts[string(device.DefenderID)]; !maps.Equal(got, want) {
+			t.Errorf("device %s weekly observations = %v, want %v", device.Name, got, want)
+		}
 	}
 }
 

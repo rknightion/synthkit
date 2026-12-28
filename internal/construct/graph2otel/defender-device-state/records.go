@@ -41,6 +41,9 @@ func (d device) info(at time.Time) otlp.LogRecord {
 	a["vendor"] = "Example Hardware"
 	a["model"] = "Example Workstation"
 	a["sensor_health_state"] = health
+	// The same Windows cohort is Onboarded in the Defender exposure graph.
+	// This sensor state says nothing about the workstation's Entra join.
+	a["onboarding_status"] = "Onboarded"
 	a["exposure_level"] = "Medium"
 	// Registration is only a reference; this model has no enrolment or join facts.
 	// Pinned telemetry.SetBool writes known flags as strings.
