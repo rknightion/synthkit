@@ -53,6 +53,22 @@ test("modal focus keeps Tab in Search and returns to the Search button on Escape
   expect(trigger).toHaveFocus();
 });
 
+test("accessible names: the Search combobox stays expanded while the empty listbox is shown", async () => {
+  const user = userEvent.setup();
+  const page = renderSearch();
+  await user.click(page.getByRole("button", { name: "Search" }));
+
+  const box = within(page.getByRole("dialog", { name: "Quick search" }));
+  const input = box.getByRole("combobox", {
+    name: "Search blueprints, kinds, constructs, config, and metrics",
+    expanded: true,
+  });
+  await user.type(input, "unmatched query");
+  expect(box.getByRole("listbox")).toBeVisible();
+  expect(box.queryByRole("option")).not.toBeInTheDocument();
+  expect(input).toHaveAttribute("aria-expanded", "true");
+});
+
 test("modal focus gives Escape to the confirmation when Search is also open", async () => {
   const user = userEvent.setup();
   const [confirmOpen, setConfirmOpen] = createSignal(false);

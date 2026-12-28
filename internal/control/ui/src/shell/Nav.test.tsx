@@ -55,3 +55,17 @@ test("nav links drive the route table — navigating to /incidents mounts that v
   await userEvent.click(getByRole("link", { name: /Incidents/ }));
   expect(getByText("Incidents view")).toBeInTheDocument();
 });
+
+test("console accessibility: the incidents link names its live state", () => {
+  const store = staticStore();
+  store.state.state!.active_scenarios = ["alpha/load"];
+  const page = render(() => (
+    <StoreProvider store={store}>
+      <MemoryRouter>
+        <Route path="/" component={Nav} />
+      </MemoryRouter>
+    </StoreProvider>
+  ));
+  const link = page.getByRole("link", { name: /Incidents.*live/i });
+  expect(link.querySelector("span[aria-label]")).toBeNull();
+});
