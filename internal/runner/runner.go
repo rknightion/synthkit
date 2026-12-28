@@ -655,6 +655,7 @@ func (r *Runner) buildBlueprint(res *blueprint.Resolved) (*bpRuntime, []ShapeWar
 		}
 		bp.constructs = append(bp.constructs, bc)
 	}
+	r.bindDriverJournals(bp)
 
 	for _, wi := range res.Workloads {
 		wreg, ok := r.reg.Workload(wi.Kind)
