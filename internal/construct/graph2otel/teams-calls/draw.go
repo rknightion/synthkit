@@ -294,6 +294,13 @@ func (s *scheduler) endpoint(m member) callfacts.Endpoint {
 	return ep
 }
 
+// mediaUnit uses the low 53 bits like math/rand/v2.Rand.Float64 to
+// preserve the seeded media observations across both schedulers.
+func (s *scheduler) mediaUnit() float64 {
+	const scale = 1 << 53
+	return float64(s.mediaRNG.Uint64()&(scale-1)) / scale
+}
+
 func (s *scheduler) network(m member, platform string) callfacts.Network {
 	r := s.rng
 	if m.site < 0 {
@@ -311,7 +318,7 @@ func (s *scheduler) network(m member, platform string) callfacts.Network {
 	}
 	// Preserve the original endpoint and tunnel draws. An additional
 	// independent fallback brings the baseline TCP share to about 15%.
-	if r.Float64() < .012 || n.ConnectionType == "tunnel" && r.Float64() < .25 || s.mediaRNG.Float64() < .14 {
+	if r.Float64() < .012 || n.ConnectionType == "tunnel" && r.Float64() < .25 || s.mediaUnit() < .14 {
 		n.Transport = "tcp"
 	}
 	// For mapped endpoints, derive private hosts from the tenant's declared
@@ -406,8 +413,8 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	rtt := 16 * math.Exp(.65*r.NormFloat64()) * penalty
 	// Model a small tail of long audio paths. The split and extra delay
 	// are assumptions fitted to a 355 ms p99, not measured route data.
-	if media == "audio" && s.mediaRNG.Float64() < .02 {
-		rtt += 250 + 160*s.mediaRNG.Float64()
+	if media == "audio" && s.mediaUnit() < .02 {
+		rtt += 250 + 160*s.mediaUnit()
 	}
 	rtt += 190 * severity
 	jitter := math.Exp(.50*r.NormFloat64())*penalty + 36*severity
@@ -450,7 +457,7 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	case platform == "web":
 		m.AudioCodec = "opus"
 	default:
-		switch u := s.mediaRNG.Float64(); {
+		switch u := s.mediaUnit(); {
 		case u < .18:
 			m.AudioCodec = "opus"
 		case u < .28:
