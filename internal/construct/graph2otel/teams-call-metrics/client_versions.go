@@ -49,6 +49,7 @@ func (w *clientWindow) emit(tick *common.Tick, collected bool) {
 	// one. Exports between polls observe the same snapshot at the new time.
 	poll := tick.Now.Truncate(pollInterval)
 	if poll.After(w.lastPoll) || collected {
+		tick.FreshSource(recordCollector)
 		w.lastPoll = poll
 		floor := clientFloor(tick.Now)
 		maps.DeleteFunc(w.byEndMinute, func(minute time.Time, _ map[labels]uint64) bool {
@@ -64,6 +65,8 @@ func (w *clientWindow) emit(tick *common.Tick, collected bool) {
 		for _, k := range sortedKeys(totals) {
 			w.snapshot = append(w.snapshot, otlp.NumberPoint{Attrs: attrs(clientVersions, k), Value: float64(totals[k])})
 		}
+	} else {
+		tick.Source("")
 	}
 	if tick.AreaMode == common.AreaMuted || len(w.snapshot) == 0 {
 		return
