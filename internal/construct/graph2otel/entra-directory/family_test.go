@@ -254,10 +254,18 @@ func TestCollectorCadenceAndInventoryTwins(t *testing.T) {
 	for minute := 1; minute <= 360; minute++ {
 		at := start.Add(time.Duration(minute) * time.Minute)
 		c := collect(t, f, w, at)
+		// Age changes only on the 15-minute organisation poll, even when
+		// the five-minute census refreshes. The observation time still advances.
+		const age = "entra.organization.age_days"
+		points := c.metrics[age]
+		expected := start.Add(time.Duration(minute/15*15)*time.Minute).Sub(start.AddDate(-3, 0, 0)).Hours() / 24
+		if len(points) != 1 || points[0].Value != expected || !points[0].Time.Equal(at) {
+			t.Fatalf("minute %d: organisation age %v, want %v at %v", minute, points, expected, at)
+		}
 		for _, e := range want {
 			due := minute%e.interval == 0
-			if emitted := len(c.metrics[e.metric]) != 0; emitted != due {
-				t.Fatalf("minute %d: %s emitted=%t, want %t", minute, e.metric, emitted, due)
+			if n := len(c.metrics[e.metric]); n != len(initial.metrics[e.metric]) {
+				t.Fatalf("minute %d: %s has %d points, want %d", minute, e.metric, n, len(initial.metrics[e.metric]))
 			}
 			if e.event != "" {
 				records := c.logs[e.event]
@@ -279,5 +287,27 @@ func TestCollectorCadenceAndInventoryTwins(t *testing.T) {
 	}
 	if duplicate := collect(t, f, w, start.Add(6*time.Hour)); len(duplicate.metrics)+len(duplicate.logs) != 0 {
 		t.Fatal("duplicate tick repeated directory snapshots")
+	}
+}
+
+func TestRecycleBinSnapshotExpires(t *testing.T) {
+	f, err := (Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := sampleWorld(t, 100)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	const metric = "entra.deleted_items.count"
+	initial := collect(t, f, w, start)
+	if len(initial.metrics[metric]) != 1 || len(initial.logs["entra.deleted_item"]) != 1 {
+		t.Fatal("missing recoverable user")
+	}
+	// The next poll sees a fully expired bin. A subsequent reader must not
+	// resurrect the previous count or report a fabricated zero.
+	for _, offset := range []time.Duration{30 * 24 * time.Hour, 30*24*time.Hour + time.Minute} {
+		got := collect(t, f, w, start.Add(offset))
+		if len(got.metrics[metric]) != 0 || len(got.logs["entra.deleted_item"]) != 0 || len(got.metrics["entra.users.total"]) == 0 {
+			t.Fatalf("unexpected directory snapshot at %s", offset)
+		}
 	}
 }
