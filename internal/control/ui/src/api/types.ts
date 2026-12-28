@@ -11,6 +11,21 @@ export interface State {
   span_metrics_blueprints: string[];
   runtime_incidents: RuntimeIncident[];
   blueprint_sources: SourceView[];
+  live_blueprints?: LiveBlueprint[];
+}
+
+// Persisted live record returned by GET /control/state, including records skipped on restore.
+export interface LiveBlueprint {
+  name: string;
+  namespace: string;
+  yaml: string;
+  owner: string;
+}
+
+export interface LiveApplyResponse {
+  status: "applied";
+  blueprint: string;
+  owner?: string;
 }
 
 // One built capability from GET /control/graph2otel/areas, also returned by a POST.

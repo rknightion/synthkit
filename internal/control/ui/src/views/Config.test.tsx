@@ -1,4 +1,4 @@
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { render, fireEvent, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route } from "@solidjs/router";
@@ -51,18 +51,20 @@ const FAKE_CONFIG: ConfigView = {
 
 // ── distinct state tests ────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   expect(getByTestId("config-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("config-loading"));
   expect(queryByTestId("config-empty")).not.toBeInTheDocument();
   expect(queryByTestId("config-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when config GET fails", () => {
+test("console accessibility: announces a failed config fetch", () => {
   const store = fakeStore({ loading: false, errors: { config: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   const errNode = getByTestId("config-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("config-loading")).not.toBeInTheDocument();
@@ -203,4 +205,52 @@ test("keyboard: sort grouped config rows without losing focus", async () => {
   await user.keyboard("{Enter}");
   expect(value.closest("th")).toHaveAttribute("aria-sort", "ascending");
   expect(key.closest("th")).not.toHaveAttribute("aria-sort");
+});
+
+test("checks only on request, reports each destination and clears stale hints on retry", async () => {
+  const user = userEvent.setup();
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.spyOn(globalThis, "fetch")
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(Response.json({ prometheus: "ready", loki: "ready", otlp: "ready" }));
+  const { getByRole, findByText, findAllByText } = renderConfig(fakeStore({ config: FAKE_CONFIG }));
+  const button = getByRole("button", { name: "Test connections" });
+  expect(request).not.toHaveBeenCalled();
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(button).toBeDisabled();
+  expect(getByRole("status")).toHaveTextContent("Checking connections");
+  await user.click(button);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith("/control/preflight", { method: "POST", credentials: "same-origin" });
+
+  pending.resolve(Response.json({ prometheus: "http-401", loki: "http-403", otlp: "endpoint-path" }));
+  await findByText(/Prometheus .*GC_TOKEN/);
+  expect(getByRole("status")).toHaveTextContent(/Loki .*logs:write/);
+  expect(getByRole("status")).toHaveTextContent(/OTLP .*GC_OTLP_ENDPOINT/);
+  expect(button).toBeEnabled();
+
+  await user.click(button);
+  expect(await findAllByText(/Ready$/)).toHaveLength(3);
+  expect(getByRole("status")).not.toHaveTextContent("GC_TOKEN");
+});
+
+test("recovers from rejected and failed checks without displaying raw responses", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("private-canary", { status: 401 }))
+    .mockResolvedValueOnce(new Response("private-canary", { status: 409 }))
+    .mockRejectedValueOnce(new Error("private-canary"))
+    .mockResolvedValueOnce(Response.json({ code: "not-configured" }))
+    .mockResolvedValueOnce(Response.json({ prometheus: "private-canary", loki: "dns", otlp: "timeout" }));
+  const { getByRole, container } = renderConfig(fakeStore({ config: FAKE_CONFIG }));
+  const button = getByRole("button", { name: "Test connections" });
+  for (const hint of ["CONTROL_TOKEN", "already running", "retry", "not configured", "Unknown result"]) {
+    await user.click(button);
+    expect(getByRole("status")).toHaveTextContent(hint);
+    expect(container).not.toHaveTextContent("private-canary");
+    expect(button).toBeEnabled();
+  }
+  expect(getByRole("status")).toHaveTextContent(/Loki .*DNS/);
+  expect(getByRole("status")).toHaveTextContent(/OTLP .*Timed out/);
 });

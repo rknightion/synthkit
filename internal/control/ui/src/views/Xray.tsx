@@ -194,23 +194,25 @@ export function Xray(): JSX.Element {
         Internal bookkeeping only — nothing here is emitted on the wire.
       </p>
 
+      <div role="alert" aria-atomic="true">
+        <Show when={!s().loading && s().errors["inventory"]}>
+          {(message) => (
+            <div class="xr-fetch-err" data-testid="xray-error">
+              Failed to load inventory: {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!s().loading}
         fallback={
-          <div class="xr-loading" data-testid="xray-loading">
+          <div class="xr-loading" data-testid="xray-loading" role="status">
             <span class="xr-spinner" />
             Loading inventory…
           </div>
         }
       >
-        <Show
-          when={!s().errors["inventory"]}
-          fallback={
-            <div class="xr-fetch-err" data-testid="xray-error">
-              Failed to load inventory: {s().errors["inventory"]}
-            </div>
-          }
-        >
+        <Show when={!s().errors["inventory"]}>
           <Show
             when={blueprints().length > 0}
             fallback={
