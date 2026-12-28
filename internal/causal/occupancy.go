@@ -11,7 +11,7 @@ import "time"
 // CompletedRPS is State.ServedRPS x (1 - FailedShare), held for HoldMS (State.HoldMS).
 // FailedRPS is State.ServedRPS x FailedShare, held for FailedHoldMS: for pool and concurrency
 // the failed unit's elapsed time on the evaluator's failure timeline (the failed term of the
-// model's occupancy, PreWorkFraction of the hold plus the failing call's attempts), and for a
+// model's occupancy, own work plus the failing call's attempts and backoffs), and for a
 // queue the full HoldMS (failed work returns its message, see occupancy). With nothing failing,
 // CompletedRPS is ServedRPS exactly and FailedHoldMS is HoldMS. For pool and concurrency, Little's
 // law ties the split to State.InUse: (CompletedRPS x HoldMS + FailedRPS x FailedHoldMS) / 1000 is

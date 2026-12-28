@@ -382,6 +382,32 @@ test("an active scenario toggle deactivates only that scenario", async () => {
   expect(f.pathCalled("scenarios")).toBe(false);
 });
 
+test("renders declared daily and dated schedules with slash-separated targets", async () => {
+  const port = "port:backend-a/leaf-a/swp1";
+  const gpu = "gpu:hgx-node-0000/3";
+  const store = fakeStore({
+    incidents: [
+      incident({
+        mode: "gpu_backend_congestion",
+        target: port,
+        schedule_spec: "gpu_backend_congestion@06:00/36m@" + port,
+      }),
+      incident({
+        mode: "gpu_xid_burst",
+        target: gpu,
+        schedule_spec: "gpu_xid_burst@2026-06-22T14:00:00Z/20m#0.7@" + gpu,
+      }),
+    ],
+  });
+  const { getByText } = renderIncidents(store);
+  await userEvent.click(getByText("Scheduled"));
+
+  const band = getByText("gpu_backend_congestion");
+  expect(parseFloat(band.style.left)).toBe(25);
+  expect(parseFloat(band.style.width)).toBe(2.5);
+  expect(getByText(`gpu_xid_burst · ${gpu} · 2026-06-22T14:00:00Z for 20m`)).toBeInTheDocument();
+});
+
 // ── scheduled: incident delete is ConfirmButton-gated and calls delJSON ───────
 test("a runtime incident delete is ConfirmButton-gated and calls DELETE incidents/<id>", async () => {
   const f = stubFetchOK();

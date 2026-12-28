@@ -50,7 +50,9 @@ independent blueprint-scoped metrics construct. Omit the block to emit nothing f
 They are **remote-write only**: `cloudwatch_export: otlp` fails Build, without fallback or aliases.
 AWS does have a native Metric Streams form, but these consumers do not yet implement it. The
 [canonical emitted contract](https://github.com/rknightion/synthkit/blob/main/signals/cw.md#initial-captured-service-emitters-slug-cw-captured-emitted)
-lists the 51 admitted bases (35 original plus ten Redshift, two Logs intake and four optional Lambda delivery observations; plus three opt-in DynamoDB throttle bases) and exact alternative dimensions separately from positive source tables.
+lists 51 bases (35 original plus ten Redshift, two Logs intake and four optional Lambda
+delivery observations). Separate opt-in blocks add three DynamoDB throttle bases and ten
+Redshift bases. The contract gives the exact dimensions for each.
 ESM/fair-queue/info families remain withheld. There are no pipeline adapters, failure modes or
 cross-service request joins in this subset.
 
@@ -135,8 +137,24 @@ Optional `wlm_queues[]` require `name`, `waiting`, `running`; QueueName never le
 snapshots or latency. Optional independent `read_io`/`write_io` declare `operations_per_second`
 and required positive `latency_seconds`; N completed synthetic I/O observations produce sum=N×L,
 sample_count=N and average/min/max=L **seconds**, without unit scaling. No I/O observations means
-no latency family. No NodeID, QueryType/user-query, throughput, managed-storage exception, automatic
-cluster pause, pipeline or cross-service attribution is added.
+no latency family.
+
+Add `extended_metrics` to a Redshift cluster for ten more remote-write bases.
+Supply all eight numeric assumptions, including explicit zeros for idle counts and rates.
+
+- Set `commit_queue_length`, `concurrency_scaling_active_clusters`,
+  `max_configured_concurrency_scaling_clusters` and `num_exceeded_schema_quotas` to
+  whole counts from 0 to 1 billion. Active clusters cannot exceed the configured maximum.
+- Set `network_receive_bytes_per_second` and `network_transmit_bytes_per_second`
+  to finite rates from 0 to 10¹⁵.
+- Set `read_bytes_per_operation` and `write_bytes_per_operation` to whole sizes from
+  1 to 1 billion bytes. IOPS uses the corresponding configured I/O rate. Disk throughput
+  in bytes models one second at this rate. Both observations are zero without a rate.
+- For a single-node cluster, add a nonblank, unpadded `node_id` inside the block.
+  This repeats the six snapshots, sparse latencies, commit queue, network and disk I/O
+  observations with NodeID. Scaling, quotas and WLM queues retain their original dimensions.
+
+QueryType, managed storage, automatic cluster pause and cross-service attribution remain outside this model.
 
 Logs `log_groups[]` require explicit unique `name`, `events_per_second` and whole
 `uncompressed_bytes_per_event`. Zero rate emits neither intake family. For N uploads of size B,
@@ -166,7 +184,7 @@ Omitting filters leaves previous intake output unchanged. For a fully populated 
 example, select `e2e/fixtures/e2e-cw-delivery.yaml`; its deliberately independent values are not
 production defaults. Supply deployment-justified observations rather than deriving them from intake.
 
-The selected Redshift P18/P14 and Logs P36 (intake)/P21 (Lambda delivery) vendor-dimension
+The selected Redshift P18/P14/P11 and Logs P36 (intake)/P21 (Lambda delivery) vendor-dimension
 projections omit captured enrichment; they are not complete collector envelopes or native evidence.
 Delivery uses exactly LogGroupName+FilterName+DestinationType, without tags, ARN, function identity
 or a cross-service join. P24 only corroborates the Lambda literal; it does not authorize a tag union.
@@ -485,14 +503,21 @@ use. No shipped blueprint compiles a node of that shape. Neither observation def
 a safe replacement deadline. Cache retention caps do not bound transient allocation or whole
 process memory. Generic fixture checks do not establish private-input or whole-runner admission.
 
-Work that fails
-at the dependency it is held across (unavailable, a failed handshake, a refused token) holds a pool
-connection or a concurrency slot only until it fails: a tenth of `hold_ms` of work before the call,
-then each attempt of that call (a tenth of the dependency's `latency_ms`, with the holder's
-`backoff_ms` between resends of a refused connection). Resends of a fast failure therefore do not
-saturate the limit they pass through. A queue keeps its full processing time for a failed message,
-and a quota has no hold: it counts every attempt. Without rejection, hop errors or timeout resends,
-the declared demand is unchanged.
+For a `pool` or `concurrency` resource, set `failed_hold_ms` to the holder's own work in
+milliseconds before a failed call. Use a finite number from zero through `hold_ms`, inclusive.
+Zero starts the call immediately after admission. Omit the field to keep the default of 10% of
+`hold_ms`. Successful work and acquisition timeouts keep their usual timing.
+
+Acquisition wait happens before the hold. Each failed attempt at the `held_across` dependency
+adds 10% of its current latency to the hold. A refused connection can trigger retries, with
+backoff between attempts. For example, with `failed_hold_ms: 225`, a 120 ms dependency and one
+retry after 50 ms, the mean failed execution takes 225 + 12 + 50 + 12 = 299 ms. The app uses the
+declared work time and the actual duration of each attempt. The model and bound Lambda use the
+mean attempt durations.
+
+Other resource kinds reject `failed_hold_ms`. A queue keeps its full processing time for a
+failed message. A quota counts every attempt and has no hold. Without rejection, hop errors or
+timeout resends, the declared demand is unchanged.
 
 Something has to meet a resource before a signal moves:
 
