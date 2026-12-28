@@ -254,6 +254,20 @@ interface OnDemandProps {
 function OnDemand(props: OnDemandProps): JSX.Element {
   const activeBps = (): string[] => props.blueprints.filter((b) => !props.disabledSet.has(b));
   const disabledBps = (): string[] => props.blueprints.filter((b) => props.disabledSet.has(b));
+  const blueprintByScope = createMemo(() => {
+    const loaded = new Set(props.blueprints);
+    const disabled = props.disabledSet;
+    const owners = new Map<string, string>();
+    for (const { name, blueprint } of props.targets) {
+      if (!name || name.endsWith(":*") || !loaded.has(blueprint)) continue;
+      const owner = owners.get(name);
+      // Bare target names can be shared. Show one control and favour an open group.
+      if (owner === undefined || (disabled.has(owner) && !disabled.has(blueprint))) {
+        owners.set(name, blueprint);
+      }
+    }
+    return owners;
+  });
 
   return (
     <>
@@ -279,9 +293,12 @@ function OnDemand(props: OnDemandProps): JSX.Element {
               ]}
               onInject={props.injectFailure}
             />
-            {/* active un-scoped failures (scope empty) */}
-            <UnscopedActiveFailures failures={props.failures} setFailureEnabled={props.setFailureEnabled} />
           </Show>
+          <GlobalFailureOverrides
+            failures={props.failures}
+            blueprintByScope={blueprintByScope()}
+            setFailureEnabled={props.setFailureEnabled}
+          />
         </div>
       </section>
 
@@ -298,6 +315,7 @@ function OnDemand(props: OnDemandProps): JSX.Element {
               modes={props.modes}
               targets={props.targets}
               failures={props.failures}
+              blueprintByScope={blueprintByScope()}
               scenarios={props.scenariosFor(bp)}
               activeScnSet={props.activeScnSet}
               injectFailure={props.injectFailure}
@@ -319,6 +337,7 @@ function OnDemand(props: OnDemandProps): JSX.Element {
                   modes={props.modes}
                   targets={props.targets}
                   failures={props.failures}
+                  blueprintByScope={blueprintByScope()}
                   scenarios={props.scenariosFor(bp)}
                   activeScnSet={props.activeScnSet}
                   injectFailure={props.injectFailure}
@@ -334,25 +353,23 @@ function OnDemand(props: OnDemandProps): JSX.Element {
   );
 }
 
-// active un-scoped failures (scope === "") with a disable/re-enable button each.
-function UnscopedActiveFailures(props: {
+function GlobalFailureOverrides(props: {
   failures: Record<string, FailureSetting>;
+  blueprintByScope: ReadonlyMap<string, string>;
   setFailureEnabled: (mode: string, f: FailureSetting, enabled: boolean) => void;
 }): JSX.Element {
-  const activeModes = () => Object.keys(props.failures).filter((mode) => {
-    const failure = props.failures[mode];
-    return failure && !failure.scope;
-  });
+  const globalModes = () => Object.keys(props.failures)
+    .filter((mode) => !props.blueprintByScope.has(props.failures[mode].scope));
   return (
-    <Show when={activeModes().length > 0}>
+    <Show when={globalModes().length > 0}>
       <div class="activef">
-        <div class="sec-label" style="margin-top:4px">Active / known un-scoped modes</div>
-        <For each={activeModes()}>
+        <div class="sec-label" style="margin-top:4px">Global failure overrides</div>
+        <For each={globalModes()}>
           {(mode) => {
             const failure = () => props.failures[mode];
             return (
               <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
-                <span>{mode + " · (all) · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
+                <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
                 <span class="sp">
                   <button
                     type="button"
@@ -379,6 +396,7 @@ interface BpGroupProps {
   modes: ModeInfo[];
   targets: TargetInfo[];
   failures: Record<string, FailureSetting>;
+  blueprintByScope: ReadonlyMap<string, string>;
   scenarios: ScenarioInfo[];
   activeScnSet: Set<string>;
   injectFailure: (mode: string, intensity: number, scope: string) => void;
@@ -387,16 +405,8 @@ interface BpGroupProps {
 }
 
 function BpGroup(props: BpGroupProps): JSX.Element {
-  const bpTargetNames = (): Set<string> =>
-    new Set(props.targets.filter((t) => t.blueprint === props.bp).map((t) => t.name));
-  // failures scoped to one of this blueprint's targets.
-  const scopedModes = () => {
-    const names = bpTargetNames();
-    return Object.keys(props.failures).filter((mode) => {
-      const failure = props.failures[mode];
-      return failure && names.has(failure.scope);
-    });
-  };
+  const scopedModes = () => Object.keys(props.failures)
+    .filter((mode) => props.blueprintByScope.get(props.failures[mode].scope) === props.bp);
 
   return (
     <section class="sec">
@@ -469,30 +479,30 @@ function BpGroup(props: BpGroupProps): JSX.Element {
             onInject={props.injectFailure}
           />
           <div class="i-hint">A failure mode can target one scope at a time; use a scenario for multi-target.</div>
-          <Show when={scopedModes().length > 0}>
-            <div class="activef">
-              <div class="sec-label" style="margin-top:4px">Active failures here</div>
-              <For each={scopedModes()}>
-                {(mode) => {
-                  const failure = () => props.failures[mode];
-                  return (
-                    <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
-                      <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
-                      <span class="sp">
-                        <button
-                          type="button"
-                          class="failure-toggle"
-                          onClick={() => props.setFailureEnabled(mode, failure(), !failure().enabled)}
-                        >
-                          {failure().enabled ? "disable" : "re-enable"}
-                        </button>
-                      </span>
-                    </div>
-                  );
-                }}
-              </For>
-            </div>
-          </Show>
+        </Show>
+        <Show when={scopedModes().length > 0}>
+          <div class="activef">
+            <div class="sec-label" style="margin-top:4px">Active failures here</div>
+            <For each={scopedModes()}>
+              {(mode) => {
+                const failure = () => props.failures[mode];
+                return (
+                  <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
+                    <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
+                    <span class="sp">
+                      <button
+                        type="button"
+                        class="failure-toggle"
+                        onClick={() => props.setFailureEnabled(mode, failure(), !failure().enabled)}
+                      >
+                        {failure().enabled ? "disable" : "re-enable"}
+                      </button>
+                    </span>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
         </Show>
       </div>
     </section>
@@ -1038,7 +1048,8 @@ const VIEW_CSS = `
 .failure-toggle:hover { text-decoration:underline; }
 
 .pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:15px; }
-.pc { background:var(--panel); border:1px solid var(--bd); border-radius:14px; padding:16px; position:relative; }
+.pc { display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--bd);
+  border-radius:14px; padding:16px; position:relative; }
 .pc.on { border-color:var(--critbd); box-shadow:0 4px 18px rgba(224,36,36,.13); }
 .pc .hd { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
 .pc .ti { font-weight:700; font-size:14.5px; line-height:1.3; }
@@ -1049,10 +1060,11 @@ const VIEW_CSS = `
 .pc .fx { font-family:var(--mono); font-size:11px; line-height:1.5; margin-bottom:14px; display:flex;
   flex-direction:column; gap:3px; }
 .pc .fx .row { display:flex; gap:6px; align-items:center; }
-.pc .fx .m { color:var(--acc); font-weight:600; } .pc .fx .arr { color:var(--dim); }
+.pc .fx .m { color:var(--acc); font-weight:600; white-space:nowrap; flex-shrink:0; }
+.pc .fx .arr { color:var(--dim); }
 .pc .fx .t { color:var(--tx); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pc .fx .i { color:var(--dim); margin-left:auto; flex:none; }
-.pc .pc-btn { display:block; width:100%; text-align:center; font:600 13px system-ui; padding:9px;
+.pc .pc-btn { display:block; width:100%; margin-top:auto; text-align:center; font:600 13px system-ui; padding:9px;
   border:1px solid var(--bd); border-radius:9px; background:var(--panel2); color:var(--tx); cursor:pointer; }
 .pc .pc-btn:hover { border-color:var(--acc); }
 .pc.on .pc-btn { background:var(--err); border-color:var(--err); color:#fff; }
