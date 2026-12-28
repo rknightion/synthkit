@@ -5,9 +5,11 @@ package dcgm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -59,6 +61,7 @@ type xidSample struct {
 }
 
 type Construct struct {
+	journal            func(context.Context, fixture.GPUDriverEvent) error
 	cfg                Config
 	selection          *fixture.GPUSelection
 	states             map[string]*gpuState
@@ -156,6 +159,12 @@ func New(raw any, fx *fixture.Set) (core.Construct, error) {
 	return c, nil
 }
 
+// BindDriverJournal delivers new device events on the observation clock.
+// Bind once before ticking. A nil callback leaves metrics independent of logs.
+func (c *Construct) BindDriverJournal(write func(context.Context, fixture.GPUDriverEvent) error) {
+	c.journal = write
+}
+
 func (c *Construct) Kind() string                { return "dcgm" }
 func (c *Construct) Signals() []core.SignalClass { return []core.SignalClass{core.Metrics} }
 func (c *Construct) Interval() time.Duration     { return time.Minute }
@@ -204,10 +213,17 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	for _, p := range a.Allocations {
 		byAllocation[p.GPUKey] = p
 	}
+	// Only switch 3 port 46 has a sourced SXid example. The pinned HGX
+	// projection maps this port to one GPU per baseboard.
+	switchExample := make(map[string]bool)
 	for _, p := range physical.NVLinkErrors {
+		if p.ErrorsPerSecond > 0 && strings.HasSuffix(p.PortKey, "/3/46") {
+			switchExample[p.GPUKey] = true
+		}
 		nvRates[p.GPUKey] += p.ErrorsPerSecond
 	}
 	var out []promrw.Series
+	var journalErr error
 	for _, node := range c.selection.Nodes() {
 		for _, gpu := range node.GPUs {
 			st := c.states[gpu.Key]
@@ -235,11 +251,18 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 				}
 				st.clockSeen = st.clockSeen || cp.ThermalActive || cp.PowerActive
 				st.clocks = append(st.clocks, clockSample{now, cp.ThermalActive, cp.PowerActive, st.clockSeen})
+				event := fixture.GPUDriverEvent{At: now, Node: node, GPU: gpu, SwitchExample: switchExample[gpu.Key]}
 				if sharedXid(c.selection.Topology, a, gpu.Key) {
+					event.XidCode, event.XidCount = c.cfg.XidCode, c.cfg.XidEventsPerObservation
 					count := float64(c.cfg.XidEventsPerObservation)
 					st.lastXid = c.cfg.XidCode
 					st.xidTotal += count
 					st.xids = append(st.xids, xidSample{now, count})
+				}
+				if c.journal != nil && (event.XidCount > 0 || event.SwitchExample) {
+					if err := c.journal(ctx, event); err != nil {
+						journalErr = errors.Join(journalErr, err)
+					}
 				}
 				if on, i := eval(now, "dcgm_ecc_error_growth", gpu.Key); on && i > 0 {
 					st.ecc += float64(c.cfg.ECCErrorsPerObservation)
@@ -258,7 +281,7 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 			out = c.render(out, now, labels, p, cp, st, healthFailure)
 		}
 	}
-	return w.Metrics.Write(ctx, out)
+	return errors.Join(journalErr, w.Metrics.Write(ctx, out))
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
