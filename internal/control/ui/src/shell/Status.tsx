@@ -255,6 +255,7 @@ const STATUS_CSS = `
 .status-panel .emit { margin:6px 0; }
 .status-panel .emit .ehead { display:flex; align-items:center; gap:6px; font-size:11.5px;
   font-weight:600; line-height:1.3; }
+.status-panel .emit .ehead .status-word { flex:none; }
 .status-panel .emit .ehead .name { font-weight:700; }
 .status-panel .emit .ehead .ago { margin-left:auto; color:var(--dim); font-weight:500;
   font-size:10.5px; white-space:nowrap; }

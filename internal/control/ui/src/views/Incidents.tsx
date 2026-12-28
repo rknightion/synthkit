@@ -1090,7 +1090,7 @@ const VIEW_CSS = `
   cursor:pointer; font:600 12px system-ui; }
 .failure-toggle:hover { text-decoration:underline; }
 
-.pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:15px; }
+.pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr)); gap:15px; }
 .pc { display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--bd);
   border-radius:14px; padding:16px; position:relative; }
 .pc.on { border-color:var(--critbd); box-shadow:0 4px 18px rgba(224,36,36,.13); }
@@ -1141,10 +1141,10 @@ const VIEW_CSS = `
 .sched-lbl { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:5px; }
 .sched-options { border:0; padding:0; margin:0 0 12px; min-inline-size:0; }
 .sched-options > legend { padding:0; margin-bottom:0; }
-.sched-row { display:flex; align-items:center; gap:8px; margin-top:6px; }
+.sched-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; }
 .sched-input { border:1px solid var(--bd-input); border-radius:7px; padding:6px 8px; background:var(--panel);
   color:var(--tx); font:13px system-ui; }
-.sched-durrow { display:flex; gap:16px; align-items:center; margin-bottom:12px; }
+.sched-durrow { display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:12px; }
 .panel select { font:13px system-ui; border:1px solid var(--bd-input); border-radius:8px; padding:8px 9px;
   background:var(--panel); color:var(--tx); width:100%; }
 `;
