@@ -1591,6 +1591,13 @@ SNMP exporter target health, interface counters and InfraPower rack metering
 | `devices[].modules[]` | string |  | Modules selects if_mib, infrapower_pdu or both. |
 | `devices[].interfaces` | int |  | Interfaces sets the if_mib port count (default 1, maximum 128). |
 | `devices[].location` | string |  | Location supplies the required pduLocation lookup for infrapower_pdu. |
+## slurm config
+
+**Location:** `integrations.slurm`  ·  **group:** integration
+
+Slurm 25.11 OpenMetrics gauges and controller completion logs for one GPU scheduler
+
+_(no configurable fields)_
 
 ## snowflake config
 

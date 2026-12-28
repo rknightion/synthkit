@@ -70,6 +70,7 @@ Home = "index.md"
     { "Run:ai" = "ai-factory/runai.md" },
     { "VAST storage" = "ai-factory/vast.md" },
     { "vLLM Inference Serving" = "ai-factory/inferenceserving.md" },
+    { "Slurm Scheduler" = "ai-factory/slurm.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
     { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]
