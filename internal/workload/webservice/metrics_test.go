@@ -397,7 +397,31 @@ func metricLabelSig(m map[string]string) string {
 // strictly increase across two consecutive ticks. This is the cumulative-discipline
 // invariant (I3): state.Add must be used, not state.Set.
 func TestCounterFamiliesStrictlyIncreaseAcrossTicks(t *testing.T) {
-	mc1, mc2 := buildAndTick2(t)
+	// A batch minted at the previous tick has aged out of the open-left
+	// ledger window. Supply both statuses in each active window, then let
+	// the last batch expire to check that no new CLIENT errors accrue.
+	w, _ := buildWS(t, nil)
+	led := ledger.New(shape.New("", nil), 0, 0)
+	led.AddMinter(failedLastHopMinter{w.Minter()})
+	tick := func(now time.Time, mint bool) *coretest.MetricCapture {
+		t.Helper()
+		if mint {
+			if len(led.Mint(now)) < 2 {
+				t.Fatal("need both failed and successful requests")
+			}
+		}
+		mc := &coretest.MetricCapture{}
+		world := coretest.World(mc, nil, nil)
+		world.Ledger = led
+		if err := w.Tick(t.Context(), now, world); err != nil {
+			t.Fatal(err)
+		}
+		return mc
+	}
+	now := time.Date(2026, 6, 13, 12, 0, 0, 0, time.UTC)
+	mc1 := tick(now, true)
+	mc2 := tick(now.Add(time.Minute), true)
+	mc3 := tick(now.Add(2*time.Minute), false)
 	counterNames := []string{
 		"traces_spanmetrics_calls_total",
 		"traces_spanmetrics_size_total",
@@ -415,16 +439,38 @@ func TestCounterFamiliesStrictlyIncreaseAcrossTicks(t *testing.T) {
 		for _, s := range s1 {
 			prev[metricLabelSig(s.Labels)] = s.Value
 		}
+		next := make(map[string]float64)
+		for _, s := range mc3.Find(name) {
+			next[metricLabelSig(s.Labels)] = s.Value
+		}
+		var sawClientError bool
 		for _, s := range s2 {
 			sig := metricLabelSig(s.Labels)
-			v1, ok := prev[sig]
-			if !ok {
-				continue
+			v1, first := prev[sig]
+			v3, last := next[sig]
+			if !first || !last {
+				t.Errorf("counter %q missing at tick 1 or 3: %s", name, sig)
 			}
+			delete(prev, sig)
+			delete(next, sig)
 			if s.Value <= v1 {
 				t.Errorf("counter %q did NOT strictly increase: tick1=%.6f tick2=%.6f labels=%s",
 					name, v1, s.Value, sig)
 			}
+			if s.Labels["span_kind"] == spanKindClient && s.Labels["status_code"] == statusCodeError {
+				sawClientError = true
+				if v3 != s.Value {
+					t.Errorf("counter %q changed without failed hops: %v -> %v", name, s.Value, v3)
+				}
+			} else if v3 <= s.Value {
+				t.Errorf("counter %q did not increase at tick 3: %s", name, sig)
+			}
+		}
+		if len(prev) != 0 || len(next) != 0 {
+			t.Errorf("counter %q missing at tick 2: %v %v", name, prev, next)
+		}
+		if strings.HasPrefix(name, "traces_spanmetrics_") && !sawClientError {
+			t.Errorf("counter %q missing CLIENT error row", name)
 		}
 	}
 }
@@ -760,14 +806,19 @@ func TestSpanHistogramsEmitNativeAndClassic(t *testing.T) {
 	}
 }
 
-// Pin one failed service hop before the ledger publishes the batch. The preceding
-// database call succeeds even on the request with the failed service hop.
-type failedServiceMinter struct{ ledger.Minter }
+// Pin one failed final hop before the ledger publishes the batch. Earlier
+// hops succeed even on the request with the failed final hop.
+type failedLastHopMinter struct{ ledger.Minter }
 
-func (m failedServiceMinter) Mint(now time.Time, seconds float64, eng *shape.Engine) []*ledger.Request {
+func (m failedLastHopMinter) Mint(now time.Time, seconds float64, eng *shape.Engine) []*ledger.Request {
 	batch := m.Minter.Mint(now, seconds, eng)
-	batch[0].Outcome, batch[0].StatusCode = ledger.OutcomeServerError, 500
-	batch[0].Calls[1].Failed = true
+	for i, r := range batch {
+		r.Outcome, r.StatusCode, r.ErrorKind = ledger.OutcomeSuccess, 200, ""
+		if i == 0 {
+			r.Outcome, r.StatusCode, r.ErrorKind = ledger.OutcomeServerError, 500, "upstream_5xx"
+		}
+		r.Calls[len(r.Calls)-1].Failed = i == 0
+	}
 	return batch
 }
 
@@ -793,7 +844,7 @@ func TestClientSpanMetricsMatchProjectedHops(t *testing.T) {
 			world := coretest.World(mc, nil, tc)
 			led := ledger.New(world.Shape, 0, 0)
 			led.SetTickSeconds(4)
-			led.AddMinter(failedServiceMinter{w.Minter()})
+			led.AddMinter(failedLastHopMinter{w.Minter()})
 			world.Ledger = led
 			now := time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC)
 			batch := led.Mint(now)
