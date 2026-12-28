@@ -181,6 +181,36 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkReportWatermarkRemoval(t, catalogue, pending, reqs, witness, reportGapFrames)
 	checkReportGapErrorRemoval(t, catalogue, pending, reqs, witness, reportGapFrames)
 
+	t.Run("detected_licence_tier", func(t *testing.T) {
+		const metric = "graph2otel.tenant.license_tier"
+		const panel = "dashboard/teams/panel-4115/A/metric/" + metric
+		for _, frame := range metricFrames {
+			for _, m := range frame.Metrics {
+				if m.Name == metric && (len(m.Numbers) != 1 || m.Numbers[0].Value != 1 || !maps.Equal(m.Numbers[0].Attrs, map[string]any{"tenant_id": fixtureTenant, "tier": "entra_p1"})) {
+					t.Fatalf("unexpected directory licence capability: %+v", m)
+				}
+			}
+		}
+		without := inventory.withoutInstrument(catalogue, metric)
+		removed := jointWitness(healthWitnessFor(without), voiceWitness)
+		want := map[string]bool{"catalogue/metric/" + metric: true, panel: true}
+		for _, r := range reqs {
+			if !want[r.id] {
+				continue
+			}
+			if ok, err := witness(r); !ok || err != nil {
+				t.Fatalf("%s: expected premium licence witness, got %v, %v", r.id, ok, err)
+			}
+			if ok, err := removed(r); ok || err != nil {
+				t.Fatalf("%s: removing the licence gauge left %v, %v", r.id, ok, err)
+			}
+			delete(want, r.id)
+		}
+		if len(want) > 0 {
+			t.Fatalf("missing licence requirements %v", want)
+		}
+	})
+
 	t.Run("actual_emitted_item_removal", func(t *testing.T) {
 		const metric = "graph2otel.collector.expected_interval"
 		var affected []requirement

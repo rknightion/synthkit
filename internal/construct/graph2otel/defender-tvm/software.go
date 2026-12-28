@@ -81,6 +81,7 @@ func (e *estate) software(t *common.Tick) {
 		logTwin(t, "defender.software", fmt.Sprintf("%s %s %s on %s (eos=%q)", vendor, in.product.name, in.version, in.device.name, in.status), a, severity)
 	})
 	var installs, devices, products []otlp.NumberPoint
+	t.Rows(len(groups))
 	for _, status := range []string{"", eosVersion} {
 		if g := groups[status]; g != nil {
 			// Unlike the twin, the gauge has a meaningful empty (supported) bucket.

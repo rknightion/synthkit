@@ -38,6 +38,7 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 	} else if to.Sub(from) > day {
 		from = to.Add(-day) // Pinned max catch-up window.
 	}
+	tick.Source(parseCollector)
 	result := common.PollEmpty
 	for slot := from.Truncate(hour); !slot.After(to); slot = slot.Add(hour) {
 		b := source.batch(slot)
@@ -47,6 +48,12 @@ func (s *parseState) emit(tick *common.Tick, source *estate) {
 			result = common.PollSuccess
 			// The source checkpoint tracks task creation, even for a later verdict.
 			s.watermark = b.uploaded
+		}
+		if queued {
+			tick.Rows(1)
+		}
+		if settled {
+			tick.Rows(1)
 		}
 		if queued {
 			s.pendingUpload, s.pendingID = b.uploaded, ledger.NewEventGUID()

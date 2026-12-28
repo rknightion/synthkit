@@ -55,12 +55,14 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 	tick.Emitter.CollectorInterval(collector)
 	from, to := clock.EventWindow(tick.Now)
 	if to.After(m.lastWindow) {
+		tick.Source(collector.Name)
 		m.lastWindow = to
 		if m.start.IsZero() {
 			m.start = from
 		}
 		if !tick.Shape.Paused() {
 			m.projectEpisodes(tick.World.TenantID, from, to, func(row traceRow) {
+				tick.Rows(1)
 				tick.Emitter.Log(collector.Transport, row.log())
 				x := m.totals[row.status]
 				x.messages++

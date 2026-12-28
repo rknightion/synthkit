@@ -87,6 +87,7 @@ func appInstallStatus(t *common.Tick, e *estate, transport common.Transport) {
 }
 
 func mobileApps(t *common.Tick, e *estate, _ common.Transport) {
+	t.Rows(len(e.apps))
 	var counts bucketCounts[[2]string]
 	var status [5]int
 	for _, a := range e.apps {
@@ -104,6 +105,7 @@ func mobileApps(t *common.Tick, e *estate, _ common.Transport) {
 }
 
 func appProtection(t *common.Tick, e *estate, transport common.Transport) {
+	t.Rows(3)
 	// One assigned protection policy plus a shared mobile configuration; an
 	// old unassigned WIP object is inventory only, not an active deployment.
 	gauge(t, "app_protection.policy.count", "{policy}", point(1, attrs{"platform": "ios", "assigned": true}), point(1, attrs{"platform": "cross_platform", "assigned": true}))
@@ -113,6 +115,7 @@ func appProtection(t *common.Tick, e *estate, transport common.Transport) {
 		if i%5 != 0 {
 			continue
 		} // subset uses a registered work app on a phone
+		t.Rows(1)
 		reason := "none"
 		if i%400 == 120 { // a rare existing flagged registration, not an enforcement action
 			reason = "rooted_device"

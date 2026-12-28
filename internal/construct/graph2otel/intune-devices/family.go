@@ -84,6 +84,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 					continue
 				}
 				v.last = boundary
+				t.Source(v.collector.Name)
 				v.project(t, v.collector.Transport, devices)
 			}
 			return nil

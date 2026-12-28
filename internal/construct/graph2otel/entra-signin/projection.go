@@ -177,7 +177,9 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 			continue
 		}
 		s.lastPoll[i] = poll
+		tick.Source(src.Name)
 		rows, newest := s.collect(tick, src, from, to, poll)
+		tick.Rows(rows)
 		full[i] = rows == maxPollRows
 		// Model one second per logical source read, including an empty scan.
 		run := common.CompletedPoll{Collector: src.Name, Finished: tick.Now, Duration: time.Second, Result: common.PollSuccess}
@@ -199,6 +201,7 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 				return err
 			}
 			if !full[i] {
+				tick.Source(src.Name)
 				s.collectEdge(tick, src)
 			}
 		}
@@ -283,6 +286,7 @@ func (s *streams) collectEdge(tick *common.Tick, src source) {
 		}
 	}
 	if selected >= 0 {
+		tick.Rows(1)
 		s.drawAt(tick, rng, src, s.offices[selected], business, rate, at)
 	}
 }
@@ -292,7 +296,7 @@ func (s *streams) drawAt(tick *common.Tick, rng *rand.Rand, src source, office o
 	if len(office.users) != 0 && (src.kind != graphActivity || rng.Float64()*rate < graphUserRate*business) {
 		person = office.users[rng.IntN(len(office.users))]
 	}
-	s.record(tick, rng, src.Transport, src.kind, office, person, at)
+	s.record(tick, rng, src, office, person, at)
 }
 
 const graphUserRate = .35 // occasional delegated directory reads per active user-hour

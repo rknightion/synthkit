@@ -91,6 +91,7 @@ func defenderAgents(t *common.Tick, transport common.Transport, devices []device
 		_, label, code := d.defenderStatus()
 		statuses.add(1, label)
 		if !d.signatureOverdue {
+			t.Rows(1)
 			continue
 		}
 		counts.add(1, "signature_update_overdue")

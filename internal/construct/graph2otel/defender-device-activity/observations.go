@@ -226,5 +226,7 @@ func (p process) stamp(a map[string]any, prefix string) {
 func sourceTime(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 
 func log(tick *common.Tick, event string, at time.Time, a map[string]any, body string) {
+	tick.Source(event)
+	tick.Rows(1)
 	tick.Emitter.Log(common.TransportBlob, otlp.LogRecord{EventName: event, Time: at, Severity: otlp.SeverityInfo, Body: body, Attrs: a})
 }

@@ -43,6 +43,7 @@ func (s *snapshots) emit(tick *common.Tick) {
 	censusDue := due(now, &s.censusDue, censusCadence)
 	// Resume re-observes current inventory, without claiming a scheduled poll.
 	if censusDue || tick.AreaMode == common.AreaResumed {
+		tick.Source(censusCollector)
 		s.censusMetrics = nil
 		projectCensus(now, &s.estate.inventory, projection{log: log, metric: func(metric otlp.Metric) {
 			s.censusMetrics = append(s.censusMetrics, metric)
@@ -53,7 +54,9 @@ func (s *snapshots) emit(tick *common.Tick) {
 	}
 	s.observeUsage(tick, log)
 	if tick.AreaMode != common.AreaMuted {
+		tick.FreshSource(censusCollector)
 		emitGauges(tick, s.censusMetrics)
+		tick.FreshSource(usageCollector)
 		emitGauges(tick, s.usageMetrics)
 	}
 }
@@ -72,6 +75,7 @@ func (s *snapshots) observeUsage(tick *common.Tick, log func(otlp.LogRecord)) {
 	if !scheduled && !fresh {
 		return
 	}
+	tick.Source(usageCollector)
 	if fresh {
 		// Track materialisation, even when muted or when the image has no logs.
 		s.refresh = refresh
@@ -111,6 +115,7 @@ func recordSnapshot(tick *common.Tick, collector string, rows int) {
 		result = common.PollEmpty
 	}
 	// These modelled runs are instantaneous. A report date is not a cursor.
+	tick.Rows(rows)
 	tick.RecordCompletedPoll(common.CompletedPoll{Collector: collector, Finished: tick.Now, Result: result})
 }
 

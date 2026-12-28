@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package runner
+
+import (
+	"context"
+	"maps"
+	"math"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rknightion/synthkit/internal/blueprint"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
+)
+
+// Compare the process report against actual captured resources. A tick between
+// polls reads standing gauges and must not manufacture a second handoff.
+func TestGraph2otelExporterAccounting(t *testing.T) {
+	for _, fixture := range []string{"foundation", "coverage"} {
+		t.Run(fixture, func(t *testing.T) {
+			raw, err := os.ReadFile("../../e2e/fixtures/graph2otel-" + fixture + ".yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg := Catalog()
+			bp, err := blueprint.Load(raw, reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			metrics, logs := otlp.NewMetrics("", "", "", true), otlp.NewLogs("", "", "", true)
+			metrics.Capture, logs.Capture = true, true
+			r := New(Sinks{OTLPMetrics: metrics, OTLPLogs: logs}, reg, Options{SendShards: 1, SendDrainDeadline: time.Second})
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				r.DrainQueues(ctx)
+			})
+			if err := r.AddBlueprint(bp); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2026, 12, 7, 12, 5, 0, 0, time.UTC)
+			var exports int
+			var previous map[string]float64
+			var logFrames int
+			for i, delta := range []time.Duration{0, time.Minute, time.Hour} {
+				now := start.Add(delta)
+				if err := r.RunOnce(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				frames := metrics.Captured()
+				if len(frames) != i+1 {
+					t.Fatalf("tick %d: got %d metric resources", i, len(frames))
+				}
+				var rows, dated int
+				var age float64
+				for _, res := range logs.Captured() {
+					for _, rec := range res.Records {
+						if rec.EventName == "graph2otel.startup" {
+							continue
+						}
+						rows++
+						if !rec.Time.IsZero() {
+							dated++
+							age += rec.ObservedTime.Sub(rec.Time).Seconds()
+						}
+					}
+				}
+				callPhases := map[string]bool{}
+				source, fetched := map[string]float64{}, map[string]float64{}
+				handoff := map[string]float64{}
+				callbacks := map[string]float64{}
+				var points, lagCount, active, total int
+				var lagSum float64
+				for _, m := range frames[i].Metrics {
+					if !strings.HasPrefix(m.Name, "graph2otel.") && !strings.HasPrefix(m.Name, "io.m7kni.exporter.") {
+						points += len(m.Numbers) + len(m.Histograms) + len(m.ExpHistograms)
+					}
+					for _, h := range m.Histograms {
+						if m.Name == "graph2otel.event.lag" {
+							lagCount += int(h.Count)
+							lagSum += h.Sum
+						}
+					}
+					for _, p := range m.Numbers {
+						name, _ := p.Attrs["io.m7kni.exporter.collector.name"].(string)
+						signal, _ := p.Attrs["signal"].(string)
+						switch m.Name {
+						case "graph2otel.ingest.source_records":
+							source[name] += p.Value
+							if name == "teams.call_records" {
+								callPhases[p.Attrs["traffic_class"].(string)] = true
+							}
+							if name == "teams.network_topology" && p.Attrs["traffic_class"] != "steady_state" {
+								t.Fatalf("snapshot classified as backfill: %+v", p)
+							}
+						case "graph2otel.record.outcomes":
+							if p.Attrs["outcome"] == "fetched" {
+								fetched[name] += p.Value
+							}
+						case "graph2otel.ingest.emitted_points":
+							if !p.Start.Equal(start) || !p.Time.Equal(now) || name == "" || p.Attrs["tenant_id"] != "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa" {
+								t.Fatalf("invalid handoff: %+v", p)
+							}
+							handoff[signal] += p.Value
+						case "graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes":
+							if len(p.Attrs) != 1 || !p.Start.Equal(start) {
+								t.Fatalf("invalid callback: %+v", p)
+							}
+							callbacks[m.Name+"/"+signal] = p.Value
+						case "graph2otel.series.active":
+							if len(p.Attrs) != 1 || strings.HasPrefix(p.Attrs["metric.name"].(string), "graph2otel.series.") {
+								t.Fatalf("invalid active series: %+v", p)
+							}
+							active += int(p.Value)
+						case "graph2otel.series.total":
+							total = int(p.Value)
+						}
+					}
+				}
+				if active == 0 || active != total {
+					t.Fatalf("tick %d: %d active series, total %d", i, active, total)
+				}
+				if len(source) == 0 || len(fetched) == 0 {
+					t.Fatal("missing source counts")
+				}
+				for name, n := range source {
+					if fetched[name] != n {
+						t.Fatalf("%s: %v fetched, %v source", name, fetched[name], n)
+					}
+				}
+				if handoff["log"] != float64(rows) || lagCount != dated || math.Abs(lagSum-age) > 0.001 {
+					t.Fatalf("tick %d: handoff %v, %d business logs, lag %d/%g want %d/%g", i, handoff, rows, lagCount, lagSum, dated, age)
+				}
+				if i == 0 && handoff["metric"] != float64(points) {
+					t.Fatalf("initial metric handoff %v, captured %d business points", handoff, points)
+				}
+				if i == 1 && !maps.Equal(handoff, previous) {
+					t.Fatalf("standing reader changed volumes: %v -> %v", previous, handoff)
+				}
+				previous = handoff
+				if fixture == "foundation" {
+					if !callPhases["cold_start_backfill"] || callPhases["steady_state"] != (i == 2) {
+						t.Fatalf("tick %d: wrong call poll traffic classes %v", i, callPhases)
+					}
+					polls := 1
+					if i == 2 {
+						polls++
+					}
+					if source["teams.network_topology"] != float64(3*polls) || source["teams.sip_device_policy"] != float64(2*polls) || handoff["metric"] != float64(points*polls) || points != 4 {
+						t.Fatalf("unexpected Teams snapshot: %v, %v, %d points", source, handoff, points)
+					}
+				}
+				if i == 0 && len(callbacks) != 0 {
+					t.Fatal("reported callback before first export")
+				}
+				if i > 0 {
+					for _, suffix := range []string{"export_attempts", "export_successes"} {
+						key := "graph2otel.otlp.delivery." + suffix
+						if callbacks[key+"/metrics"] != float64(i) || callbacks[key+"/logs"] != float64(exports) {
+							t.Fatalf("tick %d: callback report %v, want %d log batches", i, callbacks, exports)
+						}
+					}
+				}
+				if n := len(logs.Captured()); n > logFrames {
+					exports++
+					logFrames = n
+				}
+			}
+		})
+	}
+}

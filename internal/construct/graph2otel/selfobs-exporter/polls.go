@@ -70,3 +70,19 @@ func (p *Projection) ObservePoll(poll CompletedPoll) error {
 	}
 	return p.addCounters(add)
 }
+
+// Window collectors without a checkpoint start cold (collector/scheduler.go).
+// These are the logpipeline, jobpipeline, o365pipeline and direct window
+// implementations in the pinned collectors. Blob-offset polls are separate.
+func windowCollector(name string) bool {
+	switch name {
+	case "entra.agent_risk_detections", "entra.directory_audits", "entra.network_access_traffic",
+		"entra.provisioning", "entra.risk_detections", "entra.security_alerts", "entra.security_incidents",
+		"entra.signins.interactive", "entra.service_principal_risk_detections",
+		"intune.audit_events", "intune.autopilot_events", "intune.enrollment_events",
+		"m365.activity", "m365.unified_audit", "m365.message_trace", "mdca.discovery_parse",
+		"teams.call_records", "teams.pstn_calls", "teams.direct_routing_calls", "teams.voice_apps":
+		return true
+	}
+	return false
+}

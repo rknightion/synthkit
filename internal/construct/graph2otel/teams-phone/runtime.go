@@ -51,14 +51,21 @@ func (c Config) BuildWithInventory(world *common.World, voice *voicefacts.Invent
 			if polls.advanceIfDue(tick.Now) || tick.AreaMode == common.AreaResumed {
 				poll := collectInventory(tick.Now, inv)
 				standing = [2][]otlp.Metric{poll.numbers.metrics, poll.users.metrics}
+				tick.Source(numbersCollector)
+				tick.Rows(len(inv.numbers))
 				emitTwins(tick.Emitter, poll.numbers.logs)
+				tick.Source(usersCollector)
+				tick.Rows(len(inv.users))
 				emitTwins(tick.Emitter, poll.users.logs)
+				tick.Source(devicesCollector)
+				tick.Rows(len(inv.devices))
 				emitTwins(tick.Emitter, poll.devices)
 				for _, completion := range poll.completed {
 					tick.RecordCompletedPoll(completion)
 				}
 			}
-			for _, snapshot := range standing {
+			for i, snapshot := range standing {
+				tick.FreshSource(collectors[i].Name)
 				for _, metric := range snapshot {
 					if len(metric.Numbers) == 0 {
 						continue

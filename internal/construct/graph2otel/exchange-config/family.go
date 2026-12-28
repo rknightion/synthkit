@@ -79,6 +79,7 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 				if (collector.Interval == interval && !pollDue) || (collector.Interval == reportInterval && !reportDue) {
 					continue
 				}
+				tick.Source(collector.Name)
 				result := common.PollSuccess
 				// Empty sources still expose measured coverage and setting gauges.
 				switch collector.Name {

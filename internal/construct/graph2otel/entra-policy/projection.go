@@ -27,12 +27,16 @@ func ProjectInventory(world *common.World, now time.Time, emitter common.Emitter
 type attrs = map[string]any
 
 type snapshot struct {
+	tick    *common.Tick
 	World   *common.World
 	Now     time.Time
 	Emitter common.Emitter
 }
 
 func (s snapshot) log(name, body string, a attrs) {
+	if s.tick != nil {
+		s.tick.Rows(1)
+	}
 	s.Emitter.Log(common.TransportGraph, otlp.LogRecord{
 		EventName: name, Severity: otlp.SeverityInfo, Body: body, Attrs: a,
 	})

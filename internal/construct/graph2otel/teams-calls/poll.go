@@ -32,6 +32,12 @@ func (p recordPoll) observe(tick *common.Tick, accepted int) {
 	}
 	for _, collector := range tick.Collectors {
 		if collector.Name == recordCollector {
+			tick.Source(recordCollector)
+			tick.Rows(accepted)
+			if h := tick.Polls.Offered(); h != nil {
+				h.Dropped = max(0, p.examined-accepted)
+			}
+			tick.Source("")
 			tick.RecordCompletedPoll(p.complete(tick.Now, accepted))
 			return
 		}

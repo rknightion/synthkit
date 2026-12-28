@@ -58,7 +58,7 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 					}
 				}
 			}
-			var out Snapshot
+
 			for i, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
 				// A late tick observes current state once, without replaying old snapshots.
@@ -67,22 +67,36 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 					continue
 				}
 				last[i] = boundary
+				var out Snapshot
+				tick.Source(collector.Name)
 				switch collector.Name {
 				case "entra.app_ownership":
+					tick.Rows(len(inv.apps) + len(inv.principals) + len(inv.trusts))
 					out.projectOwnership(tick.Now, inv)
 				case "entra.credential_expiry":
+					tick.Rows(len(inv.credentials))
 					out.projectExpiry(tick.Now, inv)
 				case "entra.agent_governance":
+					tick.Rows(len(inv.blueprints) + len(inv.agents))
 					out.projectAgents(tick.Now, shared.TenantID, inv)
 				case "entra.consent":
+					if n := len(shared.Applications); n > 0 {
+						tick.Rows(n)
+						if n > 1 {
+							tick.Rows(len(tick.World.Users))
+						}
+						if shared.Applications[0].Principal.OwnerUserID != "" {
+							tick.Rows(1)
+						}
+					}
 					out.projectConsent(tick.Now, inv, shared, len(tick.World.Users))
 				}
-			}
-			for _, m := range out.Metrics {
-				tick.Emitter.Metric(m)
-			}
-			for _, r := range out.Logs {
-				tick.Emitter.Log(common.TransportGraph, r)
+				for _, m := range out.Metrics {
+					tick.Emitter.Metric(m)
+				}
+				for _, r := range out.Logs {
+					tick.Emitter.Log(common.TransportGraph, r)
+				}
 			}
 			return nil
 		},

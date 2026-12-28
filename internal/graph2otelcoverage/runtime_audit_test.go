@@ -24,7 +24,7 @@ const auditCatalogueID = "catalogue/log/m365.audit"
 // Never expose the combined evidence to a dashboard query.
 func auditCatalogueWitness(audit capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
-		if r.id == auditCatalogueID {
+		if r.id == auditCatalogueID || r.id == "catalogue/metric/graph2otel.o365activity.http.client.request.duration" {
 			return audit.catalogue.catalogueWitness(r)
 		}
 		return fallback(r)
@@ -32,6 +32,12 @@ func auditCatalogueWitness(audit capture, fallback inputWitness) inputWitness {
 }
 
 func registeredAudit(t *testing.T, count int, config string, polls ...time.Time) []otlp.LogResource {
+	t.Helper()
+	logs, _ := auditExport(t, count, config, polls...)
+	return logs
+}
+
+func auditExport(t *testing.T, count int, config string, polls ...time.Time) ([]otlp.LogResource, []otlp.MetricResource) {
 	t.Helper()
 	const decl = `name: audit-proof
 timezone: UTC
@@ -45,6 +51,7 @@ integrations:
       sites:
         - {name: office, country: GB, time_zone: UTC}
     m365_audit: {enabled: true, %s}
+    selfobs_exporter: {enabled: true}
 `
 	reg := runner.Catalog()
 	bp, err := blueprint.Load([]byte(fmt.Sprintf(decl, count, config)), reg)
@@ -53,7 +60,9 @@ integrations:
 	}
 	logs := otlp.NewLogs("", "", "", true)
 	logs.Capture = true
-	run := runner.New(runner.Sinks{OTLPLogs: logs, OTLPMetrics: otlp.NewMetrics("", "", "", true)}, reg,
+	metrics := otlp.NewMetrics("", "", "", true)
+	metrics.Capture = true
+	run := runner.New(runner.Sinks{OTLPLogs: logs, OTLPMetrics: metrics}, reg,
 		runner.Options{SendShards: 1, SendDrainDeadline: time.Second})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -68,19 +77,19 @@ integrations:
 			t.Fatal(err)
 		}
 	}
-	return logs.Captured()
+	return logs.Captured(), metrics.Captured()
 }
 
 func captureAuditCatalogue(t *testing.T, c catalogue) capture {
 	t.Helper()
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	query := registeredAudit(t, 64, "transport: audit_query", day.Add(90*time.Minute))
-	activity := registeredAudit(t, 64, "transport: o365_activity, activity_general: true, activity_directory: true",
+	activity, metrics := auditExport(t, 64, "transport: o365_activity, activity_general: true, activity_directory: true",
 		day.Add(10*time.Minute), day.Add(5*time.Hour+10*time.Minute))
 	checkAuditFeed(t, query, "audit_query", 64)
 	checkAuditFeed(t, activity, "o365_activity", 64)
 	frames := slices.Concat(query, activity)
-	out, err := observed(c, fixtureTenant, nil, frames)
+	out, err := observed(c, fixtureTenant, metrics, frames)
 	if err != nil {
 		t.Fatal(err)
 	}

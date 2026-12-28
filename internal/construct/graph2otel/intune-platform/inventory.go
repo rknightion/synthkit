@@ -12,6 +12,7 @@ import (
 func (m *platform) appleTokens(p poll) {
 	// One tenant integration per Apple service, with staggered annual renewals.
 	// DEP models one enrolled device per ten users, with a minimum of one.
+	p.Rows(3)
 	const dep = "Fictional Device Enrolment"
 	p.gauge("apple_token.days_until_expiry", "d",
 		point(m.start.Add(110*day).Sub(p.Now).Hours()/24, map[string]any{"type": "apns", "state": "unknown"}),
@@ -24,6 +25,7 @@ func (m *platform) appleTokens(p poll) {
 func (*platform) connectors(p poll) {
 	// One instance per modeled integration; heartbeat ages reflect independent
 	// recent syncs, not time since the synthetic exporter started.
+	p.Rows(3) // Exchange, MTD and NDES. The store has its own inventory row.
 	const store = "android_managed_store"
 	const bind = "boundAndValidated"
 	p.gauge("connector.state", "{connector}",

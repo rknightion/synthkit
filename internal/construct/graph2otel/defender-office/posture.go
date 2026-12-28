@@ -48,6 +48,8 @@ func emitPolicies(t *common.Tick) {
 		addState(family, "", false)
 	}
 	for _, p := range policies {
+		t.Source("defender.mdo_policies")
+		t.Rows(1)
 		p.fields["policy_type"] = p.kind
 		p.fields["policy_name"] = p.name
 		recommended, _ := p.fields["recommended_policy_type"].(string)
@@ -77,6 +79,8 @@ func emitPolicies(t *common.Tick) {
 			conditions = append(conditions, count(attributes{"rule_family": p.rule, "condition": "recipient_domain_is"}, true))
 		}
 		addState(p.rule, state, enabled && !scoped)
+		t.Source("defender.mdo_rules")
+		t.Rows(1)
 		twin(t, "defender.mdo_rule", attrs, fmt.Sprintf("mdo %s rule %q: state=%s priority=0", p.rule, name, state), severity)
 	}
 	gauge(t, "defender.mdo.policies", "{policy}", totals)
@@ -93,6 +97,8 @@ func emitList(t *common.Tick) {
 	// A small manually managed tenant list. Keep a standing sender
 	// exception, an external spoof block and a weekly rotating IP block.
 	const sender = "notices.example.org"
+	t.Source(listEvent)
+	t.Rows(3)
 	twin(t, listEvent, attributes{"list_type": "Sender", "action": "Allow", "list_subtype": "Tenant", "entry_value": sender, "sys_managed": "false", "expiry_bucket": "never"},
 		fmt.Sprintf("Sender allow entry %q never expires — a permanent bypass of mail security", sender), otlp.SeverityError)
 	twin(t, listEvent, attributes{"list_type": "Spoof", "action": "Block", "spoof_type": "External", "spoofed_user": "example.org", "sending_infrastructure": "example.net"},
