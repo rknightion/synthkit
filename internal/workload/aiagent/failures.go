@@ -8,7 +8,6 @@ import (
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sigil"
-	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // Failure-mode names (AxisWorkload — targeted in a blueprint by the ai_agent workload INSTANCE name,
@@ -23,17 +22,10 @@ const (
 // generationErrorType/classifyErrorCategory, not raw provider JSON error names.
 const providerCallErrorMsg = "provider call failed"
 
-type providerErrorClass struct{ typ, cat string }
-
 // Preserve the existing seeded cause mix: two server-failure slots (5xx),
 // one throttling slot (429), and one deadline/cancellation slot. Every cause is
 // a provider call failure at the SDK operation level.
-var providerErrorClasses = []providerErrorClass{
-	{"provider_call_error", "server_error"},
-	{"provider_call_error", "rate_limit"},
-	{"provider_call_error", "server_error"},
-	{"provider_call_error", "timeout"},
-}
+var providerErrorCategories = []string{"server_error", "rate_limit", "server_error", "timeout"}
 
 // FailureModes are the modes the ai_agent workload responds to, on AxisWorkload (per-instance
 // targeting: a blueprint incident targets the workload by its instance name). The proto +
@@ -66,42 +58,15 @@ func (w *Workload) resolveFailures(now time.Time, eng *shape.Engine) failCtx {
 	return fc
 }
 
-// applyProviderErrors marks a deterministic ~providerErr fraction of generations as provider call
-// errors: sets Generation.CallError, sets the matching Lane-B root span status to ERROR, and stamps
-// error_type/error_category onto the matching Lane-C observation. gens[i] ↔ obs[i] by construction
-// (buildConversation appends each generation with its observation in the same order). Determinism:
-// the per-generation decision is seedUnit(generationDraw(gen),…) — never wall-clock — so two -dump runs agree.
-func applyProviderErrors(fc failCtx, gens []sigil.Generation, resources []otlp.Resource, obs []metricObs) {
-	if fc.providerErr <= 0 {
+// applyProviderError resolves a turn before its spans are built. Keep the
+// assembled transcript intact, but a failed call cannot execute any tools.
+func applyProviderError(fc failCtx, gen *sigil.Generation, obs *metricObs) {
+	if fc.providerErr <= 0 || seedUnit(generationDraw(*gen), "callerr") >= fc.providerErr {
 		return
 	}
-	errored := map[string]providerErrorClass{}
-	for i := range gens {
-		if seedUnit(generationDraw(gens[i]), "callerr") >= fc.providerErr {
-			continue
-		}
-		gens[i].CallError = providerCallErrorMsg
-		ec := providerErrorClasses[seedHash(generationDraw(gens[i]), "errclass")%uint64(len(providerErrorClasses))]
-		if i < len(obs) {
-			obs[i].errorType = ec.typ
-			obs[i].errorCategory = ec.cat
-		}
-		errored[gens[i].ID] = ec
-	}
-	if len(errored) == 0 {
-		return
-	}
-	// Flip the matching root LLM span (the only span carrying sigil.generation.id) to ERROR.
-	for ri := range resources {
-		for si := range resources[ri].Spans {
-			sp := &resources[ri].Spans[si]
-			if gid, ok := sp.Attrs[sigil.AttrGenerationID].(string); ok {
-				if ec, failed := errored[gid]; failed {
-					sp.Status = otlp.StatusError
-					sp.Attrs["error.type"] = ec.typ
-					sp.Attrs["error.category"] = ec.cat
-				}
-			}
-		}
-	}
+	category := providerErrorCategories[seedHash(generationDraw(*gen), "errclass")%uint64(len(providerErrorCategories))]
+	gen.CallError = providerCallErrorMsg
+	gen.Metadata["error.category"] = category
+	obs.errorType, obs.errorCategory = modeProviderCallError, category
+	obs.toolCalls, obs.toolDurations = 0, nil
 }

@@ -198,13 +198,10 @@ func (w *Workload) ProjectBatch(ctx context.Context, now time.Time, world *core.
 		if !ok {
 			continue // a request for an agent not in this fleet (defensive; minter only mints ours)
 		}
-		gens, steps, spans, obs := buildConversation(w.cfg.Resource, agent, r)
+		gens, steps, spans, obs := buildConversationWithFailures(w.cfg.Resource, agent, r, fc)
 		if len(gens) == 0 {
 			continue
 		}
-		// Failure mode: mark a deterministic fraction of generations as provider call errors (mutates
-		// gens/spans/obs in place) before the lanes are accumulated/exported.
-		applyProviderErrors(fc, gens, spans, obs)
 		failedTools := applyToolErrors(agent, gens, spans, obs)
 		if agent.AgentToolSummaries {
 			subs := agentToolSummary(agent, gens)
