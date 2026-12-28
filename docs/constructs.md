@@ -76,7 +76,7 @@ These constructs are **blueprint-scoped** (they carry the `blueprint` selector l
 
 | Kind | Description | Signal area |
 |---|---|---|
-| `glue` | AWS Glue job and crawler CloudWatch metrics. | [cw](signal-areas.md) |
+| `glue` | AWS Glue job CloudWatch metrics. | [cw](signal-areas.md) |
 | `mwaa` | Amazon Managed Workflows for Apache Airflow CloudWatch metrics. | [cw](signal-areas.md) |
 | `lambda` | 11 FunctionName/account bases; optional `cloud.lambda.functions`. Remote-write only. | [cw](signal-areas.md) |
 | `sqs` | Nine ordinary queue bases; optional `cloud.sqs.queues`. Remote-write only. | [cw](signal-areas.md) |
@@ -241,6 +241,10 @@ calls and voice output under one control; Teams Phone inventory has its own cont
 [Graph2otel area switch](control-plane.md#pause-a-graph2otel-area) for what pauses and which
 fresh observations can be published when the exporter applies the change back to on.
 
+For H264S screen sharing, the model adjusts `video_frame_rate` for the sender's connection,
+transport, platform and site. Healthy streams remain above 1 frame per second; a site incident
+can reduce the rate below that threshold.
+
 Use synthetic tenant identities, reserved example domains and private or documentation subnets.
 Name sites and trunks explicitly when binding them. `tenant.sites[].phone_count` reserves numbers
 from the reserved UK drama range. Do not enter real phone numbers. `voice.numbers` selects existing
@@ -302,6 +306,16 @@ synthetic model of sign-ins and Graph activity. Omit the switch or set it to `fa
 family off. This does not connect to Graph or Blob storage. The other Entra families remain
 interval-only stubs when selected. See the [sign-in and Graph activity signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-signin.md)
 for supported routes, clock and wire types, and coverage limits.
+
+### graph2otel Purview
+
+Set `integrations.graph2otel.purview.enabled: true` to emit synthetic Purview data for the
+shared tenant. Omit it or set it to `false` to leave the family off. Five collectors poll on the
+first tick and then hourly, emitting inventory logs at each poll and retaining the last gauge
+values between polls. The model includes DLP policies and rules, eDiscovery cases and case
+health, retention labels and event types, and sensitivity labels. A tenant with no users has an
+empty inventory. See the [Purview signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-purview.md)
+for the emitted metrics, logs and their attributes.
 
 ## Workloads
 

@@ -11,7 +11,7 @@ import "time"
 // CompletedRPS is State.ServedRPS x (1 - FailedShare), held for HoldMS (State.HoldMS).
 // FailedRPS is State.ServedRPS x FailedShare, held for FailedHoldMS: for pool and concurrency
 // the failed unit's elapsed time on the evaluator's failure timeline (the failed term of the
-// model's occupancy, PreWorkFraction of the hold plus the failing call's attempts), and for a
+// model's occupancy, own work plus the failing call's attempts and backoffs), and for a
 // queue the full HoldMS (failed work returns its message, see occupancy). With nothing failing,
 // CompletedRPS is ServedRPS exactly and FailedHoldMS is HoldMS. For pool and concurrency, Little's
 // law ties the split to State.InUse: (CompletedRPS x HoldMS + FailedRPS x FailedHoldMS) / 1000 is
@@ -28,6 +28,10 @@ type Occupancy struct {
 func (m *Model) Occupancy(name string, at time.Time) (Occupancy, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.occupancy(name, at)
+}
+
+func (m *Model) occupancy(name string, at time.Time) (Occupancy, bool) {
 	c, ok := m.byName[name]
 	if !ok {
 		return Occupancy{}, false
@@ -49,4 +53,36 @@ func (m *Model) Occupancy(name string, at time.Time) (Occupancy, bool) {
 		FailedRPS:    st.ServedRPS * st.FailedShare,
 		FailedHoldMS: r.failedHold,
 	}, true
+}
+
+// OccupancyWindow returns the rate-weighted holds in milliseconds for completing
+// and failing work in (from, to]. A population with no work uses the latest
+// completing hold at or before to, or zero if there is no such observation.
+func (m *Model) OccupancyWindow(name string, from, to time.Time) (completing, failing float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	newest, ok := m.occupancy(name, to)
+	if !ok {
+		return 0, 0
+	}
+	end := gridIndex(newest.At)
+	var holdW, holdN, failW, failN float64
+	for k := max(gridIndex(from)+1, end-ringSteps+1); k <= end; k++ {
+		o, ok := m.occupancy(name, gridTime(k))
+		if !ok {
+			continue
+		}
+		holdW += o.HoldMS * o.CompletedRPS
+		holdN += o.CompletedRPS
+		failW += o.FailedHoldMS * o.FailedRPS
+		failN += o.FailedRPS
+	}
+	completing, failing = newest.HoldMS, newest.HoldMS
+	if holdN > 0 {
+		completing = holdW / holdN
+	}
+	if failN > 0 {
+		failing = failW / failN
+	}
+	return completing, failing
 }

@@ -155,13 +155,7 @@ func (m *minter) mintOne(now time.Time, eng *shape.Engine) *ledger.Request {
 		Start:       now,
 	}
 
-	// Outcome: base from the endpoint error_rate, raised by a scoped "error_burst"
-	// incident; "latency_spike" (scoped to this workload) multiplies the duration. Scope
-	// is the workload name so incidents can target this instance (extract / shape.Eval).
-	errRate := ep.ErrorRate
-	if burst, inten := eng.Eval(now, "error_burst", m.name); burst {
-		errRate = errRate + (1-errRate)*0.5*inten // push toward more 5xx during a burst
-	}
+	errRate := effectiveErrorRate(ep.ErrorRate, now, m.name, eng)
 	r.Outcome, r.StatusCode, r.ErrorKind = drawOutcome(errRate, eng)
 
 	// Duration: lognormal-ish around the p95 target. p95 ≈ median × e^(1.645σ); pick a
@@ -226,6 +220,20 @@ func (m *minter) drawCalls(reqDur time.Duration, outcome ledger.Outcome, eng *sh
 	return out
 }
 
+// The native duration histogram uses the same error model when the active
+// ledger window is empty. The cutoffs partition the conditional error draw.
+const (
+	serverErrorCutoff = 0.5
+	clientErrorCutoff = 0.8
+)
+
+func effectiveErrorRate(rate float64, now time.Time, name string, eng *shape.Engine) float64 {
+	if burst, intensity := eng.Eval(now, "error_burst", name); burst {
+		rate += (1 - rate) * 0.5 * intensity
+	}
+	return rate
+}
+
 // drawOutcome maps an effective error rate to a concrete (outcome, status, errorKind).
 // On error, split between client (4xx), throttle (429), and server (5xx).
 func drawOutcome(errRate float64, eng *shape.Engine) (ledger.Outcome, int, string) {
@@ -233,9 +241,9 @@ func drawOutcome(errRate float64, eng *shape.Engine) (ledger.Outcome, int, strin
 		return ledger.OutcomeSuccess, 200, ""
 	}
 	switch r := eng.Float64(); {
-	case r < 0.5:
+	case r < serverErrorCutoff:
 		return ledger.OutcomeServerError, 500, "upstream_5xx"
-	case r < 0.8:
+	case r < clientErrorCutoff:
 		return ledger.OutcomeClientError, 400, "bad_request"
 	default:
 		return ledger.OutcomeThrottled, 429, "rate_limited"

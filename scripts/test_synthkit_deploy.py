@@ -763,6 +763,21 @@ class DeployCLITest(unittest.TestCase):
                 events[candidate_probe],
             )
 
+    def test_publish_notices_require_release_verification(self) -> None:
+        workflow = SCRIPT.parents[1] / ".github" / "workflows" / "publish.yml"
+        lines = workflow.read_text(encoding="utf-8").splitlines()
+        start = lines.index("  notices:") + 1
+        job = []
+        for line in lines[start:]:
+            if line and not line.startswith("    "):
+                break
+            job.append(line)
+        self.assertIn(
+            "    needs: verify-release",
+            job,
+            "release notices must wait for successful verification",
+        )
+
     def test_publish_verification_uses_the_release_label_contract(self) -> None:
         # Execute the maintained workflow shell and the real verification CLI.
         # Only registry, signature/provenance services and Compose are fixtures.

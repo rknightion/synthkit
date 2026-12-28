@@ -235,6 +235,7 @@ jobs:
   # go-licenses third-party notices (Go-specific; migrates to the shared binaries
   # reusable later). Releases only.
   notices:
+    needs: verify-release
     if: inputs.release_tag != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 15
