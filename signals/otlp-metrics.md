@@ -662,18 +662,38 @@ contract remains unchanged.
 Source: Datadog Agent system checks under
 https://github.com/DataDog/datadog-agent/tree/main/pkg/collector/corechecks/system
 (read 2026-09-09). Native envelope types remain those in the immutable capture.
-Standalone host mode additionally emits 29 storage families from the immutable host
-verdict. Their values reuse internal/nodeexp/linux.go coefficients and its 100 GiB
-absent-filesystem-size default, with the existing standalone Linux device names.
-This is a representative fixture, not selected host hardware. Disk capacity retains
-the Agent KiB convention; disk cumulative time converts seconds to milliseconds and
-uses elapsed time from the receiver start with a stable initial rate. It does not
-integrate changing disk rates. Host mode also emits system.fs.file_handles.allocated_unused,
+Standalone host mode additionally emits 31 storage families from the immutable host
+verdict. The disk and filesystem model uses the existing standalone Linux device names and
+reuses `internal/nodeexp/linux.go` coefficients and its 100 GiB absent-filesystem-size
+default. This is a representative fixture, not selected host hardware. Disk capacity retains
+the Agent KiB convention. Disk cumulative time converts seconds to milliseconds and uses
+elapsed time from the receiver start with a stable initial rate. It does not integrate
+changing disk rates. Host mode also emits system.fs.file_handles.allocated_unused,
 system.fs.file_handles.used and system.fs.file_handles.in_use. Linux 2.6 and later always reports 0
 free file handles (Documentation/admin-guide/sysctl/fs.rst), so allocated_unused is 0 and used
 equals the nodeexp-backed allocated value. in_use is used divided by max, as file_handles.go
-computes it. The two families system.io.rrqm_s and system.io.wrqm_s remain unimplemented
-because no merged-operation counter has an admissible value source. SKT-0165 tracks them.
+computes it.
+
+The standalone host fixture declares `/sys/block/<disk>/queue/nomerges=2` for its
+modelled disk from startup. This is a synthetic assumption. The capture leaves the queue
+setting unknown, and the kernel default is `0`. The [Linux sysfs-block ABI](https://www.kernel.org/doc/Documentation/ABI/stable/sysfs-block)
+says setting `2` disables all merge attempts, so both merged-request counters stay flat.
+[Datadog Agent 7.83.0](https://github.com/DataDog/datadog-agent/blob/7.83.0/pkg/collector/corechecks/system/disk/io/iostats_nix.go#L105-L106)
+reports `system.io.rrqm_s` from `MergedReadCount` and `system.io.wrqm_s` from
+`MergedWriteCount`. Both rates are zero merged requests per second, the unit defined in the
+[Datadog System check](https://docs.datadoghq.com/integrations/system/#metrics).
+The native receiver gauges have an empty OTLP unit, resource keys `device`, `host.name`,
+and `source`, and the datapoint key `device_name`, as recorded in the host verdict.
+They use the same translator scope and absent schema URLs as the other storage gauges.
+
+```yaml signals
+family: datadog_receiver_host_disk_merges
+sink: otlp
+metrics:
+  - {root: system.io.rrqm_s, type: gauge, unit: ""}
+  - {root: system.io.wrqm_s, type: gauge, unit: ""}
+```
+
 Host mode emits the 31 CPU, load, uptime and core memory families through the same helpers
 as the Kubernetes lane. They use the declared host hardware, the integration's required
 `cpus` and `memory_gb`. The shipped host blueprint declares 2 vCPU and 8 GiB as a
@@ -739,16 +759,15 @@ it also requires `cpus` and `memory_gb`, which size the host's CPU, load and mem
 families. It emits `example_metric.increment`, with resource keys `host.name`,
 `service.name`, `source`, and `deployment.environment.name`, and no datapoint keys;
 its scope, empty unit, and non-monotonic cumulative Sum match the independent
-host artifact directly. It also emits 78 of the verdict's 80 non-network
-fixture-mechanics system families with their verdict envelopes; only
-`system.io.rrqm_s` and `system.io.wrqm_s` stay unemitted for lack of a
-merged-request source. Its producer is `datadog-receiver-host`, distinct from
-the Kubernetes producer, so the two observed attribute placements remain separate.
+host artifact directly. It also emits all 80 of the verdict's non-network
+fixture-mechanics system families with their verdict envelopes. Its producer is
+`datadog-receiver-host`, distinct from the Kubernetes producer, so the two observed
+attribute placements remain separate.
 The capture records 281 names, 300 metric envelopes, 4080 datapoints, 14 spans and
 three trace envelopes across 39 requests. Agent 7.83.0 and Alloy 1.19.2 ran on an
 isolated standalone host. The named gateway read-back retains
 `deployment_environment_name`, `job`, and `service_name`; host/source are absent.
 Gateway version and trace ingestion remain unknown; timestamp-zero internal
 samples were rejected. Synthetic traces are not emitted in host mode.
-The host corpus projection below covers only the supported example envelope;
-the full native artifact retains every observed but unimplemented family.
+The host corpus projection covers the example envelope. The full native artifact retains
+every observed family, including those outside the fixture.
