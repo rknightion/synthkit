@@ -35,21 +35,21 @@ func TestGraph2otelStockCompletedPolls(t *testing.T) {
 			if err := r.AddBlueprint(bp); err != nil {
 				t.Fatal(err)
 			}
-			// Six hours spans the longest stock report interval. The jump
-			// can cause a Teams source gap, which is still a completed run.
+			// Coalesce missed intervals. The one-minute refresh cannot
+			// complete a poll. Daily Intune reports first recur at 24h.
 			start := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
-			end := start.Add(6 * time.Hour)
-			for _, now := range []time.Time{start, end} {
+			end := start.Add(24 * time.Hour)
+			for _, now := range []time.Time{start, start.Add(time.Minute), start.Add(6 * time.Hour), end} {
 				if err := r.RunOnce(t.Context(), now); err != nil {
 					t.Fatal(err)
 				}
+				checkStockPolls(t, metrics.Captured(), start, now)
 			}
-			checkStockPolls(t, metrics.Captured(), end)
 		})
 	}
 }
 
-func checkStockPolls(t *testing.T, frames []otlp.MetricResource, end time.Time) {
+func checkStockPolls(t *testing.T, frames []otlp.MetricResource, start, end time.Time) {
 	t.Helper()
 	const collector = "io.m7kni.exporter.collector.name"
 	registered := map[string]bool{}
@@ -84,14 +84,27 @@ func checkStockPolls(t *testing.T, frames []otlp.MetricResource, end time.Time) 
 			}
 		}
 	}
-	// Each stock declaration enables 17 Teams and M365 collectors,
-	// ten Entra streams and fourteen Exchange snapshots.
-	if len(registered) != 41 || registered[""] {
+	// The three stock declarations enable the same 177 source collectors.
+	if len(registered) != 177 || registered[""] {
 		t.Fatalf("unexpected stock collector roster: %v", registered)
 	}
 	for name := range registered {
-		if states[name] == "" || states[name] == "starting" || outcomes[name] != 2 || durations[name] != 2 || finished[name] != float64(end.Unix()) {
-			t.Errorf("%s: state=%q outcomes=%g duration samples=%d last timestamp=%.0f, want two completed polls through %v", name, states[name], outcomes[name], durations[name], finished[name], end)
+		runs, last := 1, start
+		switch name {
+		case "intune.cloud_pki", "intune.hardware_inventory", "intune.gpo_analytics":
+			// The 12h and 24h snapshots are still cached at the six-hour tick.
+		default:
+			if end.Sub(start) >= 6*time.Hour {
+				runs++
+				last = start.Add(6 * time.Hour)
+			}
+		}
+		if end.Sub(start) >= 24*time.Hour {
+			runs++
+			last = end
+		}
+		if states[name] == "" || states[name] == "starting" || outcomes[name] != float64(runs) || durations[name] != uint64(runs) || finished[name] != float64(last.Unix()) {
+			t.Errorf("%s: state=%q outcomes=%g duration samples=%d last timestamp=%.0f, want %d completed polls through %v", name, states[name], outcomes[name], durations[name], finished[name], runs, last)
 		}
 	}
 }
