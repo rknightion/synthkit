@@ -73,14 +73,15 @@ func (c *Config) CausalLoads(s causal.Set, env string) ([]causal.Load, error) {
 
 // causalPlan is a workload's compiled causal derivation.
 type causalPlan struct {
-	model     *causal.Model
-	res       map[string]causal.Resource
-	entry     string
-	fromQueue string // resolved traffic.from_resource queue; "" = declared traffic
-	worker    bool
-	nodes     map[string]*causalNode
-	loads     []causal.Load
-	tree      []invocation
+	model            *causal.Model
+	res              map[string]causal.Resource
+	entry            string
+	fromQueue        string // resolved traffic.from_resource queue; "" = declared traffic
+	worker           bool
+	nodes            map[string]*causalNode
+	loads            []causal.Load
+	tree             []invocation
+	additiveTimeline bool
 
 	served servedEvents
 
@@ -293,6 +294,7 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			fn.Policy = g.byName[tree[call.parent].name].decl.CallPolicies[name]
 		}
 		fn.AddCallTime = n.decl.AddCallTime
+		p.additiveTimeline = p.additiveTimeline || fn.AddCallTime
 		cn := &causalNode{addCallTime: fn.AddCallTime, policies: n.decl.CallPolicies, leaf: n.kind.leaf, server: n.kind.serverSpan}
 		if u := n.decl.RuleAfterCalls; u != "" {
 			r, err := resolve(u)
@@ -537,6 +539,10 @@ func faultOf(e causal.Effect) *ledger.Fault {
 
 func msOf(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
+func roundMS(ms float64) float64 {
+	return math.Round(ms*float64(time.Millisecond)) / float64(time.Millisecond)
+}
+
 func durOf(ms float64) time.Duration {
 	d := time.Duration(math.Round(ms * float64(time.Millisecond)))
 	if d < time.Millisecond {
@@ -730,13 +736,21 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 	// Explicit binary64 conversions are rounding barriers under the Go spec: without them
 	// arm64 may fuse multiply-adds that baseline amd64 rounds separately. The timeline feeds
 	// integer nanosecond timestamps (and shipped digests), so even a last-bit difference matters.
-	cursor := start + wait + float64(preWorkFraction*pre0)
+	pre := float64(preWorkFraction * pre0)
+	// Round relative work before shifting it along an additive timeline.
+	// Otherwise a previous sibling's fractional nanosecond can change the
+	// difference between this child's rounded start and end by a nanosecond.
+	if ev.p.additiveTimeline {
+		pre = roundMS(pre)
+		wait = roundMS(wait)
+	}
+	cursor := start + wait + pre
 	childStart := cursor
 	firstChild := len(ev.out)
 	heldSpan := 0.0 // elapsed time of the calls that run the held dependency
 	for _, ci := range ev.children[li] {
 		target := ev.legacy[ci].Target
-		er := ev.edge(hop, ci, path, cursor, fresh, cn.policies[target], cn.addCallTime)
+		er := ev.edge(hop, ci, path, cursor, fresh, cn.policies[target])
 		cursor += er.durMS
 		if bd.covered && ev.p.nodes[target].durRes == bd.dep {
 			heldSpan += er.durMS
@@ -766,9 +780,9 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 	} else if bd.covered {
 		// The hold is the service's own time plus the held call, so the slowed dependency counts
 		// once, inside that call; the hold still spans every other call.
-		res.durMS = wait + math.Max(bd.own+heldSpan, float64(preWorkFraction*pre0)+(cursor-childStart))
+		res.durMS = wait + math.Max(bd.own+heldSpan, pre+(cursor-childStart))
 	} else {
-		res.durMS = wait + math.Max(d0, float64(preWorkFraction*pre0)+(cursor-childStart))
+		res.durMS = wait + math.Max(d0, pre+(cursor-childStart))
 	}
 	// A handled rejection consumes the same elapsed work as a success, including
 	// every completed child attempt. A failed child has already returned above.
@@ -814,20 +828,25 @@ func (ev *evaluator) hopCause(li int, path, name string, fresh bool) string {
 
 // edge runs the attempts of one call under the caller's policy; durMS is the edge's elapsed time
 // from its first attempt's start to its last attempt's end (backoffs included).
-func (ev *evaluator) edge(parentOut, li int, parentPath string, start float64, fresh bool, pol causal.CallPolicy, additive bool) result {
+func (ev *evaluator) edge(parentOut, li int, parentPath string, start float64, fresh bool, pol causal.CallPolicy) result {
 	t := start
 	target := ev.legacy[li].Target
 	for k := 0; ; k++ {
 		if k > 0 {
 			ev.touched = true
-			t += float64(pol.BackoffMS * math.Pow(2, float64(k-1)))
+			backoff := float64(pol.BackoffMS * math.Pow(2, float64(k-1)))
+			if ev.p.additiveTimeline {
+				backoff = roundMS(backoff)
+			}
+			t += backoff
 		}
 		path := parentPath + ">" + target + "#" + strconv.Itoa(k)
+		idx := len(ev.out)
 		a := ev.attempt(parentOut, li, k, path, t, fresh || k > 0, pol)
 		// An additive caller waits for the whole observable CLIENT span,
 		// including the timeline's 1 ms minimum on a short attempt.
-		if a.durMS < 1 && additive {
-			a.durMS = 1
+		if ev.p.additiveTimeline {
+			a.durMS = msOf(ev.out[idx].Duration)
 		}
 		t += a.durMS
 		// A rule rejection is never resent by the service that calls the rule's node; a caller
