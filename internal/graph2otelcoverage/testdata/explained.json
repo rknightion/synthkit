@@ -396,14 +396,6 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/horizon.go",
-    "reason": "The event age wrapper counts dated events rejected beyond its configured horizon. The fixture has no horizon rejection stage.",
-    "ids": [
-      "catalogue/metric/graph2otel.event.over_horizon",
-      "dashboard/main/panel-531/A/metric/graph2otel.event.over_horizon"
-    ]
-  },
-  {
     "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/selfobs/blobcategories/blobcategories.go",
     "reason": "The category census reads Azure Resource Manager diagnostic settings for storage sinks. The fixture supplies synthetic events without an ARM configuration inventory.",
     "ids": [

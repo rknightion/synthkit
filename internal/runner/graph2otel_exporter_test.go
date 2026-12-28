@@ -55,6 +55,11 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 				}
 				var rows, dated int
 				var age float64
+				// The pinned scheduler measures lag before the horizon
+				// guard. Only admitted records reach the log sink below.
+				if fixture == "coverage" {
+					dated, age = withheldIntuneLag(i == 2)
+				}
 				for _, res := range logs.Captured() {
 					for _, rec := range res.Records {
 						if rec.EventName == "graph2otel.startup" {
@@ -62,6 +67,9 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 						}
 						rows++
 						if !rec.Time.IsZero() {
+							if rec.ObservedTime.Sub(rec.Time) > 165*time.Hour {
+								t.Fatalf("expired %s reached the writer", rec.EventName)
+							}
 							dated++
 							age += rec.ObservedTime.Sub(rec.Time).Seconds()
 						}
@@ -218,6 +226,36 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The coverage fixture starts on 7 December at 12:05 UTC. Its uncensored
+// source replay has two weekday maintenance events at 09:17 and 10:02
+// from 9 to 30 November outside the horizon, plus three 30 November
+// boots. Only the boot report repeats on the hourly refresh.
+func withheldIntuneLag(hourly bool) (int, float64) {
+	at := time.Date(2026, 12, 7, 12, 5, 0, 0, time.UTC)
+	var count int
+	var age time.Duration
+	for day := 9; day <= 30; day++ {
+		first := time.Date(2026, 11, day, 9, 17, 0, 0, time.UTC)
+		if first.Weekday() != time.Saturday && first.Weekday() != time.Sunday {
+			count += 2
+			age += at.Sub(first) + at.Sub(first.Add(45*time.Minute))
+		}
+	}
+	for _, boot := range []time.Time{
+		time.Date(2026, 11, 30, 9, 52, 37, 0, time.UTC),
+		time.Date(2026, 11, 30, 8, 32, 33, 0, time.UTC),
+		time.Date(2026, 11, 30, 9, 21, 41, 0, time.UTC),
+	} {
+		count++
+		age += at.Sub(boot)
+		if hourly {
+			count++
+			age += at.Add(time.Hour).Sub(boot)
+		}
+	}
+	return count, age.Seconds()
 }
 
 func assertExporterCounter(t *testing.T, m otlp.Metric, p otlp.NumberPoint, start, now time.Time, unit string) {

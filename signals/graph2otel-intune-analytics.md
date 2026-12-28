@@ -12,6 +12,8 @@ Device score, battery, resource and readiness censuses include the pilot's unass
 
 Between hourly polls, each advancing metrics tick publishes the latest gauges with a fresh timestamp. Only a source poll replaces those values, emits log records and adds observations to the cumulative histograms.
 
+Boot histograms include the full seven-day report. The [event horizon](graph2otel-selfobs-exporter.md) withholds individual startup logs older than 165 hours at each collection, including hourly reads of the same report.
+
 All metrics have the parent `tenant_id` attribute. The table lists only the additional point attributes. Devices, users, serials, processes and fault buckets are not metric dimensions. In particular, `app_name` on the crash gauge is the normalised, lower-case executable name, while `app_name` on the twin is not normalised. Histograms accumulate observations across polls, including repeated observations from a report that has not refreshed. Startup explicit bounds are 5,000, 10,000, 15,000, 20,000, 30,000, 45,000, 60,000, 90,000, 120,000, 180,000 and 300,000 ms. Score bounds are 10 to 100 by tens.
 
 | Instrument | Kind | Unit | Point attributes | [Source mapper][collector] |

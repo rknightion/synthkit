@@ -139,8 +139,18 @@ func TestGraph2otelRemainingFreshHandoffs(t *testing.T) {
 						gauges[m.Name] = points[0].GetAsDouble()
 					}
 				}
+				sourceRows := rows
+				if tc.family == "intune_platform" && i == 0 {
+					// The first 30-day report spans 22 weekdays with two events
+					// per day. Only the last five workdays fit inside 165 hours.
+					if !maps.Equal(totals, map[string]float64{"ManagedElevation": 6, "UnmanagedElevation": 4}) {
+						t.Fatalf("unexpected recent elevation events: %v", totals)
+					}
+					sourceRows = 44
+					totals = map[string]float64{"ManagedElevation": 34, "UnmanagedElevation": 10}
+				}
 				if !maps.Equal(got, totals) {
-					t.Fatalf("%s: cumulative counts %v, want %v from logs", elapsed, got, totals)
+					t.Fatalf("%s: cumulative counts %v, want %v from the source window", elapsed, got, totals)
 				}
 				if tc.family == "mdca" {
 					current := gauges["mdca.discovery.parse.last_success.age"]
@@ -150,7 +160,7 @@ func TestGraph2otelRemainingFreshHandoffs(t *testing.T) {
 					age = current
 				}
 				v := remainingHandoffs(t, frames, tc.collector)
-				if v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(rows) || v.success+v.empty != float64(i+1) || v.empty != float64(min(i, 1)) {
+				if v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(sourceRows) || v.success+v.empty != float64(i+1) || v.empty != float64(min(i, 1)) {
 					t.Fatalf("%s: volume %+v after %+v, got %d log rows", elapsed, v, prior, rows)
 				}
 				if delta, want := v.metrics-prior.metrics, len(gauges)+len(fresh); delta != float64(want) {
@@ -173,9 +183,12 @@ func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
 	for week := range 2 {
 		at := start.AddDate(0, 0, 7*week)
 		frames := run(at)
-		var rows, gauges, changed int
+		var rows, gauges, changed, startupLogs, boots int
 		for _, batch := range graph2otelWireLogs(t, frames) {
 			for _, row := range batch {
+				if row.EventName == "intune.device_startup" {
+					startupLogs++
+				}
 				if strings.HasPrefix(row.EventName, "intune.") {
 					rows++
 				}
@@ -200,6 +213,9 @@ func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
 					t.Fatalf("week %d: invalid histogram %v", week, k)
 				}
 				current[k] = p.Count
+				if m.Name == "intune.uxa.boot_time_ms" {
+					boots += int(p.Count - last[k])
+				}
 				if p.Count > last[k] {
 					changed++
 				}
@@ -211,8 +227,10 @@ func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
 			}
 		}
 		v := remainingHandoffs(t, frames, "intune.endpoint_analytics")
-		// Model, OS, baseline and anomaly rollups add four rows without log twins.
-		if gauges == 0 || changed == 0 || rows == 0 || v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(rows+4) || v.success != float64(week+1) {
+		// The histogram covers every boot in the seven-day report, even
+		// those too old to forward. Four rollups have no log twin.
+		sourceRows := rows + 4 + boots - startupLogs
+		if gauges == 0 || changed == 0 || rows == 0 || startupLogs == 0 || boots <= startupLogs || v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(sourceRows) || v.success != float64(week+1) {
 			t.Fatalf("week %d: incomplete report, %d gauges, %d changed histograms, %d logs, %+v after %+v", week, gauges, changed, rows, v, prior)
 		}
 		if delta := v.metrics - prior.metrics; delta != float64(gauges+changed) {
@@ -224,4 +242,73 @@ func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
 		prior, last = v, current
 	}
 	t.Fatal("fixture did not exercise a dormant histogram label")
+}
+
+// A 30-day elevation report and a seven-day startup report reach this
+// exporter on different schedules. A late row still contributes to source
+// and lag accounting, but cannot make a valid batch fail at the receiver.
+func TestGraph2otelEventHorizon(t *testing.T) {
+	for _, tc := range []struct {
+		family, event, collector, transport string
+		oldAtStart, oldAtHour               int
+	}{
+		{"intune_platform", "intune.epm_elevation_events", "intune.epm_elevation_events", "report_export", 32, 32},
+		{"intune_analytics", "intune.device_startup", "intune.endpoint_analytics", "graph", 2, 4},
+	} {
+		t.Run(tc.family, func(t *testing.T) {
+			run := remainingRunner(t, tc.family)
+			start := time.Date(2026, 12, 28, 15, 2, 11, 0, time.UTC)
+			var wire, old, lag int
+			for _, elapsed := range []time.Duration{0, time.Minute, time.Hour} {
+				at := start.Add(elapsed)
+				frames := run(at)
+				for _, batch := range graph2otelWireLogs(t, frames) {
+					for _, row := range batch {
+						if row.EventName != tc.event {
+							continue
+						}
+						source := time.Unix(0, int64(row.TimeUnixNano))
+						if source.Before(at.Add(-165*time.Hour)) || !source.Before(at) || row.ObservedTimeUnixNano != uint64(at.UnixNano()) {
+							t.Fatalf("%s at %s: source %v, observed %d", row.EventName, elapsed, source, row.ObservedTimeUnixNano)
+						}
+						wire++
+					}
+				}
+				old, lag = 0, 0
+				for _, m := range graph2otelWireMetrics(t, frames) {
+					switch m.Name {
+					case "graph2otel.event.over_horizon":
+						for _, p := range m.GetSum().GetDataPoints() {
+							if graph2otelString(p.Attributes, entraCollectorKey) != tc.collector {
+								continue
+							}
+							if m.Unit != "{record}" || !m.GetSum().IsMonotonic || graph2otelString(p.Attributes, "ingest_transport") != tc.transport ||
+								graph2otelString(p.Attributes, "tenant_id") == "" || len(p.Attributes) != 3 || p.TimeUnixNano != uint64(at.UnixNano()) ||
+								p.StartTimeUnixNano != uint64(start.UnixNano()) {
+								t.Fatalf("invalid over-horizon counter: %v", p)
+							}
+							old += int(p.GetAsDouble())
+						}
+					case "graph2otel.event.lag":
+						for _, p := range m.GetHistogram().GetDataPoints() {
+							if graph2otelString(p.Attributes, entraCollectorKey) == tc.collector {
+								lag += int(p.Count)
+							}
+						}
+					}
+				}
+				t.Logf("%s: %d delivered, %d over horizon, %d lag observations", elapsed, wire, old, lag)
+				if old == 0 || wire == 0 || lag != wire+old {
+					t.Fatalf("source event reconciliation failed for %s", tc.event)
+				}
+				want := tc.oldAtStart
+				if elapsed == time.Hour {
+					want = tc.oldAtHour
+				}
+				if old != want {
+					t.Fatalf("%s: over horizon %d, want %d", elapsed, old, want)
+				}
+			}
+		})
+	}
 }

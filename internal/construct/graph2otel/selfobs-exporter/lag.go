@@ -52,6 +52,9 @@ func (p *Projection) ObserveLogOffer(source CollectorSource, at time.Time, log o
 	h.count++
 	h.sum += age
 	p.lag[source] = h
+	if common.OverEventHorizon(log.Time, at) {
+		return p.addCounters(map[counterKey]uint64{{name: overHorizon, collector: source}: 1})
+	}
 	return nil
 }
 

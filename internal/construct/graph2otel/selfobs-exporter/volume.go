@@ -63,6 +63,7 @@ func NewProjection(start time.Time) *Projection {
 }
 
 const emittedPoints = "graph2otel.ingest.emitted_points"
+const overHorizon = "graph2otel.event.over_horizon"
 
 type counterKey struct {
 	name      string
@@ -93,17 +94,21 @@ func (p *Projection) ObserveHandoff(a Attribution, metrics []otlp.Metric, logs [
 			return err
 		}
 	}
+	var admitted uint64
 	for _, log := range logs {
 		if err := checkTenant(log.Attrs); err != nil {
 			return err
+		}
+		if !common.OverEventHorizon(log.Time, log.ObservedTime) {
+			admitted++
 		}
 	}
 	add := make(map[counterKey]uint64, 2)
 	if n != 0 {
 		add[counterKey{emittedPoints, a.CollectorSource, a.TrafficClass, "metric"}] = n
 	}
-	if len(logs) != 0 {
-		add[counterKey{emittedPoints, a.CollectorSource, a.TrafficClass, "log"}] = uint64(len(logs))
+	if admitted != 0 {
+		add[counterKey{emittedPoints, a.CollectorSource, a.TrafficClass, "log"}] = admitted
 	}
 	return p.addCounters(add)
 }
@@ -165,6 +170,8 @@ func counterMetric(name string) otlp.Metric {
 	m := otlp.Metric{Name: name, Kind: otlp.MetricSum, Monotonic: true, Temporality: otlp.TemporalityCumulative}
 	// Pinned graph2otel internal/telemetry/capacity.go and internal/collector/selfobs.go.
 	switch name {
+	case overHorizon:
+		m.Unit, m.Description = "{record}", "Log records dropped because their event time was older than the fixed 165h emit horizon; some may still have been accepted."
 	case emittedPoints:
 		m.Unit, m.Description = "{point}", "Exact metric and log points emitted after cardinality limiting and handed to the OpenTelemetry SDK."
 	case sourceRecords:
