@@ -25,11 +25,17 @@ import (
 // (outside the race build, where the full derive is the cost being avoided). Convergence is
 // blueprint-dependent, so the shortcut is only sound while both hold.
 func impactWarmupCycles(path string) int {
-	// The first native session in this fixed input lands in cycle six.
-	if filepath.Base(path) == "grot-coding.yaml" {
+	switch filepath.Base(path) {
+	case "ai-factory.yaml":
+		// The serving workload is pending in cycle nine. Its allocation adds the
+		// DCGM pod labels, Run:ai pod metrics and vLLM families in cycle ten.
+		return 10
+	case "grot-coding.yaml":
+		// The first native session in this fixed input lands in cycle six.
 		return 6
+	default:
+		return 3
 	}
-	return 3
 }
 
 func deriveForImpactTest(path string) (*dashboard.Manifest, error) {
