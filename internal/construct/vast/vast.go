@@ -76,6 +76,8 @@ type exporter struct {
 	seed     string
 	clusters []fixture.GPUStorageCluster
 	metrics  *state.State
+	last     time.Time
+	started  bool
 }
 
 // New binds one exporter profile to the selected substrate.
@@ -104,6 +106,16 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 	if w == nil || w.Metrics == nil {
 		return nil
 	}
+	// Prime one minute, then account for time once across all selected clusters.
+	seconds := 0.0
+	if !e.started {
+		seconds = e.Interval().Seconds()
+		e.started = true
+		e.last = now
+	} else if now.After(e.last) {
+		seconds = now.Sub(e.last).Seconds()
+		e.last = now
+	}
 	for _, st := range e.clusters {
 		intensity := func(mode string) float64 {
 			if w.Shape == nil {
@@ -112,7 +124,7 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 			_, v := w.Shape.Eval(now, mode, st.Key)
 			return v
 		}
-		e.scrape(st, intensity)
+		e.scrape(st, intensity, seconds)
 	}
 	batch := e.metrics.Collect(now)
 	// The exporter wraps each sum and count as a histogram without buckets.
@@ -132,7 +144,7 @@ func flag(on bool) float64 {
 	return 0
 }
 
-func (e *exporter) scrape(st fixture.GPUStorageCluster, intensity func(string) float64) {
+func (e *exporter) scrape(st fixture.GPUStorageCluster, intensity func(string) float64, seconds float64) {
 	labels := func(extra map[string]string) map[string]string { extra["cluster"] = st.Name; return extra }
 	guid := func(key string) string { return fixture.NodeUID(e.seed, st.Key, key) }
 	set := e.metrics.Set
@@ -199,11 +211,11 @@ func (e *exporter) scrape(st fixture.GPUStorageCluster, intensity func(string) f
 		set("vast_cluster_metrics_ProtoMetrics_rd_md_iops", p, 80)
 		set("vast_cluster_metrics_ProtoMetrics_wr_md_iops", p, 20)
 		set("vast_cluster_metrics_ProtoMetrics_md_iops", p, 100)
-		e.observe("vast_cluster_metrics_ProtoMetrics_read_latency", p, 48000, 200*multiplier)
-		e.observe("vast_cluster_metrics_ProtoMetrics_write_latency", p, 12000, 400*multiplier)
+		e.observe("vast_cluster_metrics_ProtoMetrics_read_latency", p, 800*seconds, 200*multiplier)
+		e.observe("vast_cluster_metrics_ProtoMetrics_write_latency", p, 200*seconds, 400*multiplier)
 	}
-	e.observe("vast_view_metrics_ViewMetrics_read_md_latency", view, 4800, 100*multiplier)
-	e.observe("vast_view_metrics_ViewMetrics_write_md_latency", view, 1200, 200*multiplier)
+	e.observe("vast_view_metrics_ViewMetrics_read_md_latency", view, 80*seconds, 100*multiplier)
+	e.observe("vast_view_metrics_ViewMetrics_write_md_latency", view, 20*seconds, 200*multiplier)
 }
 
 func (e *exporter) health(kind string, labels map[string]string, failed bool) {

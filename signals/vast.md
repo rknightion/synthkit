@@ -10,8 +10,12 @@ applies the `vast_` prefix and `cluster` label to every row below. The
 [factory](https://github.com/vast-data/vast-exporter/blob/ee0f604a425fbd37d1062909ce804f826717ea43/vast_exporter.py#L443-L452)
 and [performance collector](https://github.com/vast-data/vast-exporter/blob/ee0f604a425fbd37d1062909ce804f826717ea43/vast_exporter.py#L473-L546)
 turn `__num_samples` and `__sum` into histogram samples ending in `_count`
-and `_sum`, without buckets. Case matters. Each simulated minute contributes
-one interval to cumulative totals. Capacity and latency use raw values with
+and `_sum`, without buckets. Case matters. The first scrape contributes one
+minute of activity. Later scrapes add the elapsed seconds since the latest
+scrape times the rates below. The latency multiplier at the end of each
+interval applies to that interval's observations. Repeated or earlier
+timestamps leave cumulative totals and the accounting clock unchanged.
+Capacity and latency use raw values with
 no asserted physical unit, pending SK-142 (capacity and latency units).
 
 ## Cluster
