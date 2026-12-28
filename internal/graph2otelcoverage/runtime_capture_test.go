@@ -3,6 +3,7 @@
 package graph2otelcoverage
 
 import (
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"math"
@@ -31,7 +32,66 @@ type capture struct {
 	shapes map[string]captureShape
 }
 
-// The one-signal-type removal controls re-normalise their changed native
+// Metric selectors test existence and pickers collect sets. Keep one actual
+// row per complete label set within each series, after native validation and
+// shape counting. Length prefixes keep arbitrary label values unambiguous.
+func distinctPoints(rows []map[string]string) []map[string]string {
+	seen := make(map[string]bool)
+	var key []byte
+	var unique []map[string]string
+	for _, row := range rows {
+		key = key[:0]
+		for _, k := range slices.Sorted(maps.Keys(row)) {
+			key = binary.AppendUvarint(key, uint64(len(k)))
+			key = append(key, k...)
+			key = binary.AppendUvarint(key, uint64(len(row[k])))
+			key = append(key, row[k]...)
+		}
+		if !seen[string(key)] {
+			seen[string(key)] = true
+			unique = append(unique, row)
+		}
+	}
+	return unique
+}
+
+// Whole-signal removals start from one validated tenant. Each sample contributes
+// only to its own signal and the series projected from it. Clone the indexes
+// before deleting those entries, leaving all other rows and the baseline intact.
+func (out capture) withoutInstrument(c catalogue, name string) capture {
+	out.catalogue.metrics = maps.Clone(out.catalogue.metrics)
+	delete(out.catalogue.metrics, name)
+	out.points = maps.Clone(out.points)
+	for series, spec := range c.prom {
+		if spec.name == name {
+			delete(out.points, series)
+		}
+	}
+	if name == "m365.teams_usage.names_concealed" {
+		out.concealment = [2][]map[string]string{}
+	}
+	out.shapes = maps.Clone(out.shapes)
+	maps.DeleteFunc(out.shapes, func(_ string, shape captureShape) bool {
+		return shape.Kind != "log" && shape.Signal == name
+	})
+	return out
+}
+
+func (out capture) withoutEvents(names ...string) capture {
+	out.catalogue.logs = maps.Clone(out.catalogue.logs)
+	out.records = maps.Clone(out.records)
+	for _, name := range names {
+		delete(out.catalogue.logs, name)
+		delete(out.records, name)
+	}
+	out.shapes = maps.Clone(out.shapes)
+	maps.DeleteFunc(out.shapes, func(_ string, shape captureShape) bool {
+		return shape.Kind == "log" && slices.Contains(names, shape.Signal)
+	})
+	return out
+}
+
+// Voice removal controls re-normalise their changed native
 // frames and use the unchanged observation of the other type from the same
 // fixture. These helpers share read-only witness rows, never another tenant.
 func (out *capture) reuseMetricWitness(original capture) {
@@ -257,6 +317,15 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
 	switch record.EventName {
+	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
+		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",
+		"purview.retention_event_type", "purview.retention_label", "purview.sensitivity_label":
+		// All five Purview mappers at graph2otel 752c2ae leave Event.Timestamp
+		// unset, including operations that carry their own completion date.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Purview snapshot requires graph transport")
+		}
+		collectionClock = true
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
 		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config":
 		// These six direct Exchange Online mappers at graph2otel 752c2ae leave
@@ -271,6 +340,10 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	case "m365.team", "m365.team_channel", "m365.teams_app", "m365.service_message", "m365.collaboration_activity_user":
 		// The teams, servicemessage and collaborationactivity mappers at the same pin
 		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
+		collectionClock = true
+	case "m365.sharepoint_settings", "m365.drive_storage":
+		// At 752c2ae sharepointsettings.Collect and storage.emitTwin leave
+		// Event.Timestamp unset. The storage activity date is a report field.
 		collectionClock = true
 	case "m365.service_health_issue":
 		// servicehealth.issueTwin has no source timestamp. resolutionTwin sets the

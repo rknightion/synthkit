@@ -64,3 +64,23 @@ func TestOccupancySplit(t *testing.T) {
 		t.Fatalf("a step outside the history reports occupancy %+v", o)
 	}
 }
+
+// The first step serves 75% completions at 20 ms and 25% failures at 3.5 ms.
+// The second serves 25% at 185 ms and 75% at 20 ms. The pool has spare capacity
+// throughout, so the two steps have the same total rate.
+func TestOccupancyWindowWeightsEachPopulation(t *testing.T) {
+	m := mustCompile(t, set(db, poolRes(10)))
+	clk := newClock().
+		on(ModeDependencyUnavailable, "records-db", at(1), at(2), 0.25).
+		on(ModeDependencyUnavailable, "records-db", at(2), at(3), 0.75).
+		on(ModeDependencySlow, "records-db", at(2), at(3), 1)
+	m.Advance(at(2), clk)
+	const pool = "orders-db-pool"
+	// Asking past the last advance must not count the last step twice.
+	if done, failed := m.OccupancyWindow(pool, t0, at(3)); done != 61.25 || failed != 15.875 {
+		t.Fatalf("holds = %v, %v ms, want 61.25, 15.875", done, failed)
+	}
+	if done, failed := m.OccupancyWindow(pool, at(2), at(3)); done != 185 || failed != 185 {
+		t.Fatalf("empty window holds = %v, %v ms, want newest hold 185 for both", done, failed)
+	}
+}

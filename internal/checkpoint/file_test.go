@@ -21,6 +21,16 @@ import (
 	"github.com/rknightion/synthkit/internal/ha"
 )
 
+func checkpointDir(t *testing.T) string {
+	t.Helper()
+	// TempDir can be group-writable under umask 0002.
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func proofBinding() Binding {
 	return Binding{Deployment: "checkpoint-proof", DestinationSHA256: digest([]byte("destination")), ConfigurationSHA256: digest([]byte("config")), Format: "opaque-proof/v1"}
 }
@@ -54,7 +64,7 @@ func acquireProof(t *testing.T, s *FileStore) Snapshot {
 }
 
 func TestFileCheckpointImmutableRoundTripAndCAS(t *testing.T) {
-	s := proofStore(t, t.TempDir(), ha.AlwaysLeader{})
+	s := proofStore(t, checkpointDir(t), ha.AlwaysLeader{})
 	before, err := s.Read(context.Background())
 	if err != nil || before.Exists {
 		t.Fatalf("initial read: %+v %v", before, err)
@@ -122,7 +132,7 @@ func TestReadOnlyCheckpointHandleDoesNotCreateStorage(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("read-only construction changed filesystem")
 	}
-	s := proofStore(t, t.TempDir(), nil)
+	s := proofStore(t, checkpointDir(t), nil)
 	read, err := s.Read(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +143,7 @@ func TestReadOnlyCheckpointHandleDoesNotCreateStorage(t *testing.T) {
 }
 
 func TestCheckpointManifestChecksumProtectsEpoch(t *testing.T) {
-	s := proofStore(t, t.TempDir(), ha.AlwaysLeader{})
+	s := proofStore(t, checkpointDir(t), ha.AlwaysLeader{})
 	owned := acquireProof(t, s)
 	if _, err := s.Commit(context.Background(), owned.Head, []byte("valid")); err != nil {
 		t.Fatal(err)
@@ -154,7 +164,7 @@ func TestCheckpointManifestChecksumProtectsEpoch(t *testing.T) {
 }
 
 func TestCheckpointGateAndEpochCannotBeRefreshedByOldWriter(t *testing.T) {
-	dir := t.TempDir()
+	dir := checkpointDir(t)
 	g1 := ha.NewGate()
 	s1 := proofStore(t, dir, g1)
 	var first Snapshot
@@ -217,7 +227,7 @@ func TestCheckpointGateAndEpochCannotBeRefreshedByOldWriter(t *testing.T) {
 }
 
 func TestCheckpointBindingCorruptionAndCapacityFailClosed(t *testing.T) {
-	s := proofStore(t, t.TempDir(), ha.AlwaysLeader{})
+	s := proofStore(t, checkpointDir(t), ha.AlwaysLeader{})
 	owned := acquireProof(t, s)
 	committed, err := s.Commit(context.Background(), owned.Head, []byte("private-payload"))
 	if err != nil {
@@ -248,7 +258,7 @@ func TestCheckpointBindingCorruptionAndCapacityFailClosed(t *testing.T) {
 	}
 	limited := proofLimits()
 	limited.MaxFiles = 4
-	q, err := NewFileStore(t.TempDir(), proofBinding(), limited, ha.AlwaysLeader{})
+	q, err := NewFileStore(checkpointDir(t), proofBinding(), limited, ha.AlwaysLeader{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +279,7 @@ func TestCheckpointBindingCorruptionAndCapacityFailClosed(t *testing.T) {
 func TestCheckpointRejectsUnboundDataAndSymlinks(t *testing.T) {
 	for _, name := range []string{"legacy.bin", ".lock"} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := checkpointDir(t)
 			if err := os.WriteFile(filepath.Join(dir, name), []byte("existing"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -279,7 +289,7 @@ func TestCheckpointRejectsUnboundDataAndSymlinks(t *testing.T) {
 			}
 		})
 	}
-	dir := t.TempDir()
+	dir := checkpointDir(t)
 	s := proofStore(t, dir, ha.AlwaysLeader{})
 	owned := acquireProof(t, s)
 	outside := filepath.Join(t.TempDir(), "outside")
@@ -341,7 +351,7 @@ func checkpointChild(ctx context.Context, dir, mode string) *exec.Cmd {
 }
 
 func TestCheckpointCrossProcessLockAndEpoch(t *testing.T) {
-	s := proofStore(t, t.TempDir(), ha.AlwaysLeader{})
+	s := proofStore(t, checkpointDir(t), ha.AlwaysLeader{})
 	initial := acquireProof(t, s)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

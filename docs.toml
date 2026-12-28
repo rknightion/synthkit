@@ -61,7 +61,9 @@ Home = "index.md"
     { Syslog = "ai-factory/syslog.md" },
     { SNMP = "ai-factory/snmpexporter.md" },
     { DCGM = "ai-factory/dcgm.md" },
+    { "GPU driver logs" = "ai-factory/driver.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
+    { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]
 
 [[site.nav]]

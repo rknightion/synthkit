@@ -9,7 +9,13 @@ linters:
     - errorlint
     - gosec
     - misspell
+    - modernize
     - unconvert
+  settings:
+    modernize:
+      disable:
+        - newexpr # Reduce noise during the changed-line rollout.
+        - omitzero # Can change JSON output.
   exclusions:
     generated: lax
     rules:

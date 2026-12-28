@@ -42,7 +42,7 @@ const (
 // (pool) or a new message's queueing time (queue). HoldMS is the effective hold, execution or
 // processing time of work that completes, hold_ms + latency_ms(held_across) x (LatencyFactor -
 // 1); for pool and concurrency, Utilization, WaitMS and InUse use the mean occupancy, in which
-// the FailedShare holds only PreWorkFraction x hold_ms (see occupancy). LatencyFactor is
+// the FailedShare holds for its own work and failed attempts (see occupancy). LatencyFactor is
 // the dependency's latency multiplier, or for pool, concurrency and queue the held-across
 // dependency's (1 when none). InUse is busy connections, executions or consumers (quota:
 // admitted rps). Waiting is requests waiting (pool) or messages queued (queue). ServedRPS is the
@@ -475,9 +475,9 @@ func (c *compiled) amplified(d, reject float64) float64 {
 	return d * (math.Max(0, rest) + out)
 }
 
-// PreWorkFraction is the request layout's one timing share, owned here so the model and the app
+// PreWorkFraction is the request layout's default timing share, owned here so the model and the app
 // workload's evaluator read the same value: a service's work before its first downstream call
-// is this share of its duration (the trace projection nests the first child hop there), and a
+// defaults to this share of its duration (failed_hold_ms overrides it for a failed call), and a
 // request rejected before its work (a capacity rejection, a refused connection, a failed TLS
 // handshake, a refused token) ends after this share of the callee's duration. The model holds a
 // failed unit of work for exactly the time the evaluator's failure timeline gives it (see
@@ -538,7 +538,7 @@ func (c *compiled) failedHoldSum(lf, failed float64) (sum, w float64) {
 }
 
 // failedHold is the elapsed time of a unit of work that fails at its held-across dependency, as
-// the evaluator lays it out: the work before the call (PreWorkFraction x hold_ms; it never waits
+// the evaluator lays it out: the work before the call (failed_hold_ms or PreWorkFraction x hold_ms; it never waits
 // on the dependency's extra latency), then each attempt of the call, which fails after
 // PreWorkFraction of the dependency's current latency (latency_ms x lf). A refused connection
 // (the dependency's share of the failures) is resent under pol when it retries connect, with
@@ -555,6 +555,9 @@ func (c *compiled) failedHold(pol *CallPolicy, lf, failed float64) float64 {
 			resent += float64(pol.BackoffMS*math.Pow(2, float64(k))) + per
 		}
 		span = float64(connect*resent) + float64((1-connect)*per)
+	}
+	if ms := c.r.FailedHoldMS; ms != nil {
+		return *ms + span
 	}
 	return float64(PreWorkFraction*c.r.HoldMS) + span
 }

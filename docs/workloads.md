@@ -20,6 +20,10 @@ legacy synthetic evaluation rules (`execution_mode`, `filterable_tag_keys`), and
 strict SDK-versus-backend producer split, use the [canonical signal contract](https://github.com/rknightion/synthkit/blob/main/signals/sigil.md).
 Do not mix synthetic evaluation emission with real backend rules scoring the same agents.
 
+Native OTLP token and operation-duration histograms use the same resource attributes as each
+agent's traces. Coding agents default `service.name` and `job` to `agento11y`; general agents
+do not. Agents with matching resolved resource attributes share a metric resource.
+
 These kinds may coexist in one blueprint: model the core correlated flow as an `app`, and simpler peripheral services as standalone `web_service` workloads.
 
 ## Native coding client signals
@@ -164,6 +168,9 @@ workloads:
 
 `traffic` drives both aggregate metric volume and the minted trace/log request population. Each lane advances at its own cadence, with stochastic rounding of its expected request count. Aggregate histogram duration draws are independent of individual request durations.
 
+Each failed service hop also emits a line in the callee's error stream. Its `span_id` metadata
+identifies the callee SERVER span when available; otherwise it is omitted while `trace_id` remains.
+
 `endpoints` are drawn uniformly across each minted request; `error_rate` and `p95_ms` shape the per-route latency distribution and error fraction in both spans and span-metrics.
 
 With `otel.metrics: true`, the native HTTP duration histogram also follows the endpoint latency
@@ -171,6 +178,13 @@ model and a scoped `latency_spike` control. Its cumulative count represents mode
 including at volumes above its sampling budget. See the
 [native HTTP value contract](https://github.com/rknightion/synthkit/blob/main/signals/otlp-metrics.md#httpserverrequestduration--explicit-bound-histogram-slug-otlp-duration)
 for weighted sampling, recovery and trace-correlation limits.
+
+The histogram scales each active route's ledger status proportions to its metric volume. When
+the ledger window is empty, it uses the endpoint error rate and scoped `error_burst` adjustment:
+50% of errors are 500, 30% are 400 and 20% are 429, subject to rounding. Other requests are 200.
+The native OTLP `http.response.status_code` attribute is an integer. Update OTLP filters that
+compare it with a string to compare an integer instead, or those filters will miss the points.
+Prometheus labels remain strings after gateway translation.
 
 ### gen_ai / LLM hops
 

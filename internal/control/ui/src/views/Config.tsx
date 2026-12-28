@@ -1,10 +1,11 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
+import { SortableHeader } from "../shell/SortableHeader";
 import { createTableSort, type SortDir } from "../utils/tableSort";
-import type { ConfigGroup, ConfigField } from "../api/types";
+import type { ConfigField } from "../api/types";
 
 // Ports internal/control/ui.html renderConfig: grouped redacted-config table with
-// secret chip (● set / ○ not set), in-page filter, and click-sortable key/value columns.
+// secret chip (● set / ○ not set), in-page filter, and sortable key/value columns.
 // READ-ONLY — no mutations. States: loading → error → empty → data (grouped table).
 
 type SortKey = "key" | "value";
@@ -31,16 +32,16 @@ export function Config(): JSX.Element {
   const s = () => store.state;
 
   const [filter, setFilter] = createSignal("");
-  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("key");
+  const { sortKey, sortDir, toggleSort, columnSort } = createTableSort<SortKey>("key");
 
   // Visible groups with their fields filtered + sorted. Groups with zero visible fields
   // are preserved but show an "(no matching fields)" row so the heading stays discoverable.
-  const visibleGroups = createMemo((): { group: ConfigGroup; fields: ConfigField[] }[] => {
+  const visibleGroups = createMemo(() => {
     const cfg = s().config;
     if (!cfg) return [];
     const q = filter().trim();
     return (cfg.groups ?? []).map((g) => ({
-      group: g,
+      title: g.title,
       fields: sortFields(
         (g.fields ?? []).filter((f) => fieldMatchesFilter(f, q)),
         sortKey(),
@@ -101,16 +102,17 @@ export function Config(): JSX.Element {
               </Show>
             </div>
 
-            <For each={visibleGroups()}>
-              {({ group, fields }) => (
+            {/* Keep table headers mounted when sorting replaces the group's rows. */}
+            <Index each={visibleGroups()}>
+              {(group) => (
                 <section class="sec">
                   <div class="sec-label">
-                    {group.title}
-                    <span class="meta">{fields.length} fields</span>
+                    {group().title}
+                    <span class="meta">{group().fields.length} fields</span>
                   </div>
                   <div class="panel">
                     <Show
-                      when={fields.length > 0}
+                      when={group().fields.length > 0}
                       fallback={
                         <div class="cfg-no-match">
                           {filter() ? "No matching fields." : "(no fields)"}
@@ -120,22 +122,16 @@ export function Config(): JSX.Element {
                       <table class="cfgtable">
                         <thead>
                           <tr>
-                            <th
-                              class={`cfg-th sortable${sortKey() === "key" ? " active" : ""}`}
-                              onClick={() => toggleSort("key")}
-                            >
-                              key{sortIcon("key")}
-                            </th>
-                            <th
-                              class={`cfg-th sortable${sortKey() === "value" ? " active" : ""}`}
-                              onClick={() => toggleSort("value")}
-                            >
-                              value{sortIcon("value")}
-                            </th>
+                            <SortableHeader class="cfg-th" direction={columnSort("key")} onSort={() => toggleSort("key")}>
+                              key
+                            </SortableHeader>
+                            <SortableHeader class="cfg-th" direction={columnSort("value")} onSort={() => toggleSort("value")}>
+                              value
+                            </SortableHeader>
                           </tr>
                         </thead>
                         <tbody>
-                          <For each={fields}>
+                          <For each={group().fields}>
                             {(f) => (
                               <tr class="cfg-row" data-testid={`cfg-row-${f.key}`}>
                                 <td class="cfg-key">{f.key}</td>
@@ -168,7 +164,7 @@ export function Config(): JSX.Element {
                   </div>
                 </section>
               )}
-            </For>
+            </Index>
           </Show>
         </Show>
       </Show>
@@ -214,9 +210,6 @@ const VIEW_CSS = `
 .cfg-th { text-align:left; font:600 11px system-ui; letter-spacing:.5px; text-transform:uppercase;
   color:var(--dim); padding:8px 14px; background:var(--panel2);
   border-bottom:1px solid var(--bd); user-select:none; }
-.cfg-th.sortable { cursor:pointer; transition:color .12s; }
-.cfg-th.sortable:hover { color:var(--tx); }
-.cfg-th.active { color:var(--acc); }
 .cfg-row:not(:last-child) td { border-bottom:1px solid var(--bd2); }
 .cfg-row:hover td { background:var(--hover); }
 .cfg-key { font:13px var(--mono); color:var(--tx); padding:9px 14px; font-weight:600;
