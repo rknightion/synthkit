@@ -118,13 +118,31 @@ var deviceCatalogueGaps = map[string][]string{
 	"defender.device_logon":        {"additional_fields"},
 	"defender.device_network":      {"additional_fields"},
 	"defender.device_network_info": {"network_adapter_name", "network_adapter_type"},
+	// The pinned TVM key unions also include unrelated node and edge types,
+	// verified publishers and optional bulletin details absent from this office.
+	"defender.oauth_app":           {"verified_publisher_id", "verified_publisher_name"},
+	"defender.vulnerability":       {"cvss_vector", "recommended_security_update"},
+	"defender.exposure_graph_edge": {"delegated_permissions", "has_primary_refresh_token", "is_local_admin", "logon_methods", "role_permissions", "user_rights"},
+	"defender.exposure_graph_node": {
+		"account_domain", "account_upn", "agent_id", "agent_name",
+		"agent_version", "alternative_names", "base_model_name", "base_model_version",
+		"collection_type", "created_by", "created_date_time", "criticality_level",
+		"criticality_rule_names", "deprecation_date", "email_address", "exposure_score",
+		"has_ad_leaked_credentials", "has_leaked_credentials", "hierarchy_identifier", "hierarchy_type",
+		"identity_type", "is_customer_facing", "is_excluded", "is_expired",
+		"is_hybrid_azure_ad_joined", "model_name", "model_version", "os_version",
+		"platform", "primary_provider", "published_agent_indicator", "published_status",
+		"publisher_name", "recommendation_category", "risk_score", "rule_based_criticality_level",
+		"saas_name", "security_issue", "severity", "subscription_name",
+		"task_capabilities",
+	},
 }
 
 func checkDeviceInputs(t *testing.T, cat catalogue, devices, office capture, pending fs.FS, reqs []requirement, baseline inputWitness) {
 	t.Helper()
 	for name, gaps := range deviceCatalogueGaps {
 		rows := devices.catalogue.logs[name]
-		if cat.logs[name].family == "defender-device-state" {
+		if family := cat.logs[name].family; family == "defender-device-state" || family == "defender-tvm" {
 			rows = office.catalogue.logs[name]
 		}
 		if len(rows) == 0 {
@@ -152,6 +170,7 @@ func checkDeviceInputs(t *testing.T, cat catalogue, devices, office capture, pen
 			"intune.connector":            "intune-platform",
 			"defender.device_file":        "defender-device-activity",
 			"defender.device_event":       "defender-device-state",
+			"defender.secure_config":      "defender-tvm",
 		}
 		office.catalogue.logs = maps.Clone(office.catalogue.logs)
 		devices.catalogue.logs = maps.Clone(devices.catalogue.logs)
@@ -182,6 +201,8 @@ func checkDeviceInputs(t *testing.T, cat catalogue, devices, office capture, pen
 func TestDeviceLogClocks(t *testing.T) {
 	now := time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ name, route string }{
+		{"defender.secure_config", "graph"}, {"defender.software", "graph"}, {"defender.vulnerability", "graph"},
+		{"defender.exposure_graph_edge", "graph"}, {"defender.exposure_graph_node", "graph"}, {"defender.oauth_app", "graph"},
 		{"intune.device_encryption", "graph"},
 		{"intune.device_startup_process", "graph"},
 		{"intune.device_certificate", "graph"},

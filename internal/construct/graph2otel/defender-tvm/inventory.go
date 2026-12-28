@@ -5,6 +5,7 @@ package defendertvm
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
@@ -16,9 +17,7 @@ import (
 
 const pollInterval = 6 * time.Hour
 
-// BuildWithFacts prepares passive inventory for an explicit caller. The public
-// catalogue still uses Build. The caller supplies the tenant of origin for the
-// roster, which is not self-identifying, and keeps both inputs read-only.
+// BuildWithFacts binds read-only device and application snapshots to their tenant.
 // Absent inventories are not replaced by locally invented identities.
 func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, apps *directoryfacts.ApplicationInventory) (common.Family, error) {
 	if !c.Enabled {
@@ -28,11 +27,21 @@ func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, ap
 	if tenantID == "" || (apps != nil && apps.TenantID != tenantID) {
 		return common.Family{}, fmt.Errorf("defender-tvm facts require one matching tenant")
 	}
-	collectors := []common.Collector{
-		{Name: "defender.exposure_graph", Transport: common.TransportGraph, Interval: pollInterval},
-		{Name: "defender.oauth_app", Transport: common.TransportGraph, Interval: pollInterval},
-		{Name: "defender.software_inventory", Transport: common.TransportGraph, Interval: pollInterval},
+	reports := []struct {
+		name    string
+		project func(*estate, *common.Tick)
+	}{
+		{"defender.exposure_graph", (*estate).exposureGraph},
+		{"defender.oauth_app", (*estate).oauth},
+		{"defender.secure_config", (*estate).secureConfig},
+		{"defender.software_inventory", (*estate).software},
+		{"defender.vulnerabilities", (*estate).advisories},
 	}
+	collectors := make([]common.Collector, len(reports))
+	for i, report := range reports {
+		collectors[i] = common.Collector{Name: report.name, Transport: common.TransportGraph, Interval: pollInterval}
+	}
+	var gauges []otlp.Metric
 	var next time.Time
 	var inventory *estate
 	return common.Family{
@@ -56,18 +65,45 @@ func (c Config) BuildWithFacts(tenantID string, devices []devicefacts.Device, ap
 			for _, collector := range collectors {
 				t.Emitter.CollectorInterval(collector)
 			}
-			if t.Now.Before(next) {
-				return nil
+			if !t.Now.Before(next) {
+				// Coalesce gaps on the first poll's grid. Only a fresh report
+				// produces twins and a completion, including a known empty table.
+				cache := &snapshotEmitter{Emitter: t.Emitter}
+				poll := *t
+				poll.Emitter = cache
+				for _, report := range reports {
+					before := len(cache.gauges)
+					report.project(inventory, &poll)
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+					result := common.PollSuccess
+					if len(cache.gauges) == before {
+						result = common.PollEmpty
+					}
+					t.RecordCompletedPoll(common.CompletedPoll{Collector: report.name, Finished: t.Now, Result: result})
+				}
+				gauges = cache.gauges
+				next = t.Now.Add(pollInterval - t.Now.Sub(next)%pollInterval)
 			}
-			// Report one snapshot after a gap rather than inventing source history.
-			next = next.Add(t.Now.Sub(next).Truncate(pollInterval)).Add(pollInterval)
-			inventory.software(t)
-			inventory.oauth(t)
-			inventory.exposureGraph(t)
+			for _, m := range gauges {
+				m.Numbers = slices.Clone(m.Numbers)
+				for i := range m.Numbers {
+					m.Numbers[i].Time = t.Now
+				}
+				t.Emitter.Metric(m)
+			}
 			return nil
 		},
 	}, nil
 }
+
+type snapshotEmitter struct {
+	common.Emitter
+	gauges []otlp.Metric
+}
+
+func (e *snapshotEmitter) Metric(m otlp.Metric) { e.gauges = append(e.gauges, m) }
 
 type attrs = map[string]any
 
@@ -78,9 +114,6 @@ func logTwin(t *common.Tick, name, body string, fields attrs, severity otlp.Seve
 func gauge(t *common.Tick, name, unit, description string, points []otlp.NumberPoint) {
 	if len(points) == 0 {
 		return
-	}
-	for i := range points {
-		points[i].Time = t.Now
 	}
 	t.Emitter.Metric(otlp.Metric{Name: name, Unit: unit, Description: description, Kind: otlp.MetricGauge, Numbers: points})
 }

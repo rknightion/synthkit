@@ -323,6 +323,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		collectionClock = true
 	}
 	switch record.EventName {
+	case "defender.exposure_graph_node", "defender.exposure_graph_edge", "defender.oauth_app", "defender.software", "defender.secure_config", "defender.vulnerability":
+		// The pinned TVM mappers leave Event.Timestamp unset even for tables with scan dates.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("TVM snapshot requires graph transport")
+		}
+		collectionClock = true
 	case "intune.app_health", "intune.app_registration", "intune.autopilot.sync",
 		"intune.cloud_pki_authority", "intune.cloud_pki_leaf_certificate", "intune.connector",
 		"intune.device_app_health", "intune.device_battery_health", "intune.device_encryption",

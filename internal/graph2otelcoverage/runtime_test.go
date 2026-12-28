@@ -288,6 +288,11 @@ func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.M
 		interval             time.Duration
 	}{
 		{"teams.network_topology", "teams_admin", time.Hour},
+		{"defender.exposure_graph", "graph", 6 * time.Hour},
+		{"defender.oauth_app", "graph", 6 * time.Hour},
+		{"defender.secure_config", "graph", 6 * time.Hour},
+		{"defender.software_inventory", "graph", 6 * time.Hour},
+		{"defender.vulnerabilities", "graph", 6 * time.Hour},
 		{"m365.teams_usage", "graph", 6 * time.Hour},
 		{"m365.servicehealth", "graph", 15 * time.Minute},
 	} {
