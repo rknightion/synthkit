@@ -15,11 +15,33 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/semconv"
 )
+
+// Scan source directly so the guard also covers tests behind build tags.
+func TestNoArchivedYAMLImports(t *testing.T) {
+	root := repoRoot(t)
+	for _, dir := range []string{"charts", "cmd", "dashboard", "dashboards", "e2e", "internal", "scripts"} {
+		for _, file := range goFilesUnder(t, filepath.Join(root, dir)) {
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, im := range parsed.Imports {
+				path, err := strconv.Unquote(im.Path.Value)
+				if err != nil {
+					t.Fatalf("%s: %v", file, err)
+				}
+				if path == "gopkg.in/yaml.v3" {
+					t.Errorf("%s: use go.yaml.in/yaml/v3 instead of %s", file, path)
+				}
+			}
+		}
+	}
+}
 
 // TestHAStateClientIsolation includes tests: Kubernetes is confined to exact
 // adapters, while the frozen gate remains stdlib-only and the catalog pure.

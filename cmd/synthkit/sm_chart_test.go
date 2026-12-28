@@ -25,8 +25,8 @@ import (
 	"github.com/rknightion/synthkit/internal/smstate"
 	"github.com/rknightion/synthkit/internal/smstore"
 	"github.com/rknightion/synthkit/internal/smstore/smstoretest"
+	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/proto"
-	"gopkg.in/yaml.v3"
 )
 
 // Only Kubernetes transport is replaced: election, named CAS, handoff, runner and

@@ -273,7 +273,7 @@ func isObject(t reflect.Type) bool {
 // rawType reports types we render opaquely rather than recurse into.
 func rawType(t reflect.Type) bool {
 	switch t.PkgPath() + "." + t.Name() {
-	case "time.Time", "time.Duration", "gopkg.in/yaml.v3.Node":
+	case "time.Time", "time.Duration", "go.yaml.in/yaml/v3.Node":
 		return true
 	}
 	return false
