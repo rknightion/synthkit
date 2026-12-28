@@ -13,7 +13,8 @@ It selects one eight-GPU H100 SXM HGX node with driver 595.91.07 and the
 ## Choose the journal
 
 For a Kubernetes node enable `k8s_monitoring.features.node_logs` on the emitting
-cluster. For a standalone Linux node omit `kubernetes_cluster`, declare the
+cluster. The `otel_collector_prom` path does not emit these journal lines. For a
+standalone Linux node omit `kubernetes_cluster`, declare the
 matching host with the same name, address, CPU count and memory, and leave
 `observability.logs` enabled. The loader rejects a node in both lanes.
 DCGM's `mode` controls allocation labels. The node binding selects the journal.
