@@ -53,7 +53,7 @@
       "teams.pstn_gateway.count": [1, "3f089b8fba2f63c0"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [148812, "2d6ff878e1691670"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [148812, "90a6289def44f549"]
     }
   }
 }
