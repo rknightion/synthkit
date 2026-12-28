@@ -88,18 +88,20 @@ const FAKE_INVENTORY: InventoryReport = {
 
 // ── distinct state tests ─────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderXray(store);
+  const { getByRole, getByTestId, queryByTestId } = renderXray(store);
   expect(getByTestId("xray-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("xray-loading"));
   expect(queryByTestId("xray-empty")).not.toBeInTheDocument();
   expect(queryByTestId("xray-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when inventory GET fails", () => {
+test("console accessibility: announces a failed inventory fetch", () => {
   const store = fakeStore({ loading: false, errors: { inventory: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderXray(store);
+  const { getByRole, getByTestId, queryByTestId } = renderXray(store);
   const errNode = getByTestId("xray-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("xray-loading")).not.toBeInTheDocument();
