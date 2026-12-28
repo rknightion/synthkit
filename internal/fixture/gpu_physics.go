@@ -173,7 +173,13 @@ func GPUOperatingPoints(t *GPUTopology, a GPUSnapshot) (GPUPhysicalSnapshot, err
 				holdCount[w.Key]++
 			}
 			p.PowerW = limit * (o.IdlePowerFraction + (1-o.IdlePowerFraction)*p.Utilization)
-			p.TemperatureC = o.AmbientTempC + o.FullPowerRiseC*(p.PowerW/limit) + o.CoolingFaultRiseC*ic
+			normal := o.AmbientTempC + o.FullPowerRiseC*(p.PowerW/limit)
+			p.TemperatureC = normal + o.CoolingFaultRiseC*ic
+			// An explicit loaded-board endpoint can model loss of heat removal
+			// without changing the inlet reading or heating idle boards to it.
+			if c := o.Constraints; ic > 0 && p.DemandUtilization > 0 && c != nil && c.CoolingFaultCoreTempC != nil {
+				p.TemperatureC = normal + ic*(*c.CoolingFaultCoreTempC-normal)
+			}
 			if !gpuFinite(p.PowerW, p.TemperatureC, p.Utilization, p.DemandUtilization) {
 				return bad("nonfinite operating point")
 			}

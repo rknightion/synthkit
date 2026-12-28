@@ -518,7 +518,7 @@ func RequireGPUCapabilities(s *GPUSelection, c GPUCapabilities) error {
 				if m.SlowdownTempC == nil || m.ShutdownTempC == nil || m.MaxOperatingTempC == nil {
 					return fmt.Errorf("thermal envelope unknown for %s", g.Model)
 				}
-				maxTemp := n.Operating.AmbientTempC + n.Operating.FullPowerRiseC + n.Operating.CoolingFaultRiseC
+				maxTemp := n.Operating.maxCoreTemperature()
 				if maxTemp > *m.MaxOperatingTempC || maxTemp > *m.SlowdownTempC || maxTemp > *m.ShutdownTempC {
 					return fmt.Errorf("declared thermal envelope exceeds sourced limit")
 				}

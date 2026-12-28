@@ -40,4 +40,5 @@ lines of NVIDIA's non-fatal SXid 28006 example. Search the kernel stream for
 does not activate it.
 
 The [journal contract](https://github.com/rknightion/synthkit/blob/main/signals/host.md#nvidia-kernel-observations)
-records the supported formats and limits. The shipped AI Factory compute cluster stays disabled.
+records the supported formats and limits. The [reference estate](../ai-factory.md)
+enables the HGX node journal with stock DCGM and no scheduled faults.

@@ -25,7 +25,8 @@ NIC on that fabric to include its state.
 
 Use fictional cluster, device and NIC names because these appear on metrics.
 The exporter uses a fixed fictional user. You cannot supply dataset paths or
-user names. This integration leaves GPU collection and the shipped estate unchanged.
+user names. The [reference estate](../ai-factory.md) selects the 4.4 profile for
+`storage-a`.
 
 ## Observe failures
 
