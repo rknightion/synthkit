@@ -1,5 +1,10 @@
 # Offline input witness, not a shipped tenant or a calibrated workload.
 name: graph2otel-voice-coverage
+timezone: UTC
+# Exercise CQD packet loss and directional impacts on a busy site. The
+# offline capture includes healthy traffic before and after the incident.
+incidents:
+  - {kind: site_network_degraded, target: "site:West", at: "10:30", for: 15m, intensity: 1}
 environments:
   - name: prod
 integrations:

@@ -206,7 +206,14 @@ func TestSchedulerDegradesMeasurementsOnlyAtIncidentSite(t *testing.T) {
 					continue
 				}
 				if s.Media == "audio" && old.Verdict.Health == "good" {
-					if s.Verdict.Health != "poor" || *s.Measurements.AverageRTTMs <= *old.Measurements.AverageRTTMs || s.Verdict.Cause != "packet_loss" {
+					// Long paths can now cross both thresholds. The pinned
+					// callrecords/quality.go checks RTT before packet loss.
+					wantCause := "packet_loss"
+					if *s.Measurements.AverageRTTMs > 500 {
+						wantCause = "rtt"
+					}
+					if s.Verdict.Health != "poor" || *s.Measurements.AverageRTTMs <= *old.Measurements.AverageRTTMs ||
+						*s.Measurements.AverageLoss <= .1 || s.Verdict.Cause != wantCause {
 						t.Fatalf("affected audio %s has %s/%s without measured deterioration", s.ID, s.Verdict.Health, s.Verdict.Cause)
 					}
 					affected++
