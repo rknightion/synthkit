@@ -150,7 +150,9 @@ func TestGraph2otelTeamsResumeHandoffWithoutPoll(t *testing.T) {
 			}
 			continue
 		}
-		if want := uint64(step.polls + 1); requests != want {
+		// The pinned teams collector reads one list, one detail, apps and
+		// channels for the one team. teamsusage reads three distinct reports.
+		if want := uint64(4*step.polls + 3); requests != want {
 			t.Errorf("minute %d: Graph request count = %d, want %d", step.minute, requests, want)
 		}
 		// A census has 20 points. Usage has seven platforms, 30 days by five
@@ -161,7 +163,8 @@ func TestGraph2otelTeamsResumeHandoffWithoutPoll(t *testing.T) {
 			"m365.teams_usage/metric": 160, "m365.teams_usage/log": 3, "m365.teams_usage/success": 1, "m365.teams_usage/last": float64(start.Unix()),
 		}
 		for _, kind := range []string{"rows", "fetched", "mapped", "emitted"} {
-			want["m365.teams/"+kind] = float64(step.polls)
+			// teams.go accounts for the installed apps and channel rows too.
+			want["m365.teams/"+kind] = float64(step.polls * len(inventory))
 			want["m365.teams_usage/"+kind] = 33 // two users, one team and thirty trend rows
 		}
 		if censusPoints != 20 || !maps.Equal(got, want) {

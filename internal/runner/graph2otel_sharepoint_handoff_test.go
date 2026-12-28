@@ -84,7 +84,8 @@ func TestGraph2otelSharePointCollectorHandoffs(t *testing.T) {
 		want := map[[2]string]float64{
 			{settings, "metric"}: 10 * step.policyPolls, {storage, "metric"}: 14 * step.storagePolls,
 			{settings, "log"}: step.policyPolls, {storage, "log"}: 3 * step.storagePolls,
-			{settings, "source"}: step.policyPolls, {storage, "source"}: 3 * step.storagePolls,
+			// storage.go records the two latest tenant usage rows as well as the three drives.
+			{settings, "source"}: step.policyPolls, {storage, "source"}: 5 * step.storagePolls,
 		}
 		for _, m := range resources[i].Metrics {
 			for _, p := range m.Numbers {
