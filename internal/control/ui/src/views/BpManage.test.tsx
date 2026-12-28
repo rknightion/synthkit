@@ -1,12 +1,14 @@
 import { test, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
+import { createStore } from "solid-js/store";
 import { BpManage } from "./BpManage";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
 import type {
   PendingChanges,
   SourceView,
   StagedBlueprint,
+  State,
   ValidationResult,
 } from "../api/types";
 
@@ -78,6 +80,29 @@ const pending = (over: Partial<PendingChanges> = {}): PendingChanges => ({
   restart: false,
   ...over,
 });
+
+const liveRecord = {
+  name: "team-a/myapp",
+  namespace: "team-a",
+  yaml: "name: myapp",
+  owner: "",
+};
+
+function stateWithLiveBlueprint(): State {
+  return {
+    volume_multiplier: 1,
+    disabled_blueprints: [],
+    failures: {},
+    active_scenarios: [],
+    scaling: {},
+    disabled_constructs: [],
+    disabled_kinds: [],
+    span_metrics_blueprints: [],
+    runtime_incidents: [],
+    blueprint_sources: [],
+    live_blueprints: [liveRecord],
+  };
+}
 
 // Mock fetch returning 200 with a configurable JSON body; helpers read the posted body /
 // path / method (same harness as Incidents.test.tsx).
@@ -180,7 +205,7 @@ test("the pending-changes banner renders added/removed/changed when present", ()
 });
 
 // ── validate posts {yaml} and renders diagnostics + cardinality ───────────────
-test("Validate posts {yaml} and renders the returned diagnostics + cardinality string", async () => {
+test("console accessibility: announces successful YAML validation", async () => {
   const vres: ValidationResult = {
     ok: true,
     name: "myapp",
@@ -190,9 +215,10 @@ test("Validate posts {yaml} and renders the returned diagnostics + cardinality s
   };
   const f = stubFetch(vres);
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
 
   fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "name: myapp\n" } });
+  const regions = getAllByRole("status");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
 
@@ -203,9 +229,11 @@ test("Validate posts {yaml} and renders the returned diagnostics + cardinality s
   expect(result.textContent).toContain("✓ Valid blueprint: myapp");
   expect(result.textContent).toContain("~1234 series");
   expect(result.textContent).toContain("WARN: cluster reused");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-vresult")));
+  expect(region).toHaveTextContent("✓ Valid blueprint: myapp");
 });
 
-test("Validate renders an estimated cardinality suffix and a failed verdict on ok:false", async () => {
+test("console accessibility: announces failed YAML validation", async () => {
   const vres: ValidationResult = {
     ok: false,
     name: "",
@@ -215,9 +243,10 @@ test("Validate renders an estimated cardinality suffix and a failed verdict on o
   };
   stubFetch(vres);
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
 
   fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "bad: yaml" } });
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
 
@@ -226,6 +255,8 @@ test("Validate renders an estimated cardinality suffix and a failed verdict on o
   expect(result.textContent).toContain("ERROR: unknown construct kind 'frob'");
   // cardinality -1 ⇒ no "~ series" string.
   expect(result.textContent).not.toContain("series");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-vresult")));
+  expect(region).toHaveTextContent("✕ Validation failed");
 });
 
 test("editing YAML clears a prior validation result and requires a fresh preflight", async () => {
@@ -249,26 +280,29 @@ test("editing YAML clears a prior validation result and requires a fresh preflig
   expect(f.pathCalled("blueprints/validate")).toBe(true);
 });
 
-test("Validate blocks an empty-YAML submit with an inline field error (no POST)", async () => {
+test("console accessibility: announces an empty YAML submit", async () => {
   const f = stubFetch({});
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
   expect(f.pathCalled("blueprints/validate")).toBe(false);
   expect(getByTestId("bpm-field-err").textContent).toContain("YAML is required");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-field-err")));
+  expect(region).toHaveTextContent("YAML is required");
 });
 
 // ── Save posts {namespace, name, yaml} and validates name client-side ─────────
-test("Save posts {namespace,name,yaml} to blueprints/custom", async () => {
+test("Save for restart posts {namespace,name,yaml} to blueprints/custom", async () => {
   const f = stubFetch({ status: "staged" });
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getByRole } = renderBpManage(store);
 
-  fireEvent.input(getByTestId("bpm-ns"), { target: { value: "team-a" } });
-  fireEvent.input(getByTestId("bpm-name"), { target: { value: "myapp" } });
-  fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "name: myapp" } });
-  await userEvent.click(getByTestId("bpm-save"));
+  fireEvent.input(getByRole("textbox", { name: "Namespace (optional)" }), { target: { value: "team-a" } });
+  fireEvent.input(getByRole("textbox", { name: "Blueprint name (must match YAML name)" }), { target: { value: "myapp" } });
+  fireEvent.input(getByRole("textbox", { name: "Blueprint YAML" }), { target: { value: "name: myapp" } });
+  await userEvent.click(getByRole("button", { name: "Save for restart" }));
   await flush();
 
   expect(f.bodyFor("blueprints/custom")).toEqual({
@@ -277,6 +311,106 @@ test("Save posts {namespace,name,yaml} to blueprints/custom", async () => {
     yaml: "name: myapp",
   });
   expect(store.refresh).toHaveBeenCalled();
+});
+
+function enterLiveDraft(view: ReturnType<typeof renderBpManage>) {
+  const fields = {
+    namespace: view.getByRole("textbox", { name: "Namespace (optional)" }),
+    name: view.getByRole("textbox", { name: "Blueprint name (must match YAML name)" }),
+    yaml: view.getByRole("textbox", { name: "Blueprint YAML" }),
+  };
+  fireEvent.input(fields.namespace, { target: { value: liveRecord.namespace } });
+  fireEvent.input(fields.name, { target: { value: "myapp" } });
+  fireEvent.input(fields.yaml, { target: { value: liveRecord.yaml } });
+  return fields;
+}
+
+test("Apply live waits for confirmation, posts the draft and announces its effective identity", async () => {
+  const f = stubFetch({ status: "applied", blueprint: liveRecord.name });
+  const store = fakeStore({});
+  const view = renderBpManage(store);
+  enterLiveDraft(view);
+  const apply = view.getByRole("button", { name: "Apply live" });
+
+  await userEvent.click(apply);
+  await userEvent.keyboard("{Escape}");
+  expect(view.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(apply).toHaveFocus();
+  expect(f.fn).not.toHaveBeenCalled();
+
+  await userEvent.click(apply);
+  await userEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "Apply live" }));
+  const message = await view.findByText("Applied live blueprint team-a/myapp.");
+  expect(message.closest('[role="status"]')).toBeInTheDocument();
+  expect(f.methodFor("blueprints/live")).toBe("POST");
+  expect(f.bodyFor("blueprints/live")).toEqual({
+    namespace: "team-a",
+    name: "myapp",
+    yaml: "name: myapp",
+  });
+  expect(f.pathCalled("blueprints/custom")).toBe(false);
+  expect(store.refresh).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { status: 400, reason: "invalid live blueprint: unknown construct" },
+  { status: 409, reason: 'live blueprint collision: "team-a/myapp" is already running' },
+  { status: 503, reason: "synthetic monitoring state busy: retry after sm-provision completes" },
+])("Apply live announces a $status rejection and preserves the draft for retry", async ({ status, reason }) => {
+  const body = status === 503 ? JSON.stringify({ code: "sm_state_busy", reason }) : reason;
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(body, {
+      status,
+      headers: { "Content-Type": status === 503 ? "application/json" : "text/plain" },
+    }))
+    .mockResolvedValueOnce(Response.json({ status: "applied", blueprint: liveRecord.name }));
+  vi.stubGlobal("fetch", fetch);
+  const store = fakeStore({});
+  const view = renderBpManage(store);
+  const fields = enterLiveDraft(view);
+  const apply = view.getByRole("button", { name: "Apply live" });
+
+  await userEvent.click(apply);
+  await userEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "Apply live" }));
+  const message = await view.findByText(reason);
+  expect(message.closest('[role="alert"]')).toBeInTheDocument();
+  expect(fields.namespace).toHaveValue("team-a");
+  expect(fields.name).toHaveValue("myapp");
+  expect(fields.yaml).toHaveValue("name: myapp");
+  expect(store.refresh).not.toHaveBeenCalled();
+
+  await userEvent.click(apply);
+  await userEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "Apply live" }));
+  await view.findByText("Applied live blueprint team-a/myapp.");
+  expect(view.queryByText(reason)).not.toBeInTheDocument();
+  expect(fetch.mock.calls[1]).toEqual(fetch.mock.calls[0]);
+  expect(store.refresh).toHaveBeenCalledOnce();
+});
+
+test("Remove confirms and deletes a persisted live record by identity, including records absent from inventory", async () => {
+  const f = stubFetch({ status: "removed", blueprint: liveRecord.name });
+  const store = fakeStore({
+    state: stateWithLiveBlueprint(),
+    inventory: { blueprints: [], totals: { blueprints: 0, constructs: 0, distinct_series: 0 } },
+  });
+  const [snapshot, setSnapshot] = createStore(store.state);
+  const view = renderBpManage({
+    ...store,
+    state: snapshot,
+    refresh: async () => setSnapshot("state", "live_blueprints", []),
+  });
+  const list = within(view.getByRole("region", { name: "Live blueprints" }));
+  const remove = list.getByRole("button", { name: "Remove live blueprint team-a/myapp" });
+
+  await userEvent.click(remove);
+  await userEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  expect(f.fn).not.toHaveBeenCalled();
+
+  await userEvent.click(remove);
+  await userEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+  await list.findByText("No live blueprints applied.");
+  expect(list.getByRole("status")).toHaveTextContent("Removed live blueprint team-a/myapp.");
+  expect(f.methodFor("blueprints/live?name=team-a%2Fmyapp")).toBe("DELETE");
 });
 
 test("Save rejects a name containing '/' or '__' client-side (no POST)", async () => {
@@ -313,18 +447,18 @@ test("the sources panel renders only the token env-var NAME — never a secret t
   expect(getByTestId("bpm-src-tokenenv").getAttribute("type")).toBe("text");
 });
 
-test("Add source validates required lifecycle identity and then fetches it", async () => {
+test("accessible names: Add source validates required lifecycle identity and then fetches it", async () => {
   const f = stubFetch({ status: "ok" });
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getByRole, getByTestId } = renderBpManage(store);
 
-  fireEvent.input(getByTestId("bpm-src-id"), { target: { value: "my-org" } });
-  fireEvent.input(getByTestId("bpm-src-name"), { target: { value: "My org blueprints" } });
-  fireEvent.input(getByTestId("bpm-src-url"), { target: { value: "https://x/blueprints.git" } });
-  fireEvent.input(getByTestId("bpm-src-ref"), { target: { value: "refs/heads/main" } });
-  fireEvent.input(getByTestId("bpm-src-subpath"), { target: { value: "blueprints///" } });
-  fireEvent.input(getByTestId("bpm-src-namespace"), { target: { value: "team-a" } });
-  fireEvent.input(getByTestId("bpm-src-tokenenv"), { target: { value: "MY_GITHUB_TOKEN" } });
+  fireEvent.input(getByRole("textbox", { name: "Stable source ID" }), { target: { value: "my-org" } });
+  fireEvent.input(getByRole("textbox", { name: "Source name" }), { target: { value: "My org blueprints" } });
+  fireEvent.input(getByRole("textbox", { name: "URL" }), { target: { value: "https://x/blueprints.git" } });
+  fireEvent.input(getByRole("textbox", { name: "Ref (branch/tag; required)" }), { target: { value: "refs/heads/main" } });
+  fireEvent.input(getByRole("textbox", { name: "Subpath" }), { target: { value: "blueprints///" } });
+  fireEvent.input(getByRole("textbox", { name: "Namespace prefix (lowercase slug; required)" }), { target: { value: "team-a" } });
+  fireEvent.input(getByRole("textbox", { name: "Token env var name (NOT the token)" }), { target: { value: "MY_GITHUB_TOKEN" } });
   await userEvent.click(getByTestId("bpm-src-add"));
   await flush();
 
@@ -343,14 +477,17 @@ test("Add source validates required lifecycle identity and then fetches it", asy
   expect(body).not.toHaveProperty("token");
 });
 
-test("the add-source form validates id, name, HTTPS URL, namespace, and ref before posting", async () => {
+test("console accessibility: announces missing source fields", async () => {
   const f = stubFetch({});
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-src-add"));
   await flush();
   expect(f.pathCalled("blueprints/sources")).toBe(false);
   expect(getByTestId("bpm-src-err").textContent).toContain("Source ID is required");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-src-err")));
+  expect(region).toHaveTextContent("Source ID is required");
 });
 
 test("the sources panel separates fetched, loaded, pending, and skipped state", () => {
@@ -447,11 +584,18 @@ test("managed metadata disables rendered upload and source controls with escaped
   meta.content = JSON.stringify({ blueprint_sources: reason, custom_uploads: reason });
   document.head.append(meta);
   try {
-    const { getByTestId, getAllByText, container } = renderBpManage(fakeStore({ loading: false, pending: pending(), staged: [staged()], sources: [source()] }));
+    const { getByTestId, getAllByText, getByRole, container } = renderBpManage(fakeStore({
+      state: stateWithLiveBlueprint(),
+      pending: pending(),
+      staged: [staged()],
+      sources: [source()],
+    }));
     expect(getByTestId("bpm-source-fetch-src-1")).toBeDisabled();
     expect(getByTestId("bpm-source-del-src-1")).toBeDisabled();
     expect(getByTestId("bpm-validate")).toBeDisabled();
     expect(getByTestId("bpm-save")).toBeDisabled();
+    expect(getByRole("button", { name: "Apply live" })).toBeDisabled();
+    expect(getByRole("button", { name: "Remove live blueprint team-a/myapp" })).toBeDisabled();
     for (const element of container.querySelectorAll('#bpm-git-source button, #bpm-git-source input')) {
       expect(element).toBeDisabled();
     }

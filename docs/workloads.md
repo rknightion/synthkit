@@ -26,6 +26,12 @@ do not. Agents with matching resolved resource attributes share a metric resourc
 
 These kinds may coexist in one blueprint: model the core correlated flow as an `app`, and simpler peripheral services as standalone `web_service` workloads.
 
+For a `web_service`, `version` defaults to `1.0.0` when omitted or empty. The resolved value
+appears in trace resources, Beyla trace and metric labels, Faro app metadata and the `version`
+label on Go SDK-push profiles. For an `app`, each service's `version` has the same default and
+appears in its trace resources and Go SDK-push profile `version` label. Python and JVM SDK-push
+profiles do not carry that label.
+
 ## Native coding client signals
 
 The [Grot fleet](https://github.com/rknightion/synthkit/blob/main/blueprints/grot-coding.yaml)
