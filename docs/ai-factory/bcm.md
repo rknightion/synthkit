@@ -50,3 +50,25 @@ The lowercase `loadone` and `blockedprocesses` names and the alert count label
 are projections from documented per-node samples. The exporter units for
 memory readings remain unconfirmed, so BCM omits them. It also emits no
 service logs or separate health check results.
+
+## Forward synthetic alerts
+
+Set `forward_alerts: true` under `integrations.bcm` to write Alertmanager
+webhook JSON to Loki. The default is off. This option never contacts a
+webhook receiver. Select a [complete NVL72 rack](nvlink.md) and use the
+[forwarding example](https://github.com/rknightion/synthkit/blob/main/e2e/fixtures/forward-alerts.yaml)
+to try both faults.
+
+* Target `gpu_leak_detected` at the liquid rack `rack:lab/east` for a
+  critical `RedfishEventNotification`.
+* Target `gpu_nvlink_degraded` at `domain:lab/west/default` for a
+  `PortDegradationLinkErrors` warning.
+
+Query `{job=~"webhook-gateway|port_metrics_deviation"} | json` in Loki.
+The stream instance identifies the exporter. The alert's `labels.instance`
+identifies the affected fixture target. Each active minute produces one
+firing snapshot per affected target. Clearing a fault stops its snapshots.
+A failed BCM scrape leaves forwarding available. CDU, partition and tray
+targets alone produce no notifications. See the
+[alert contract](https://github.com/rknightion/synthkit/blob/main/signals/nvlink.md#forwarded-alerts)
+for the synthetic assumptions and missing recovery data.

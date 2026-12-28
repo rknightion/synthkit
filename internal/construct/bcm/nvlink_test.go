@@ -54,6 +54,7 @@ func TestBCMNVLinkSplitPool(t *testing.T) {
 		if sel.CoversTarget("bcm", "gpu_nvlink_degraded", target) != full || sel.CoversTarget("bcm", "gpu_nvswitch_tray_failure", "tray:lab/east/nvswitch/2") != full {
 			t.Fatalf("incorrect coverage for selection %v", sel.PoolNames)
 		}
+		testForwardWriters(t, sel, full)
 		c, err := bcm.New(&bcm.Config{HeadNode: "head"}, &fixture.Set{GPU: sel})
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +80,49 @@ func TestBCMNVLinkSplitPool(t *testing.T) {
 		}
 		if !maps.Equal(got, want) || len(capture.Find("devicestatus")) != 9*len(sel.PoolNames) {
 			t.Fatalf("selection %v got health %v, want %v and node readings for each selected tray", sel.PoolNames, got, want)
+		}
+	}
+}
+
+func testForwardWriters(t *testing.T, sel *fixture.GPUSelection, full bool) {
+	t.Helper()
+	for _, enabled := range []bool{false, true} {
+		cfg := &bcm.Config{HeadNode: "head"}
+		if enabled {
+			cfg.ForwardAlerts = true
+		}
+		c, err := bcm.New(cfg, &fixture.Set{GPU: sel})
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs := &coretest.LogCapture{}
+		w := coretest.World(nil, logs, nil)
+		w.Shape.Live = func(mode string) []shape.LiveFailure {
+			if mode == "gpu_nvlink_degraded" {
+				return []shape.LiveFailure{{Enabled: true, Intensity: 1, Scope: "domain:lab/east/default"}}
+			}
+			if mode == "gpu_leak_detected" {
+				return []shape.LiveFailure{{Enabled: true, Intensity: 1, Scope: "rack:lab/east"}}
+			}
+			return nil
+		}
+		if err := c.Tick(t.Context(), time.Unix(0, 0), w); err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		if enabled && full {
+			want = 1
+		}
+		if len(logs.Streams) != want || (want == 1 && logs.Streams[0].Labels["job"] != "port_metrics_deviation") {
+			t.Fatalf("air rack enabled=%v full=%v got %+v", enabled, full, logs.Streams)
+		}
+		metrics := &coretest.MetricCapture{}
+		w.Metrics, w.Logs = metrics, nil
+		if err := c.Tick(t.Context(), time.Unix(60, 0), w); err != nil {
+			t.Fatal(err)
+		}
+		if len(metrics.Find("up")) != 1 {
+			t.Fatal("missing logs writer suppressed scrape")
 		}
 	}
 }
