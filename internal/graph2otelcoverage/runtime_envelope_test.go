@@ -131,3 +131,36 @@ func TestCaptureM365LogClocks(t *testing.T) {
 		}
 	}
 }
+
+func TestCapturePurviewLogClocks(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	events := 0
+	for name, spec := range pinnedCatalogue(t).logs {
+		if spec.family != "purview" {
+			continue
+		}
+		events++
+		t.Run(name, func(t *testing.T) {
+			record := otlp.LogRecord{EventName: name, ObservedTime: now, Attrs: map[string]any{"ingest_transport": "graph"}}
+			if at, clock, err := logObservationTime(record); err != nil || at != now || clock != "collection" {
+				t.Fatalf("want collection time, got %v/%q: %v", at, clock, err)
+			}
+			record.Time = now
+			if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), "invented source timestamp") {
+				t.Fatalf("accepted fabricated source time: %v", err)
+			}
+			record.Time = time.Time{}
+			record.Attrs["ingest_transport"] = "exchange_online"
+			if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), "graph transport") {
+				t.Fatalf("accepted wrong transport: %v", err)
+			}
+		})
+	}
+	if events != 9 {
+		t.Fatalf("checked %d Purview events, want all nine pinned snapshots", events)
+	}
+	record := otlp.LogRecord{EventName: "purview.ediscovery_case.unlisted", ObservedTime: now, Attrs: map[string]any{"ingest_transport": "graph"}}
+	if _, _, err := logObservationTime(record); err == nil || !strings.Contains(err.Error(), "missing source timestamp") {
+		t.Fatalf("unlisted event assumed to be a snapshot: %v", err)
+	}
+}
