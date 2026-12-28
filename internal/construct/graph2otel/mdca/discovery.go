@@ -51,6 +51,8 @@ func (e *estate) emitDiscovery(tick *common.Tick, poll time.Time) {
 		}
 	}
 
+	tick.Source(discoveryCollector)
+	tick.Rows(1 + apps)
 	files := int(poll.Sub(e.created) / hour)
 	tick.Emitter.Log(common.TransportGraph, otlp.LogRecord{
 		EventName: "mdca.discovery_stream", Severity: otlp.SeverityInfo,

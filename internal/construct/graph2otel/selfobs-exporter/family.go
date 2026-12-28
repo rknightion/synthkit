@@ -5,9 +5,12 @@ package selfobsexporter
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // Config gates the selfobs-exporter family.
@@ -21,11 +24,115 @@ func (c Config) Build() (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
 	}
+	var p *Projection
+	delivered := map[string]uint64{}
+	requests := make(map[request]uint64)
+	jobs := make(map[string]uint64)
+	var premium bool
 	return common.Family{
-		Signals: []core.SignalClass{core.OTLPMetrics},
-		Emit: func(_ context.Context, tick *common.Tick) error {
-			tick.Emitter.SeriesTotal()
+		Signals:  []core.SignalClass{core.OTLPMetrics},
+		Observer: &common.ExportObserver{Series: SeriesMetrics, Delivered: func(signal string) { delivered[signal]++ }},
+		AccountPolls: func(t *common.Tick) error {
+			if p == nil {
+				p = NewProjection(t.Process.Started)
+			}
+			completed := map[string]common.CompletedPoll{}
+			for _, poll := range t.Polls.Completed() {
+				completed[poll.Collector] = poll
+				if t.CollectorActive(poll.Collector) && t.Handoffs[poll.Collector] == nil && poll.Result == common.PollEmpty {
+					t.Handoffs[poll.Collector] = &common.Handoff{}
+				}
+			}
+			for _, c := range t.Collectors {
+				h := t.Handoffs[c.Name]
+				if h == nil || !t.CollectorActive(c.Name) {
+					continue
+				}
+				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
+				if c.Name == "mdca.discovery_parse" && t.Now.Equal(p.start) {
+					a.TrafficClass = ColdStartBackfill
+				}
+				if h.Rows < 0 || h.Dropped < 0 {
+					return fmt.Errorf("graph2otel: negative record count for %q", c.Name)
+				}
+				n := uint64(h.Rows)
+				r := RecordCounts{Fetched: n + uint64(h.Dropped), Mapped: n, Emitted: n, Dropped: uint64(h.Dropped)}
+				result := RunSuccess
+				if n == 0 {
+					result = RunEmpty
+				}
+				if poll, ok := completed[c.Name]; ok {
+					result = RunResult(poll.Result)
+				}
+				if err := p.ObservePoll(CompletedPoll{a, t.Now, result, r}); err != nil {
+					return err
+				}
+				for _, log := range h.Logs {
+					if err := p.ObserveLogOffer(a.CollectorSource, t.Now, log); err != nil {
+						return err
+					}
+				}
+				if err := p.ObserveHandoff(a, h.Metrics, h.Logs); err != nil {
+					return err
+				}
+				if c.Name == "entra.licensing" {
+					premium = true
+				}
+				observeRequests(c, requests, jobs)
+				delete(t.Handoffs, c.Name)
+			}
+			for name := range t.Handoffs {
+				if t.CollectorActive(name) {
+					return fmt.Errorf("graph2otel: unregistered handoff %q", name)
+				}
+			}
+			return nil
+		},
+		AfterPolls: func(_ context.Context, t *common.Tick) error {
+			for _, m := range p.TenantMetrics(t.Now) {
+				// Collection health owns the run count, including muted and rejected polls.
+				if m.Name == collectionOutcomes {
+					continue
+				}
+				paused := func(attrs map[string]any) bool {
+					return !t.CollectorActive(attrs["io.m7kni.exporter.collector.name"].(string))
+				}
+				m.Numbers = slices.DeleteFunc(m.Numbers, func(p otlp.NumberPoint) bool { return paused(p.Attrs) })
+				m.Histograms = slices.DeleteFunc(m.Histograms, func(p otlp.HistogramPoint) bool { return paused(p.Attrs) })
+				if len(m.Numbers)+len(m.Histograms) > 0 {
+					t.Emitter.Metric(m)
+				}
+			}
+			if premium {
+				t.Emitter.Metric(otlp.Metric{Name: "graph2otel.tenant.license_tier", Kind: otlp.MetricGauge, Unit: "1", Numbers: []otlp.NumberPoint{{Time: t.Now, Value: 1, Attrs: map[string]any{"tier": "entra_p1"}}}})
+			}
+			if slices.ContainsFunc(t.Collectors, func(c common.Collector) bool { return t.CollectorActive(c.Name) }) {
+				publishRequests(t, requests, jobs)
+			}
+			publishDelivery(t, delivered)
 			return nil
 		},
 	}, nil
+}
+
+func publishDelivery(t *common.Tick, delivered map[string]uint64) {
+	for _, suffix := range []string{"degraded", "export_attempts", "export_successes"} {
+		m := otlp.Metric{Name: "graph2otel.otlp.delivery." + suffix, Kind: otlp.MetricSum, Monotonic: true, Unit: "{operation}"}
+		if suffix == "degraded" {
+			m.Kind, m.Monotonic, m.Unit = otlp.MetricGauge, false, "1"
+		}
+		for _, signal := range []string{"logs", "metrics"} {
+			point := otlp.NumberPoint{Time: t.Now, Attrs: map[string]any{"signal": signal}}
+			if m.Monotonic {
+				if delivered[signal] == 0 {
+					continue
+				}
+				point.Start, point.Value = t.Process.Started, float64(delivered[signal])
+			}
+			m.Numbers = append(m.Numbers, point)
+		}
+		if len(m.Numbers) > 0 {
+			t.Emitter.ProcessMetric(m)
+		}
+	}
 }

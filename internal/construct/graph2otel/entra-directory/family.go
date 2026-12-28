@@ -26,15 +26,25 @@ type Config struct {
 
 // Build returns the per-tenant entra-directory family.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "entra.organization", Transport: common.TransportGraph, Interval: 15 * time.Minute,
-	}), nil
+	return c.BuildWithApplications(nil)
 }
 
-// BuildWithApplications prepares the directory projections for an explicit caller.
-// It is not used by the catalogue. The first accepted tick binds the family to
-// one tenant. Any supplied read-only application inventory must match that tenant.
+// BuildWithApplications projects the supplied census without inferring
+// credential activity. A nil inventory selects the standalone model.
 func (c Config) BuildWithApplications(apps *directoryfacts.ApplicationInventory) (common.Family, error) {
+	return c.build(apps, apps == nil)
+}
+
+// BuildWithActivityReport includes a synthetic credential sign-in report
+// for the tenant's ordinary application pairs, even when the report is empty.
+func (c Config) BuildWithActivityReport(apps *directoryfacts.ApplicationInventory) (common.Family, error) {
+	if c.Enabled && apps == nil {
+		return common.Family{}, fmt.Errorf("entra-directory activity report requires application inventory")
+	}
+	return c.build(apps, true)
+}
+
+func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialReport bool) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
 	}
@@ -66,10 +76,10 @@ func (c Config) BuildWithApplications(apps *directoryfacts.ApplicationInventory)
 				return fmt.Errorf("entra-directory application inventory belongs to a different tenant")
 			}
 			if d == nil {
-				d = newDirectory(tick.World, tick.Now.UTC(), apps)
+				d = newDirectory(tick.World, tick.Now.UTC(), apps, credentialReport)
 				boundTenant = tenant
 			}
-			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter}
+			s := snapshot{directory: d, now: tick.Now.UTC(), out: tick.Emitter, tick: tick}
 			for i, p := range polls {
 				tick.Emitter.CollectorInterval(collectors[i])
 				if tick.Now.Before(d.first) {
@@ -78,7 +88,25 @@ func (c Config) BuildWithApplications(apps *directoryfacts.ApplicationInventory)
 				elapsed := tick.Now.Sub(d.first)
 				boundary := d.first.Add(elapsed.Truncate(p.interval))
 				if boundary.After(last[i]) {
+					tick.Source(p.name)
+					switch p.name {
+					case "entra.users":
+						tick.Rows(len(d.world.Users))
+					case "entra.groups":
+						for _, g := range d.groupsBy {
+							tick.Rows(g.count)
+						}
+					case "entra.devices":
+						for _, v := range d.devicesBy {
+							tick.Rows(v.count)
+						}
+					case "entra.licensing", "entra.organization":
+						tick.Rows(1)
+					case "entra.directory_counts":
+						tick.Rows(5)
+					}
 					p.emit(s)
+					tick.CompleteSource(ctx, p.name, nil)
 					last[i] = boundary
 				}
 			}
@@ -121,13 +149,14 @@ type directory struct {
 	devicesBy                []deviceCohort
 	apps                     []appActivity
 	applications, principals int
-	localAppActivity         bool
+	credentialReport         bool
+	resourceID               string
 }
 
-func newDirectory(w *common.World, now time.Time, inventory *directoryfacts.ApplicationInventory) *directory {
+func newDirectory(w *common.World, now time.Time, inventory *directoryfacts.ApplicationInventory, credentialReport bool) *directory {
 	// A small shop tends to be cloud-only; a larger established estate can
 	// retain on-premises AD. This is a synthetic posture, not Graph discovery.
-	d := &directory{world: w, first: now, hybrid: len(w.Users) >= 250}
+	d := &directory{world: w, first: now, credentialReport: credentialReport, hybrid: len(w.Users) >= 250}
 	for i := range w.Users {
 		typ, enabled, synced := d.userState(i)
 		d.userCounts[typ][index(enabled)]++
@@ -150,11 +179,12 @@ func newDirectory(w *common.World, now time.Time, inventory *directoryfacts.Appl
 	d.setAppActivity(inventory)
 	if inventory == nil {
 		// Preserve the standalone model's one principal per synthetic app.
-		d.localAppActivity = true
+		d.resourceID = d.id("activity-report-resource", 0)
 		d.applications, d.principals = len(d.apps), len(d.apps)
 	} else {
 		// The census includes the agent blueprint pair and the resource's
 		// local principal. Agent identities do not imply further app pairs.
+		d.resourceID = string(inventory.Resource.AppID)
 		d.applications = len(inventory.Applications) + 1
 		d.principals = d.applications + 1
 	}
@@ -188,8 +218,9 @@ type attrs = map[string]any
 
 type snapshot struct {
 	*directory
-	now time.Time
-	out common.Emitter
+	now  time.Time
+	out  common.Emitter
+	tick *common.Tick
 }
 
 func point(value int, labels attrs) otlp.NumberPoint {
@@ -217,6 +248,9 @@ func (s snapshot) log(name, body string, warn bool, labels attrs) {
 	}
 	// All seven events are inventory twins. The source mapper leaves the
 	// record timestamp unset even when a time is present in its attributes.
+	if s.tick != nil {
+		s.tick.Rows(1)
+	}
 	s.out.Log(common.TransportGraph, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: labels})
 }
 

@@ -9,6 +9,10 @@ environments:
   - name: prod # One shared Teams tenant across all sites.
 integrations:
   graph2otel:
+    # Cap Defender onboarding at 1,100 workstations for a 5% pilot.
+    # Each Windows device adds a certificate snapshot every 15 minutes,
+    # even overnight. Intune shares this roster. Mail covers all staff.
+    device_count: 1100
     tenant:
       id: "0264af44-66fc-4138-9436-e5bbbfc1551d" # Generated UUID, not a directory ID.
       display_name: Example Global Manufacturer
@@ -26,6 +30,9 @@ integrations:
           latitude: 50.1
           longitude: 8.7
           subnets: [10.93.0.0/20]
+          # Frankfurt care desk plus one unassigned spare.
+          phone_pool: DE
+          phone_count: 2
         - name: EMEA-Alpine-RnD
           country: CH
           time_zone: Europe/Zurich
@@ -50,7 +57,7 @@ integrations:
           latitude: 52.5
           longitude: -1.9
           subnets: [10.93.64.0/20]
-          # UK-only reserve sized for roughly one in ten seats in sales and support.
+          # UK reserve sized for roughly one in ten seats in sales and support.
           # Ofcom drama numbers: https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama/
           phone_count: 120
         - name: EMEA-Iberia-Sales
@@ -72,6 +79,9 @@ integrations:
           latitude: 40.7
           longitude: -74.0
           subnets: [10.94.0.0/20]
+          # New York care desk plus one unassigned spare.
+          phone_pool: US
+          phone_count: 2
         - name: Americas-Central-Plant
           country: US
           time_zone: America/Chicago
@@ -146,8 +156,7 @@ integrations:
           longitude: 151.2
           subnets: [10.95.96.0/20]
       trunks:
-        # One logical session border controller trunk per macro-region, for inventory only.
-        # No local Direct Routing, Operator Connect or non-UK Calling Plan numbers are modelled.
+        # German and US care lines use their regional trunks. APAC has inventory only.
         - name: EMEA-SBC
           site: EMEA-Central-HQ
           fqdn: sbc-emea.global-manufacturer.example.com
@@ -158,27 +167,46 @@ integrations:
           site: APAC-Southeast-Sales
           fqdn: sbc-apac.global-manufacturer.example.com
     voice:
-      # Three UK Calling Plan slots model one staff line, a front door and a direct
-      # support line. The other 117 reservations are idle, with no route or owner.
+      # One published attendant per market. The UK staff line stays assigned
+      # but receives no care traffic. Queue numbers are not dialled directly.
       numbers:
         - {site: EMEA-UK-Sales, slot: 1, route: calling_plan, subscriber: 1}
         - {site: EMEA-UK-Sales, slot: 2, route: calling_plan, app: reception}
-        - {site: EMEA-UK-Sales, slot: 3, route: calling_plan, app: support}
+        - {site: EMEA-Central-HQ, slot: 1, route: direct_routing, app: de-reception}
+        - {site: Americas-East-Sales, slot: 1, route: direct_routing, app: us-reception}
       attendants:
-        - {key: reception, name: Reception, site: EMEA-UK-Sales, menu: [support]}
+        - {key: reception, name: UK Reception, site: EMEA-UK-Sales, menu: [support]}
+        - {key: de-reception, name: Germany Reception, site: EMEA-Central-HQ, menu: [de-care]}
+        - {key: us-reception, name: US Reception, site: Americas-East-Sales, menu: [us-care]}
+      # Two local agents per desk allow a second enquiry during an active call.
       queues:
         - key: support
-          name: Shared Support
+          name: UK Consumer Care
           site: EMEA-UK-Sales
-          # One opted-in contact per macro-region represents shared tenant coverage.
-          # This is not a staffing schedule and gives remote agents no local number.
           agents:
             - {site: EMEA-UK-Sales, user: 2, opted_in: true}
+            - {site: EMEA-UK-Sales, user: 3, opted_in: true}
+        - key: de-care
+          name: Germany Consumer Care
+          site: EMEA-Central-HQ
+          agents:
+            - {site: EMEA-Central-HQ, user: 1, opted_in: true}
+            - {site: EMEA-Central-HQ, user: 2, opted_in: true}
+        - key: us-care
+          name: US Consumer Care
+          site: Americas-East-Sales
+          agents:
             - {site: Americas-East-Sales, user: 1, opted_in: true}
-            - {site: APAC-Southeast-Sales, user: 1, opted_in: true}
-    # Leave arrival and route-mix overrides unset: use the employee-only model for
-    # internal coordination, not an estimated PSTN or contact-centre workload.
-    # A configured number or queue is not evidence of a completed PSTN or report leg.
+            - {site: Americas-East-Sales, user: 2, opted_in: true}
+    teams_call_workload:
+      # Retain roughly one employee-led collaboration per 22 seats per busy hour
+      # at all 20 sites, including APAC. Assume no external staff dial-out.
+      employee_starts_per_seat_busy_hour: 0.045
+      employee_outbound_share: 0
+      # Assume one enquiry every five minutes per desk at its local peak.
+      # Three equal shares of 12 starts/hour, all through the country attendants.
+      offered_inbound_per_busy_hour: 36
+      service_inbound_share: 1
     teams_calls: {enabled: true}
     teams_call_metrics: {enabled: true}
     teams_pstn: {enabled: true}
@@ -195,8 +223,34 @@ integrations:
     # if all sites were fully active); site-local activity spreads this across the day. Graph
     # integrations and delegated reads model up to about 715 rows in that window, not a measured rate.
     entra_signin: {enabled: true}
+    # Four core apps cover workflow, reporting, builds and an assistant.
+    # One more per full 100 staff gives 224 registrations in all.
+    entra_directory: {enabled: true}
+    entra_apps: {enabled: true}
+    entra_risk: {enabled: true}
+    entra_policy: {enabled: true}
+    entra_governance: {enabled: true}
+    intune_devices: {enabled: true}
+    intune_config: {enabled: true}
+    intune_updates: {enabled: true}
+    intune_analytics: {enabled: true}
+    intune_platform: {enabled: true}
     # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
     # member (22,000 logs plus six configuration rows); bounded gauges are read every 60s.
     exchange_config: {enabled: true}
+    # Sample 100 desks at three messages per desk per working hour.
+    # Trace and Office protection observe the same deliveries.
+    exchange_trace: {enabled: true}
+    defender_office: {enabled: true}
+    # Assume one alert per 2,000 user workdays across the whole directory.
+    # Only the endpoint tables use the managed workstation cohort.
+    defender_alerts: {enabled: true}
+    defender_device_activity: {enabled: true}
+    defender_device_state: {enabled: true}
+    defender_tvm: {enabled: true}
+    mdca: {enabled: true}
+    purview: {enabled: true}
+    m365_audit: {enabled: true}
+    m365_sharepoint: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true} # Tenant poll health only; no process writer.

@@ -14,7 +14,7 @@ import (
 
 // NewProjection builds the offline risk projection for one synthetic tenant.
 // A nil inventory limits projection to user and case telemetry and binds the
-// projection to the first admitted tick's tenant. Config.Build does not use it.
+// projection to the first admitted tick's tenant.
 func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Family, error) {
 	collectors := []common.Collector{
 		{Name: "entra.risk", Transport: common.TransportGraph, Interval: 15 * time.Minute},
@@ -56,6 +56,7 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 				if !boundary.After(last[i]) {
 					continue
 				}
+				t.Source(c.Name)
 				last[i] = boundary
 				if inventory != nil {
 					emitSubjects(t, inventory, boundary, c)
@@ -70,6 +71,12 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 					case "entra.security_alerts", "entra.security_incidents":
 						cases.emit(t, s, boundary, c)
 					}
+				}
+				switch c.Name {
+				case "entra.risk", "entra.risky_agents":
+					t.CompleteSource(ctx, c.Name, nil)
+				default:
+					t.CompleteGraphWindow(ctx, c.Name, boundary.Add(-publicationLag))
 				}
 			}
 			return nil

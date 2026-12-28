@@ -157,11 +157,13 @@ func managedTwins(t *common.Tick, at time.Time, devices []device) {
 			attrs["compliance_grace_period_expiration"] = d.graceExpiry().Format(time.RFC3339)
 		}
 		body := fmt.Sprintf("managed device %s: compliance_state=%s operating_system=%s is_encrypted=%t", d.name, state, d.os, d.encrypted)
+		t.Rows(1)
 		t.Emitter.Log(common.TransportBlob, otlp.LogRecord{EventName: "intune.managed_device", Time: at, Severity: severity(!d.encrypted), Body: body, Attrs: attrs})
 	}
 }
 
 func managedDevices(t *common.Tick, _ common.Transport, devices []device) {
+	t.Rows(len(devices))
 	var states, encrypted, versions, staleness, overview buckets
 	for _, os := range []string{"android", "ios", "macos", "windows_mobile", "windows", "unknown", "android_dedicated", "android_device_admin", "android_fully_managed", "android_work_profile", "android_corporate_work_profile", "config_mgr"} {
 		overview.add(0, os)
@@ -228,5 +230,6 @@ func severity(warn bool) otlp.Severity {
 }
 
 func twin(t *common.Tick, transport common.Transport, name, body string, warn bool, attrs map[string]any) {
+	t.Rows(1)
 	t.Emitter.Log(transport, otlp.LogRecord{EventName: name, Body: body, Severity: severity(warn), Attrs: attrs})
 }

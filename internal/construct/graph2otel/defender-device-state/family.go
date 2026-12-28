@@ -33,7 +33,8 @@ const (
 	publicationLag = 2 * time.Minute
 )
 
-// Build returns the per-tenant defender-device-state family.
+// Build exposes the standalone interval when no tenant roster is available.
+// The runner uses BuildWithRoster for all five collectors.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, common.Collector{
 		Name: "defender.device_network", Transport: common.TransportBlob, Interval: 15 * time.Minute,
@@ -105,13 +106,20 @@ func (p *polls) emit(ctx context.Context, tick *common.Tick) error {
 	}
 	// At cold start or after a missed tick, render the newest poll window
 	// only. No durable blob checkpoint or historical replay is modelled.
+	for _, c := range p.collectors {
+		tick.Source(c.Name)
+	}
 	slot := source.Unix() / int64(pollInterval/time.Second)
 	for _, d := range p.devices {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		i := d.ordinal
+		tick.Source(deviceInfo)
+		tick.Rows(1)
 		tick.Emitter.Log(common.TransportBlob, d.info(source))
+		tick.Source(deviceNetworkInfo)
+		tick.Rows(1)
 		tick.Emitter.Log(common.TransportBlob, d.networkInfo(source))
 
 		eventTime := source.Add(-time.Duration(i%45+1) * time.Second)
@@ -124,14 +132,23 @@ func (p *polls) emit(ctx context.Context, tick *common.Tick) error {
 		// one service connection an hour at work, one local logon on arrival,
 		// and one benign inventory-script observation per working week.
 		if hour >= 8 && hour < 18 && quarter == i%4 && d.localIP != "" {
+			tick.Source(deviceNetwork)
+			tick.Rows(1)
 			tick.Emitter.Log(common.TransportBlob, d.network(eventTime, reportID(slot, 1)))
 		}
 		if hour == 8+i%8/4 && quarter == i%4 {
+			tick.Source(deviceLogon)
+			tick.Rows(1)
 			tick.Emitter.Log(common.TransportBlob, d.logon(eventTime, reportID(slot, 2)))
 		}
 		if hour == 11 && quarter == i%4 && local.Weekday() == time.Monday+time.Weekday(i%5) {
+			tick.Source(deviceEvent)
+			tick.Rows(1)
 			tick.Emitter.Log(common.TransportBlob, d.event(eventTime, reportID(slot, 3)))
 		}
+	}
+	for _, c := range p.collectors {
+		tick.CompleteSource(ctx, c.Name, nil)
 	}
 	p.last = source
 	return nil

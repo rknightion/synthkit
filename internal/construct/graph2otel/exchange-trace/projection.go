@@ -14,7 +14,7 @@ import (
 )
 
 // NewProjection prepares one tenant's offline projection of explicitly supplied
-// episodes. It is not called by Config.Build. Without a source, it registers
+// episodes. Without a source, it registers
 // nothing. The poll window restricts observations; it does not schedule mail.
 func NewProjection(source EpisodeSource) common.Family {
 	if source == nil {
@@ -55,12 +55,14 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 	tick.Emitter.CollectorInterval(collector)
 	from, to := clock.EventWindow(tick.Now)
 	if to.After(m.lastWindow) {
+		tick.Source(collector.Name)
 		m.lastWindow = to
 		if m.start.IsZero() {
 			m.start = from
 		}
 		if !tick.Shape.Paused() {
 			m.projectEpisodes(tick.World.TenantID, from, to, func(row traceRow) {
+				tick.Rows(1)
 				tick.Emitter.Log(collector.Transport, row.log())
 				x := m.totals[row.status]
 				x.messages++
@@ -70,6 +72,8 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 				m.totals[row.status] = x
 			})
 		}
+		// Message trace checkpoints the drained boundary even on an empty read.
+		tick.CompleteSource(ctx, collector.Name, &to)
 	}
 	// Sample known cumulative series between source polls, without adding rows.
 	if len(m.totals) != 0 {

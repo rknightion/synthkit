@@ -10,16 +10,17 @@ import (
 )
 
 type policy struct {
-	name, platform, odata string
-	devices               []device
+	id, name, platform, odata string
+	devices                   []device
 }
 
 func (e *estate) policies() []policy {
 	// Keep the policy catalogue small: one standard configuration rollout
 	// per work-computer platform, not a policy for each user or site.
+	const windows, mac = "Windows workstation settings", "Mac workstation settings"
 	return []policy{
-		{"Windows workstation settings", "Windows10", "windows_general", e.windows},
-		{"Mac workstation settings", "MacOS", "macos_general", e.macs},
+		{entityID("intune-config-policy", e.tenant, windows), windows, "Windows10", "windows_general", e.windows},
+		{entityID("intune-config-policy", e.tenant, mac), mac, "MacOS", "macos_general", e.macs},
 	}
 }
 
@@ -47,6 +48,7 @@ func assignment(d device) assignmentState {
 
 func configProfiles(t *common.Tick, e *estate, _ common.Transport) {
 	var inventory, versions, summaries []otlp.NumberPoint
+	t.Rows(len(e.policies()))
 	for _, p := range e.policies() {
 		inventory = append(inventory, point(1, attrs{"odata_type": p.odata}))
 		versions = append(versions, point(1, attrs{"profile_name": p.name}))
@@ -66,8 +68,8 @@ func configProfiles(t *common.Tick, e *estate, _ common.Transport) {
 	gauge(t, "config_profile.version", "1", versions...)
 }
 
-func assignmentAttrs(e *estate, p policy, d device, status string) attrs {
-	a := attrs{"policy_id": entityID("intune-config-policy", e.tenant, p.name), "policy_name": p.name,
+func assignmentAttrs(p policy, d device, status string) attrs {
+	a := attrs{"policy_id": p.id, "policy_name": p.name,
 		"device_name": d.name, "report_status": status}
 	if d.id != "" {
 		a["device_id"] = d.id
@@ -86,7 +88,7 @@ func configAssignments(t *common.Tick, e *estate, transport common.Transport) {
 		for _, d := range p.devices {
 			s := assignment(d)
 			counts.add([2]string{s.report, p.platform}, 1)
-			a := assignmentAttrs(e, p, d, s.report)
+			a := assignmentAttrs(p, d, s.report)
 			a["assignment_status_code"], a["policy_platform"], a["policy_type"] = s.code, p.platform, "Endpoint Security"
 			twin(t, transport, "config_assignment_status", "Intune config policy assignment status", s.warning, a)
 		}
@@ -102,7 +104,7 @@ func configProfileDeviceStatus(t *common.Tick, e *estate, transport common.Trans
 		for _, d := range p.devices {
 			s := assignment(d)
 			counts.add(s.report, 1)
-			a := assignmentAttrs(e, p, d, s.report)
+			a := assignmentAttrs(p, d, s.report)
 			a["unified_policy_type"] = "GroupPolicyConfiguration"
 			// PolicyStatus is not AssignmentStatus. Use only the distinct
 			// report's sourced pairs, not codes from the assignment report.
@@ -139,9 +141,8 @@ func configSettingStatus(t *common.Tick, e *estate, transport common.Transport) 
 			continue
 		}
 		const setting = "Screen lock timeout"
-		id := entityID("intune-config-policy", e.tenant, p.name)
 		twin(t, transport, "config_setting_status", "Intune configuration-policy per-setting device summary", counts[1]+counts[2] > 0, attrs{
-			"policy_id": id, "setting_id": entityID("intune-config-setting", id, setting), "setting_name": setting,
+			"policy_id": p.id, "setting_id": entityID("intune-config-setting", p.id, setting), "setting_name": setting,
 			"compliant_device_count": strconv.Itoa(counts[0]), "error_device_count": strconv.Itoa(counts[1]), "conflict_device_count": strconv.Itoa(counts[2]),
 		})
 		for i, n := range counts {
@@ -164,6 +165,7 @@ func gpoAnalytics(t *common.Tick, _ *estate, _ common.Transport) {
 		{"Workstation defaults", "complete", "builtIn", 8, 8},
 		{"Office preferences", "partial", "custom", 6, 8},
 	} {
+		t.Rows(1)
 		ready = append(ready, point(1, attrs{"report_name": r.name, "readiness": r.readiness}))
 		percent := otlp.NumberPoint{Value: 100 * float64(r.supported) / float64(r.total), Attrs: attrs{"report_name": r.name}}
 		percents = append(percents, percent)
@@ -175,6 +177,7 @@ func gpoAnalytics(t *common.Tick, _ *estate, _ common.Transport) {
 }
 
 func settingsCatalog(t *common.Tick, e *estate, _ common.Transport) {
+	t.Rows(4) // Two policies and the migrated and legacy intents.
 	// The migrated Windows intent is counted only in Settings Catalog. Its
 	// device-state summary remains observable, as does the distinct legacy intent.
 	gauge(t, "settings_catalog.policy.count", "{policy}",

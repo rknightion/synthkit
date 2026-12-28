@@ -33,13 +33,8 @@ type gaugeDescriptor struct{ name, unit, description string }
 // inventoryGauges projects standing values once from the immutable tenant
 // world. It reads no source history, tick or poll outcome.
 func inventoryGauges(world *common.World) []otlp.Metric {
-	var metrics []otlp.Metric
-	add := func(d gaugeDescriptor, pts ...otlp.NumberPoint) {
-		if len(pts) != 0 {
-			metrics = append(metrics, otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description,
-				Kind: otlp.MetricGauge, Numbers: pts})
-		}
-	}
+	var metrics gaugeSet
+	add := metrics.add
 	add(acceptedDomains, pt(1, attrs{"domain_type": domainType, "is_default_domain": truth(isDefault)}))
 	add(dkimSigning, pt(1, attrs{"enabled": dkimEnabled, "status": dkimStatus}))
 	add(auditConfigEnabled, pt(bit(unifiedAuditEnabled), attrs{"setting": "unified_audit_log_ingestion"}),
@@ -72,12 +67,36 @@ func observeInventory(tick *common.Tick, metrics []otlp.Metric) {
 		for i := range metric.Numbers {
 			metric.Numbers[i].Time = tick.Now
 		}
+		part, _, _ := strings.Cut(strings.TrimPrefix(metric.Name, "m365.exchange."), ".")
+		name := "m365.exchange_" + part
+		if !strings.HasPrefix(metric.Name, "m365.exchange.") {
+			name = "m365." + strings.Split(metric.Name, ".")[1]
+			if name == "m365.mailbox" {
+				name = "m365.mailbox_delegation"
+			}
+		}
+		tick.FreshSource(name)
 		tick.Emitter.Metric(metric)
 	}
 }
 
 func (s snapshot) exo(event string, severity otlp.Severity, a attrs, body string, args ...any) {
 	// A snapshot has no source event time. The shared emitter sets collection time.
+	name := event
+	switch event {
+	case "m365.exchange_accepted_domain", "m365.exchange_connector", "m365.exchange_transport_rule", "m365.exchange_remote_domain", "m365.inbox_rule":
+		name += "s"
+	case "m365.exchange_mailbox":
+		name = "m365.exchange_mailboxes"
+	case "m365.exchange_dkim_config":
+		name = "m365.exchange_dkim"
+	case "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy":
+		name = strings.TrimSuffix(event, "_policy")
+	case "m365.mailbox.delegation":
+		name = "m365.mailbox_delegation"
+	}
+	s.FreshSource(name)
+	s.Rows(1)
 	s.Emitter.Log(common.TransportExchangeOnline, otlp.LogRecord{EventName: event, Severity: severity, Attrs: a, Body: fmt.Sprintf(body, args...)})
 }
 
@@ -131,4 +150,12 @@ func inventoryGUID(tenant, kind, key string) string {
 
 func (s snapshot) distinguishedName(name string) string {
 	return "CN=" + name + ",DC=" + strings.ReplaceAll(s.World.Domain, ".", ",DC=")
+}
+
+type gaugeSet []otlp.Metric
+
+func (metrics *gaugeSet) add(d gaugeDescriptor, pts ...otlp.NumberPoint) {
+	if len(pts) != 0 {
+		*metrics = append(*metrics, otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description, Kind: otlp.MetricGauge, Numbers: pts})
+	}
 }

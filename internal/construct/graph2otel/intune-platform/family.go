@@ -30,8 +30,8 @@ func (c Config) Build() (common.Family, error) {
 	}), nil
 }
 
-// BuildWithRoster prepares the passive product projection explicitly. The
-// registry still uses Build. The roster must be this tenant's canonical prefix;
+// BuildWithRoster prepares the runner's passive product projection. The
+// roster must be this tenant's canonical prefix;
 // an empty roster selects no endpoints. The projection takes its own copy.
 func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
@@ -84,7 +84,13 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			}
 			// Late ticks collect the latest due slot once without moving the cadence.
 			slot := p.start.Add(tick.Now.Sub(p.start).Truncate(c.interval))
+			tick.Source(f.Collectors[i].Name)
 			c.render(poll{tick, c.transport, slot, last[i]})
+			if c.name == "audit_events" {
+				tick.CompleteGraphWindow(ctx, f.Collectors[i].Name, slot.Add(-15*time.Minute))
+			} else {
+				tick.CompleteSource(ctx, f.Collectors[i].Name, nil)
+			}
 			last[i] = slot
 		}
 		return nil
@@ -147,6 +153,7 @@ func (p poll) log(name, body string, warning bool, attrs map[string]any, ts time
 	if warning {
 		severity = otlp.SeverityWarn
 	}
+	p.EventRow(ts)
 	p.Emitter.Log(p.transport, otlp.LogRecord{EventName: "intune." + name, Body: body, Severity: severity, Attrs: attrs, Time: ts})
 }
 

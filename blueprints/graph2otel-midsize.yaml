@@ -9,6 +9,8 @@ environments:
   - name: prod # One Teams tenant, not separate production and test stacks.
 integrations:
   graph2otel:
+    # Intune and Defender track one work laptop per employee.
+    device_count: 2000
     tenant:
       id: "cbef2efd-c915-45c7-b7e4-a095375f1846" # Generated UUID, not a directory ID.
       display_name: Example Midsize Tenant
@@ -18,7 +20,7 @@ integrations:
       # One non-overlapping RFC 1918 /23 per office allows about three endpoint addresses per seat.
       # The model reserves only Ofcom UK drama numbers (+44 1632 960000 to +44 1632 960999).
       # Allow 80 direct-dial slots per UK office (roughly half its staff), plus 8 hub service slots.
-      # Of 328 UK reservations, only the shared queue number below is assigned.
+      # Of 328 UK reservations, five hub service numbers are assigned.
       sites:
         - name: West-Hub
           country: GB
@@ -105,12 +107,19 @@ integrations:
         - name: Central-Trunk
           site: Central-Hub
           fqdn: sbc-central.midsize-tenant.example.com
-    # One shared support queue represents a single UK front door with a local agent and
-    # two remote backups. This is a configuration example, not a staffing estimate.
-    # Roster membership assigns no number at the remote sites.
+    # Two UK switchboards offer menu transfers. Each desk also takes direct calls.
+    # Keep the existing support line on the hub trunk and use Calling Plan for the other desks.
     voice:
       numbers:
         - {site: West-Hub, slot: 1, route: direct_routing, app: shared-support}
+        - {site: West-Hub, slot: 2, route: direct_routing, app: reception}
+        - {site: West-Hub, slot: 3, route: direct_routing, app: accounts}
+        - {site: West-Hub, slot: 4, route: calling_plan, app: orders}
+        - {site: West-Hub, slot: 5, route: calling_plan, app: billing}
+      attendants:
+        - {key: reception, name: Reception, site: West-Hub, menu: [shared-support, orders]}
+        - {key: accounts, name: Accounts, site: West-Hub, menu: [orders, billing]}
+      # Assume each desk has one dedicated agent in each hub. Remote staff need no local number.
       queues:
         - key: shared-support
           name: Shared Support
@@ -119,9 +128,26 @@ integrations:
             - {site: West-Hub, user: 1, opted_in: true}
             - {site: Central-Hub, user: 1, opted_in: true}
             - {site: East-Hub, user: 1, opted_in: true}
-    # Omit teams_call_workload. The retained contract uses the uncalibrated employee-only
-    # default, with no offered PSTN demand.
-    # This is queue configuration, not a measured per-seat rate or regional call mix.
+        - key: orders
+          name: Orders
+          site: West-Hub
+          agents:
+            - {site: West-Hub, user: 2, opted_in: true}
+            - {site: Central-Hub, user: 2, opted_in: true}
+            - {site: East-Hub, user: 2, opted_in: true}
+        - key: billing
+          name: Billing
+          site: West-Hub
+          agents:
+            - {site: West-Hub, user: 3, opted_in: true}
+            - {site: Central-Hub, user: 3, opted_in: true}
+            - {site: East-Hub, user: 3, opted_in: true}
+    # Model assumptions based on the small tenant. Peak demand is 800 + 108 = 908 starts/hour.
+    teams_call_workload:
+      employee_starts_per_seat_busy_hour: 0.40 # Same collaboration rate per employee across 2,000 users.
+      offered_inbound_per_busy_hour: 108 # 48 calls/hour over four staffed seats, scaled to nine seats.
+      service_inbound_share: 1 # Only attendants and queues have assigned numbers.
+      employee_outbound_share: 0 # No employee direct-dial lines.
     teams_calls: {enabled: true}
     teams_call_metrics: {enabled: true}
     teams_pstn: {enabled: true}
@@ -134,9 +160,35 @@ integrations:
     # per fully active window). Graph activity is one row per request: background integrations
     # and occasional delegated reads model about 130 rows per active window, not a measured rate.
     entra_signin: {enabled: true}
+    # Four core apps cover workflow, reporting, builds and an assistant.
+    # One more per full 100 staff gives 24 registrations in all.
+    entra_directory: {enabled: true}
+    entra_apps: {enabled: true}
+    entra_risk: {enabled: true}
+    entra_policy: {enabled: true}
+    entra_governance: {enabled: true}
+    intune_devices: {enabled: true}
+    intune_config: {enabled: true}
+    intune_updates: {enabled: true}
+    intune_analytics: {enabled: true}
+    intune_platform: {enabled: true}
     # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
     # member (2,000 logs plus six configuration rows); bounded gauges are read every 60s.
     exchange_config: {enabled: true}
+    # Sample 100 desks at three messages per desk per working hour.
+    # Trace and Office protection observe the same deliveries.
+    exchange_trace: {enabled: true}
+    defender_office: {enabled: true}
+    # Assume one alert per 2,000 user workdays across the whole directory.
+    # Only the endpoint tables use the managed workstation cohort.
+    defender_alerts: {enabled: true}
+    defender_device_activity: {enabled: true}
+    defender_device_state: {enabled: true}
+    defender_tvm: {enabled: true}
+    mdca: {enabled: true}
+    purview: {enabled: true}
+    m365_audit: {enabled: true}
+    m365_sharepoint: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true}
-    # Omit selfobs_exporter: B1 is the only process writer in the planned pair.
+    # Only the small tenant runs the process exporter.

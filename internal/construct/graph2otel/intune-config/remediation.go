@@ -49,6 +49,7 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 		if len(platform.devices) == 0 {
 			continue
 		}
+		t.Rows(1)
 		var success, failed int
 		for _, d := range platform.devices {
 			if d.cohort < 2 {
@@ -67,6 +68,7 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 	}
 	gauge(t, "script.run_summary", "{run}", platformPoints...)
 
+	t.Rows(1) // Health script.
 	var detected [5]int
 	var outcomes [4]int
 	for _, d := range e.windows {
@@ -104,10 +106,11 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 
 func remediationRunStates(t *common.Tick, e *estate, transport common.Transport) {
 	var counts bucketCounts[runState]
+	id := entityID("intune-health-script", e.tenant, healthScript)
 	for _, d := range e.windows {
 		r := remediation(d)
 		counts.add(r, 1)
-		a := attrs{"remediation_id": entityID("intune-health-script", e.tenant, healthScript), "remediation_name": healthScript,
+		a := attrs{"remediation_id": id, "remediation_name": healthScript,
 			"publisher": publisher, "device_name": d.name, "os": d.os, "os_version": d.version, "ownership": "company",
 			"detection_state": r.detection, "remediation_state": r.remediation}
 		if d.id != "" {

@@ -51,7 +51,7 @@ func TestSharedRiskSubjects(t *testing.T) {
 	start := time.Unix(0, 0).UTC().Add(30 * time.Minute)
 	for j, w := range worlds {
 		inventory := inventories[j]
-		f, err := entrarisk.NewProjection(inventory)
+		f, err := (entrarisk.Config{Enabled: true}).BuildWithInventory(inventory)
 		if err != nil {
 			t.Fatal(err)
 		}

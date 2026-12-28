@@ -65,7 +65,10 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 				fresh := makeReport(devices, seed, cutoff)
 				report = &fresh
 			}
+			tick.Source(collector.Name)
+
 			render(tick, report, &histograms)
+			tick.CompleteSource(ctx, collector.Name, nil)
 			return nil
 		},
 	}, nil

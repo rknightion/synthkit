@@ -179,6 +179,7 @@ func deploymentReports(t *common.Tick, fleet []device, targets reportTargets) {
 		a["deployment_status"], a["phase"], a["result_code"] = status, phase, result
 		a["current_provisioning_phase"], a["deployment_duration_seconds"] = current, strconv.Itoa(duration)
 		deployments.add(1, status)
+		t.Source("intune.autopilot_deployment")
 		snapshot(t, transport, "intune.autopilot_deployment", "Intune Autopilot device-preparation deployment status", severity, a)
 
 		// A single office suite and a setup script are assigned during preparation.
@@ -189,16 +190,21 @@ func deploymentReports(t *common.Tick, fleet []device, targets reportTargets) {
 			"is_admin_selected": "True", "policy_install_status": "2",
 		}
 		target.stampTarget(app)
+		t.Source("intune.autopilot_deployment_apps")
 		snapshot(t, transport, "intune.autopilot_deployment_apps", "Intune Autopilot device-preparation app install status", otlp.SeverityInfo, app)
 		scripts.add(1, "2")
 		script := map[string]any{
 			"policy_id": scriptID, "display_name": "Workstation settings", "policy_install_status": "2",
 		}
 		target.stampTarget(script)
+		t.Source("intune.autopilot_deployment_scripts")
 		snapshot(t, transport, "intune.autopilot_deployment_scripts", "Intune Autopilot device-preparation script execution status", otlp.SeverityInfo, script)
 	}
+	t.Source("intune.autopilot_deployment")
 	deployments.emit(t, "intune.autopilot_deployment.deployments", "{device}", "deployment_status")
+	t.Source("intune.autopilot_deployment_apps")
 	apps.emit(t, "intune.autopilot_deployment_apps.installs", "{app}", "policy_install_status")
+	t.Source("intune.autopilot_deployment_scripts")
 	scripts.emit(t, "intune.autopilot_deployment_scripts.executions", "{script}", "policy_install_status")
 }
 
@@ -227,6 +233,7 @@ func autopilotEvents(t *common.Tick, fleet []device, targets reportTargets) {
 		} else {
 			a["account_setup_duration_seconds"] = float64(duration) / 3
 		}
+		t.EventRow(at)
 		t.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "intune.autopilot_event", Time: at, Severity: severity, Attrs: a,
 			Body: fmt.Sprintf("autopilot event for %s: deployment=%s device_setup=success account_setup=%s", cmp.Or(string(target.id), d.serial, "unknown device"), state, account)})
 	}

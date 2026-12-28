@@ -17,28 +17,26 @@ import (
 // read-only tenant world at a caller-supplied collection time. It registers no
 // collectors and neither schedules nor reports completed polls. The emitter
 // owns tenant and observation stamps; the snapshots have no source event time.
-// Config.Build does not call this projector.
 func ProjectInventory(world *common.World, now time.Time, emitter common.Emitter) {
 	s := snapshot{World: world, Now: now, Emitter: emitter}
-	agreements(s)
-	authenticationMethods(s)
-	authenticationStrength(s)
-	conditionalAccess(s)
-	crossTenantAccess(s)
-	globalSecureAccess(s)
-	relatedTenants(s)
-	tenantPolicy(s)
+	for _, source := range sources {
+		source.project(s)
+	}
 }
 
 type attrs = map[string]any
 
 type snapshot struct {
+	tick    *common.Tick
 	World   *common.World
 	Now     time.Time
 	Emitter common.Emitter
 }
 
 func (s snapshot) log(name, body string, a attrs) {
+	if s.tick != nil {
+		s.tick.Rows(1)
+	}
 	s.Emitter.Log(common.TransportGraph, otlp.LogRecord{
 		EventName: name, Severity: otlp.SeverityInfo, Body: body, Attrs: a,
 	})

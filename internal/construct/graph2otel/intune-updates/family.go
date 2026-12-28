@@ -25,16 +25,14 @@ type Config struct {
 
 var autopilotRegistration = common.Collector{Name: "intune.autopilot", Transport: common.TransportGraph, Interval: 30 * time.Minute}
 
-// Build returns only the existing Autopilot interval registration. It does not
-// activate the prepared product response model.
+// Build registers only the Autopilot interval for callers without a world.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, autopilotRegistration), nil
 }
 
-// BuildWithRoster prepares an opt-in offline projection bound to this world.
+// BuildWithRoster binds update and Autopilot reports to the runner’s tenant.
 // The roster must be its exact devicefacts.NewRoster prefix. An empty roster
 // leaves managed-device references absent without dropping observations.
-// The runner does not call this builder.
 func (c Config) BuildWithRoster(w *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
@@ -92,18 +90,33 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				return true
 			}
 			if due(30 * time.Minute) {
+				t.Source("intune.autopilot")
+				t.Rows(len(fleet))
 				autopilot(t, fleet)
+				t.CompleteSource(ctx, "intune.autopilot", nil)
+				t.Source("intune.updates")
+				t.Rows(6) // Two rings, one feature profile, two quality objects and a driver profile.
 				updates(t, fleet)
+				t.CompleteSource(ctx, "intune.updates", nil)
 			}
 			if due(time.Hour) {
+				t.Source("intune.windows_updates")
 				windowsUpdates(t)
+				t.CompleteSource(ctx, "intune.windows_updates", nil)
 			}
 			if due(6 * time.Hour) {
 				deploymentReports(t, fleet, targets)
 				updateReports(t, fleet, targets)
+				for _, c := range collectors {
+					if c.Transport == common.TransportReportExport {
+						t.CompleteSource(ctx, c.Name, nil)
+					}
+				}
 			}
 			if due(20 * time.Minute) {
+				t.Source("intune.autopilot_events")
 				autopilotEvents(t, fleet, targets)
+				t.CompleteGraphWindow(ctx, "intune.autopilot_events", t.Now.Truncate(20*time.Minute))
 			}
 			return nil
 		},
@@ -142,6 +155,9 @@ func (c counts) emit(t *common.Tick, name, unit string, dimensions ...string) {
 }
 
 func snapshot(t *common.Tick, transport common.Transport, name, body string, severity otlp.Severity, attrs map[string]any) {
+	if transport == common.TransportReportExport || name == "intune.windows_update_policy" || name == "intune.windows_update_deployment" {
+		t.Rows(1)
+	}
 	t.Emitter.Log(transport, otlp.LogRecord{EventName: name, Body: body, Severity: severity, Attrs: attrs})
 }
 

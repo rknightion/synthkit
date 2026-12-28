@@ -12,6 +12,7 @@ import (
 func (m *platform) appleTokens(p poll) {
 	// One tenant integration per Apple service, with staggered annual renewals.
 	// DEP models one enrolled device per ten users, with a minimum of one.
+	p.Rows(3)
 	const dep = "Fictional Device Enrolment"
 	p.gauge("apple_token.days_until_expiry", "d",
 		point(m.start.Add(110*day).Sub(p.Now).Hours()/24, map[string]any{"type": "apns", "state": "unknown"}),
@@ -24,6 +25,7 @@ func (m *platform) appleTokens(p poll) {
 func (*platform) connectors(p poll) {
 	// One instance per modeled integration; heartbeat ages reflect independent
 	// recent syncs, not time since the synthetic exporter started.
+	p.Rows(3) // Exchange, MTD and NDES. The store has its own inventory row.
 	const store = "android_managed_store"
 	const bind = "boundAndValidated"
 	p.gauge("connector.state", "{connector}",
@@ -76,9 +78,20 @@ func (m *platform) deviceCertificates(p poll, render func(deviceCertificate, int
 		} else {
 			row.expires = m.start.Add(time.Duration(5+(i*17)%360) * day)
 			row.issued = row.expires.Add(-365 * day)
+			// A single retired device retains its revoked certificate in all three inventories.
+			if i == 2 {
+				row.issuance, row.state, row.inventory = "revoked", "revoked", "revoked"
+			}
 		}
 		render(row, i)
 	}
+}
+
+// Synthetic identifiers join one issued certificate across the three views.
+// Reserve the first two serials for the root and issuing authorities.
+func (p poll) stampCertificate(attrs map[string]any, serial int) {
+	attrs["serial_number"] = fmt.Sprintf("%016X", serial)
+	attrs["thumbprint"] = fmt.Sprintf("%016X%024X", p.World.Seed, serial)
 }
 
 func expiryWindow(now, end time.Time, labels [6]string, inclusive bool) string {
@@ -111,6 +124,7 @@ func (m *platform) certificates(p poll) {
 		states[row.state]++
 		attrs := map[string]any{"source": "managed_device", "id": p.localID("device-certificate", i), "device_display_name": name, "user_display_name": user.DisplayName, "certificate_profile_name": deviceProfile, "issuer": issuer, "issuance_state": row.issuance}
 		if !row.expires.IsZero() {
+			p.stampCertificate(attrs, i+3)
 			attrs["expiration_date_time"], attrs["issuance_date_time"] = timestamp(row.expires), timestamp(row.issued)
 		}
 		p.log("device_certificate", fmt.Sprintf("managed device certificate %s: issuance_state=%s", name, row.issuance), bucket == "expired", attrs, time.Time{})
@@ -144,10 +158,13 @@ func (m *platform) certInventory(p poll) {
 		endpoint := m.managedEndpoint(p, i)
 		attrs := map[string]any{"device_id": endpoint.id, "device_name": endpoint.name, "user_id": user.ID, "upn": user.UPN, "issuer_name": issuer, "policy_id": p.localID("certificate-profile", 0), "certificate_status": status, "state_bucket": row.inventory}
 		if !row.expires.IsZero() {
+			p.stampCertificate(attrs, i+3)
+			attrs["enhanced_key_usage"] = "Client Authentication"
+			attrs["key_usage"] = "Digital Signature, Key Encipherment"
 			attrs["valid_from"], attrs["valid_to"] = timestamp(row.issued), timestamp(row.expires)
 			attrs["subject_name"] = "CN=" + endpoint.name
 		}
-		p.log("device_certificate", "Intune device certificate "+row.inventory, false, attrs, time.Time{})
+		p.log("device_certificate", "Intune device certificate "+row.inventory, row.inventory == "revoked", attrs, time.Time{})
 	})
 	p.gauge("cert_inventory.days_until_expiry", "{certificate}", counts(dates, "bucket", "issuer")...)
 	p.gauge("cert_inventory.state", "{certificate}", counts(states, "state")...)
@@ -160,6 +177,7 @@ func (m *platform) cloudPKI(p poll) {
 	const active = "active"
 	const rootType = "rootCertificationAuthority"
 	const issuingType = "issuingCertificationAuthority"
+	const base = "https://pki.example.com/"
 	authorityCounts := map[string]int{}
 	var dates []otlp.NumberPoint
 	for i, ca := range []struct {
@@ -170,7 +188,21 @@ func (m *platform) cloudPKI(p poll) {
 		end := from.AddDate(ca.years, 0, 0)
 		bucket := expiryWindow(p.Now, end, pkiExpiry, true)
 		attrs := map[string]any{"certification_authority_id": p.localID("authority", i), "display_name": ca.name, "common_name": ca.name, "subject_name": "CN=" + ca.name, "certification_authority_type": ca.kind, "certification_authority_status": active, "valid_from": timestamp(from), "valid_to": timestamp(end), "expiry_source": "declared", "expiry_bucket": bucket, "validity_period_years": ca.years, "version_number": 1}
+		p.stampCertificate(attrs, i+1)
+		attrs["certificate_key_size"], attrs["hashing_algorithm"] = "rsa4096", "sha512"
+		attrs["key_platform"], attrs["geographic_region"] = "hardwareSecurityModule", "Europe"
+		attrs["role_scope_tag_ids"], attrs["extended_key_usages"] = "0", "Client auth"
+		attrs["organization_name"], attrs["organization_unit"] = "Fictional Fleet", "Device Services"
+		attrs["country_name"], attrs["state_name"], attrs["locality_name"] = "GB", "England", "London"
+		attrs["created_date_time"], attrs["last_modified_date_time"] = timestamp(from), timestamp(from)
+		attrs["certificate_revocation_list_url"] = base + "root.crl"
 		if i == 1 {
+			// Model the mapper's discrepancy branch without handling certificate material.
+			// The actual validity window drives the gauge, even when Graph declares a later end.
+			attrs["expiry_source"], attrs["declared_valid_to"] = "certificate", timestamp(end.Add(day))
+			attrs["certificate_revocation_list_url"] = base + "issuing.crl"
+			attrs["certification_authority_issuer_uri"] = base + "root.cer"
+			attrs["scep_server_url"] = base + "scep"
 			attrs["certification_authority_issuer_id"] = p.localID("authority", 0)
 			attrs["root_certificate_common_name"] = rootName
 			attrs["issuer_name"] = "CN=" + rootName
@@ -178,7 +210,7 @@ func (m *platform) cloudPKI(p poll) {
 		status := active
 		authorityCounts[tuple(ca.kind, status)]++
 		dates = append(dates, point(end.Sub(p.Now).Hours()/24, map[string]any{"certification_authority_type": ca.kind, "display_name": ca.name}))
-		p.log("cloud_pki_authority", fmt.Sprintf("cloud pki authority %s: type=%s status=%s expiry_bucket=%s valid_to=%s", ca.name, ca.kind, status, bucket, timestamp(end)), bucket == "expired" || bucket == "lt_7d", attrs, time.Time{})
+		p.log("cloud_pki_authority", fmt.Sprintf("cloud pki authority %s: type=%s status=%s expiry_bucket=%s valid_to=%s", ca.name, ca.kind, status, bucket, timestamp(end)), attrs["declared_valid_to"] != nil || bucket == "expired" || bucket == "lt_7d", attrs, time.Time{})
 	}
 	leaves := map[string]int{}
 	m.deviceCertificates(p, func(row deviceCertificate, i int) {
@@ -187,7 +219,9 @@ func (m *platform) cloudPKI(p poll) {
 		}
 		user := p.World.Users[i]
 		status := active
-		if !row.expires.After(p.Now) {
+		if row.state == "revoked" {
+			status = "revoked"
+		} else if !row.expires.After(p.Now) {
 			status = "expired"
 		}
 		leaves[tuple(status, issuingName)]++
@@ -196,6 +230,13 @@ func (m *platform) cloudPKI(p poll) {
 		bucket := expiryWindow(p.Now, row.expires, pkiExpiry, true)
 		attrs := map[string]any{
 			"leaf_certificate_id": p.localID("leaf-certificate", i), "certification_authority_id": p.localID("authority", 1), "issuer_name": issuer, "subject_name": subject, "certificate_status": status, "device_name": endpoint.name, "user_id": user.ID, "user_principal_name": user.UPN, "valid_from": timestamp(row.issued), "valid_to": timestamp(row.expires), "expiry_bucket": bucket,
+		}
+		p.stampCertificate(attrs, i+3)
+		attrs["certification_authority_issuer_uri"] = base + "issuing.cer"
+		attrs["crl_distribution_point_url"] = base + "issuing.crl"
+		attrs["key_usages"], attrs["extended_key_usages"] = "KeyEncipherment,DigitalSignature", "1.3.6.1.5.5.7.3.2"
+		if status == "revoked" {
+			attrs["revocation_date_time"] = timestamp(m.start.Add(-day))
 		}
 		// A report-local reference is not evidence of the leaf's optional device ID.
 		if endpoint.shared {

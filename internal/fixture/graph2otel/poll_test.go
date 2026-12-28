@@ -62,3 +62,43 @@ func TestCompletedPollFacts(t *testing.T) {
 		t.Fatalf("fresh batch retained prior facts: %+v", next)
 	}
 }
+
+func TestSourcePollAccounting(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	for _, observe := range []bool{false, true} {
+		tick := Tick{Now: now, Polls: &PollBatch{}}
+		if observe {
+			tick.Handoffs = map[string]*Handoff{}
+		}
+		tick.CompleteSource(t.Context(), "unopened", nil)
+		tick.Source("first")
+		tick.Rows(2)
+		tick.Source("second")
+		tick.Rows(0)
+		tick.Source("first")
+		tick.Rows(1)
+		tick.CompleteSource(t.Context(), "first", nil)
+		tick.CompleteSource(t.Context(), "second", nil)
+		tick.Source("window")
+		tick.EventRow(now.Add(-time.Minute))
+		tick.EventRow(now.Add(-2 * time.Minute))
+		tick.Source("empty")
+		tick.CompleteGraphWindow(t.Context(), "window", now)
+		tick.CompleteGraphWindow(t.Context(), "empty", now)
+		tick.Source("aborted")
+		tick.Rows(1)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		tick.CompleteSource(ctx, "aborted", nil)
+		tick.Source("resume")
+		tick.Rows(1)
+		got := tick.Polls.Completed()
+		if len(got) != 4 || got[0].Collector != "first" || got[0].Result != PollSuccess || got[0].Watermark != nil || got[1].Collector != "second" || got[1].Result != PollEmpty || got[1].Watermark != nil ||
+			got[2].Result != PollSuccess || got[2].Watermark == nil || !got[2].Watermark.Equal(now.Add(-16*time.Minute)) || got[3].Result != PollEmpty || got[3].Watermark == nil || !got[3].Watermark.Equal(now.Add(-15*time.Minute)) {
+			t.Fatalf("observer %t: unexpected scheduled completions %+v", observe, got)
+		}
+		if observe && (tick.Handoffs["first"].Rows != 3 || tick.Handoffs["second"].Rows != 0 || tick.Handoffs["window"].Rows != 2) {
+			t.Fatal("health accounting changed logical source volume")
+		}
+	}
+}

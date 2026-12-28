@@ -26,6 +26,7 @@ func emitDetections(t *common.Tick, s schedule, boundary time.Time, interval tim
 	for i := s.latest(start) + 1; i <= s.latest(end); i++ {
 		u := userAt(t.World, i)
 		const kind = "anonymizedIPAddress"
+		t.EventRow(s.at(i))
 		t.Emitter.Log(common.TransportGraph, otlp.LogRecord{
 			EventName: "entra.risk_detection", Time: s.at(i), Severity: otlp.SeverityWarn,
 			Body: fmt.Sprintf("risk detection %s (%s) for %s", kind, riskLevel, u.UPN),
@@ -74,8 +75,10 @@ func (ids caseIDs) emit(t *common.Tick, s schedule, boundary time.Time, c common
 			ids[created] = id
 		}
 		if incident {
+			t.EventRow(created.Add(offset))
 			t.Emitter.Log(c.Transport, securityIncident(id, created, created.Add(offset)))
 		} else {
+			t.EventRow(created)
 			t.Emitter.Log(c.Transport, securityAlert(id, created))
 		}
 	}

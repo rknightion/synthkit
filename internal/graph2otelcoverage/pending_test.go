@@ -66,6 +66,11 @@ func TestCatalogueKeepsSourcedOptionalLogFactsPending(t *testing.T) {
 		{"m365.teams_device_usage", "deleted_date", "report_refresh_date"},
 		{"m365.service_health_post", "description_original_length", "body_truncated"},
 		{"teams.call", "shared_reflexive_ip", "call_id"},
+		{"entra.risk_detection", "request_id", "user_id"},
+		{"entra.agent_risk_detection", "risk_evidence", "agent_id"},
+		{"entra.service_principal_risk_detection", "mitre_techniques", "service_principal_id"},
+		{"entra.security_alert", "evidence_count", "incident_id"},
+		{"entra.security_incident", "system_tags", "last_update_time"},
 		{"teams.pstn_call", "license_capability", "call_type"},
 	} {
 		t.Run(tc.event, func(t *testing.T) {

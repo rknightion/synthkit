@@ -135,6 +135,11 @@ func summarizeDirectRouting(finished time.Time, ratios map[string]effectiveness,
 // Export projects current values at the given collection time without accepting
 // more rows or repeating any report logs.
 func (p *Projection) Export(now time.Time, emitter common.Emitter) {
+	p.export(now, emitter, func(string) {})
+}
+
+func (p *Projection) export(now time.Time, emitter common.Emitter, bind func(string)) {
+	bind(pstnCollector)
 	usage := otlp.Metric{Name: "teams.pstn.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams PSTN calls"}
 	for _, key := range slices.SortedFunc(maps.Keys(p.usage), func(a, b usageDimensions) int {
 		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.connectivity, b.connectivity))
@@ -149,6 +154,7 @@ func (p *Projection) Export(now time.Time, emitter common.Emitter) {
 			Description: "Connected minutes of new Teams PSTN calls", Numbers: []otlp.NumberPoint{{Start: p.started, Time: now, Value: p.seconds / 60}},
 		})
 	}
+	bind(directRoutingCollector)
 	routing := otlp.Metric{Name: "teams.direct_routing.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams Direct Routing attempts"}
 	for _, key := range slices.SortedFunc(maps.Keys(p.routing), func(a, b routingDimensions) int {
 		return cmp.Or(cmp.Compare(a.trunk, b.trunk), cmp.Compare(a.outcome, b.outcome), cmp.Compare(a.sipClass, b.sipClass))

@@ -6,11 +6,11 @@ import (
 	"fmt"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 )
 
-// Sign-in uses the exporter's admitted world at tick time. The held families
-// retain their interval registrations and do not build an application census.
-func bindGraph2otelEntra(c *graph2otelConfig, _ *common.World) (graph2otelAreaBinding, error) {
+func bindGraph2otelEntra(c *graph2otelConfig, apps *directoryfacts.ApplicationInventory) (graph2otelAreaBinding, error) {
+
 	builders := [...]struct {
 		name  string
 		build func() (common.Family, error)
@@ -18,11 +18,13 @@ func bindGraph2otelEntra(c *graph2otelConfig, _ *common.World) (graph2otelAreaBi
 		{string(graphAreaEntraSignin), func() (common.Family, error) {
 			return bindGraph2otelRuntimeArea(graphAreaEntraSignin, c.EntraSignin.BuildProjection)
 		}},
-		{"entra-risk", c.EntraRisk.Build},
-		{"entra-directory", c.EntraDirectory.Build},
-		{"entra-apps", c.EntraApps.Build},
+		{"entra-risk", func() (common.Family, error) { return c.EntraRisk.BuildWithInventory(apps) }},
+		{"entra-directory", func() (common.Family, error) {
+			return c.EntraDirectory.BuildWithActivityReport(apps)
+		}},
+		{"entra-apps", func() (common.Family, error) { return c.EntraApps.BuildWithInventory(apps) }},
 		{"entra-policy", c.EntraPolicy.Build},
-		{"entra-governance", c.EntraGovernance.Build},
+		{"entra-governance", func() (common.Family, error) { return c.EntraGovernance.BuildWithInventory(apps) }},
 	}
 	var binding graph2otelAreaBinding
 	for _, b := range builders {

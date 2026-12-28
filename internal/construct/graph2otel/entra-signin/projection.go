@@ -12,6 +12,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/identity"
 )
 
@@ -40,8 +41,11 @@ const (
 	servicePrincipal
 	managedIdentity
 	platformPrincipal
-
-	graphActivity stream = 7 // Preserve the retained A1 activity RNG domain.
+	directoryAudit
+	provisioning
+	graphActivity // Preserve the retained A1 activity RNG domain (7).
+	networkAccess
+	graphNotifications
 )
 
 const (
@@ -64,6 +68,10 @@ var sources = [...]source{
 	sourceFor(managedIdentity, "entra.signins.managed_identity.blob", common.TransportBlob, 10),
 	sourceFor(platformPrincipal, "entra.signins.microsoft_service_principal", common.TransportBlob, 10),
 	sourceFor(graphActivity, "entra.graph_activity", common.TransportBlob, 5),
+	sourceFor(directoryAudit, "entra.directory_audits", common.TransportGraph, 15),
+	{common.Collector{Name: "entra.provisioning", Transport: common.TransportGraph, Interval: 15 * time.Minute}, provisioning, 15 * time.Minute},
+	sourceFor(networkAccess, "entra.network_access_traffic", common.TransportGraph, 15),
+	sourceFor(graphNotifications, "entra.graph_notifications", common.TransportBlob, 5),
 }
 
 func sourceFor(kind stream, name string, transport common.Transport, lagMinutes time.Duration) source {
@@ -87,13 +95,22 @@ type streams struct {
 	lastPoll [len(sources)]time.Time
 	lastTick time.Time
 	offices  []office
+	devices  map[string]devicefacts.Device
 
 	browser, worker, managed, platform, directory principal
 	directoryRole                                 string
 	metrics                                       activityMetrics
 }
 
-func (s *streams) init(w *common.World, tenantID string) {
+func (s *streams) init(w *common.World, tenantID string) error {
+	devices, err := devicefacts.NewRoster(w, len(w.Users))
+	if err != nil {
+		return err
+	}
+	s.devices = make(map[string]devicefacts.Device, len(devices))
+	for _, device := range devices {
+		s.devices[device.UserID] = device
+	}
 	s.tenantID, s.domain, s.seed = tenantID, w.Domain, w.Seed
 	s.offices = make([]office, len(w.Sites))
 	byID := make(map[string]int, len(w.Sites))
@@ -113,6 +130,7 @@ func (s *streams) init(w *common.World, tenantID string) {
 	s.platform = makePrincipal(tenantID, "Example Platform Service")
 	s.directory = makePrincipal(tenantID, "Example Directory")
 	s.directoryRole = objectID(tenantID, "directory-role", "reader")
+	return nil
 }
 
 func makePrincipal(tenantID, name string) principal {
@@ -144,7 +162,9 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 		return nil
 	}
 	if s.tenantID == "" {
-		s.init(tick.World, tenantID)
+		if err := s.init(tick.World, tenantID); err != nil {
+			return err
+		}
 	}
 	s.lastTick = tick.Now
 	var full [len(sources)]bool
@@ -157,7 +177,23 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 			continue
 		}
 		s.lastPoll[i] = poll
-		full[i] = s.collect(tick, src, from, to, poll) == maxPollRows
+		tick.Source(src.Name)
+		rows, newest := s.collect(tick, src, from, to, poll)
+		tick.Rows(rows)
+		full[i] = rows == maxPollRows
+		// Model one second per logical source read, including an empty scan.
+		run := common.CompletedPoll{Collector: src.Name, Finished: tick.Now, Duration: time.Second, Result: common.PollSuccess}
+		if rows == 0 {
+			run.Result = common.PollEmpty
+			newest = to
+		}
+		if src.Transport == common.TransportGraph {
+			// Pinned logpipeline.Poll applies DefaultSafetyLag separately
+			// from the scheduler lag. Blob cursors are byte offsets.
+			cursor := newest.Add(-15 * time.Minute)
+			run.Watermark = &cursor
+		}
+		tick.RecordCompletedPoll(run)
 	}
 	if tick.AreaMode == common.AreaResumed {
 		for i, src := range sources {
@@ -165,6 +201,7 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 				return err
 			}
 			if !full[i] {
+				tick.Source(src.Name)
 				s.collectEdge(tick, src)
 			}
 		}
@@ -177,18 +214,27 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 	return nil
 }
 
-func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) int {
+func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Time) (int, time.Time) {
 	kind := src.kind
 	// A private stream/window RNG leaves the shared shape RNG and other
 	// collectors' event selection unchanged. Request IDs remain fresh.
 	rng := rand.New(rand.NewPCG(s.seed^uint64(kind+1), uint64(poll.Unix())))
 	volume := tick.Shape.VolumeMultiplier()
 	if volume <= 0 || math.IsNaN(volume) {
-		return 0
+		return 0, time.Time{}
 	}
+	var newest time.Time
 	// Keep the synthetic log batch bounded at extreme volume. This is a
 	// ceiling on modelled arrivals, not a claim of dropped upstream records.
 	remaining := maxPollRows
+	// Model a weekly Monday 10:00 UTC maintenance window for renewing the
+	// tenant's two application assignments, independent of user population.
+	if kind == directoryAudit && len(s.devices) > 0 && from.UTC().Weekday() == time.Monday && from.UTC().Hour() == 10 && from.UTC().Minute() == 0 && rng.Float64() < volume {
+		newest = from.Add(4 * time.Minute)
+		tick.Emitter.Log(src.Transport, s.roleAssignment(from.Add(time.Minute)))
+		tick.Emitter.Log(src.Transport, s.appAssignment(newest))
+		remaining -= 2
+	}
 	hours := src.Interval.Hours()
 	for i, office := range s.offices {
 		business := float64(len(office.users)) * common.ArrivalFactor(tick.Shape, office.site, from.Add(src.Interval/2))
@@ -201,13 +247,16 @@ func (s *streams) collect(tick *common.Tick, src source, from, to, poll time.Tim
 				// A slower blob cohort can cross the 20m metric recency cut-off.
 				at = at.Add(-8 * time.Minute)
 			}
+			if at.After(newest) {
+				newest = at
+			}
 			s.drawAt(tick, rng, src, office, business, rate, at)
 		}
 		if remaining == 0 {
 			break
 		}
 	}
-	return maxPollRows - remaining
+	return maxPollRows - remaining, newest
 }
 
 func (s *streams) collectEdge(tick *common.Tick, src source) {
@@ -237,6 +286,7 @@ func (s *streams) collectEdge(tick *common.Tick, src source) {
 		}
 	}
 	if selected >= 0 {
+		tick.Rows(1)
 		s.drawAt(tick, rng, src, s.offices[selected], business, rate, at)
 	}
 }
@@ -246,7 +296,7 @@ func (s *streams) drawAt(tick *common.Tick, rng *rand.Rand, src source, office o
 	if len(office.users) != 0 && (src.kind != graphActivity || rng.Float64()*rate < graphUserRate*business) {
 		person = office.users[rng.IntN(len(office.users))]
 	}
-	s.record(tick, rng, src.Transport, src.kind, office, person, at)
+	s.record(tick, rng, src, office, person, at)
 }
 
 const graphUserRate = .35 // occasional delegated directory reads per active user-hour
@@ -268,6 +318,15 @@ func hourlyRate(kind stream, site int, business, volume float64) float64 {
 		return 24 * background // a few background jobs, each with several acquisitions an hour
 	case managedIdentity, platformPrincipal:
 		return 12 * background // periodic workload/platform acquisitions, not per employee
+	case directoryAudit:
+		return .05 * business // device compliance changes about twice per working week
+	case provisioning:
+		return .025 * business // one downstream profile update per working week
+	case networkAccess:
+		// Only a small set of destinations is forwarded: about two connections per working day.
+		return .25 * business
+	case graphNotifications:
+		return .1 * business // directory subscriptions covering changes about once per working day
 	case graphActivity:
 		// The pinned mapper reports ~150k requests/week on a small tenant. A
 		// background integration estate supplies most traffic; user calls scale.

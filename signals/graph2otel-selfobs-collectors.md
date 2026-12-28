@@ -59,6 +59,19 @@ reason `permission_denied`. Failed and degraded reasons come from the bounded so
 `permission_denied`, `source_error`, `decode_error`, `mapping_error`, `missing_event_time`,
 `accounting_mismatch`, `timeout`, `panic`. A shutdown cancellation is not a run observation.
 
+The stock Entra, Defender device, Intune and Exchange message trace collectors record
+one completion per scheduled read, including a read that returns no rows. They model
+one second for a logical read. Re-exporting cached values adds no completion.
+Tenant health works independently of the process writer. A muted read can refresh
+the latest health without incrementing visible outcome or duration totals.
+
+For Graph event windows, `internal/logpipeline/logpipeline.go` at the pinned revision
+subtracts its safety lag from the newest event time, or from the window end when empty.
+This applies to Entra risk detections, security cases and Intune audit, enrolment and
+Autopilot events. Exchange message trace instead uses the drained window end
+(`internal/collectors/m365/messagetrace/messagetrace.go`). Blob offsets and snapshots
+contribute no timestamp.
+
 The Teams `tenant` variable does not search arbitrary metrics or arbitrary collectors. Its
 `label_values` query selects `graph2otel_collector_availability`, matches an explicit Teams/M365
 collector regex and returns `tenant_id` from the points. `{collector}` is an annotation unit and

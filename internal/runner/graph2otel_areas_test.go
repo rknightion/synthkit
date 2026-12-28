@@ -213,6 +213,11 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 		capture(wantA, wantB)
 	}
 	capture(true, true)
+	hourly := []string{"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config", "m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox",
+		"m365.exchange_audit_bypass", "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy",
+		"m365.exchange_remote_domain", "m365.exchange_transport_rule",
+	}
+	reports := []string{"m365.inbox_rule", "m365.mailbox_delegation", "m365.mailbox_usage"}
 	lastLog := 0
 	readInventory := func(when time.Time, startupAllowed bool) map[string][]otlp.LogRecord {
 		t.Helper()
@@ -224,7 +229,12 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 					continue
 				}
 				tenant, _ := row.Attrs["tenant_id"].(string)
-				if (tenant != tenantA && tenant != tenantB) || !strings.HasPrefix(row.EventName, "m365.exchange_") ||
+				route := "exchange_online"
+				if row.EventName == "m365.mailbox_usage" {
+					route = "graph"
+				}
+				if (tenant != tenantA && tenant != tenantB) || row.Attrs["ingest_transport"] != route ||
+					(!slices.Contains(hourly, row.EventName) && !slices.Contains(reports, row.EventName)) ||
 					!row.Time.IsZero() || !row.ObservedTime.Equal(when) {
 					t.Fatalf("unexpected inventory at %s: %s tenant=%q source=%s observed=%s", when, row.EventName, tenant, row.Time, row.ObservedTime)
 				}
@@ -237,7 +247,7 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 	}
 	initialInventory := readInventory(at, true)
 	for _, tenant := range []string{tenantA, tenantB} {
-		for _, event := range []string{"m365.exchange_accepted_domain", "m365.exchange_dkim_config", "m365.exchange_audit_config", "m365.exchange_org_config", "m365.exchange_connector", "m365.exchange_mailbox"} {
+		for _, event := range slices.Concat(hourly, reports) {
 			if !slices.ContainsFunc(initialInventory[tenant], func(row otlp.LogRecord) bool { return row.EventName == event }) {
 				t.Fatalf("baseline is missing %s for %s", event, tenant)
 			}
@@ -247,7 +257,13 @@ func TestGraph2otelAreaTickAdmission(t *testing.T) {
 		t.Helper()
 		want := map[string][]otlp.LogRecord{}
 		for _, tenant := range tenants {
-			want[tenant] = initialInventory[tenant]
+			// A resume repeats the full snapshot. The next scheduled hour
+			// refreshes only the configuration, leaving six-hour reports alone.
+			for _, row := range initialInventory[tenant] {
+				if step != time.Hour || slices.Contains(hourly, row.EventName) {
+					want[tenant] = append(want[tenant], row)
+				}
+			}
 		}
 		got := readInventory(at.Add(step), false)
 		if !reflect.DeepEqual(got, want) {
@@ -306,7 +322,7 @@ func TestGraph2otelAreaCollectorMetricsIntent(t *testing.T) {
 	}{
 		{name: "tenant only", paused: LaneDisabled},
 		{name: "process writer", extra: "    selfobs_exporter: {enabled: true}\n", paused: LaneExpected,
-			offMetric: []string{"graph2otel.build_info", "graph2otel.series.total"}},
+			offMetric: []string{"graph2otel.build_info", "graph2otel.otlp.delivery.degraded", "graph2otel.otlp.delivery.export_attempts", "graph2otel.otlp.delivery.export_successes", "graph2otel.series.active", "graph2otel.series.total"}},
 		{name: "log-only sibling", extra: "    teams_calls: {enabled: true}\n", paused: LaneExpected,
 			collector: "teams.call_records"},
 	} {
@@ -386,9 +402,37 @@ func TestGraph2otelAreaCollectorMetricsIntent(t *testing.T) {
 				for _, m := range frame.Metrics {
 					names = append(names, m.Name)
 					if tc.collector == "" {
-						if len(m.Numbers) != 1 || m.Numbers[0].Attrs["tenant_id"] != nil || m.Numbers[0].Attrs["io.m7kni.exporter.collector.name"] != nil || m.Numbers[0].Value != 1 {
-							t.Errorf("paused Exchange metric %s: want one process point of value 1, got %+v", m.Name, m.Numbers)
+						// A paused tenant still reports process health from the previous write.
+						if m.Name == "graph2otel.series.active" {
+							want := map[string]float64{"graph2otel.build_info": 1, "graph2otel.otlp.delivery.degraded": 2, "graph2otel.otlp.delivery.export_attempts": 1, "graph2otel.otlp.delivery.export_successes": 1}
+							for _, p := range m.Numbers {
+								name, _ := p.Attrs["metric.name"].(string)
+								if len(p.Attrs) != 1 || want[name] != p.Value || p.Value == 0 {
+									t.Errorf("unexpected paused series: %+v", p)
+								}
+								delete(want, name)
+							}
+							if len(want) != 0 {
+								t.Errorf("missing paused series %v", want)
+							}
+							continue
 						}
+						n, value := 1, 1.0
+						if m.Name == "graph2otel.series.total" {
+							value = 5
+						}
+						if m.Name == "graph2otel.otlp.delivery.degraded" {
+							n, value = 2, 0
+						}
+						if len(m.Numbers) != n {
+							t.Errorf("paused %s: want %d points, got %+v", m.Name, n, m.Numbers)
+						}
+						for _, p := range m.Numbers {
+							if p.Attrs["tenant_id"] != nil || p.Attrs["io.m7kni.exporter.collector.name"] != nil || p.Value != value {
+								t.Errorf("paused Exchange metric %s: want process value %v, got %+v", m.Name, value, p)
+							}
+						}
+
 					} else {
 						for _, point := range m.Numbers {
 							if point.Attrs["io.m7kni.exporter.collector.name"] != tc.collector {

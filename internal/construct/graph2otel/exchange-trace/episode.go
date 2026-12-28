@@ -13,11 +13,12 @@ import (
 // mail episode. Received is the source RFC3339 string; Status is the raw source
 // value. A nil or invalid Size means the size was not observed.
 type EpisodeObservation struct {
-	Episode   messagefacts.Episode
-	Recipient messagefacts.Member
-	Received  string
-	Status    string
-	Size      *float64
+	Episode               messagefacts.Episode
+	Recipient             messagefacts.Member
+	Received              string
+	Status                string
+	Size                  *float64
+	FromIP, ToIP, Subject string
 }
 
 // EpisodeSource supplies already associated trace observations for a single
@@ -69,6 +70,7 @@ func (obs EpisodeObservation) project(tenantID string, from, to time.Time) (trac
 		status:      obs.Status,
 		received:    received.UTC(),
 		receivedRaw: obs.Received,
+		fromIP:      obs.FromIP, toIP: obs.ToIP, subject: obs.Subject,
 	}
 	if obs.Size != nil {
 		size := *obs.Size

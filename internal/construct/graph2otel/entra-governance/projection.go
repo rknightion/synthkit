@@ -25,7 +25,7 @@ type StandingPrincipalFact struct {
 }
 
 // NewProjection returns a fresh, user-only synthetic model bound by its first
-// accepted tenant tick. It is independent of the registered interval stub.
+// accepted tenant tick.
 func NewProjection() common.Family {
 	return newProjection(nil)
 }
@@ -86,7 +86,10 @@ func newProjection(standing *standingPrincipal) common.Family {
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
-		Emit: func(_ context.Context, tick *common.Tick) error {
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if tick == nil || tick.World == nil {
 				return fmt.Errorf("governance projection requires a tenant world")
 			}
@@ -110,7 +113,9 @@ func newProjection(standing *standingPrincipal) common.Family {
 				}
 				interval := p.collector.Interval
 				p.next = tick.Now.Add(interval - tick.Now.Sub(p.next)%interval)
+				tick.Source(p.collector.Name)
 				p.run(snapshot{Tick: tick, standing: standing})
+				tick.CompleteSource(ctx, p.collector.Name, nil)
 			}
 			return nil
 		},
@@ -140,6 +145,7 @@ func (s snapshot) log(name, body string, severity otlp.Severity, a attrs) {
 			}
 		}
 	}
+	s.Rows(1)
 	s.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "entra." + name, Body: body, Severity: severity, Attrs: a})
 }
 
