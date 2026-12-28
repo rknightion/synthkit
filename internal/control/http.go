@@ -331,7 +331,8 @@ type StatusSources struct {
 // GET /control/blueprint · POST /control/load · POST /control/failures ·
 // POST /control/blueprints · POST /control/blueprints/{disable,enable} ·
 // POST /control/scenarios · POST /control/scenarios/{activate,deactivate} · POST /control/scaling ·
-// POST /control/constructs · POST /control/kinds · POST /control/chat-capture · POST /control/reset.
+// POST /control/constructs · POST /control/kinds · POST /control/chat-capture ·
+// POST /control/faults/halt · POST /control/reset.
 // GETs are strictly side-effect-free (I26).
 func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSource) *Handler {
 	h := &Handler{store: store, gate: ha.AlwaysLeader{}, serial: make(chan struct{}, 1)}
@@ -687,6 +688,23 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 	}
 	mux.HandleFunc("POST /control/scenarios/activate", scenarioMutation(true))
 	mux.HandleFunc("POST /control/scenarios/deactivate", scenarioMutation(false))
+
+	// POST /control/faults/halt clears live faults, preserving disabled failure settings.
+	mux.HandleFunc("POST /control/faults/halt", guard(func(w http.ResponseWriter, r *http.Request) {
+		out, ok := update(w, r, func(s *State) {
+			for mode, failure := range s.Failures {
+				if failure.Enabled {
+					delete(s.Failures, mode)
+				}
+			}
+			s.ActiveScenarios = []string{}
+		})
+		if !ok {
+			return
+		}
+		apply(out)
+		writeJSON(w, out)
+	}))
 
 	// GET /control/incidents — declared + runtime incidents with authoritative active_now.
 	// Side-effect-free (I26); unavailable (404) when no IncidentSource is wired.
