@@ -62,23 +62,25 @@ export function Config(): JSX.Element {
         never transmitted.
       </p>
 
+      <div role="alert" aria-atomic="true">
+        <Show when={!s().loading && s().errors["config"]}>
+          {(message) => (
+            <div class="cfg-fetch-err" data-testid="config-error">
+              Failed to load config: {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!s().loading}
         fallback={
-          <div class="cfg-loading" data-testid="config-loading">
+          <div class="cfg-loading" data-testid="config-loading" role="status">
             <span class="cfg-spinner" />
             Loading config…
           </div>
         }
       >
-        <Show
-          when={!s().errors["config"]}
-          fallback={
-            <div class="cfg-fetch-err" data-testid="config-error">
-              Failed to load config: {s().errors["config"]}
-            </div>
-          }
-        >
+        <Show when={!s().errors["config"]}>
           <Show
             when={s().config}
             fallback={
@@ -92,13 +94,16 @@ export function Config(): JSX.Element {
               <input
                 class="cfg-filter"
                 type="text"
+                aria-label="Filter config by key or value"
                 placeholder="Filter by key or value…"
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
                 data-testid="config-filter"
               />
               <Show when={filter()}>
-                <button class="cfg-filter-clear" onClick={() => setFilter("")}>✕</button>
+                <button type="button" class="cfg-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                  <span aria-hidden="true">✕</span>
+                </button>
               </Show>
             </div>
 
@@ -187,7 +192,7 @@ const VIEW_CSS = `
 
 .cfg-filterbar { display:flex; align-items:center; gap:6px; margin-bottom:18px; }
 .cfg-filter { flex:1; font:13.5px var(--mono); padding:7px 10px;
-  border:1px solid var(--bd); border-radius:8px;
+  border:1px solid var(--bd-input); border-radius:8px;
   background:var(--panel2); color:var(--tx); outline:none;
   transition:border-color .12s; }
 .cfg-filter:focus { border-color:var(--acc); }
@@ -217,7 +222,7 @@ const VIEW_CSS = `
 .cfg-val { font:13px var(--mono); color:var(--dim); padding:9px 14px; word-break:break-all;
   vertical-align:middle; }
 
-.empty-val { color:var(--bd2); font-style:italic; }
+.empty-val { color:var(--dim); font-style:italic; }
 .secret-chip { display:inline-flex; align-items:center; gap:4px; font:600 11.5px system-ui;
   padding:3px 8px; border-radius:20px; letter-spacing:.02em; }
 .secret-chip.set   { background:var(--okbg); color:var(--ok); border:1px solid var(--okbd); }

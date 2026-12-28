@@ -148,6 +148,35 @@ test("a volume preset chip commits that value to load", async () => {
   expect(f.bodyFor("load")).toEqual({ volume_multiplier: 5 });
 });
 
+test("console contrast: Global chips expose state and keep native keyboard activation", async () => {
+  const f = stubFetchOK();
+  const user = userEvent.setup();
+  const { getByTestId } = renderGlobal(fakeStore({
+    state: defaultState({ disabled_blueprints: ["bravo"], disabled_kinds: ["rds"], span_metrics_blueprints: ["bravo"] }),
+    schema: schema({ blueprints: ["alpha", "bravo"], kinds: ["ec2", "rds"] }),
+  }));
+
+  for (const [on, off] of [
+    ["global-vol-preset-1", "global-vol-preset-5"],
+    ["global-bp-alpha", "global-bp-bravo"],
+    ["global-sm-bravo", "global-sm-alpha"],
+    ["global-kind-ec2", "global-kind-rds"],
+  ]) {
+    expect(getByTestId(on)).toHaveAttribute("aria-pressed", "true");
+    expect(getByTestId(off)).toHaveAttribute("aria-pressed", "false");
+  }
+  getByTestId("global-vol-preset-5").focus();
+  await user.keyboard("{Enter}");
+  await flush();
+  expect(f.bodyFor("load")).toEqual({ volume_multiplier: 5 });
+
+  getByTestId("global-sm-alpha").focus();
+  await user.keyboard(" ");
+  await flush();
+  const body = f.bodyFor("spanmetrics") as { span_metrics_blueprints: string[] };
+  expect(new Set(body.span_metrics_blueprints)).toEqual(new Set(["alpha", "bravo"]));
+});
+
 test.each([true, false])("recorded chat override starts at %s and only toggles metadata", async (current) => {
   const f = stubFetchOK();
   const store = fakeStore({ state: defaultState({ chat_metadata_only: current }) });

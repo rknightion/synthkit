@@ -15,10 +15,18 @@ export function StatusBar(): JSX.Element {
 		if (readiness() && !readiness()?.ready) return "WARN";
 		return "OK";
 	};
-  return <footer class="statusbar" role="status" aria-live="polite">
-	<StatusWord status={summary()} /> <span>{status()?.dry_run ? "dry run, nothing pushed" : "live push"}</span>
-    <span>·</span><span>control token: {store.state.config ? "configured" : "unknown"}</span>
-    <span>·</span><span>state: {readiness()?.persisted_state.writable === false ? "not writable" : "writable"}</span>
-    <span class="search-hint">⌘K search</span>
-  </footer>;
+  return (
+    <footer class="statusbar">
+      <div
+        role="status"
+        aria-live="polite"
+        style={{ display: "flex", flex: "1", "flex-wrap": "wrap", "align-items": "center", gap: "inherit", "min-width": "0" }}
+      >
+        <StatusWord status={summary()} /> <span>{status()?.dry_run ? "dry run, nothing pushed" : "live push"}</span>
+        <span>·</span><span>control token: {store.state.config ? "configured" : "unknown"}</span>
+        <span>·</span><span>state: {readiness()?.persisted_state.writable === false ? "not writable" : "writable"}</span>
+        <span class="search-hint">⌘K search</span>
+      </div>
+    </footer>
+  );
 }

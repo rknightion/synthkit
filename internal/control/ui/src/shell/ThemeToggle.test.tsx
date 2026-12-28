@@ -3,9 +3,15 @@ import { render } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { ThemeToggle } from "./ThemeToggle";
 
-test("toggles data-theme on the document element", async () => {
+test("accessible names: Dark mode exposes its pressed state as the theme changes", async () => {
   document.documentElement.setAttribute("data-theme", "dark");
   const { getByRole } = render(() => <ThemeToggle />);
-  await userEvent.click(getByRole("button"));
+  const button = getByRole("button", { name: "Dark mode", pressed: true });
+  await userEvent.click(button);
   expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  expect(getByRole("button", { name: "Dark mode", pressed: false })).toBe(button);
+
+  await userEvent.click(button);
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(getByRole("button", { name: "Dark mode", pressed: true })).toBe(button);
 });

@@ -88,15 +88,15 @@ const FAKE_SCHEMA: BpSchemaDoc = {
 
 // ── State tests ──────────────────────────────────────────────────────────────
 
-test("shows spinner while fetch is in flight", async () => {
+test("console accessibility: exposes schema loading as a status", async () => {
   // Return a promise that never resolves so we can observe the loading state.
   let _resolve!: (v: Response) => void;
   vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((res) => { _resolve = res; }));
 
-  const { getByTestId, queryByTestId } = renderSchema();
+  const { getByRole, getByTestId, queryByTestId } = renderSchema();
 
   // Spinner is immediately visible
-  expect(getByTestId("schema-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("schema-loading"));
   // Data and error must not be present yet
   expect(queryByTestId("schema-error")).not.toBeInTheDocument();
 
@@ -120,15 +120,17 @@ test("shows data after fetch resolves", async () => {
   expect(queryByTestId("schema-error")).not.toBeInTheDocument();
 });
 
-test("shows error state on 404", async () => {
+test("console accessibility: announces a failed schema fetch", async () => {
   mockFetch404();
 
-  const { queryByTestId, getByTestId } = renderSchema();
+  const { queryByTestId, getByTestId, getByRole } = renderSchema();
+  const alert = getByRole("alert");
 
   await waitFor(() => expect(queryByTestId("schema-loading")).not.toBeInTheDocument());
 
   const errNode = getByTestId("schema-error");
-  expect(errNode).toBeInTheDocument();
+  expect(getByRole("alert")).toBe(alert);
+  expect(alert).toContainElement(errNode);
   expect(errNode.textContent).toContain("not configured");
 });
 
@@ -212,23 +214,29 @@ test("empty section shows '(no configurable fields)' message", async () => {
 
 // ── Filter tests ─────────────────────────────────────────────────────────────
 
-test("filter input narrows visible rows by key substring", async () => {
+test("accessible names: filter input narrows visible rows by key substring", async () => {
   mockFetchOk(FAKE_SCHEMA);
 
-  const { getByTestId, queryByTestId } = renderSchema();
+  const { findByRole, getByRole, queryByTestId } = renderSchema();
 
-  await waitFor(() => expect(getByTestId("schema-filter")).toBeInTheDocument());
+  const filterInput = await findByRole("textbox", { name: "Filter schema by key, type, or description" });
 
   // Before filtering: nested rows visible
   expect(queryByTestId("schema-row-envs[].name")).toBeInTheDocument();
   expect(queryByTestId("schema-row-envs[].region")).toBeInTheDocument();
   expect(queryByTestId("schema-row-engine")).toBeInTheDocument();
 
-  fireEvent.input(getByTestId("schema-filter"), { target: { value: "engine" } });
+  fireEvent.input(filterInput, { target: { value: "engine" } });
 
   // Only the engine row should remain (key "engine" matches "engine")
   expect(queryByTestId("schema-row-engine")).toBeInTheDocument();
   expect(queryByTestId("schema-row-envs[].name")).not.toBeInTheDocument();
+
+  const clear = getByRole("button", { name: "Clear filter" });
+  expect(clear).toHaveAttribute("type", "button");
+  await userEvent.click(clear);
+  expect(filterInput).toHaveValue("");
+  expect(queryByTestId("schema-row-envs[].name")).toBeInTheDocument();
 });
 
 test("filter matches against description/doc text", async () => {
