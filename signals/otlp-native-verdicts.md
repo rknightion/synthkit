@@ -52,6 +52,7 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 
 | Kind | Package | Verdict | Evidence | Date |
 |---|---|---|---|---|
+| `runai` | `construct/runai` | **UNRESOLVED** | The [v2.17 inventory](runai.md) establishes published names and dimensions. It leaves native OTLP support unverified. Keep this scheduler profile on remote write pending SK-136. | 2026-12-28 |
 | `dcgm` | `construct/dcgm` | SCRAPE-ONLY | The modeled producer is NVIDIA dcgm-exporter 4.8.4, whose [pinned project contract](https://github.com/NVIDIA/dcgm-exporter/blob/fafd151148052628061a80450b4ee037a5fa0c3c/AGENTS.md) specifies Prometheus text output and whose selected CSV fields are verified by the H100 capture. Scrape-to-OTLP conversion is transport, not a native form for this exporter profile. This verdict makes no claim about other GPU metric producers. | 2026-10-15 |
 | `graph2otel` | `construct/graph2otel` | OTEL-NATIVE | The pinned [graph2otel provider](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/provider.go) sends native OTLP metrics and the [signal catalogue](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/spec/signal-catalog.json) distinguishes native names from their Prometheus projections. | 2026-12-03 |
 | `datadog_receiver` | `construct/datadogreceiver` | OTEL-NATIVE | The committed 2026-09-08 Datadog Agent to Alloy native egress capture establishes receiver OTLP envelopes. The selectable Kubernetes subset and boundaries are in `signals/otlp-metrics.md`. | 2026-09-08 |
@@ -116,8 +117,8 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 |---|---|
 | OTEL-NATIVE | 28 (19 have a different namespace: 17 CloudWatch kinds + `csp_azure` + `csp_gcp`; all six captured-service consumers remain RW-only) |
 | SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 26 (including `k8s_profiling`, which has no metrics class at all) |
-| UNRESOLVED | 1 (`portkey_gateway`) |
-| **Total** | **55** |
+| UNRESOLVED | 2 (`portkey_gateway`, `runai`) |
+| **Total** | **56** |
 
 The original 2026-08-27 study found one built OTEL-NATIVE kind (`web_service`). That historical implementation count is not a current inventory; the receiver promotion adds one native kind to the verdict table.
 
@@ -155,10 +156,10 @@ advisory.
 
 ## Open items
 
-Recorded in [`cantfind.md`](../cantfind.md) as SK-84 … SK-90. None of them is asserted as fact here,
-and none may be resolved by inference:
+See [`cantfind.md`](../cantfind.md) for the evidence needed to resolve these items.
 
-- **SK-84** — `portkey_gateway`: is there an OTLP metrics export at all? The one UNRESOLVED verdict.
+- **SK-136** — Does the Run:ai v2.17 scheduler expose native OTLP instruments?
+- **SK-84** — Does `portkey_gateway` support OTLP metric export?
 - **SK-85** — `k8s_cluster`: the `kubeletstatsreceiver` **default-enabled** metric name set.
 - **SK-86** — `beyla_agent`: the OTLP instrument names under `internal_metrics.exporter: otel`.
 - **SK-87** — `envoy_gateway`: the metric names on the OpenTelemetry sink.
