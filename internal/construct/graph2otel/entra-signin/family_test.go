@@ -15,6 +15,7 @@ import (
 
 	entrasignin "github.com/rknightion/synthkit/internal/construct/graph2otel/entra-signin"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
@@ -155,6 +156,8 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 		"entra.signins.interactive": "graph/5m0s", "entra.signins.non_interactive.blob": "blob/5m0s",
 		"entra.signins.service_principal.blob": "blob/5m0s", "entra.signins.managed_identity.blob": "blob/5m0s",
 		"entra.signins.microsoft_service_principal": "blob/5m0s", "entra.graph_activity": "blob/5m0s",
+		"entra.directory_audits": "graph/5m0s", "entra.network_access_traffic": "graph/5m0s",
+		"entra.provisioning": "graph/15m0s", "entra.graph_notifications": "blob/5m0s",
 	}
 	for _, c := range family.Collectors {
 		if got := fmt.Sprintf("%s/%s", c.Transport, c.Interval); wantCadences[c.Name] != got {
@@ -166,6 +169,18 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 		t.Errorf("missing registered sources: %v", wantCadences)
 	}
 
+	devices, err := devicefacts.NewRoster(world, len(world.Users))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration := map[string]string{}
+	targets := map[string]bool{}
+	display := map[string]string{}
+	for i, d := range devices {
+		registration[d.UserID] = string(d.EntraID)
+		targets[d.Name] = true
+		display[d.UserID] = world.Users[i].DisplayName
+	}
 	users := map[string]string{}
 	for _, user := range world.Users {
 		users[user.ID] = user.UPN
@@ -194,7 +209,7 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 			if now.Minute()%5 != 0 {
 				t.Fatalf("%s emitted between polls at %v", log.EventName, now)
 			}
-			for _, key := range []string{"id", "request_id"} {
+			for _, key := range []string{"id", "request_id", "transaction_id", "correlation_id", "change_id"} {
 				if id, ok := a[key].(string); ok {
 					if common.CanonicalTenantID(id) != id || id[14] != '4' || seenIDs[id] {
 						t.Fatalf("non-fresh %s %q", key, id)
@@ -263,6 +278,29 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 					k := attr + "/" + method
 					wantHist[k] = append(wantHist[k], v)
 				}
+			case "entra.directory_audit":
+				if log.source != common.TransportGraph || !targets[a["target_display_names"].(string)] || a["target_resource_count"] != int64(1) || log.Body != "Device: Update device (success)" || log.Severity != otlp.SeverityInfo {
+					t.Fatalf("bad device update: %+v", log)
+				}
+			case "entra.provisioning":
+				if log.source != common.TransportGraph || now.Minute()%15 != 0 || display[a["source_identity_id"].(string)] != a["source_identity_display_name"] || a["target_identity_id"] == a["source_identity_id"] || log.Body != "provisioning update: success" {
+					t.Fatalf("bad profile sync: %+v", log)
+				}
+			case "entra.network_access_traffic":
+				if log.source != common.TransportGraph || registration[a["user_id"].(string)] != a["device_id"] || a["is_agentic"] != false {
+					t.Fatalf("bad connection: %+v", log)
+				}
+				if a["action"] == "block" {
+					if log.Severity != otlp.SeverityWarn || a["destination_port"] != float64(0) || a["sent_bytes"] != float64(0) || a["received_bytes"] != float64(0) || !strings.HasPrefix(log.Body, "GSA internet blocked ") {
+						t.Fatalf("bad block: %+v", log)
+					}
+				} else if a["action"] != "allow" || a["destination_port"] != float64(443) || log.Severity != otlp.SeverityInfo || a["received_bytes"].(float64) <= 0 || !strings.HasPrefix(log.Body, "GSA internet allowed ") {
+					t.Fatalf("bad allow: %+v", log)
+				}
+			case "entra.graph_notifications":
+				if log.source != common.TransportBlob || users[a["context_id"].(string)] == "" || a["result_status_code"] != int64(200) || a["duration_ms"].(int64) <= 0 || a["is_replay"] != false || log.Body != fmt.Sprint(a["operation_type"], ": ", a["result_description"]) {
+					t.Fatalf("bad notification: %+v", log)
+				}
 			default:
 				t.Fatalf("unexpected event %q", log.EventName)
 			}
@@ -271,7 +309,7 @@ func TestEntraSignInAndGraphActivityProjection(t *testing.T) {
 	if !sawLateBlob {
 		t.Error("fixture did not exercise the log-only stale blob sign-in path")
 	}
-	for _, event := range []string{"entra.signin", "entra.graph_activity"} {
+	for _, event := range []string{"entra.signin", "entra.graph_activity", "entra.directory_audit", "entra.provisioning", "entra.network_access_traffic", "entra.graph_notifications"} {
 		if !seenEvents[event] {
 			t.Errorf("no event %s", event)
 		}
@@ -393,19 +431,21 @@ func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
 	ordinary := dispatch(alwaysOn, 5, common.AreaNormal, 1)
 	assertSameEntraFacts(t, hidden.logs, ordinary.logs)
 	// Interactive and non-interactive share an app; platform and ordinary
-	// service principals share a type. Together these labels identify all six.
+	// service principals share a type. Together these labels identify all five sign-in streams.
 	kinds := map[string]bool{}
 	for _, log := range hidden.logs {
 		kinds[entraStreamKey(log)] = true
 	}
-	if len(kinds) != 6 {
-		t.Fatalf("muted due window did not consume all six sources: %v", kinds)
+	if len(kinds) != 9 || kinds["entra.provisioning"] {
+		t.Fatalf("muted due window did not consume all nine five-minute sources: %v", kinds)
 	}
 
+	// Provisioning is eligible for a demo sample even between its 15-minute polls.
+	kinds["entra.provisioning"] = true
 	resumed := dispatch(selected, 6, common.AreaResumed, 1)
 	assertEntraEdge(t, resumed.logs, base.Add(6*time.Minute), hidden.logs, kinds)
-	if resumed.intervals != 6 {
-		t.Fatalf("off-grid resume: %d intervals, want six", resumed.intervals)
+	if resumed.intervals != 10 {
+		t.Fatalf("off-grid resume: %d intervals, want ten", resumed.intervals)
 	}
 	assertEntraActiveFacts(t, resumed, base, map[int]*capture{0: baseline, 6: resumed})
 	for _, minute := range []int{6, 5} {
@@ -450,7 +490,18 @@ func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
 	}
 
 	cold := entrasignin.NewProjection()
-	assertSameEntraFacts(t, dispatch(cold, 5, common.AreaMuted, 1).logs, hidden.logs)
+	// Cold start also scans the last scheduled provisioning window.
+	coldStart := dispatch(cold, 5, common.AreaMuted, 1)
+	wantCold := slices.Clone(hidden.logs)
+	for _, rec := range dispatch(entrasignin.NewProjection(), 0, common.AreaNormal, 1).logs {
+		if rec.EventName == "entra.provisioning" {
+			wantCold = append(wantCold, rec)
+		}
+	}
+	byTime := func(a, b capturedLog) int { return a.Time.Compare(b.Time) }
+	slices.SortFunc(wantCold, byTime)
+	slices.SortFunc(coldStart.logs, byTime)
+	assertSameEntraFacts(t, coldStart.logs, wantCold)
 	coldResume := dispatch(cold, 6, common.AreaResumed, 1)
 	assertEntraEdge(t, coldResume.logs, base.Add(6*time.Minute), hidden.logs, kinds)
 	assertSameEntraFacts(t, coldResume.logs, resumed.logs)
@@ -461,8 +512,8 @@ func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
 	}
 	collision := dispatch(selected, 15, common.AreaResumed, 1)
 	ordinary = dispatch(alwaysOn, 15, common.AreaNormal, 1)
-	if len(collision.logs) != len(ordinary.logs)+6 || collision.intervals != 6 {
-		t.Fatalf("due resume: %d events and %d intervals; want %d events and six intervals", len(collision.logs), collision.intervals, len(ordinary.logs)+6)
+	if len(collision.logs) != len(ordinary.logs)+10 || collision.intervals != 10 {
+		t.Fatalf("due resume: %d events and %d intervals; want %d events and ten intervals", len(collision.logs), collision.intervals, len(ordinary.logs)+10)
 	}
 	assertSameEntraFacts(t, collision.logs[:len(ordinary.logs)], ordinary.logs)
 	edge := collision.logs[len(ordinary.logs):]
@@ -484,10 +535,16 @@ func TestEntraMutedWindowsDoNotAccumulate(t *testing.T) {
 }
 
 func entraEventID(log capturedLog) string {
-	if log.EventName == "entra.signin" {
+	switch log.EventName {
+	case "entra.graph_activity":
+		return log.Attrs["request_id"].(string)
+	case "entra.graph_notifications":
+		return log.Attrs["correlation_id"].(string)
+	case "entra.network_access_traffic":
+		return log.Attrs["transaction_id"].(string)
+	default:
 		return log.Attrs["id"].(string)
 	}
-	return log.Attrs["request_id"].(string)
 }
 
 func assertSameEntraFacts(t *testing.T, got, want []capturedLog) {
@@ -497,7 +554,7 @@ func assertSameEntraFacts(t *testing.T, got, want []capturedLog) {
 	}
 	withoutIDs := func(log capturedLog) capturedLog {
 		log.Attrs = maps.Clone(log.Attrs)
-		for _, key := range []string{"id", "request_id", "operation_id", "client_request_id", "correlation_id", "sign_in_activity_id"} {
+		for _, key := range []string{"id", "request_id", "operation_id", "client_request_id", "correlation_id", "sign_in_activity_id", "transaction_id", "connection_id", "change_id", "cycle_id"} {
 			delete(log.Attrs, key)
 		}
 		return log
@@ -594,6 +651,7 @@ func TestEntraCompletedPolls(t *testing.T) {
 		{6, common.AreaResumed, 1, ""},
 		{10, common.AreaNormal, 0, common.PollEmpty},
 		{10, common.AreaNormal, 1, ""},
+		{15, common.AreaNormal, 0, common.PollEmpty},
 	} {
 		now := base.Add(time.Duration(step.minute) * time.Minute)
 		engine := &shape.Engine{}
@@ -613,24 +671,45 @@ func TestEntraCompletedPolls(t *testing.T) {
 				"entra.signins.microsoft_service_principal": false,
 				"entra.graph_activity":                      false,
 			}
-		}
-		var latest time.Time
-		for _, rec := range out.logs {
-			if rec.source == common.TransportGraph && rec.Time.After(latest) {
-				latest = rec.Time
+			want["entra.directory_audits"] = true
+			want["entra.network_access_traffic"] = true
+			want["entra.graph_notifications"] = false
+			if step.minute%15 == 0 {
+				want["entra.provisioning"] = true
 			}
 		}
-		if step.want == common.PollSuccess && latest.IsZero() {
+		latest := map[string]time.Time{}
+		for _, rec := range out.logs {
+			if rec.source != common.TransportGraph {
+				continue
+			}
+			name := rec.EventName
+			switch name {
+			case "entra.signin":
+				name = "entra.signins.interactive"
+			case "entra.directory_audit":
+				name = "entra.directory_audits"
+			}
+			if rec.Time.After(latest[name]) {
+				latest[name] = rec.Time
+			}
+		}
+		if step.want == common.PollSuccess && latest["entra.signins.interactive"].IsZero() {
 			t.Fatal("expected interactive sign-ins in the populated window")
 		}
-		if latest.IsZero() {
-			latest = now.Add(-15*time.Minute - 17*time.Second) // Scheduled window end.
-		}
-		cursor := latest.Add(-15 * time.Minute) // Pinned logpipeline safety lag.
 		for _, p := range polls.Completed() {
 			window, ok := want[p.Collector]
 			delete(want, p.Collector)
-			if !ok || p.Result != step.want || !p.Finished.Equal(now) || p.Duration <= 0 {
+			newest := latest[p.Collector]
+			result := step.want
+			if newest.IsZero() {
+				if window {
+					result = common.PollEmpty
+				}
+				newest = now.Add(-15*time.Minute - 17*time.Second)
+			}
+			cursor := newest.Add(-15 * time.Minute)
+			if !ok || p.Result != result || !p.Finished.Equal(now) || p.Duration <= 0 {
 				t.Errorf("%v unexpected completion %+v", now, p)
 			}
 			if window != (p.Watermark != nil) || (window && !p.Watermark.Equal(cursor)) {
@@ -639,6 +718,55 @@ func TestEntraCompletedPolls(t *testing.T) {
 		}
 		if len(want) != 0 {
 			t.Errorf("missing Entra completed polls at %v: %v", now, want)
+		}
+	}
+}
+
+// The role name and the app permission come from different modified properties.
+// A union across the two records would put a grant on the wrong assignment.
+func TestEntraAssignmentWindow(t *testing.T) {
+	world, err := common.NewWorld("assignment", common.TenantConfig{UserCount: new(8)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	family := entrasignin.NewProjection()
+	base := time.Date(2026, 12, 21, 10, 15, 0, 0, time.UTC)
+	for _, offset := range []int{0, 5, 10} {
+		out := &capture{metrics: make(map[string]otlp.Metric)}
+		now := base.Add(time.Duration(offset) * time.Minute)
+		if err := family.Emit(t.Context(), &common.Tick{World: world, Now: now, Shape: &shape.Engine{}, Emitter: out}); err != nil {
+			t.Fatal(err)
+		}
+		var roles, grants int
+		for _, rec := range out.logs {
+			if rec.EventName != "entra.directory_audit" || rec.Attrs["category"] == "Device" {
+				continue
+			}
+			a := rec.Attrs
+			if rec.source != common.TransportGraph || now.Sub(rec.Time) < 15*time.Minute || now.Sub(rec.Time) >= 20*time.Minute || a["initiator_service_principal_id"] == nil {
+				t.Fatalf("bad assignment envelope: %+v", rec)
+			}
+			switch a["category"] {
+			case "RoleManagement":
+				roles++
+				if a["role_name"] != "Purview Workload Content Writer" || a["granted_scope"] != nil || a["target_resource_count"] != int64(2) || rec.Body != "RoleManagement: Add member to role (success)" {
+					t.Fatalf("bad role assignment: %+v", rec)
+				}
+			case "ApplicationManagement":
+				grants++
+				if a["granted_scope"] != "TeamSettings.Read.All" || a["role_name"] != nil || a["target_resource_count"] != int64(1) || rec.Body != "ApplicationManagement: Add app role assignment to service principal (success)" {
+					t.Fatalf("bad app assignment: %+v", rec)
+				}
+			default:
+				t.Fatalf("unexpected audit: %+v", rec)
+			}
+		}
+		want := 0
+		if offset == 5 {
+			want = 1
+		}
+		if roles != want || grants != want {
+			t.Fatalf("at %v got %d role and %d app assignments, want %d of each", now, roles, grants, want)
 		}
 	}
 }
