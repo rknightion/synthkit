@@ -54,6 +54,7 @@ type exporter struct {
 	nodes    []*fixture.GPUNode
 	racks    []fixture.GPURack
 	cdus     map[string][]string
+	domains  map[string]fixture.NVLinkDomain
 }
 
 // New binds a single exporter to the selected nodes and their cooling devices.
@@ -63,6 +64,7 @@ func New(raw any, fx *fixture.Set) (core.Construct, error) {
 		return nil, err
 	}
 	e := &exporter{instance: cfg.HeadNode + ":8081", nodes: fx.GPU.Nodes(), racks: fx.GPU.Racks(), cdus: map[string][]string{}}
+	e.domains = fx.GPU.CompleteNVL72Domains()
 	for _, d := range fx.GPU.Devices() {
 		if d.Kind == "cdu" {
 			e.cdus[d.RackKey] = append(e.cdus[d.RackKey], d.Key)
@@ -117,6 +119,7 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 			leak[r.Key] = leak[r.Key] || active("gpu_leak_detected", key)
 		}
 	}
+	downNodes := map[string]int{}
 	for _, n := range e.nodes {
 		labels := maps.Clone(target)
 		labels["hostname"] = n.Node.Hostname
@@ -133,6 +136,7 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 		down := active("bcm_node_down", n.Key) || active("gpu_node_drain", n.Key) || active("gpu_node_drain", n.RackKey) || active("gpu_node_drain", n.TrayKey)
 		var status, alerts float64
 		if down {
+			downNodes[n.RackKey]++
 			status = 1
 			alerts++
 		}
@@ -162,6 +166,9 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 			l["base_type"], l["name"] = "Rack", r.Name
 			rows = append(rows, promrw.Series{Name: "deviceswithleaks", Labels: l, T: now, Value: count})
 		}
+	}
+	if len(e.domains) > 0 {
+		rows = append(rows, e.nvlink(now, target, active, downNodes)...)
 	}
 	return w.Metrics.Write(ctx, rows)
 }
