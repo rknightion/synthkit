@@ -256,6 +256,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
+	if directorySnapshot(record.EventName) {
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("directory snapshot requires graph transport")
+		}
+		collectionClock = true
+	}
 	switch record.EventName {
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
 		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config":

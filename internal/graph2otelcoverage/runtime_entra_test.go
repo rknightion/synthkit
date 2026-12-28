@@ -19,6 +19,12 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 			if !strings.HasPrefix(r.EventName, "entra.") {
 				continue
 			}
+			if directorySnapshot(r.EventName) {
+				if _, _, err := logObservationTime(r); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
 			route, _ := r.Attrs["ingest_transport"].(string)
 			key := r.EventName + "/" + route
 			age := r.ObservedTime.Sub(r.Time)
