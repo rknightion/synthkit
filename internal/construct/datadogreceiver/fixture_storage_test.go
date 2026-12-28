@@ -41,9 +41,7 @@ func TestStorageFixtureMechanicsUseVerdictEnvelopes(t *testing.T) {
 	if got, want := len(families), 34; got != want {
 		t.Fatalf("storage candidate families in verdict = %d, want %d", got, want)
 	}
-	unsupported := map[string]bool{
-		"system.io.rrqm_s":                        true,
-		"system.io.wrqm_s":                        true,
+	emittedSeparately := map[string]bool{
 		"system.fs.file_handles.allocated_unused": true,
 		"system.fs.file_handles.in_use":           true,
 		"system.fs.file_handles.used":             true,
@@ -61,16 +59,16 @@ func TestStorageFixtureMechanicsUseVerdictEnvelopes(t *testing.T) {
 	first := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
 	c.start = first
 	got := metricResourcesByName(c.storageFixtureResources(first, &core.World{}))
-	if got, want := len(got), len(families)-len(unsupported); got != want {
+	if got, want := len(got), len(families)-len(emittedSeparately); got != want {
 		t.Fatalf("storage emitted family count = %d, want %d (%v)", got, want, sortedStorageFamilyNames(families))
 	}
 
 	for _, family := range families {
 		family := family
 		t.Run(family.Name, func(t *testing.T) {
-			if unsupported[family.Name] {
+			if emittedSeparately[family.Name] {
 				if len(got[family.Name]) != 0 {
-					t.Errorf("unsupported storage family %q was emitted", family.Name)
+					t.Errorf("storage family %q belongs to the file-handle fixture", family.Name)
 				}
 				return
 			}

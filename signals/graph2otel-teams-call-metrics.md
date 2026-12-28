@@ -64,3 +64,22 @@ The client snapshot is a gauge, not a cumulative count.
   evidence may exist even when no dated stream exists. Version labels keep only a one-digit major
   (`0` through `9`) or a numeric `20xxx` through `29xxx` train. Absent versions are `unknown`;
   malformed or out-of-domain versions are `other`. Expired buckets disappear rather than emit zero.
+
+## Scheduled ratings and revisions
+
+[Microsoft's CQD guide](https://learn.microsoft.com/en-us/microsoftteams/quality-of-experience-review-guide)
+describes a Rate My Call prompt after one in ten calls. Thumbs down and up correspond to
+one and five stars. The scheduler uses the [Graph feedback values](https://learn.microsoft.com/en-us/graph/api/resources/callrecords-userfeedback?view=graph-rest-1.0)
+`bad` and `excellent`. It assumes that 20% of prompted client endpoints respond and that
+10% of responses are negative. Service and PSTN endpoints supply no feedback.
+
+The model assumes that one in ten revised calls receives its audio packet counts in the
+second version. The first version can still report latency, jitter and loss. Where no
+other media determines health, enough packets can move the call from `unclassified`
+to `good` or `poor`. Only the transition adds to the first version's counts.
+
+The healthy voice fixture keeps each call's start time stable and stays below the active
+index limit. That explains the absence of `teams.call.metrics_skipped` in the catalogue
+and the empty inputs to main panel 398 and Teams panel 133. The
+[projector tests](../internal/construct/graph2otel/teams-call-metrics/project_test.go)
+exercise both skip reasons directly.
