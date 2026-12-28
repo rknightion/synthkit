@@ -2,7 +2,7 @@
 tier: guarded
 gate: just check
 ci-required: ci-success
-ci-budget: 40m
+ci-budget: 96m
 release-on-push: yes
 deploy-on-push: no
 grafana-stack: none
