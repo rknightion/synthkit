@@ -28,8 +28,10 @@ The source column in the signal tables identifies the package.
 | `intune.scripts` | `graph` | 30m | `scripts/scripts.go` |
 | `intune.settings_catalog` | `graph` | 30m | `settingscatalog/settingscatalog.go` |
 
-Each collector repeats its gauges and eligible logs on the first tick of each poll
-window, even if values are unchanged. The exporter sets `service.name=graph2otel`,
+Each collector refreshes its gauges and emits eligible logs on the first tick of each poll
+window. Each advancing tick reports the latest gauge values with the current timestamp.
+Missing series disappear when that collector replaces its snapshot.
+The exporter sets `service.name=graph2otel`,
 uses scope `github.com/rknightion/graph2otel` and adds `tenant_id` to points and logs.
 The [interval registry](graph2otel-selfobs-collectors.md) uses the same schedules.
 
