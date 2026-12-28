@@ -41,6 +41,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if err := run.AddBlueprint(bp); err != nil {
 		t.Fatal(err)
 	}
+	collectionStart := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	// Monday through Thursday includes business and overnight windows and crosses
@@ -55,6 +56,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 			t.Fatalf("collection tick %s: %v", now, err)
 		}
 	}
+	t.Logf("offline collection elapsed %s", time.Since(collectionStart))
 	metricFrames, logFrames := metrics.Captured(), logs.Captured()
 	t.Run("native_log_types", func(t *testing.T) { checkNativeLogTypes(t, fixtureTenant, logFrames) })
 	catalogue := pinnedCatalogue(t)
