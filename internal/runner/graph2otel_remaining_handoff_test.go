@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package runner
+
+import (
+	"maps"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// graph2otel a9f64b76 internal/telemetry/volume.go counts collector offers.
+// The cumulative reader can still return a series with no new observation.
+type remainingVolume struct {
+	metrics, logs, rows, success, empty float64
+}
+
+func remainingHandoffs(t *testing.T, frames map[string][][]byte, collector string) remainingVolume {
+	t.Helper()
+	var v remainingVolume
+	for _, m := range graph2otelWireMetrics(t, frames) {
+		for _, p := range m.GetSum().GetDataPoints() {
+			if graph2otelString(p.Attributes, "io.m7kni.exporter.collector.name") != collector {
+				continue
+			}
+			switch m.Name {
+			case "graph2otel.ingest.emitted_points":
+				switch graph2otelString(p.Attributes, "signal") {
+				case "metric":
+					v.metrics += p.GetAsDouble()
+				case "log":
+					v.logs += p.GetAsDouble()
+				}
+			case "graph2otel.ingest.source_records":
+				v.rows += p.GetAsDouble()
+			case "graph2otel.collection.outcomes":
+				switch graph2otelString(p.Attributes, "result") {
+				case "success":
+					v.success += p.GetAsDouble()
+				case "empty":
+					v.empty += p.GetAsDouble()
+				default:
+					t.Fatalf("%s: unexpected poll result: %v", collector, p)
+				}
+			}
+		}
+	}
+	return v
+}
+
+func remainingRunner(t *testing.T, family string) func(time.Time) map[string][][]byte {
+	t.Helper()
+	reg := Catalog()
+	bp := loadGraph2otelCase(t, reg, "fresh-offers", "", `    tenant: {id: aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa, user_count: 4}
+    `+family+`: {enabled: true}
+    selfobs_collectors: {enabled: true}
+    selfobs_exporter: {enabled: true}
+`)
+	r, take := newGraph2otelWireCapture(t, reg)
+	if err := r.AddBlueprint(bp); err != nil {
+		t.Fatal(err)
+	}
+	return func(at time.Time) map[string][][]byte {
+		t.Helper()
+		if err := r.RunOnce(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+		return take()
+	}
+}
+
+func TestGraph2otelRemainingFreshHandoffs(t *testing.T) {
+	// discoveryparse counts only terminal tasks, but refreshes all three
+	// health gauges on every poll. epmelevationevents groups the current
+	// rows by elevation type and result before offering one counter per group.
+	for _, tc := range []struct {
+		family, collector, counter, label string
+		steps                             []time.Duration
+	}{
+		{"mdca", "mdca.discovery_parse", "mdca.discovery.parse.tasks", "is_success", []time.Duration{0, 10 * time.Minute, time.Hour}},
+		{"intune_platform", "intune.epm_elevation_events", "intune.epm_elevation_events.count", "elevation_type", []time.Duration{0, 6 * time.Hour, 24 * time.Hour}},
+	} {
+		t.Run(tc.family, func(t *testing.T) {
+			run := remainingRunner(t, tc.family)
+			// The afternoon starts after the hourly parse verdict and the
+			// morning maintenance window. Wednesday has two managed elevations.
+			start := time.Date(2026, 12, 8, 12, 30, 0, 0, time.UTC)
+			totals := map[string]float64{}
+			var prior remainingVolume
+			var age float64
+			for i, elapsed := range tc.steps {
+				at := start.Add(elapsed)
+				frames := run(at)
+				fresh := map[string]bool{}
+				rows := 0
+				for _, batch := range graph2otelWireLogs(t, frames) {
+					for _, row := range batch {
+						if row.EventName != tc.collector {
+							continue
+						}
+						rows++
+						key := graph2otelString(row.Attributes, tc.label)
+						if tc.family == "mdca" {
+							if graph2otelString(row.Attributes, "state") != "completed" {
+								continue
+							}
+							key = strconv.FormatBool(pstnWireAttr(row.Attributes, "is_success").GetBoolValue())
+						} else if graph2otelString(row.Attributes, "result") != "0" {
+							t.Fatal("unexpected elevation result")
+						}
+						fresh[key] = true
+						totals[key]++
+					}
+				}
+				if i == 0 && len(fresh) == 0 || i == 1 && rows != 0 || i == 2 && len(fresh) != 1 {
+					t.Fatalf("%s: expected populated, empty, then single-series poll, got %d rows and %v", elapsed, rows, fresh)
+				}
+				if tc.family == "intune_platform" && (len(totals) != 2 || i == 2 && rows != 2) {
+					t.Fatalf("%s: need both cumulative types and two new events on the last poll: %v, %d", elapsed, totals, rows)
+				}
+				got := map[string]float64{}
+				gauges := map[string]float64{}
+				for _, m := range graph2otelWireMetrics(t, frames) {
+					switch m.Name {
+					case tc.counter:
+						for _, p := range m.GetSum().GetDataPoints() {
+							key := graph2otelString(p.Attributes, tc.label)
+							if _, dup := got[key]; dup || p.TimeUnixNano != uint64(at.UnixNano()) {
+								t.Fatalf("%s: duplicate or stale %s", elapsed, key)
+							}
+							got[key] = p.GetAsDouble()
+						}
+					case "mdca.discovery.parse.last_success.age", "mdca.discovery.parse.transactions", "mdca.discovery.parse.cloud_services":
+						points := m.GetGauge().GetDataPoints()
+						if len(points) != 1 || points[0].TimeUnixNano != uint64(at.UnixNano()) {
+							t.Fatalf("%s: wrong parse gauge %s", elapsed, m.Name)
+						}
+						gauges[m.Name] = points[0].GetAsDouble()
+					}
+				}
+				if !maps.Equal(got, totals) {
+					t.Fatalf("%s: cumulative counts %v, want %v from logs", elapsed, got, totals)
+				}
+				if tc.family == "mdca" {
+					current := gauges["mdca.discovery.parse.last_success.age"]
+					if len(gauges) != 3 || i == 1 && current != age+600 {
+						t.Fatalf("%s: missing refreshed parse health: %v", elapsed, gauges)
+					}
+					age = current
+				}
+				v := remainingHandoffs(t, frames, tc.collector)
+				if v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(rows) || v.success+v.empty != float64(i+1) || v.empty != float64(min(i, 1)) {
+					t.Fatalf("%s: volume %+v after %+v, got %d log rows", elapsed, v, prior, rows)
+				}
+				if delta, want := v.metrics-prior.metrics, len(gauges)+len(fresh); delta != float64(want) {
+					t.Errorf("%s: %s metric handoffs = %g, want %d (%d gauges and %d updated series)", elapsed, tc.collector, delta, want, len(gauges), len(fresh))
+				}
+				prior = v
+			}
+		})
+	}
+}
+
+// The endpointanalytics collector only observes categories present in the
+// new report. A weekly sample lets a rare restart leave the seven-day window.
+func TestGraph2otelAnalyticsFreshHandoffs(t *testing.T) {
+	run := remainingRunner(t, "intune_analytics")
+	start := time.Date(2027, 3, 9, 12, 30, 0, 0, time.UTC)
+	type key struct{ name, label string }
+	last := map[key]uint64{}
+	var prior remainingVolume
+	for week := range 2 {
+		at := start.AddDate(0, 0, 7*week)
+		frames := run(at)
+		var rows, gauges, changed int
+		for _, batch := range graph2otelWireLogs(t, frames) {
+			for _, row := range batch {
+				if strings.HasPrefix(row.EventName, "intune.") {
+					rows++
+				}
+			}
+		}
+		current := map[key]uint64{}
+		for _, m := range graph2otelWireMetrics(t, frames) {
+			if !strings.HasPrefix(m.Name, "intune.uxa.") {
+				continue
+			}
+			gauges += len(m.GetGauge().GetDataPoints())
+			for _, p := range m.GetHistogram().GetDataPoints() {
+				label := "health_state"
+				switch m.Name {
+				case "intune.uxa.boot_time_ms", "intune.uxa.login_time_ms":
+					label = "restart_category"
+				case "intune.uxa.device_score":
+					label = "category"
+				}
+				k := key{m.Name, graph2otelString(p.Attributes, label)}
+				if k.label == "" || current[k] != 0 || p.Count == 0 || p.Count < last[k] || p.TimeUnixNano != uint64(at.UnixNano()) {
+					t.Fatalf("week %d: invalid histogram %v", week, k)
+				}
+				current[k] = p.Count
+				if p.Count > last[k] {
+					changed++
+				}
+			}
+		}
+		for k := range last {
+			if current[k] == 0 {
+				t.Fatalf("week %d: dropped cumulative histogram %v", week, k)
+			}
+		}
+		v := remainingHandoffs(t, frames, "intune.endpoint_analytics")
+		// Model, OS, baseline and anomaly rollups add four rows without log twins.
+		if gauges == 0 || changed == 0 || rows == 0 || v.logs-prior.logs != float64(rows) || v.rows-prior.rows != float64(rows+4) || v.success != float64(week+1) {
+			t.Fatalf("week %d: incomplete report, %d gauges, %d changed histograms, %d logs, %+v after %+v", week, gauges, changed, rows, v, prior)
+		}
+		if delta := v.metrics - prior.metrics; delta != float64(gauges+changed) {
+			t.Fatalf("week %d: analytics metric handoffs = %g, want %d gauges and %d of %d histograms", week, delta, gauges, changed, len(current))
+		}
+		if changed < len(current) {
+			return
+		}
+		prior, last = v, current
+	}
+	t.Fatal("fixture did not exercise a dormant histogram label")
+}
