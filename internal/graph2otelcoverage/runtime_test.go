@@ -69,6 +69,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := pinnedRequirements(t)
+	loadExplanations(t, reqs)
 	pending := os.DirFS("testdata/pending")
 	// Each requirement's entire expression must be witnessed within the
 	// capture for its family. Never pool rows (or their keys) across tenants.
@@ -84,7 +85,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
-		return reportGapCatalogueWitness(reportGap, existing)
+		return reportGapWitness(catalogue, reportGap, existing)
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -96,7 +97,9 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	siteInputs := captureTeamsSiteInputs(t, catalogue, voiceStart)
 	queueInputs := captureMainQueueInventory(t)
 	voiceWitnessFor := func(logs []otlp.LogResource, capture capture) inputWitness {
-		existing := withTeamsSitePickers(catalogue, siteInputs, withTeamsCallRoster(catalogue, logs, voiceTenant, callID, capture.witness))
+		bound := capture.withBindings(catalogue, siteInputs, voiceTenant, capture.witness)
+		selected := withTeamsCallRoster(catalogue, logs, voiceTenant, callID, bound)
+		existing := withTeamsSitePickers(catalogue, siteInputs, selected)
 		return queueInputs.witness(catalogue, voiceTenant, existing)
 	}
 	voiceWitness := memoWitness(voiceWitnessFor(voiceLogs, voice))
@@ -148,6 +151,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkVoiceInputValues(t, voiceStart, voiceMetrics)
 	checkActualVoiceClockErrors(t, catalogue, voiceLogs)
 	checkVoiceRemovals(t, catalogue, voiceMetrics, voiceLogs, voice, pending, reqs, healthWitness, voiceWitnessFor)
+	checkBoundInputs(t, catalogue, reqs, inventory.observation, voice.observation, siteInputs)
 	checkTeamsSitePickerRemovals(t, catalogue, pending, reqs, witness, siteInputs)
 	checkTeamsCallRosterRemovals(t, catalogue, pending, reqs, witness, roster, callID)
 	checkMainNetworkRemovals(t, catalogue, pending, reqs, witness, metricFrames)
@@ -228,6 +232,9 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 			"catalogue/log/graph2otel.startup",
 			"dashboard/teams/panel-1041/A/log/graph2otel.startup (graph2otel process starts)",
 			"dashboard/teams/panel-4114/A/log/m365.service_health_post (Service health issue posts)",
+			"dashboard/main/panel-488/A/metric/graph2otel.collection.outcomes (Collector run rate by reconciled result)",
+			"dashboard/main/panel-551/A/log/graph2otel.startup (Starts, versions and configuration fingerprints)",
+			"dashboard/main/annotation/0/log/graph2otel.startup (graph2otel starts, versions and config changes)",
 		}
 		if len(problems) != len(want) {
 			t.Fatalf("removed completed-source and startup items: got %v", problems)

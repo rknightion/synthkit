@@ -320,6 +320,28 @@ func TestScanCustomBadYAMLDegrades(t *testing.T) {
 	}
 }
 
+func TestResolveNameScanDiagnostic(t *testing.T) {
+	const marker = "fictional-redaction-check"
+	baked := t.TempDir()
+	writeFile(t, filepath.Join(baked, "invalid.yaml"), "name: !!null "+marker+"\n")
+	// Leave selection empty so only the name scan runs.
+	m := NewManager(Options{BakedDir: baked, DataDir: t.TempDir(), Config: &fakeConfig{}, ReadOnly: true})
+	loaded, _, diags := m.Resolve(context.Background())
+	if len(loaded) != 0 || len(diags) != 1 {
+		t.Fatalf("got %d blueprints and %d diagnostics, want zero and one", len(loaded), len(diags))
+	}
+	d := diags[0]
+	if d.Severity != "error" || d.Source != "invalid.yaml" || d.Stage != "load" {
+		t.Fatal("expected a load error for invalid.yaml")
+	}
+	if strings.Contains(d.Detail, marker) {
+		t.Fatal("name scan diagnostic includes the rejected YAML value")
+	}
+	if !strings.Contains(d.Detail, "cannot decode") || !strings.Contains(d.Detail, "!!null") {
+		t.Fatal("name scan diagnostic lost the decode reason or tag")
+	}
+}
+
 func TestResolveFiltersBeforeBlueprintLoad(t *testing.T) {
 	baked := t.TempDir()
 	data := t.TempDir()

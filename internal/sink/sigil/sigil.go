@@ -273,10 +273,10 @@ func (s *Sink) postBody(ctx context.Context, path string, body []byte) (int, []b
 	}
 
 	url := s.endpoint + path
-	lastStatus := 0
 	var lastBody []byte
 
-	err := s.delivery.Policy(s.policy).Do(ctx, func(ctx context.Context) (int, error) {
+	lastStatus, err := s.delivery.Policy(s.policy).DoStatus(ctx, func(ctx context.Context) (int, error) {
+		lastBody = nil
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err != nil {
 			return 0, err
@@ -288,7 +288,6 @@ func (s *Sink) postBody(ctx context.Context, path string, body []byte) (int, []b
 		}
 
 		return s.delivery.Send(ctx, s.hc, req, func(resp *http.Response) (int, error) {
-			lastStatus = resp.StatusCode
 			responseBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 			if err != nil {
 				return resp.StatusCode, err
