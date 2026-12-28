@@ -66,13 +66,19 @@ metrics:
 
 Volume, outcomes and lag share `tenant_id`, `io.m7kni.exporter.collector.name` and
 `ingest_transport`. The first window poll uses `cold_start_backfill`. Later windows and
-snapshots use `steady_state` (`internal/collector/scheduler.go`). An empty poll can report zero fetched rows. Reading a cached gauge
+snapshots use `steady_state` (`internal/collector/scheduler.go`). A completed poll while
+muted still consumes that window. It adds no visible requests, rows or handoffs. A first
+visible read after that poll is therefore steady state. An empty poll can report zero
+fetched rows. Reading a cached gauge
 between polls adds no source rows or handoffs. A fresh point or log offered on resume counts
 as a handoff. If a scheduled poll runs on the same tick, only rows read from its source
 window count towards that poll. Source records, HTTP requests and report jobs advance only
 for completed polls.
-HTTP latency and report timings are fixture
-assumptions. The model includes logical requests, without pagination or retries.
+
+HTTP latency and report timings are fixture assumptions. The model counts logical
+operations on successful, single-page responses. It omits retries, pagination, caching
+across clients and redirects to separate download hosts. These counts describe the
+synthetic source walks. They cannot establish actual network volume.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and
 network traffic remain unobserved.
 
@@ -99,6 +105,23 @@ offer (`internal/telemetry/volume.go`). The reader continues to export cumulativ
 activity counters and histograms after an empty poll. Only series updated on this tick
 contribute new handoffs. The path gauge retains distinct normalised paths across polls,
 excluding the overflow bucket (`internal/collectors/entra/graphactivity/endpoints.go`).
+
+## Request and row accounting
+
+The request model follows the collector packages under `internal/collectors/` at the
+pinned revision. A list, report or filtered count is one logical read. The exporter
+counts additional requests when the selected inventory needs detail reads. A read
+can supply several records, and an empty list still requires a request.
+
+| Source | Operations and attribution |
+| --- | --- |
+| `m365/teams`, `m365/teamsusage` | The team census reads the list and each team's summary, apps and channels. Teams, installations and channels supply separate rows. Usage reads three reports. A census offered between polls adds no requests or source rows. |
+| `m365/storage`, `m365/collaborationactivity` | Storage reads two summary and two detail reports. Each populated summary supplies its latest All row. Collaboration reads one report per workload. |
+| `teams/sipdevices` | The device list and one health read per SIP endpoint count separately. A phone inventory refresh on resume performs a real walk in the model. |
+| `defender/mdorules`, `defender/allowblocklist` | The rule collector reads its own policy set. It filters referenced policies and owns the unreferenced rows and gauge. The allow/block collector reads four list types plus spoof entries. |
+| `defender/{exposuregraph,oauthapps,secureconfig,softwareinventory,vulnerabilities}` | The summary queries run on every read. Nonempty cohorts supply the corresponding node, edge, privilege, configuration, support-status and severity queries. The stock cohorts fit below the row caps. |
+| `intune/{hardwareinventory,endpointanalytics,malware,scripts}` | A batch POST holds up to 20 device queries. Successful protection lookups and script summaries depend on the selected devices and scripts. |
+| `entra/{accessreviews,privilegedgroups,syncerrors}`, `purview/ediscoveryhealth` | Reviews add instance and decision reads. Group membership, hybrid directory errors, case detail and hold sources depend on the selected inventory. |
 
 ## Report archive measurements
 
