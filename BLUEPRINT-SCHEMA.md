@@ -785,6 +785,16 @@ Argo CD application-controller / server / repo-server / applicationset metrics
 
 _(no configurable fields)_
 
+## bcm config
+
+**Location:** `integrations.bcm`  ·  **group:** integration
+
+Base Command Manager CMDaemon exporter for selected GPU pools
+
+| key | type | optional | description |
+|---|---|---|---|
+| `head_node` | string |  | Required synthetic hostname for the exporter instance. No connection is made. |
+
 ## bedrock config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -2210,6 +2220,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | key | type | optional | description |
 |---|---|---|---|
 | `agentcore_throttle` | axis: cloud |  | AgentCore request throttles + system_errors spike (region-scoped capacity constraint) |
+| `bcm_certificate_expired` | axis: gpu_rack |  | A selected rack identifies the exporter whose client certificate expired |
+| `bcm_node_down` | axis: gpu_node |  | CMDaemon reports the selected node down |
 | `bedrock_throttle` | axis: cloud |  | Bedrock invocation throttling climbs |
 | `concurrency_reduced` | axis: resource |  | concurrency: effective limit shrinks to size x (1 - intensity) |
 | `connection_saturation` | axis: database |  | active connections climb toward max |
@@ -2246,6 +2258,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `gpu_fallen_off_bus` | axis: gpu |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_node |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_tray |  | unavailable |
+| `gpu_leak_detected` | axis: gpu_device |  | health event |
+| `gpu_leak_detected` | axis: gpu_rack |  | health event |
 | `gpu_node_drain` | axis: gpu_node |  | unavailable |
 | `gpu_node_drain` | axis: gpu_rack |  | unavailable |
 | `gpu_node_drain` | axis: gpu_tray |  | unavailable |
