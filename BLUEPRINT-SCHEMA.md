@@ -1635,6 +1635,17 @@ fake Synthetic Monitoring checks (metrics + logs)
 | `checks[].longitude` | float | yes | Longitude declares the private probe longitude in degrees [-180,180]. Supply with latitude; omitted coordinates retain Frankfurt. Explicit zero is valid. |
 | `checks[].labels` | map[string]string |  | Labels is an optional map of user-defined labels. Each entry is emitted as label_<k>=<v> on every probe_* metric series, on sm_check_info, and on the Loki stream labels. Keys are sorted for deterministic output. An absent or empty map produces no label_ keys (byte-identical to a check with no labels). |
 
+## vast config
+
+**Location:** `integrations.vast`  ·  **group:** integration
+
+VAST 4.2 to 4.4 external exporter. Select storage with gpu_storage_clusters.
+
+| key | type | optional | description |
+|---|---|---|---|
+| `version` | string |  | External exporter profile, one of "4.2", "4.3" or "4.4". |
+| `view_path` | string |  | Reserved synthetic view and quota path, exactly /tenant-01/view-01. |
+
 ## vpc_cni config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -2311,5 +2322,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |
 | `trunk_sip_failure` | axis: trunk |  | Increase synthetic SIP failures on the selected Direct Routing trunk |
+| `vast_capacity_near_full` | axis: gpu_storage |  | Raise storage utilisation towards 98 percent |
+| `vast_dnode_failure` | axis: gpu_storage |  | Fail the first DNode in canonical order |
+| `vast_quota_limit` | axis: gpu_storage |  | Fill the synthetic view to its hard quota |
 | `web_vitals_degraded` | axis: service |  | browser web-vitals degrade on the targeted frontend node — LCP/INP/TTFB/FCP and CLS spike |
 
