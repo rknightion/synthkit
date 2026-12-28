@@ -96,7 +96,9 @@ func accumulate(st *state.State, o metricObs) {
 	// tool-calls-per-operation count.
 	countLabels := cloneLabels(idLabels)
 	delete(countLabels, labelOperationName) // SDK tool-count/TTFT have identity+tags only
-	st.Observe(metricToolCalls, countLabels, toolCallsBuckets, state.LEDotZero, float64(o.toolCalls))
+	if o.errorType == "" {
+		st.Observe(metricToolCalls, countLabels, toolCallsBuckets, state.LEDotZero, float64(o.toolCalls))
+	}
 
 	// per-execute_tool operation duration (+ gen_ai_tool_name label).
 	for _, td := range o.toolDurations {

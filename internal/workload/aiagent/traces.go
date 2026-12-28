@@ -171,6 +171,9 @@ func generalTurnSpans(agent AgentDecl, r *ledger.Request, gen sigil.Generation, 
 // args/result are stamped ONLY under capture_mode=full (the content-bearing path). Span ids are
 // minted from the ledger (I9). An Agent delegation runs after the spawning turn.
 func toolSpans(agent AgentDecl, gen sigil.Generation, art turnArtifacts, results []sigil.Message) []otlp.Span {
+	if gen.CallError != "" {
+		return nil
+	}
 	calls := outputToolCalls(gen)
 	if len(calls) == 0 {
 		return nil
@@ -272,6 +275,10 @@ func rootSpanAttrs(agent AgentDecl, r *ledger.Request, gen sigil.Generation) map
 	}
 	if user, ok := gen.Metadata[sigil.MetadataUserID].(string); ok && user != "" {
 		a[sigil.AttrUserID] = user
+	}
+	if gen.CallError != "" {
+		a[genai.AttrErrorType] = modeProviderCallError
+		a["error.category"] = gen.Metadata["error.category"]
 	}
 	if gen.AgentVersion != "" {
 		a["gen_ai.agent.version"] = gen.AgentVersion
