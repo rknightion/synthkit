@@ -200,11 +200,12 @@ func checkDelegation(t *testing.T, gens []sigil.Generation, spans map[string]otl
 
 func TestAgentToolRequiresCompletedParent(t *testing.T) {
 	cfg := delegationConfig(t)
-	gens, _, spans, observations := buildConversation(cfg.Resource, cfg.Agents[0], fixedReq("session-3", time.Minute))
+	r := fixedReq("session-3", time.Minute)
+	gens, _, _, _ := buildConversation(cfg.Resource, cfg.Agents[0], r)
 	if len(agentToolSummary(cfg.Agents[0], gens)) != 1 {
 		t.Fatal("fixture must contain an eligible delegation")
 	}
-	applyProviderErrors(failCtx{providerErr: 1}, gens, spans, observations)
+	gens, _, _, _ = buildConversationWithFailures(cfg.Resource, cfg.Agents[0], r, failCtx{providerErr: 1})
 	if len(agentToolSummary(cfg.Agents[0], gens)) != 0 {
 		t.Fatal("a failed provider call cannot spawn a summary")
 	}

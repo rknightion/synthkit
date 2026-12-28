@@ -40,7 +40,7 @@ const (
 // held-across dependency's unavailability combined with its credentials' failures; for a
 // dependency, credential or rule it equals RejectShare. WaitMS is the mean acquisition wait
 // (pool) or a new message's queueing time (queue). HoldMS is the effective hold, execution or
-// processing time of work that completes, hold_ms + latency_ms(held_across) x (LatencyFactor -
+// processing time of work that completes, BaselineHoldMS + latency_ms(held_across) x (LatencyFactor -
 // 1); for pool and concurrency, Utilization, WaitMS and InUse use the mean occupancy, in which
 // the FailedShare holds for its own work and failed attempts (see occupancy). LatencyFactor is
 // the dependency's latency multiplier, or for pool, concurrency and queue the held-across
@@ -52,6 +52,7 @@ type State struct {
 	Demand, Capacity, Utilization      float64
 	RejectShare, FailedShare           float64
 	WaitMS, HoldMS, LatencyFactor      float64
+	BaselineHoldMS                     float64 // healthy hold at this step, before dependency slowdown
 	InUse, Waiting, Backlog, ServedRPS float64
 	OldestAgeSec                       float64
 	Mode                               string // dominant active fault, "" when none
@@ -94,6 +95,9 @@ type compiled struct {
 	cumD    float64
 	arr     []point // cumulative arrival breakpoints, oldest first (queue only)
 
+	pending   *rec    // grouped members publish together after the capacity pass
+	curveHold float64 // current baseline for a resource with hold_ms_idle
+
 	// transport reports that a rejection here fails the caller's connection or handshake (it
 	// never reaches a caller's timeout).
 	transport bool
@@ -108,6 +112,8 @@ type compiled struct {
 type Model struct {
 	mu      sync.Mutex
 	order   []*compiled // dependencies, credentials and rules, then capacity kinds in demand.from order
+	groups  []*concurrencyGroup
+	curves  []*compiled // concurrency resources with a load-following hold
 	nCap    int         // the capacity kinds, the tail of order
 	byName  map[string]*compiled
 	flows   []*cflow    // the request trees the loads place resources in, in load order
@@ -124,13 +130,27 @@ func Compile(s Set) (*Model, error) {
 	m := &Model{byName: map[string]*compiled{}}
 	var decl []*compiled
 	for _, d := range s.Envs {
+		groups := map[string]*concurrencyGroup{}
 		for _, r := range d.Resources {
 			c := &compiled{r: r, decl: d, alias: EnvAlias(r.Name, d.Env), knee: r.Knee, slow: r.SlowFactor, ring: make([]rec, ringSteps)}
+			if g := r.SharedConcurrency; g != nil {
+				group := groups[g.Group]
+				if group == nil {
+					group = &concurrencyGroup{limit: float64(g.Limit)}
+					groups[g.Group] = group
+					m.groups = append(m.groups, group)
+				}
+				group.members = append(group.members, c)
+				c.pending = new(rec)
+			}
 			if c.knee == 0 {
 				c.knee = defaultKnee
 			}
 			if c.slow == 0 {
 				c.slow = defaultSlowFactor
+			}
+			if r.HoldMSIdle != nil {
+				m.curves = append(m.curves, c)
 			}
 			m.byName[r.Name] = c
 			decl = append(decl, c)
@@ -417,9 +437,16 @@ func (c *compiled) refState() (lf, failed float64) {
 	return lf, clamp01(1 - ok)
 }
 
-// hold is the effective hold: hold_ms + latency_ms(held_across) x (lf - 1).
+func (c *compiled) baseline() float64 {
+	if c.r.HoldMSIdle != nil {
+		return c.curveHold
+	}
+	return c.r.HoldMS
+}
+
+// hold is the effective hold: baseline + latency_ms(held_across) x (lf - 1).
 func (c *compiled) hold(lf float64) float64 {
-	h := c.r.HoldMS
+	h := c.baseline()
 	if c.ref != nil {
 		h += float64(c.ref.r.LatencyMS * (lf - 1))
 	}
@@ -538,7 +565,7 @@ func (c *compiled) failedHoldSum(lf, failed float64) (sum, w float64) {
 }
 
 // failedHold is the elapsed time of a unit of work that fails at its held-across dependency, as
-// the evaluator lays it out: the work before the call (failed_hold_ms or PreWorkFraction x hold_ms; it never waits
+// the evaluator lays it out: the work before the call (failed_hold_ms or PreWorkFraction x baseline hold; it never waits
 // on the dependency's extra latency), then each attempt of the call, which fails after
 // PreWorkFraction of the dependency's current latency (latency_ms x lf). A refused connection
 // (the dependency's share of the failures) is resent under pol when it retries connect, with
@@ -559,7 +586,7 @@ func (c *compiled) failedHold(pol *CallPolicy, lf, failed float64) float64 {
 	if ms := c.r.FailedHoldMS; ms != nil {
 		return *ms + span
 	}
-	return float64(PreWorkFraction*c.r.HoldMS) + span
+	return float64(PreWorkFraction*c.baseline()) + span
 }
 
 // capResult is one capacity step's physics for an offered demand.
@@ -626,11 +653,20 @@ func (m *Model) step(k int64, clk Clock) {
 	for _, c := range m.order[:split] {
 		m.solve(c, k, t, clk)
 	}
+	// A retrying caller can read the hold before its callee is solved.
+	for _, c := range m.curves {
+		f := clamp01(clk.Factor(t, c.decl.Weight, c.decl.NonProd))
+		idle := *c.r.HoldMSIdle
+		c.curveHold = idle + float64((c.r.HoldMS-idle)*f)
+		if f == 1 {
+			c.curveHold = c.r.HoldMS
+		}
+	}
 	for _, cf := range m.flows {
 		cf.prepare(clk, t)
 	}
 	caps := m.order[split:]
-	if len(m.late) == 0 {
+	if len(m.late) == 0 && len(m.groups) == 0 {
 		for _, c := range caps {
 			m.solve(c, k, t, clk)
 		}
@@ -654,6 +690,11 @@ func (m *Model) step(k int64, clk Clock) {
 			m.solve(c, k, t, clk)
 		}
 		settled := true
+		for _, group := range m.groups {
+			if !group.publish() {
+				settled = false
+			}
+		}
 		for i, c := range m.late {
 			now := c.lateValue()
 			for j := range now {
@@ -762,9 +803,13 @@ func (m *Model) solve(c *compiled, k int64, t time.Time, clk Clock) {
 		h := c.hold(lf)
 		occ := c.occupancy(h, lf, failed)
 		d := base
+		if c.pending != nil {
+			// Both this member and its peers must see the same previous assignment.
+			d = c.amplified(base, c.last.st.RejectShare)
+		}
 		res := c.capPhysics(d, occ, i)
 		c.solving = true
-		for n := 0; n < maxFixedPoint && len(c.loads) > 0; n++ {
+		for n := 0; n < maxFixedPoint && len(c.loads) > 0 && c.pending == nil; n++ {
 			c.iterWait = res.wait
 			next := c.amplified(base, res.reject)
 			if math.Abs(next-d) <= 1e-12*math.Max(1, next) {
@@ -778,6 +823,7 @@ func (m *Model) solve(c *compiled, k int64, t time.Time, clk Clock) {
 		st.RejectShare, st.WaitMS, st.LatencyFactor, st.InUse = res.reject, res.wait, lf, res.inUse
 		if c.r.Kind != KindQuota {
 			st.HoldMS = h
+			st.BaselineHoldMS = c.baseline()
 			st.FailedShare = failed
 		}
 		st.Waiting = d * (1 - res.reject) * res.wait / 1000
@@ -799,8 +845,13 @@ func (m *Model) solve(c *compiled, k int64, t time.Time, clk Clock) {
 		base := c.baseDemand(clk, t)
 		c.queueStep(&r, k, base, mu)
 		st.LatencyFactor, st.HoldMS, st.FailedShare = lf, h, failed
+		st.BaselineHoldMS = c.baseline()
 		r.failed = r.served * failed
 		r.failedHold = h // failed work keeps the full hold (see occupancy)
+	}
+	if c.pending != nil {
+		*c.pending = r
+		return
 	}
 	c.ring[mod(k, ringSteps)] = r
 	c.last = r

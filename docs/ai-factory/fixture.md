@@ -11,6 +11,7 @@ It emits nothing by itself. Consumer integrations select canonical inventory wit
 are removed before strict consumer configuration decoding. A GPU-consuming
 integration requires an explicit, nonempty selection and cannot fan physical
 inventory out with `for_each_env` or `envs`.
+Standalone [SNMP exporter](snmpexporter.md) devices do not require a GPU selector.
 
 The generic example is `e2e/fixtures/ai-factory-fixture.yaml`. It models two four-GPU
 PCIe servers and one complete NVL72 rack, with count provenance and configurable

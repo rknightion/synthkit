@@ -70,7 +70,12 @@ func conditionalPair(serial bool, run func(int, bool)) {
 // rings, queues, clocks or original resource pointers are reachable by workers.
 func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 	source := g.flow
-	frozen := &cflow{nodes: make([]flowNode, len(source.nodes)), legacyRootScale: source.legacyRootScale, needsLegacy: source.needsLegacy}
+	frozen := &cflow{
+		nodes:            make([]flowNode, len(source.nodes)),
+		legacyRootScale:  source.legacyRootScale,
+		needsLegacy:      source.needsLegacy,
+		additiveTimeline: source.additiveTimeline,
+	}
 	if source.legacy != nil {
 		copy := *source.legacy
 		frozen.legacy = &copy
@@ -88,17 +93,18 @@ func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 		r := c.r
 		r.Demand = nil
 		r.Error = nil
-		copy := &compiled{r: r, key: c.key, transport: c.transport, last: rec{valid: true, st: State{WaitMS: c.waitMS()}}}
+		copy := &compiled{r: r, curveHold: c.curveHold, key: c.key, transport: c.transport, last: rec{valid: true, st: State{WaitMS: c.waitMS()}}}
 		resources[c] = copy
 		rejection[copy] = rej(c)
 		copy.ref = copyResource(c.ref)
 		return copy
 	}
 	for i, n := range source.nodes {
-		node := flowNode{policy: n.policy, covered: n.covered, mean: n.mean, shift: n.shift, storm: n.storm, hop: n.hop, hopKey: n.hopKey}
+		node := flowNode{addCallTime: n.addCallTime, policy: n.policy, covered: n.covered, mean: n.mean, shift: n.shift, storm: n.storm, hop: n.hop, hopKey: n.hopKey}
 		node.policy.RetryOn = slices.Clone(n.policy.RetryOn)
 		node.kids = slices.Clone(n.kids)
 		node.dur = copyResource(n.dur)
+		node.afterRule = copyResource(n.afterRule)
 		for _, u := range n.uses {
 			node.uses = append(node.uses, copyResource(u))
 		}

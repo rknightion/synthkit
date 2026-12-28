@@ -48,8 +48,25 @@ regions:
 # acme_data_analysis/acme_document_extraction_db); Neptune graph (provisioned, not in the request path).
 # OpenSearch Serverless is declared via `cloud.aoss`. Redis (ElastiCache) via `caches:` — collaborative editor
 # session/pubsub.
+# One shared document lookup dependency per cluster. Assume a 5 ms mean
+# for an indexed operation on a warm connection and 30 ms under contention,
+# matching internal/construct/docdb/testdata/docdb-dependency-slow.yaml.
+# These are model inputs. Each caller's own work excludes synchronous calls.
+# Synthetic means and published comparisons are in docs/incidents.md.
+# One generation holds a runtime slot for 4 s. At 8 requests/s the peak
+# needs 32 slots, or 109 at the 3.4x storm. Reserve 128 per environment.
+# One editor operation holds a connection for 60 ms including a 50 ms
+# Aurora call. Even at 8 requests/s the four connections have headroom.
 environments:
   - name: DEV1
+    resources:
+      - { name: document-read-dev1, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-dev1, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-dev1, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-dev1, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-dev1, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-dev1, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-dev1, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-dev1, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-dev1, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223331", region: us-west-2, vpc_id: vpc-0acme00001, nat_gateways: 1, aoss: {},
              agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }   # usage_logs = source=agentcore_usage Loki lane; the 7 AgentCore runtimes (inlined per-env — construct-config nodes can't carry cross-subtree YAML aliases)
@@ -67,6 +84,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-dev1 }
 
   - name: BVE
+    resources:
+      - { name: document-read-bve, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-bve, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-bve, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-bve, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-bve, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-bve, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-bve, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-bve, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-bve, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223332", region: us-west-2, vpc_id: vpc-0acme00002, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-bve, node_groups: *ngdev, k8s_monitoring: *k8sm, addons: *addons }
@@ -78,6 +103,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-bve }
 
   - name: DEV2
+    resources:
+      - { name: document-read-dev2, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-dev2, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-dev2, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-dev2, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-dev2, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-dev2, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-dev2, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-dev2, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-dev2, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.2
     cloud: { provider: aws, account_id: "111122223333", region: us-west-2, vpc_id: vpc-0acme00003, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-dev2, node_groups: *ngdev, k8s_monitoring: *k8sm, addons: *addons }
@@ -89,6 +122,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-dev2 }
 
   - name: TST1
+    resources:
+      - { name: document-read-tst1, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-tst1, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-tst1, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-tst1, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-tst1, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-tst1, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-tst1, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-tst1, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-tst1, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223334", region: us-west-2, vpc_id: vpc-0acme00004, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-tst1, node_groups: &ngtest [{ name: general, instance_type: m7g.2xlarge, desired: 4 }], k8s_monitoring: *k8sm, addons: *addons }   # test/train tier: 4 Graviton nodes
@@ -100,6 +141,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-tst1 }
 
   - name: TRN
+    resources:
+      - { name: document-read-trn, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-trn, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-trn, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-trn, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-trn, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-trn, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-trn, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-trn, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-trn, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223335", region: us-west-2, vpc_id: vpc-0acme00005, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-trn, node_groups: *ngtest, k8s_monitoring: *k8sm, addons: *addons }
@@ -111,6 +160,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-trn }
 
   - name: PRD
+    resources:
+      - { name: document-read-prd, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-prd, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-prd, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-prd, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-prd, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-prd, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-prd, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-prd, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-prd, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 1.0
     production: true                       # "PRD" != "prod" → declare production explicitly (full weekend traffic)
     cloud: { provider: aws, account_id: "111122223340", region: us-west-2, vpc_id: vpc-0acme00006, nat_gateways: 2, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
@@ -123,6 +180,14 @@ environments:
       - { engine: redis, version: "7.1", name: acme-redis-prd }
 
   - name: TST2
+    resources:
+      - { name: document-read-tst2, kind: dependency, latency_ms: 5, slow_factor: 6 }
+      - { name: generation-work-tst2, kind: dependency, latency_ms: 4000, slow_factor: 4 }
+      - { name: content-runtime-tst2, kind: concurrency, size: 128, hold_ms: 4000, held_across: generation-work-tst2, demand: { off_peak_rps: 1, peak_rps: 8 } }
+      - { name: generation-rule-tst2, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: retrieval-rule-tst2, kind: rule, reject_share: 0.5, error: { status: 500 } }
+      - { name: editor-query-tst2, kind: dependency, latency_ms: 50, slow_factor: 5 }
+      - { name: editor-pool-tst2, kind: pool, size: 4, hold_ms: 60, held_across: editor-query-tst2, acquire_timeout_ms: 1000, demand: { off_peak_rps: 1, peak_rps: 8 } }
     weight: 0.5
     cloud: { provider: aws, account_id: "111122223336", region: us-west-2, vpc_id: vpc-0acme00007, nat_gateways: 1, aoss: {}, agentcore: { agents: [contentgen, datagen, doc_annotate, doc_generate, doc_classify, doc_tools, assistant], sub_signals: [runtime, resource_usage, usage_logs] } }
     cluster: { type: eks, name: acme-eks-tst2, node_groups: *ngtest, k8s_monitoring: *k8sm, addons: *addons }
@@ -160,7 +225,7 @@ workloads:
   - type: app
     name: acme-authoring
     for_each_env: true
-    traffic: { shape: diurnal, off_peak_rps: 1, peak_rps: 8, request_latency_p95_ms: 9000 }   # LLM-assistant latency: /generate waits on the in-runtime LangGraph + LLM
+    traffic: { shape: diurnal, off_peak_rps: 1, peak_rps: 8, request_latency_p95_ms: 9000, calls_per_path: true }   # LLM-assistant latency: /generate waits on the in-runtime LangGraph + LLM
     models:                                  # inlined per-journey (workload-config nodes can't carry cross-subtree YAML aliases)
       - { model: gpt-4o,            provider: azure-openai }
       - { model: gpt-4.1,           provider: azure-openai }
@@ -182,6 +247,8 @@ workloads:
         routes: [POST /api/template-manager/documents/generate]
         profiles: [rum_faro]
         calls: [acme-backend-api-auth, acme-backend-api-content-gen, collab-editor-cs]
+        call_policies:
+          acme-backend-api-content-gen: { retries: 1, backoff_ms: 200, retry_on: [throttle] }
         pages:   # RUM navigation inventory — the Acme AI document-authoring web app
           - { path: /dashboard,           name: "Dashboard",             actions: ["view pending tasks", "search documents", "create document"] }
           - { path: /document-library,    name: "Document Library",      actions: ["search documents", "open document", "upload source"] }
@@ -204,8 +271,11 @@ workloads:
         version: "3.1.0"
         routes: [POST /api/auth/verify-token]   # OIDC token verification, RBAC, collaborative editor JWT
         profiles: [scraped_http_server, runtime_python]
+        add_call_time: true
         calls: [documentdb-store]
       - name: acme-backend-api-content-gen
+        uses: [content-runtime, generation-work, generation-rule]
+        rule_after_calls: generation-rule
         type: web
         runtime: python
         namespace: common-services
@@ -229,16 +299,31 @@ workloads:
             - { name: summarization, tools: [table_summarizer, extraction_summarizer] }
             - { name: passthrough,   tools: [html_data_copy, template_modifier, context_modifier] }
             - { name: inference,     tools: [llm_reasoning] }
+        add_call_time: true
         calls: [documentdb-store]
         logs:
           - source: app
             body:
+              span_id: { ref: span_id }
+              fault_resource: { ref: fault_resource }
+              fault_mode: { ref: fault_mode }
+              error_message: { ref: error_message }
               msg: { const_str: "document generation served" }
               route: { ref: route }
               http_status: { ref: status }
               trace_id: { ref: trace_id }
               correlation_id: { ref: correlation_id }
       - name: collab-editor-cs
+        uses: [editor-pool]
+        logs:
+          - source: app
+            body:
+              trace_id: { ref: trace_id }
+              http_status: { ref: status }
+              span_id: { ref: span_id }
+              fault_resource: { ref: fault_resource }
+              fault_mode: { ref: fault_mode }
+              error_message: { ref: error_message }
         type: web
         runtime: node
         namespace: ui
@@ -251,6 +336,8 @@ workloads:
         calls: [aurora-pg]                   # collaborative editor stores documents/comments in Aurora PostgreSQL
       # ── managed dependencies (external: true → trace hops, never pods) ──
       - name: documentdb-store             # Amazon DocumentDB (knowledge_layer: templates/sections/docs)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -258,6 +345,7 @@ workloads:
         type: db
         runtime: node
         external: true
+        uses: [editor-query]
         db_instance: acme-aurora          # resolves per-env to acme-aurora-<env> → links to the RDSInstance
 
   # ── Journey 2: Live Assistant (browser plugin → assistant runtime; Portkey ONLY, no LangSmith) ──
@@ -296,6 +384,17 @@ workloads:
           - { path: /document-upload, name: "Document Upload",  actions: ["upload source", "monitor extraction", "view output"] }
           - { path: /bookmarks,       name: "Bookmarks",        actions: ["open bookmark", "remove bookmark"] }
       - name: acme-live-assistant
+        uses: [retrieval-rule]
+        rule_after_calls: retrieval-rule
+        logs:
+          - source: app
+            body:
+              trace_id: { ref: trace_id }
+              http_status: { ref: status }
+              span_id: { ref: span_id }
+              fault_resource: { ref: fault_resource }
+              fault_mode: { ref: fault_mode }
+              error_message: { ref: error_message }
         type: web
         runtime: python
         namespace: live-assistance
@@ -317,12 +416,15 @@ workloads:
             - { name: retrieve, tools: [vector_search, rerank] }
             - { name: critique, tools: [grounding_check, citation_check] }
             - { name: respond,  tools: [compose_answer] }
+        add_call_time: true
         calls: [opensearch-vectors, documentdb-store]
       - name: opensearch-vectors           # Amazon OpenSearch Serverless (vector RAG); type:db (leaf, no server span) avoids duplicate spanmetrics across journeys
         type: db
         runtime: java
         external: true
       - name: documentdb-store             # DocumentDB (acme_live_assistant: sessions/chats/feedback)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -360,12 +462,15 @@ workloads:
             - { name: triage,      tools: [parse_input, classify_request] }
             - { name: retriever,   tools: [vector_search, keyword_search] }
             - { name: analysis,    tools: [generate_insight, validate_insight] }
+        add_call_time: true
         calls: [opensearch-vectors, documentdb-store]
       - name: opensearch-vectors           # type:db (leaf, no server span) — prevents dup spanmetrics across journeys
         type: db
         runtime: java
         external: true
       - name: documentdb-store             # DocumentDB (acme_data_analysis)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -403,8 +508,11 @@ workloads:
             - { name: annotation, tools: [grammar_validate, mapping_validate] }
             - { name: algorithm,  tools: [generate_algorithm, lint_algorithm] }
             - { name: classifier, tools: [classify_retrieve, classify_triage] }   # via the doc_tools → doc_classify MCP hop
+        add_call_time: true
         calls: [documentdb-store, opensearch-vectors]
       - name: documentdb-store             # DocumentDB (acme_document_extraction_db: extraction results + audit)
+        uses: [document-read]
+        db_instance: acme-docdb
         type: db
         runtime: node
         external: true
@@ -442,13 +550,12 @@ integrations:
 # agentcore) and tells an end-to-end story across the Acme AI request journeys.
 scenarios:
   # Localized per-service brown-out: the content-gen backend slows under load. Its correlated traces +
-  # logs + RED brown out while the frontend (sibling node) stays healthy — the localized blast radius
-  # the per-service (AxisService) model enables.
+  # logs show the slow work. Auth and editor calls retain their own healthy durations.
   - name: backend_latency_storm
     title: Content-gen backend latency storm
-    summary: The acme-backend-api-content-gen service slows under load; its traces/logs/RED brown out while the frontend stays healthy.
+    summary: The acme-backend-api-content-gen service slows under load; its caller waits longer while auth and editing stay healthy.
     effects:
-      - { mode: latency_storm, target: acme-backend-api-content-gen, intensity: 0.8 }
+      - { mode: dependency_slow, target: generation-work, intensity: 0.8 }
 
   # AI gateway brownout: an AgentCore capacity constraint (region-scoped throttle) cascades into
   # backend retries + fallbacks + tail latency. (No Bedrock model inference in-account, so this is an
@@ -463,11 +570,10 @@ scenarios:
       - { mode: agentcore_throttle,                                    intensity: 0.7 }
       - { mode: retry_storm,    target: acme-backend-api-content-gen, intensity: 0.6 }
       - { mode: fallback_storm, target: acme-backend-api-content-gen, intensity: 0.5 }
-      - { mode: latency_storm,  target: acme-backend-api-content-gen, intensity: 0.4 }
+      - { mode: concurrency_reduced, target: content-runtime, intensity: 0.95 }
+      - { mode: dependency_slow, target: generation-work, intensity: 0.4 }
 
-  # Knowledge-layer retrieval meltdown: vector search degrades and the DocumentDB store slows/saturates;
-  # retrieval errors bubble up to the live-assistant backend. Lights up the service map, RED on the
-  # live-assistant + opensearch nodes, DocumentDB CW, and trace errors.
+  # All five DocumentDB callers wait longer. Only live assistance rejects retrieved records.
   - name: knowledge_retrieval_meltdown
     title: Knowledge-layer retrieval meltdown
     summary: DocumentDB saturates and retrieval slows; errors bubble up to the live-assistant backend while its RAG hops brown out.
@@ -476,8 +582,8 @@ scenarios:
       # is driven through the live-assistant backend (which performs the RAG) + the DocumentDB store.
       - { mode: slow_query_storm,      target: acme-docdb-prd,          intensity: 0.8 }
       - { mode: connection_saturation, target: acme-docdb-prd,          intensity: 0.6 }
-      - { mode: latency_storm,         target: acme-live-assistant,     intensity: 0.7 }
-      - { mode: error_spike,           target: acme-live-assistant,     intensity: 0.5 }
+      - { mode: dependency_slow,      target: document-read,     intensity: 0.7 }
+      - { mode: rule_regression,      target: retrieval-rule,     intensity: 0.5 }
 
   # Aurora collab-store saturation: the collaborative editor Aurora PostgreSQL saturates connections, locks climb,
   # and the slow-query right-tail spikes; the collab-editor-cs node browns out. Lights up dbo11y (active
@@ -489,7 +595,7 @@ scenarios:
       - { mode: connection_saturation, target: acme-aurora-prd, intensity: 0.8 }
       - { mode: lock_contention,       target: acme-aurora-prd, intensity: 0.6 }
       - { mode: slow_query_storm,      target: acme-aurora-prd, intensity: 0.6 }
-      - { mode: latency_storm,         target: collab-editor-cs,     intensity: 0.5 }
+      - { mode: dependency_slow,      target: editor-query,     intensity: 0.5 }
 
   # Assist outage (user-facing): the content-gen backend errors and slows on the generate path. Lights
   # up RUM Faro exceptions/server-errors, the frontend→backend trace, backend 5xx RED, and error logs.
@@ -497,8 +603,8 @@ scenarios:
     title: Document-generation outage (user-facing errors)
     summary: The content-gen backend errors and slows on /documents/generate; users see failed generations and RUM exceptions fire.
     effects:
-      - { mode: error_spike,   target: acme-backend-api-content-gen, intensity: 0.7 }
-      - { mode: latency_storm, target: acme-backend-api-content-gen, intensity: 0.5 }
+      - { mode: rule_regression, target: generation-rule, intensity: 0.7 }
+      - { mode: dependency_slow, target: generation-work, intensity: 0.5 }
 
   # EKS node-failure cascade on PRD: a node flips NotReady, pods crash-loop, and containers OOM-kill.
   # Lights up k8s-monitoring (node ready, pod phase, restarts, OOMKilled reason) and addon health.
@@ -518,7 +624,8 @@ scenarios:
     effects:
       - { mode: agentcore_throttle,                                   intensity: 0.7 }
       - { mode: retry_storm,   target: acme-backend-api-content-gen, intensity: 0.5 }
-      - { mode: latency_storm, target: acme-backend-api-content-gen, intensity: 0.4 }
+      - { mode: concurrency_reduced, target: content-runtime, intensity: 0.95 }
+      - { mode: dependency_slow, target: generation-work, intensity: 0.4 }
 
   # Flagship multi-layer "bad deploy" major incident on PRD: the content-gen backend regresses on CPU +
   # heap + latency + errors all at once and its pods crash-loop. Drives profiling, k8s, RED, traces,
@@ -529,8 +636,8 @@ scenarios:
     effects:
       - { mode: cpu_hotspot,   target: acme-backend-api-content-gen, intensity: 0.8 }
       - { mode: memory_leak,   target: acme-backend-api-content-gen, intensity: 0.7 }
-      - { mode: latency_storm, target: acme-backend-api-content-gen, intensity: 0.6 }
-      - { mode: error_spike,   target: acme-backend-api-content-gen, intensity: 0.6 }
+      - { mode: dependency_slow, target: generation-work, intensity: 0.6 }
+      - { mode: rule_regression, target: generation-rule, intensity: 0.6 }
       - { mode: pod_crashloop, target: acme-eks-prd,                 intensity: 0.5 }
 
   # AI quality regression: LangSmith eval scores (faithfulness/completeness/relevance + retrieval
@@ -618,5 +725,5 @@ incidents:
   - { kind: node_not_ready,        target: acme-eks-prd,   every: 45m, for: 2m, intensity: 0.4 }
   - { kind: connection_saturation, target: acme-aurora-prd, every: 30m, for: 3m, intensity: 0.12 }
 
-  # --- Estate-wide app texture (base-name service target → all envs; deliberately mild) ---
-  - { kind: latency_storm,         target: acme-backend-api-content-gen, every: 20m, for: 2m, intensity: 0.12 }
+  # --- Estate-wide app texture (base-name resource target → all envs; deliberately mild) ---
+  - { kind: dependency_slow,       target: generation-work, every: 20m, for: 2m, intensity: 0.12 }

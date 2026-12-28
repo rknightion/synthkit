@@ -33,6 +33,7 @@ type minter struct {
 	models        []ModelChoice // valid (model,provider) routings; one drawn per request → r.Model/r.Provider
 	routes        []string      // entry-node request routes; one drawn per request → r.Route
 	graph         *graph
+	tree          []invocation
 	automation    *AutomationFlow // optional coherent app-local sequence; no graph calls
 	agentPipeline *AgentPipeline
 	tick          uint64
@@ -118,6 +119,7 @@ type pendingRetry struct {
 
 func newMinter(name, env, cluster string, weight float64, nonProd bool, traffic Traffic, models []ModelChoice, g *graph) *minter {
 	pathNodes := reachableNodes(g)
+	tree, _ := requestTree(g, false, 0)
 	return &minter{
 		workloadName: name,
 		entry:        g.entry.decl.Name,
@@ -131,6 +133,7 @@ func newMinter(name, env, cluster string, weight float64, nonProd bool, traffic 
 		models:       models,
 		routes:       g.entry.decl.Routes,
 		graph:        g,
+		tree:         tree,
 	}
 }
 
@@ -476,8 +479,7 @@ func validateErrorRates(services []ServiceNode, g *graph) error {
 	return nil
 }
 
-// drawGraphCallCauses walks the graph from the entry (spanning-tree DFS — each node visited at most
-// once per request, bounding DAG diamonds + any cycle) and builds one ledger.Call per edge: a
+// drawGraphCallCauses walks the compiled request tree and builds one ledger.Call per edge: a
 // CLIENT span (call.SpanID) plus, when the callee is an instrumented service, its SERVER span
 // (call.PeerSpanID). ParentHopIndex links each edge to the edge that reached its caller (-1 = the
 // entry's own SERVER/root span).
@@ -485,32 +487,19 @@ func validateErrorRates(services []ServiceNode, g *graph) error {
 // It also returns each hop's legacy failure cause ("error_spike", "error_rate" or ""), which the
 // causal overlay attributes; the legacy path discards it.
 func (m *minter) drawGraphCallCauses(now time.Time, reqDur time.Duration, failHops []string, eng *shape.Engine) ([]ledger.Call, []string) {
-	var calls []ledger.Call
-	visited := map[string]bool{m.entry: true}
-
-	var walk func(caller *node, parentHop int)
-	walk = func(caller *node, parentHop int) {
-		for _, calleeName := range caller.decl.Calls {
-			if visited[calleeName] {
-				continue
-			}
-			visited[calleeName] = true
-			callee := m.graph.byName[calleeName]
-			idx := len(calls)
-			c := ledger.Call{
-				Kind:           callee.decl.Type,
-				Target:         calleeName,
-				SpanID:         ledger.NewSpanID(),
-				ParentHopIndex: parentHop,
-			}
-			if callee.kind.serverSpan {
-				c.PeerSpanID = ledger.NewSpanID()
-			}
-			calls = append(calls, c)
-			walk(callee, idx)
-		}
+	tree := m.tree
+	if m.causal != nil {
+		tree = m.causal.tree
 	}
-	walk(m.graph.entry, -1)
+	var calls []ledger.Call
+	for _, call := range tree[1:] {
+		callee := m.graph.byName[call.name]
+		c := ledger.Call{Kind: callee.decl.Type, Target: call.name, SpanID: ledger.NewSpanID(), ParentHopIndex: call.parent - 1}
+		if callee.kind.serverSpan {
+			c.PeerSpanID = ledger.NewSpanID()
+		}
+		calls = append(calls, c)
+	}
 
 	// Assign plausible sub-durations that occupy < ~70% of the request. Per-node incidents (§6.5):
 	// a hop on a node with an active latency_storm is the slow one; a hop on a node with an active

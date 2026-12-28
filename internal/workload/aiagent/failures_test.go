@@ -15,6 +15,11 @@ import (
 	"github.com/rknightion/synthkit/internal/state"
 )
 
+// buildConversation renders a healthy conversation for the fixture tests.
+func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) ([]sigil.Generation, []sigil.WorkflowStep, []otlp.Resource, []metricObs) {
+	return buildConversationWithFailures(res, agent, r, failCtx{})
+}
+
 // Pinned Go/Python SDK provider failures use operation-level classifications,
 // not provider JSON error names (SDK 75a1c548 generationErrorType/Category).
 func assertSDKProviderFailure(t *testing.T, typ, category any) {
@@ -38,12 +43,10 @@ func TestApplyProviderErrors(t *testing.T) {
 	r.Route = agent.Name
 	r.Provider = agent.Provider
 	r.Model = agent.Models[0]
-	gens, _, spans, obs := buildConversation(ResourceID{ServiceName: "chatservice"}, agent, r)
+	gens, _, spans, obs := buildConversationWithFailures(ResourceID{ServiceName: "chatservice"}, agent, r, failCtx{providerErr: 1.0})
 	if len(gens) == 0 {
 		t.Fatal("no generations")
 	}
-
-	applyProviderErrors(failCtx{providerErr: 1.0}, gens, spans, obs)
 
 	for i := range gens {
 		if gens[i].CallError == "" {
@@ -76,9 +79,7 @@ func TestApplyProviderErrorsInactive(t *testing.T) {
 	r.Route = agent.Name
 	r.Provider = agent.Provider
 	r.Model = agent.Models[0]
-	gens, _, spans, obs := buildConversation(ResourceID{ServiceName: "chatservice"}, agent, r)
-
-	applyProviderErrors(failCtx{}, gens, spans, obs)
+	gens, _, _, obs := buildConversation(ResourceID{ServiceName: "chatservice"}, agent, r)
 
 	for i := range gens {
 		if gens[i].CallError != "" {
@@ -100,8 +101,7 @@ func TestApplyProviderErrorsDeterministic(t *testing.T) {
 		r.Route = agent.Name
 		r.Provider = agent.Provider
 		r.Model = agent.Models[0]
-		gens, _, spans, obs := buildConversation(ResourceID{ServiceName: "chatservice"}, agent, r)
-		applyProviderErrors(failCtx{providerErr: 0.5}, gens, spans, obs)
+		gens, _, _, _ := buildConversationWithFailures(ResourceID{ServiceName: "chatservice"}, agent, r, failCtx{providerErr: 0.5})
 		out := make([]bool, len(gens))
 		for i := range gens {
 			out[i] = gens[i].CallError != ""

@@ -107,8 +107,8 @@ container's nonroot user. Check `persist.last_error` in `GET /control/status`. S
 
 ### Some constructs have data and others don't, even though DRY_RUN is false — why?
 
-Check `SERIES_CAP`. When set, it silently truncates how many series synthkit pushes per tick
-across *all* sinks — a global kill switch for runaway cardinality, not a per-blueprint limit. See
+Check the logs for `series-cap hit` on a remote-write batch or `over series budget` on a
+blueprint. The blueprint budget also covers OTLP metrics. See
 [Troubleshooting](troubleshooting.md#series-cap-kill-switch).
 
 ## Security

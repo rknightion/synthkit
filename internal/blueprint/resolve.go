@@ -895,10 +895,8 @@ func resolve(d *Decl, reg *core.Registry) (*Resolved, error) {
 			// valid call target that emits no infra telemetry of its own.
 			//
 			// Engine discriminator: docdb→KindDocDB, neptune→KindNeptune, else KindRDS.
-			// Note: docdb/neptune construct reads only db.Name from the fixture; the
-			// buildDBFixture host/InstanceKey (rds.amazonaws.com / postgresql://) is
-			// carried but unused by those constructs. A future dbo11y-for-docdb lane
-			// must replace that key with the correct DocumentDB endpoint form.
+			// DocDB and Neptune CloudWatch constructs read the cluster name.
+			// App clients also use the DocDB cluster endpoint for trace identity.
 			if dbDecl.Observability.cloudWatchEnabled() {
 				cwKind := KindRDS
 				switch dbDecl.Engine {
@@ -1125,6 +1123,9 @@ func resolve(d *Decl, reg *core.Registry) (*Resolved, error) {
 			if c, ok := wi.Config.(causal.Consumer); ok {
 				c.UseResources(set)
 			}
+		}
+		if err := validateSharedConcurrency(set, r); err != nil {
+			return nil, fmt.Errorf("blueprint %q: %w", d.Name, err)
 		}
 		r.Resources = resolvedResources(set, r)
 	}
@@ -1443,9 +1444,13 @@ func buildDBFixture(seed string, db *DatabaseDecl, env *fixture.Env, cloud *fixt
 		Env:           env,
 		Cloud:         cloud,
 	}
-	if db.Engine == "mysql" {
+	switch db.Engine {
+	case "docdb":
+		host = fmt.Sprintf("%s.cluster-%s.%s.docdb.amazonaws.com", db.Name, fixture.HexID(seed, 12, "docdb", db.Name), region)
+		fx.InstanceKey = fmt.Sprintf("mongodb://%s:27017/%s", host, logical)
+	case "mysql":
 		fx.InstanceKey = fmt.Sprintf("tcp(%s:3306)/%s", host, logical)
-	} else {
+	default:
 		fx.InstanceKey = fmt.Sprintf("postgresql://%s:5432/%s", host, logical)
 	}
 	digests := defaultDigests

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/core"
+	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
@@ -283,4 +285,79 @@ type otlpMetricWriterFunc func(context.Context, []otlp.MetricResource) error
 
 func (f otlpMetricWriterFunc) Write(ctx context.Context, rs []otlp.MetricResource) error {
 	return f(ctx, rs)
+}
+
+func TestSeriesBudgetSharedWithOTLPMetrics(t *testing.T) {
+	ctx := t.Context()
+	prom := promrw.New("", "", "", true, nil)
+	prom.Capture = true
+	native := otlp.NewMetrics("", "", "", true)
+	native.Capture = true
+	points := 0
+	native.Observe = func(_ context.Context, event pushhook.Event) { points += event.Items }
+	r := New(Sinks{Metrics: prom, OTLPMetrics: native}, core.NewRegistry(), Options{DryRun: true, SendShards: 1})
+	r.startQueues()
+	defer r.DrainQueues(ctx)
+
+	bp := &bpRuntime{name: "alpha", budget: newSeriesBudget(3)}
+	start := time.Unix(1_700_000_000, 0)
+	bp.resetBudgetWindow(start)
+	world, _ := r.buildWorld(bp, "web_service", "api", []core.SignalClass{core.Metrics, core.OTLPMetrics},
+		bp.name, nil, nil, nil, metricProducerSet{promRW: producerPromRW, otlp: producerOTLPNative})
+	series := []promrw.Series{{Name: "up", Value: 1, T: start}}
+	first := otlp.HistogramPoint{Count: 7, Sum: 3, Bounds: []float64{1}, BucketCounts: []uint64{6, 1}}
+	resources := []otlp.MetricResource{
+		{Metrics: []otlp.Metric{{Name: "k8s.pod.phase", Kind: otlp.MetricGauge, Numbers: []otlp.NumberPoint{{Value: 1}}}}},
+		{
+			Attrs:             map[string]any{semconv.AttrServiceName: "api"},
+			Scope:             otlp.Scope{Name: "server", Version: "1"},
+			ResourceSchemaURL: "https://opentelemetry.io/schemas/1.27.0",
+			Metrics: []otlp.Metric{
+				{Name: "http.server.request.duration", Kind: otlp.MetricHistogram, Unit: "s",
+					Histograms: []otlp.HistogramPoint{first, {Count: 2, BucketCounts: []uint64{2}}}},
+				{Name: "http.server.active_requests", Kind: otlp.MetricSum, Numbers: []otlp.NumberPoint{{Value: 2}}},
+			},
+		},
+	}
+	if err := world.Metrics.Write(ctx, series); err != nil {
+		t.Fatal(err)
+	}
+	if err := world.OTLPMetrics.Write(ctx, resources); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if points != 2 {
+		t.Fatalf("OTLP sink received %d points, want 2 after one remote-write sample", points)
+	}
+	got := native.Captured()
+	if len(got) != 2 || len(got[0].Metrics) != 1 || len(got[1].Metrics) != 1 {
+		t.Fatalf("want one metric per resource, got %+v", got)
+	}
+	last := got[1]
+	if last.Producer != producerOTLPNative || last.Attrs[BlueprintLabel] != bp.name || last.Attrs[semconv.AttrServiceName] != "api" ||
+		last.Scope != resources[1].Scope || last.ResourceSchemaURL != resources[1].ResourceSchemaURL ||
+		!reflect.DeepEqual(last.Metrics[0].Histograms, []otlp.HistogramPoint{first}) {
+		t.Fatalf("truncation changed the resource or histogram: %+v", last)
+	}
+
+	// Reuse the input to catch in-place truncation. OTLP now spends the entire minute.
+	bp.resetBudgetWindow(start.Add(time.Minute))
+	if err := world.OTLPMetrics.Write(ctx, resources); err != nil {
+		t.Fatal(err)
+	}
+	if err := world.Metrics.Write(ctx, series); err != nil {
+		t.Fatal(err)
+	}
+	if err := world.OTLPMetrics.Write(ctx, resources); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if points != 5 || len(native.Captured()) != 4 || len(prom.Captured()) != 1 {
+		t.Fatalf("after reset got %d OTLP points in %d resources and %d remote-write samples, want 5, 4 and 1",
+			points, len(native.Captured()), len(prom.Captured()))
+	}
 }

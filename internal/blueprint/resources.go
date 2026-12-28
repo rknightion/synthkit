@@ -2,7 +2,11 @@
 
 package blueprint
 
-import "github.com/rknightion/synthkit/internal/causal"
+import (
+	"fmt"
+
+	"github.com/rknightion/synthkit/internal/causal"
+)
 
 // ResolvedResource is one declared causal resource with the consumers the blueprint binds to it.
 type ResolvedResource struct {
@@ -88,4 +92,48 @@ func resolvedResources(set causal.Set, r *Resolved) []ResolvedResource {
 		bind(bd, ctx, wi.Kind, wi.Name)
 	}
 	return out
+}
+
+// A regional group can project to just one Lambda declaration. Check the actual
+// binding environment because Resolve also permits exact names in other environments.
+func validateSharedConcurrency(set causal.Set, r *Resolved) error {
+	bound := map[string]bool{}
+	for _, d := range set.Envs {
+		for _, resource := range d.Resources {
+			if resource.SharedConcurrency != nil {
+				bound[resource.Name] = false
+			}
+		}
+	}
+	if len(bound) == 0 {
+		return nil
+	}
+	for _, ci := range r.Constructs {
+		if ci.Kind != KindLambda {
+			continue
+		}
+		b, ok := ci.Config.(causal.BindingDeclarer)
+		if !ok || ci.Fixtures == nil || ci.Fixtures.Env == nil {
+			continue
+		}
+		env := ci.Fixtures.Env.Name
+		for _, binding := range b.ResourceBindings(causal.BindContext{Env: env}) {
+			resource, owner, ok := set.Resolve(binding.Resource, env)
+			if !ok || resource.SharedConcurrency == nil {
+				continue
+			}
+			if owner.Env != env || bound[resource.Name] {
+				return fmt.Errorf("shared_concurrency resource %q must bind exactly one Lambda function in environment %q", resource.Name, owner.Env)
+			}
+			bound[resource.Name] = true
+		}
+	}
+	for _, d := range set.Envs {
+		for _, resource := range d.Resources {
+			if found, grouped := bound[resource.Name]; grouped && !found {
+				return fmt.Errorf("shared_concurrency resource %q has no Lambda function in environment %q", resource.Name, d.Env)
+			}
+		}
+	}
+	return nil
 }

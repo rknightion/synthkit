@@ -7,7 +7,6 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -24,8 +23,8 @@ import (
 const BlueprintLabel = "blueprint"
 
 // seriesBudget is the per-blueprint data-point allowance for one fixed-minute window (I7). Each
-// repeated high-DPM sample consumes the allowance again. The sink's global per-push SERIES_CAP
-// remains the separate backstop underneath.
+// repeated high-DPM sample consumes the allowance again. The remote-write sink also applies
+// SERIES_CAP to each batch after sharding.
 type seriesBudget struct {
 	mu   sync.Mutex
 	cap  int // <=0 = unlimited
@@ -79,7 +78,7 @@ func (w *stampedMetrics) Write(ctx context.Context, batch []promrw.Series) error
 	// Record inventory from the UNSTAMPED source (before blueprint label is added) so the
 	// blueprint label this writer adds is not counted as part of the construct's own labels.
 	for _, s := range batch {
-		w.inv.recordMetric(s.Name, sortedLabelPairs(s.Labels))
+		w.inv.recordMetric(s.Name, s.Labels)
 	}
 	stamped := make([]promrw.Series, len(batch))
 	for i, s := range batch {
@@ -143,8 +142,7 @@ type stampedLogs struct {
 func (w *stampedLogs) Write(ctx context.Context, streams []loki.Stream) error {
 	// Record inventory from the UNSTAMPED source before blueprint label is added.
 	for _, st := range streams {
-		keys := slices.AppendSeq(make([]string, 0, len(st.Labels)), maps.Keys(st.Labels))
-		w.inv.recordLog(st.Labels["source"], keys)
+		w.inv.recordLog(st.Labels)
 	}
 	if w.label != "" {
 		stamped := make([]loki.Stream, len(streams))
@@ -203,22 +201,13 @@ func (w *stampedTraces) Write(ctx context.Context, resources []otlp.Resource) er
 	return w.sink.Write(ctx, resources)
 }
 
-// sortedLabelPairs returns [key,value] pairs sorted by key, used for stable metric
-// signature hashing (values are hashed but never stored/exposed).
-func sortedLabelPairs(m map[string]string) [][2]string {
-	out := make([][2]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, [2]string{k, v})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
-	return out
-}
-
 // stampedOTLPMetrics stamps the blueprint label as a RESOURCE attribute on OTLP metric blocks
 // (cloned before stamping; the emitter's resource attrs alias nothing the writer mutates).
-// Substrate instances (label "") pass through untouched. Mirrors stampedTraces.
+// Substrate instances share the blueprint budget but get no label.
 type stampedOTLPMetrics struct {
 	sink     core.OTLPMetricWriter
+	bp       string
+	budget   *seriesBudget
 	label    string
 	producer string
 	inv      *constructInv
@@ -236,8 +225,70 @@ func (w *stampedOTLPMetrics) Write(ctx context.Context, resources []otlp.MetricR
 		}
 		stamped[i] = r
 	}
-	resources = stamped
-	return w.sink.Write(ctx, resources)
+	if w.budget != nil && w.budget.cap > 0 {
+		total := 0
+		for _, r := range stamped {
+			for i := range r.Metrics {
+				total += otlpPointCount(&r.Metrics[i])
+			}
+		}
+		if allowed := w.budget.take(total); allowed < total {
+			log.Printf("runner: blueprint %q over series budget — dropping %d of %d OTLP metric points this window", w.bp, total-allowed, total)
+			if allowed == 0 {
+				return nil
+			}
+			stamped = otlpPointPrefix(stamped, allowed)
+		}
+	}
+	return w.sink.Write(ctx, stamped)
+}
+
+// Match the OTLP encoder: only the slice for the declared instrument kind counts.
+func otlpPointCount(m *otlp.Metric) int {
+	switch m.Kind {
+	case otlp.MetricGauge, otlp.MetricSum:
+		return len(m.Numbers)
+	case otlp.MetricHistogram:
+		return len(m.Histograms)
+	case otlp.MetricExponentialHistogram:
+		return len(m.ExpHistograms)
+	case otlp.MetricSummary:
+		return len(m.Summaries)
+	default:
+		return 0
+	}
+}
+
+// otlpPointPrefix keeps the first n points in write order. The stamped resources
+// are private, but their metric slices still belong to the emitter.
+func otlpPointPrefix(resources []otlp.MetricResource, n int) []otlp.MetricResource {
+	for i := range resources {
+		r := &resources[i]
+		for j := range r.Metrics {
+			count := otlpPointCount(&r.Metrics[j])
+			if n > count {
+				n -= count
+				continue
+			}
+			r.Metrics = r.Metrics[:j+1]
+			if n < count {
+				r.Metrics = slices.Clone(r.Metrics)
+				m := &r.Metrics[j]
+				switch m.Kind {
+				case otlp.MetricGauge, otlp.MetricSum:
+					m.Numbers = m.Numbers[:n]
+				case otlp.MetricHistogram:
+					m.Histograms = m.Histograms[:n]
+				case otlp.MetricExponentialHistogram:
+					m.ExpHistograms = m.ExpHistograms[:n]
+				case otlp.MetricSummary:
+					m.Summaries = m.Summaries[:n]
+				}
+			}
+			return resources[:i+1]
+		}
+	}
+	return resources
 }
 
 // RecordCloudWatchMetricStreamReport keeps withheld CloudWatch bases visible in the live

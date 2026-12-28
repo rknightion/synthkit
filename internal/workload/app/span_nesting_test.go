@@ -11,8 +11,6 @@ import (
 
 	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/core"
-	"github.com/rknightion/synthkit/internal/core/coretest"
-	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
@@ -121,20 +119,7 @@ func TestShippedAppSpansNestInsideTheirParent(t *testing.T) {
 			cryptorand.Reader = newParityRandomReader(tc.key)
 			defer func() { cryptorand.Reader = previous }()
 
-			var decs []*fixture.DB
-			seen := map[string]bool{}
-			for _, svc := range tc.cfg.Services {
-				if svc.DBInstance == "" {
-					continue
-				}
-				for _, name := range []string{svc.DBInstance, svc.DBInstance + "-prod"} {
-					if !seen[name] {
-						seen[name] = true
-						decs = append(decs, &fixture.DB{Engine: "postgres", Name: name, InstanceKey: "postgresql://db.internal:5432/app", Env: coretest.Env(), Cloud: coretest.Cloud()})
-					}
-				}
-			}
-			w, err := build(tc.cfg, core.Binding{Name: "app-nesting", Seed: tc.key, Env: coretest.Env(), Cluster: coretest.Cluster(), Databases: decs})
+			w, err := build(tc.cfg, tc.binding("app-nesting"))
 			if err != nil {
 				t.Fatalf("build: %v", err)
 			}

@@ -179,6 +179,11 @@ identifies the callee SERVER span when available; otherwise it is omitted while 
 
 `endpoints` are drawn uniformly across each minted request; `error_rate` and `p95_ms` shape the per-route latency distribution and error fraction in both spans and span-metrics.
 
+Client span metrics use the downstream hop's span name and split calls and latency by the
+observed outcome of that hop. A successful hop can belong to a failed request. If the active
+ledger window has no hop observations, the client metric has no attributed failures. The same
+hop names and outcome split apply to Beyla span metrics.
+
 With `otel.metrics: true`, the native HTTP duration histogram also follows the endpoint latency
 model and a scoped `latency_spike` control. Its cumulative count represents modeled traffic,
 including at volumes above its sampling budget. See the
@@ -326,6 +331,7 @@ Each node in `services:` is a `ServiceNode`:
 | `replicas` | Pod count for the k8s substrate cascade (default 2). |
 | `calls` | Downstream node names (graph edges). |
 | `uses` | Declared `environments[].resources` a request meets on arrival at this node, in order; a name resolves as `<name>-<lower(env)>` first, then exactly. Needs `environments[].resources`. See [Causal requests](#causal-requests). |
+| `rule_after_calls` | One rule name from this service’s `uses`. Evaluate it only after all downstream calls succeed. Omit it to check every rule on arrival. |
 | `routes` | Request routes drawn per-request. On the entry node these populate `r.Route`; on a callee they name its SERVER span. |
 | `profiles` | Catalog profile template names applied to this node. |
 | `metrics` / `logs` / `spans` | Inline custom telemetry via the DSL (the escape hatch). |
@@ -333,6 +339,13 @@ Each node in `services:` is a `ServiceNode`:
 | `agent_observability` | Bound-app SDK identity/content selection; requires `agent_pipeline` and injected collaborators, not yet ordinary CLI activation. |
 | `agentic_flow` | In-process LangGraph orchestration — emits `invoke_workflow` → `invoke_agent` → `execute_tool*` → `chat` span subtree inside this node's SERVER span. |
 | `pages` | RUM navigation inventory (frontend entry nodes only). Page-views are RUM-only: they model session navigation around the traced action and emit no backend trace. |
+
+If validation needs a record from a store, set `uses: [completeness-rule]`,
+`calls: [store]` and `rule_after_calls: completeness-rule` on the retrieving service.
+The store receives the request even when validation rejects the record. The service
+includes the store call and any retries in its elapsed time. If a call still fails
+after retries, the service returns that failure and skips the rule. Other resources
+in `uses` keep their arrival order.
 
 ### Call policies and retry semantics
 

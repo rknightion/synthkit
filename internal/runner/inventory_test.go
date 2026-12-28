@@ -109,8 +109,8 @@ func TestWriterInventoryRecordsAndDoesNotLeakLabels(t *testing.T) {
 // identical signatures must not double-count.
 func TestDistinctSeriesDedup(t *testing.T) {
 	inv := newConstructInv("b", "k", "n", nil, nil)
-	inv.recordMetric("m", [][2]string{{"a", "v1"}, {"b", "v2"}})
-	inv.recordMetric("m", [][2]string{{"a", "v1"}, {"b", "v2"}})
+	inv.recordMetric("m", map[string]string{"a": "v1", "b": "v2"})
+	inv.recordMetric("m", map[string]string{"a": "v1", "b": "v2"})
 	if got := inv.snapshot().DistinctSeries; got != 1 {
 		t.Fatalf("want 1 distinct, got %d", got)
 	}
@@ -122,8 +122,8 @@ func TestDistinctSeriesDedup(t *testing.T) {
 func TestInventoryDisabledBlueprintZeroesEmissionKeepsConstructs(t *testing.T) {
 	mk := func(bp string) *bpRuntime {
 		ci := newConstructInv(bp, "cloudflare", bp+"-cf", nil, nil)
-		ci.recordMetric("http_requests_total", [][2]string{{"code", "200"}})
-		ci.recordMetric("http_requests_total", [][2]string{{"code", "500"}})
+		ci.recordMetric("http_requests_total", map[string]string{"code": "200"})
+		ci.recordMetric("http_requests_total", map[string]string{"code": "500"})
 		return &bpRuntime{name: bp, constructs: []*boundConstruct{{name: bp + "-cf", kind: "cloudflare", inv: ci}}}
 	}
 	r := &Runner{bps: []*bpRuntime{mk("on"), mk("off")}}
@@ -164,8 +164,8 @@ func TestInventoryDisabledBlueprintZeroesEmissionKeepsConstructs(t *testing.T) {
 // why the signature hashes values, not just keys. (Guards the keys-only undercounting bug.)
 func TestDistinctSeriesValuesMatter(t *testing.T) {
 	inv := newConstructInv("b", "k", "n", nil, nil)
-	inv.recordMetric("m", [][2]string{{"method", "GET"}, {"code", "200"}})
-	inv.recordMetric("m", [][2]string{{"method", "POST"}, {"code", "200"}})
+	inv.recordMetric("m", map[string]string{"method": "GET", "code": "200"})
+	inv.recordMetric("m", map[string]string{"method": "POST", "code": "200"})
 	snap := inv.snapshot()
 	if snap.DistinctSeries != 2 {
 		t.Fatalf("want 2 distinct (same keys, different values), got %d", snap.DistinctSeries)

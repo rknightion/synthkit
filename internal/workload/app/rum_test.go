@@ -11,6 +11,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/core/coretest"
+	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sink/faro"
@@ -1015,5 +1016,97 @@ func TestProjectRUM_BeaconMetaPageSet(t *testing.T) {
 		if p.Meta.Page.URL == "" {
 			t.Errorf("beacon[%d]: Meta.Page.URL is empty (page_url missing)", i)
 		}
+	}
+}
+
+func TestBrowserAndBackendIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, namespace, version  string
+		wantApp                   faro.App
+		frontendNode, backendNode string
+	}{
+		{"placed", "ui", "2.4.1", faro.App{Name: "fe", Namespace: "ui", Version: "2.4.1", Environment: "prod"}, "worker-a", "worker-b"},
+		{"defaults", "", "", faro.App{Name: "fe", Namespace: "fe", Version: "1.0.0"}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rum := &coretest.RUMCapture{}
+			b := core.Binding{Name: "shop", RUM: rum, Cluster: &fixture.Cluster{Name: "test"}}
+			if tc.name == "placed" {
+				b.Env = coretest.Env()
+				b.Cluster.Nodes = []fixture.Node{{Hostname: "worker-a"}, {Hostname: "worker-b"}}
+				b.Cluster.Workloads = []fixture.Workload{
+					{Name: "fe", Namespace: "ui", NodeIdx: []int{0}, PodNames: []string{"fe-0"}, Replicas: 1},
+					{Name: "api", Namespace: "backend", NodeIdx: []int{1}, PodNames: []string{"api-0"}, Replicas: 1},
+				}
+			}
+			instance, err := build(&Config{Services: []ServiceNode{
+				{Name: "fe", Type: "frontend", Entry: true, Profiles: []string{"rum_faro"}, Calls: []string{"api"},
+					Namespace: tc.namespace, Version: tc.version, Pages: []PageDecl{{Name: "Home", Path: "/home"}}},
+				{Name: "api", Type: "web", Namespace: "backend", Version: "3.0.0"},
+			}}, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := instance.(*Workload)
+			batch := buildRUMBatch(w, 1)
+			r := batch[0]
+			r.Env = tc.wantApp.Environment
+			r.Calls = []ledger.Call{{Kind: "service", Target: "api", ParentHopIndex: -1, SpanID: ledger.NewSpanID(), PeerSpanID: ledger.NewSpanID(), Duration: time.Millisecond}}
+			metrics, traces := &coretest.MetricCapture{}, &coretest.TraceCapture{}
+			world := coretest.World(metrics, nil, traces)
+			if err := w.ProjectBatch(t.Context(), r.Start, world, batch); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Tick(t.Context(), r.Start, world); err != nil {
+				t.Fatal(err)
+			}
+
+			beacons := rum.All()
+			if len(beacons) < 2 {
+				t.Fatalf("expected navigation and request beacons, got %d", len(beacons))
+			}
+			for _, beacon := range beacons {
+				if got := beacon.Meta.App; got != tc.wantApp {
+					t.Errorf("Faro app = %+v, want %+v", got, tc.wantApp)
+				}
+			}
+			for _, want := range []struct{ service, namespace, version, node, span string }{
+				{"fe", tc.wantApp.Namespace, tc.wantApp.Version, tc.frontendNode, r.SpanID},
+				{"api", "backend", "3.0.0", tc.backendNode, r.Calls[0].PeerSpanID},
+			} {
+				var attrs map[string]any
+				for _, res := range traces.Resources {
+					for _, span := range res.Spans {
+						if span.SpanID == want.span {
+							attrs = res.Attrs
+						}
+					}
+				}
+				var labels map[string]string
+				for _, row := range metrics.Find("target_info") {
+					if row.Labels["service_name"] == want.service {
+						labels = row.Labels
+					}
+				}
+				if attrs == nil || labels == nil {
+					t.Fatalf("%s missing span or target_info", want.service)
+				}
+				for _, field := range []struct{ attr, label, value string }{
+					{"service.name", "service_name", want.service},
+					{"service.namespace", "service_namespace", want.namespace},
+					{"service.version", "service_version", want.version},
+					{"k8s.node.name", "k8s_node_name", want.node},
+					{"deployment.environment.name", "deployment_environment_name", tc.wantApp.Environment},
+				} {
+					present := field.value != ""
+					if got, ok := attrs[field.attr]; ok != present || (ok && got != field.value) {
+						t.Errorf("%s span %s = %v (present %t), want %q (present %t)", want.service, field.attr, got, ok, field.value, present)
+					}
+					if got, ok := labels[field.label]; ok != present || got != field.value {
+						t.Errorf("%s target_info %s = %q (present %t), want %q (present %t)", want.service, field.label, got, ok, field.value, present)
+					}
+				}
+			}
+		})
 	}
 }

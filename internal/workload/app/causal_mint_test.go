@@ -680,9 +680,33 @@ services:
   - {name: d, calls: [e], call_policies: {e: {retries: 3}}}
   - {name: e}
 `
-	_, err = tryCausalApps(t, causalResources, diamond)
-	if err == nil || !strings.Contains(err.Error(), "to 340 calls") {
-		t.Fatalf("diamond expansion: %v", err)
+	// The admission walk stops at the first excess. Pin the exact count by
+	// bracketing it with test budgets, without raising the production limit.
+	// Per-path traversal also takes a>c (1+4+16), a>d (1+4) and a>e (1).
+	for _, tc := range []struct {
+		name, doc    string
+		want, visits int
+	}{
+		{"first caller", diamond, 340, 5},
+		{"each path", strings.Replace(diamond, "traffic: {", "traffic: {calls_per_path: true, ", 1), 367, 11},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tryCausalApps(t, causalResources, tc.doc); err == nil || !strings.Contains(err.Error(), "more than 256 calls") {
+				t.Fatalf("diamond admission: %v", err)
+			}
+			cfg := decodeStrict(t, tc.doc)
+			g, err := buildGraph(cfg.Services)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, err := requestTree(g, cfg.Traffic.CallsPerPath, tc.want)
+			if err != nil || len(tree) != tc.visits {
+				t.Fatalf("budget %d: got %d visits including entry, want %d: %v", tc.want, len(tree), tc.visits, err)
+			}
+			if _, err := requestTree(g, cfg.Traffic.CallsPerPath, tc.want-1); err == nil || !strings.Contains(err.Error(), "more than "+strconv.Itoa(tc.want-1)+" calls") {
+				t.Fatalf("budget %d must reject %d calls: %v", tc.want-1, tc.want, err)
+			}
+		})
 	}
 }
 

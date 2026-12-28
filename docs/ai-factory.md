@@ -17,7 +17,7 @@ H100 SXM GPUs. Slurm owns another 80 GPUs on two four-GPU PCIe hosts and
 
 | Plane | What to look for | Boundary |
 | --- | --- | --- |
-| [Kubernetes](https://github.com/rknightion/synthkit/blob/main/signals/k8s.md) and [GPU Operator](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) | GPU capacity and operand pods on `hgx-node-0000` | The operator requires the same supported driver across its cluster. Network Operator is outside this profile. |
+| [Kubernetes](https://github.com/rknightion/synthkit/blob/main/signals/k8s.md) and [GPU Operator](ai-factory/fixture.md#gpu-operator) | [GPU capacity and operand pods](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) on `hgx-node-0000` | The operator requires the same supported driver across its cluster. Network Operator is outside this profile. |
 | [Run:ai](ai-factory/runai.md) and [vLLM](ai-factory/inferenceserving.md) | The `serving` queue, pod allocation and request histograms | Inference metrics depend on a held allocation. Run:ai uses remote write while its native OTLP support remains unverified. |
 | [Slurm](ai-factory/slurm.md) | The `batch` partition, job and node counts | These 20 batch nodes have no Kubernetes worker pods. |
 | [DCGM](ai-factory/dcgm.md) and [driver journal](ai-factory/driver.md) | Stock exporter and kernel events on the eight HGX GPUs | Only H100 SXM with driver 595.91.07 qualifies. PCIe and NVL72 have no DCGM samples. Healthy operation need not produce Xids. |
