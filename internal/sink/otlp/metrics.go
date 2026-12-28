@@ -58,6 +58,37 @@ func (s *MetricsSink) Write(ctx context.Context, resources []MetricResource) err
 	if err := validateMetricResources(resources); err != nil {
 		return err
 	}
+	blueprint := ""
+	if v, ok := resources[0].Attrs["blueprint"]; ok {
+		blueprint, _ = v.(string)
+	}
+
+	if s.dryRun {
+		// Dry runs retain native resources. Count the same point slices as
+		// convertMetric without allocating a discarded protobuf per point.
+		totalPoints := 0
+		for _, r := range resources {
+			for _, m := range r.Metrics {
+				switch m.Kind {
+				case MetricGauge, MetricSum:
+					totalPoints += len(m.Numbers)
+				case MetricHistogram:
+					totalPoints += len(m.Histograms)
+				case MetricExponentialHistogram:
+					totalPoints += len(m.ExpHistograms)
+				case MetricSummary:
+					totalPoints += len(m.Summaries)
+				}
+			}
+		}
+		s.record(resources)
+		log.Printf("[dry-run otlpmetrics] %d resource(s), %d datapoint(s)", len(resources), totalPoints)
+		if s.Observe != nil {
+			s.Observe(ctx, pushhook.Event{Sink: "otlpmetrics", Blueprint: blueprint, Items: totalPoints, DryRun: true})
+		}
+		return nil
+	}
+
 	rms := make([]*metricspb.ResourceMetrics, 0, len(resources))
 	totalPoints := 0
 	for _, r := range resources {
@@ -84,20 +115,6 @@ func (s *MetricsSink) Write(ctx context.Context, resources []MetricResource) err
 				Metrics: metrics,
 			}},
 		})
-	}
-
-	blueprint := ""
-	if v, ok := resources[0].Attrs["blueprint"]; ok {
-		blueprint, _ = v.(string)
-	}
-
-	if s.dryRun {
-		s.record(resources)
-		log.Printf("[dry-run otlpmetrics] %d resource(s), %d datapoint(s)", len(resources), totalPoints)
-		if s.Observe != nil {
-			s.Observe(ctx, pushhook.Event{Sink: "otlpmetrics", Blueprint: blueprint, Items: totalPoints, DryRun: true})
-		}
-		return nil
 	}
 
 	// Hand-encode ExportMetricsServiceRequest (field 1 = repeated ResourceMetrics, LEN).
