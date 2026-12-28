@@ -152,7 +152,12 @@ func TestApplicationCollectors(t *testing.T) {
 		t.Fatal("missing expired secret bucket")
 		return 0
 	}
-	late := collect(6*day-10*time.Minute, 10, 5)
+	// The preceding observation was on day one. Both poll clocks have
+	// advanced, so even the six-hour ownership logs are due exactly once.
+	late := collect(6*day-10*time.Minute, 10, 8)
+	if len(late.logs["entra.application"]) != len(initial.logs["entra.application"]) {
+		t.Fatal("late poll did not emit exactly one ownership snapshot")
+	}
 	if len(late.logs["entra.consent_grant"]) != 2 || expired(late) != 0 || expired(collect(6*day-time.Minute, 10, 0)) != 0 {
 		t.Fatal("late poll replayed grants or refreshed expiry between polls")
 	}
