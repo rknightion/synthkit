@@ -97,6 +97,7 @@
   --selected:var(--color-bg-selected);
   --bd:var(--color-border-default);
   --bd2:var(--color-border-strong);
+  --bd-input:var(--bd2);
   --tx:var(--color-fg-default);
   --soft:var(--color-fg-soft);
   --dim:var(--color-fg-muted);
@@ -110,6 +111,7 @@
   --ok:var(--color-status-ok);
   --warn:var(--color-status-warn);
   --err:var(--color-status-fail);
+  --err-ink:var(--color-fg-on-accent);
   --okbg:var(--sk-ok-bg);
   --okbd:color-mix(in oklab,var(--ok) 45%,var(--panel2));
   --warnbg:var(--sk-warn-bg);
@@ -321,7 +323,6 @@ body [class] { font-family:var(--sans) !important; }
 .pane :is(.pc,.xr-cst,.bpm-source-row,.sc-row,.h-row,.cfg-row,.xr-drill-sum):hover { background:var(--hover); }
 .pane :is(.bulkbtn,.chip,.bpchip,.bpm-btn,.pc-btn) { font-size:var(--fs-sm); min-height:32px; }
 .pane :is(.bpm-btn.primary,.go) { color:var(--sk-on-action); background:var(--sk-action); border-color:var(--sk-action); }
-.pane .inc-band.runtime { color:var(--tx); background:var(--crit); border:1px solid var(--err); }
 .pane .inc-band.active, .pane .pc.on { box-shadow:inset 3px 0 0 var(--err); }
 .pane .pc .pc-badge { color:var(--err); }
 .pane .inc-dot { animation:none; }

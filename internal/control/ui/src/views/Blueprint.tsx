@@ -3,6 +3,7 @@ import { useParams } from "@solidjs/router";
 import { useStore, type ControlStore } from "../store/store";
 import { postJSON, getText, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
+import { Icon } from "../shell/Icon";
 import { ActionError } from "../shell/ActionError";
 import { fmtNum } from "../utils/fmt";
 import type {
@@ -253,7 +254,7 @@ export function Blueprint(): JSX.Element {
               )}
             </Show>
 
-            <div class={isDisabled() ? "bp-dimmed" : ""}>
+            <div>
               {/* ── live service scaling ───────────────────────────────────── */}
               <section class="sec">
                 <h2 class="sec-label">
@@ -328,18 +329,19 @@ export function Blueprint(): JSX.Element {
                     <div class="cstlist">
                       <For each={constructs()}>
                         {(x) => {
-                          const off = () => disabledConstructSet().has(cstKey(x));
                           const kindOff = () => disabledKindSet().has(x.kind);
+                          const enabled = () => !kindOff() && !disabledConstructSet().has(cstKey(x));
                           return (
                             <button
                               type="button"
-                              class={"bpchip" + (off() || kindOff() ? " off" : "")}
+                              class={enabled() ? "bpchip" : "bpchip off"}
+                              aria-pressed={enabled()}
                               disabled={kindOff()}
                               title={kindOff() ? "disabled globally via kind: " + x.kind : x.kind + " · " + x.name}
                               data-testid={`bp-construct-${cstKey(x)}`}
                               onClick={() => toggleConstruct(x)}
                             >
-                              <span class="st" />
+                              <Icon name={enabled() ? "check-circle" : "minus-circle"} />
                               {x.kind} · {x.name}
                             </button>
                           );
@@ -640,8 +642,6 @@ const VIEW_CSS = `
 .bp-inv-stat .il { font:11px system-ui; color:var(--dim); }
 .bp-inv-drop { margin-top:8px; font-size:12.5px; font-weight:600; color:var(--warn); }
 
-.bp-dimmed { opacity:.55; }
-
 .sec { margin-bottom:26px; }
 .sec-label { display:flex; align-items:baseline; gap:8px; font:700 11px system-ui; letter-spacing:.8px;
   text-transform:uppercase; color:var(--dim); margin:0 0 10px; }
@@ -669,9 +669,7 @@ const VIEW_CSS = `
   color:var(--ok); cursor:pointer; transition:all .12s; }
 .bpchip:hover:not(:disabled) { filter:brightness(1.06); }
 .bpchip:disabled { cursor:default; opacity:.7; }
-.bpchip .st { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
 .bpchip.off { border-color:var(--bd); background:var(--panel); color:var(--dim); }
-.bpchip.off .st { background:var(--bd2); }
 
 .reslist { display:flex; flex-direction:column; gap:4px; margin-bottom:14px; }
 .reslist div { font:12.5px var(--mono); color:var(--tx); }

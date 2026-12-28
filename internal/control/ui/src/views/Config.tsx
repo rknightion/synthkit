@@ -192,7 +192,7 @@ const VIEW_CSS = `
 
 .cfg-filterbar { display:flex; align-items:center; gap:6px; margin-bottom:18px; }
 .cfg-filter { flex:1; font:13.5px var(--mono); padding:7px 10px;
-  border:1px solid var(--bd); border-radius:8px;
+  border:1px solid var(--bd-input); border-radius:8px;
   background:var(--panel2); color:var(--tx); outline:none;
   transition:border-color .12s; }
 .cfg-filter:focus { border-color:var(--acc); }
@@ -222,7 +222,7 @@ const VIEW_CSS = `
 .cfg-val { font:13px var(--mono); color:var(--dim); padding:9px 14px; word-break:break-all;
   vertical-align:middle; }
 
-.empty-val { color:var(--bd2); font-style:italic; }
+.empty-val { color:var(--dim); font-style:italic; }
 .secret-chip { display:inline-flex; align-items:center; gap:4px; font:600 11.5px system-ui;
   padding:3px 8px; border-radius:20px; letter-spacing:.02em; }
 .secret-chip.set   { background:var(--okbg); color:var(--ok); border:1px solid var(--okbd); }

@@ -458,7 +458,7 @@ function BpGroup(props: BpGroupProps): JSX.Element {
           {props.dimmed ? "disabled" : props.scenarios.length + " scenario" + (props.scenarios.length === 1 ? "" : "s")}
         </span>
       </div>
-      <div class={"panel" + (props.dimmed ? " dimmed" : "")}>
+      <div class="panel">
         {/* scenarios */}
         <Show
           when={props.scenarios.length > 0}
@@ -1062,7 +1062,6 @@ const VIEW_CSS = `
 .sec-label .meta { font-weight:500; text-transform:none; letter-spacing:0; font-size:11.5px; }
 
 .panel { background:var(--panel2); border:1px solid var(--bd); border-radius:12px; padding:16px 18px; }
-.panel.dimmed { opacity:.55; }
 .panel h3 { font:700 14px system-ui; color:var(--tx); margin:0 0 6px; }
 .panel .gh { font-size:12.5px; color:var(--dim); margin:0 0 14px; line-height:1.5; }
 
@@ -1074,7 +1073,7 @@ const VIEW_CSS = `
 @media (max-width:760px) { .fail { grid-template-columns:1fr 1fr; } }
 .fail label { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:5px; }
 .fail select, .fail input[type=range] { width:100%; }
-.fail select, .fail .iwrap { font:13px system-ui; border:1px solid var(--bd); border-radius:8px;
+.fail select, .fail .iwrap { font:13px system-ui; border:1px solid var(--bd-input); border-radius:8px;
   padding:8px 9px; background:var(--panel); color:var(--tx); }
 .fail .iwrap { display:flex; align-items:center; gap:8px; }
 .fail .iwrap input { flex:1; }
@@ -1111,18 +1110,18 @@ const VIEW_CSS = `
 .pc .pc-btn { display:block; width:100%; margin-top:auto; text-align:center; font:600 13px system-ui; padding:9px;
   border:1px solid var(--bd); border-radius:9px; background:var(--panel2); color:var(--tx); cursor:pointer; }
 .pc .pc-btn:hover { border-color:var(--acc); }
-.pc.on .pc-btn { background:var(--err); border-color:var(--err); color:#fff; }
+.pc.on .pc-btn { background:var(--err); border-color:var(--err); color:var(--err-ink); }
 .pc.on .pc-btn:hover { filter:brightness(1.05); }
 
 .inc-track-wrap { margin-bottom:14px; }
 .inc-track-label { font:700 12px system-ui; color:var(--tx); margin-bottom:6px; }
 .inc-track { position:relative; height:28px; background:var(--panel2); border:1px solid var(--bd);
   border-radius:8px; overflow:hidden; }
-.inc-band { position:absolute; top:3px; bottom:3px; border-radius:4px; opacity:.75; display:flex;
+.inc-band { position:absolute; top:3px; bottom:3px; border-radius:4px; display:flex;
   align-items:center; padding:0 4px; font:700 9px system-ui; white-space:nowrap; overflow:hidden; cursor:default; }
-.inc-band.declared { background:var(--acc); color:#fff; }
-.inc-band.runtime { background:var(--err); color:#fff; }
-.inc-band.active { opacity:1; box-shadow:0 0 0 2px var(--err); }
+.inc-band.declared { background:var(--acc); color:var(--acc-ink); }
+.inc-band.runtime { background:var(--crit); color:var(--tx); border:1px solid var(--err); }
+.inc-band.active { box-shadow:0 0 0 2px var(--err); }
 .inc-now { position:absolute; top:0; bottom:0; width:2px; background:var(--acc); opacity:.7; }
 .inc-dated { margin:4px 0; padding:6px 10px; border:1px solid var(--bd); border-radius:8px;
   font:12px system-ui; display:flex; align-items:center; gap:8px; }
@@ -1143,9 +1142,9 @@ const VIEW_CSS = `
 .sched-options { border:0; padding:0; margin:0 0 12px; min-inline-size:0; }
 .sched-options > legend { padding:0; margin-bottom:0; }
 .sched-row { display:flex; align-items:center; gap:8px; margin-top:6px; }
-.sched-input { border:1px solid var(--bd); border-radius:7px; padding:6px 8px; background:var(--panel);
+.sched-input { border:1px solid var(--bd-input); border-radius:7px; padding:6px 8px; background:var(--panel);
   color:var(--tx); font:13px system-ui; }
 .sched-durrow { display:flex; gap:16px; align-items:center; margin-bottom:12px; }
-.panel select { font:13px system-ui; border:1px solid var(--bd); border-radius:8px; padding:8px 9px;
+.panel select { font:13px system-ui; border:1px solid var(--bd-input); border-radius:8px; padding:8px 9px;
   background:var(--panel); color:var(--tx); width:100%; }
 `;

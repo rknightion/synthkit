@@ -5,6 +5,7 @@ import { fmtNum, fmtBytes as fmtHeap, fmtDurMs as fmtMs } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
 import { Sparkline } from "../utils/Sparkline";
 import { SortableHeader } from "../shell/SortableHeader";
+import { StatusWord } from "../shell/StatusWord";
 import { createTableSort, type SortDir } from "../utils/tableSort";
 import type { ConstructHealth, BlueprintHealth } from "../api/types";
 
@@ -267,12 +268,6 @@ export function Health(): JSX.Element {
                   <tbody>
                     <For each={visibleConstructs()}>
                       {(c) => {
-                        const outcomeClass = () =>
-                          c.last_outcome === "ok"
-                            ? "dot ok"
-                            : c.last_outcome === "error"
-                              ? "dot err"
-                              : "dot muted";
                         return (
                           <tr
                             class="h-row"
@@ -284,7 +279,7 @@ export function Health(): JSX.Element {
                             <td>{String(c.ticks ?? 0)}</td>
                             <td class={c.errors > 0 ? "h-err-val" : ""}>{String(c.errors ?? 0)}</td>
                             <td class="h-outcome-cell">
-                              <span class={outcomeClass()} title={c.last_error || c.last_outcome || ""} />
+                              <StatusWord status={c.last_outcome === "ok" ? "OK" : c.last_outcome === "error" ? "FAIL" : "IDLE"} />
                               <Show when={c.last_outcome === "error" && c.last_error}>
                                 {" "}
                                 <span class="h-err-msg" title={c.last_error}>
@@ -378,14 +373,9 @@ const VIEW_CSS = `
 .h-spark { display:inline-flex; color:var(--dim); }
 .spark-cell { padding:6px 12px; vertical-align:middle; }
 
-.dot { display:inline-block; width:8px; height:8px; border-radius:50%; vertical-align:middle; }
-.dot.ok   { background:var(--ok); }
-.dot.err  { background:var(--err); }
-.dot.muted { background:var(--bd2); }
-
 .h-filterbar { display:flex; align-items:center; gap:6px; margin-bottom:12px; }
 .h-filter { flex:1; font:13.5px var(--mono); padding:7px 10px;
-  border:1px solid var(--bd); border-radius:8px;
+  border:1px solid var(--bd-input); border-radius:8px;
   background:var(--panel2); color:var(--tx); outline:none;
   transition:border-color .12s; }
 .h-filter:focus { border-color:var(--acc); }
