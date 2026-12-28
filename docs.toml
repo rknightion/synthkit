@@ -68,6 +68,7 @@ Home = "index.md"
     { "GPU driver logs" = "ai-factory/driver.md" },
     { Redfish = "ai-factory/redfish.md" },
     { "Run:ai" = "ai-factory/runai.md" },
+    { "VAST storage" = "ai-factory/vast.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
     { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]

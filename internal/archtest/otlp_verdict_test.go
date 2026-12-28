@@ -71,6 +71,7 @@ var otlpScrapeOnlyForbidden = map[string]bool{
 	"bcm":                true,
 	"dcgm":               true,
 	"redfish":            true,
+	"vast":               true,
 	"alloy_health":       true,
 	"fleet_management":   true,
 	"argocd":             true,
@@ -255,7 +256,7 @@ func TestOTLPVerdictCoverageIsComplete(t *testing.T) {
 	checkStale("otlpScrapeOnlyForbidden", otlpScrapeOnlyForbidden)
 	checkStale("otlpUnresolved", otlpUnresolved)
 
-	const wantTotal = 60
+	const wantTotal = 61
 	if got := len(allKinds); got != wantTotal {
 		t.Errorf("runner.Catalog() registers %d kinds, want %d (signals/otlp-native-verdicts.md "+
 			"includes the Datadog receiver, DCGM, Solace and SNMP exporters and captured CloudWatch consumer additions to the 45-package baseline — if the catalog has genuinely "+

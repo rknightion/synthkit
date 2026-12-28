@@ -1,0 +1,44 @@
+name: vast-proof
+shape: business_hours_plateau
+timezone: UTC
+gpu_compute:
+  fabrics:
+    - name: frontend-a
+      site: site-a
+      role: frontend
+      devices:
+        - name: leaf-a
+          kind: leaf
+          management_ip: 192.0.2.1
+          ports:
+            - {name: swp1, speed_gbps: 100}
+  storage_clusters:
+    - name: storage-a
+      site: site-a
+      fabric: frontend-a
+      devices:
+        - name: cnode-a
+          kind: cnode
+          management_ip: 192.0.2.2
+          nics:
+            - {name: eth0, ip: 192.0.2.3, fabric: frontend-a, switch: leaf-a, port: swp1, speed_gbps: 100}
+        - {name: dnode-a, kind: dnode, management_ip: 192.0.2.4}
+        - {name: dnode-b, kind: dnode, management_ip: 192.0.2.5}
+    - name: storage-b
+      site: site-a
+      fabric: frontend-a
+      devices:
+        - {name: cnode-b, kind: cnode, management_ip: 192.0.2.6}
+        - {name: dnode-c, kind: dnode, management_ip: 192.0.2.7}
+integrations:
+  vast:
+    gpu_storage_clusters: [storage-a, storage-b]
+    version: "4.4"
+    view_path: /tenant-01/view-01
+scenarios:
+  - name: storage-pressure
+    effects:
+      - {mode: vast_dnode_failure, target: "storage:storage-a"}
+      - {mode: gpu_storage_latency, target: "storage:storage-a"}
+      - {mode: vast_capacity_near_full, target: "storage:storage-a"}
+      - {mode: vast_quota_limit, target: "storage:storage-a"}

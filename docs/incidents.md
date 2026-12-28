@@ -602,3 +602,8 @@ Window expiration does not reset totals. First observations prime event edges an
 durations. The model holds the previously observed state between observations; it does not
 claim to reconstruct unobserved physical transitions. Default healthy PCIe, retired-page,
 and unsupported platform behavior must not be fabricated into additional incidents.
+
+## VAST storage failures
+
+Use the [VAST failure modes](ai-factory/vast.md#observe-failures) to target a selected
+storage cluster for DNode, latency, capacity or quota incidents.

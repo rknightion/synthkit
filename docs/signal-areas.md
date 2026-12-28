@@ -155,3 +155,9 @@ The [H100 HGX DCGM contract](https://github.com/rknightion/synthkit/blob/main/si
 records the pinned H100 SXM HGX exporter profiles, event semantics and physical limits.
 The [DCGM guide](ai-factory/dcgm.md) describes explicit pool admission and configuration.
 Other products, NVSwitch, Grace and MIG remain unsupported.
+
+## Storage telemetry
+
+The [VAST signal contract](https://github.com/rknightion/synthkit/blob/main/signals/vast.md)
+covers external exporter versions 4.2 to 4.4. See the [storage guide](ai-factory/vast.md)
+for selection and failures.
