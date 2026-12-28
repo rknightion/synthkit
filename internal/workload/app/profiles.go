@@ -10,13 +10,8 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/ledger"
 	"github.com/rknightion/synthkit/internal/pyroscope"
-	pprofpb "github.com/rknightion/synthkit/internal/pyroscope/pprofpb"
 	psink "github.com/rknightion/synthkit/internal/sink/pyroscope"
 )
-
-// maxSpanProfileIDs is the maximum number of span IDs folded into a BuildWithSpans call
-// per tick. Mirrors webservice's limit; span labels bloat the pprof string table.
-const maxSpanProfileIDs = 20
 
 // spanIDForNode resolves the span ID that best represents nodeName in request r.
 //
@@ -95,39 +90,18 @@ func (w *Workload) tickProfiles(ctx context.Context, now time.Time, world *core.
 			runtime = "go"
 		}
 
-		// Determine which profile types to emit: SDK-push view (distinct from the Alloy
-		// collector view returned by RuntimeTypes — SDKRuntimeTypes omits async-profiler
-		// types that are only produced by the Alloy pyroscope.java collector).
-		types := pyroscope.SDKRuntimeTypes(runtime)
-		if len(cfg.Types) > 0 {
-			wanted := make(map[string]bool, len(cfg.Types))
-			for _, t := range cfg.Types {
-				wanted[t] = true
-			}
-			filtered := types[:0]
-			for _, pt := range types {
-				if wanted[pt.Name] {
-					filtered = append(filtered, pt)
-				}
-			}
-			types = filtered
-		}
+		types := pyroscope.SDKRuntimeTypes(runtime, cfg.Types)
 		if len(types) == 0 {
 			continue
 		}
 
-		// Build per-node failure-mode intensities for Load.Modes.
-		// AxisService scope = node name (mirrors minter.go's shape.Eval(now, mode, n)).
-		nodeModes := map[string]float64{}
-		for _, modeName := range []string{"cpu_hotspot", "memory_leak", "lock_contention", "goroutine_leak"} {
-			if _, inten := world.Shape.Eval(now, modeName, n.decl.Name); inten > 0 {
-				nodeModes[modeName] = inten
-			}
-		}
 		load := pyroscope.Load{
 			Factor: factor,
 			Now:    now,
-			Modes:  nodeModes,
+			Modes: pyroscope.SDKModes(func(mode string) float64 {
+				_, intensity := world.Shape.Eval(now, mode, n.decl.Name)
+				return intensity
+			}),
 		}
 
 		id := w.identity(n)
@@ -140,21 +114,14 @@ func (w *Workload) tickProfiles(ctx context.Context, now time.Time, world *core.
 		}
 
 		for _, pt := range types {
-			// Span profiles ride ONLY on the CPU profile: the Go SDK propagates span context via
-			// runtime/pprof.SetGoroutineLabels, which is captured solely by process_cpu ("Only CPU
-			// profiling is supported", Pyroscope Go span-profiles docs). Labelling memory/block/
-			// mutex/goroutines would fabricate a span-profile shape no real Go SDK produces.
-			var prof *pprofpb.Profile
-			if len(spanIDs) > 0 && pt.Name == "process_cpu" {
-				prof = builder.BuildWithSpans(pt, load, spanIDs)
-			} else {
-				prof = builder.Build(pt, load)
+			sdkLabels, profile := builder.BuildSDK(pt, load, spanIDs, id.env, serviceVersion)
+			labels := make([]psink.LabelPair, len(sdkLabels))
+			for i, label := range sdkLabels {
+				labels[i] = psink.LabelPair(label)
 			}
-
-			labels := profileLabelsApp(pt, id.service, id.env, runtime)
 			series = append(series, psink.Series{
 				Labels:  labels,
-				Profile: prof,
+				Profile: profile,
 			})
 		}
 	}
@@ -164,14 +131,14 @@ func (w *Workload) tickProfiles(ctx context.Context, now time.Time, world *core.
 	}
 }
 
-// activeRequests fetches the active requests for this workload, newest-first, capped at
-// maxSpanProfileIDs.
+// activeRequests fetches the active requests for this workload, newest-first, up to the
+// SDK span profile limit.
 func activeRequests(w *Workload, now time.Time, world *core.World) []*ledger.Request {
 	reqs := world.Ledger.ActiveFor(w.Name(), now, interval)
 	// Sort newest-first (ActiveFor returns ring order, oldest-first).
 	sort.Slice(reqs, func(i, j int) bool { return reqs[i].Start.After(reqs[j].Start) })
-	if len(reqs) > maxSpanProfileIDs {
-		reqs = reqs[:maxSpanProfileIDs]
+	if len(reqs) > pyroscope.MaxSpanProfileIDs {
+		reqs = reqs[:pyroscope.MaxSpanProfileIDs]
 	}
 	return reqs
 }
@@ -188,47 +155,4 @@ func nodeSpanIDs(reqs []*ledger.Request, nodeName, entryName string, hasServerSp
 		}
 	}
 	return out
-}
-
-// profileLabelsApp builds the SDK-push Pyroscope label set for one profile type emission
-// from an app service node. Label shape is branched by runtime — mirrors webservice.profileLabels.
-//
-//   - go:     service_name, env (omit if ""), version, pyroscope_spy=gospy
-//     (signals/profiles.md [slug: profiles-sdk-go])
-//   - python: service_name, language=python, env (omit if "")
-//     NO version, NO pyroscope_spy (pyroscope-io 1.0.11 reality)
-//     (signals/profiles.md [slug: profiles-sdk-python])
-//   - jvm/node/dotnet/other: service_name, env (omit if "")
-//     NO version, NO spy, NO language (UNCAPTURED — conservative)
-//
-// Always includes __name__ and __profile_type__.
-// Do NOT add source label here — its absence is the SDK-push discriminator.
-// Do NOT add the blueprint label here — stampedProfiles adds it via the scoped writer.
-func profileLabelsApp(pt pyroscope.ProfileType, serviceName, env, runtime string) []psink.LabelPair {
-	labels := []psink.LabelPair{
-		{Name: "__name__", Value: pt.Name},
-		{Name: "__profile_type__", Value: pt.Selector()},
-		{Name: "service_name", Value: serviceName},
-	}
-	switch runtime {
-	case "go":
-		if env != "" {
-			labels = append(labels, psink.LabelPair{Name: "env", Value: env})
-		}
-		labels = append(labels, psink.LabelPair{Name: "version", Value: serviceVersion})
-		labels = append(labels, psink.LabelPair{Name: "pyroscope_spy", Value: "gospy"})
-	case "python":
-		labels = append(labels, psink.LabelPair{Name: "language", Value: "python"})
-		if env != "" {
-			labels = append(labels, psink.LabelPair{Name: "env", Value: env})
-		}
-		// NO version, NO pyroscope_spy — real pyroscope-io 1.0.11 Python SDK omits both.
-	default:
-		// jvm, node, dotnet, unknown — UNCAPTURED: conservative minimal set.
-		if env != "" {
-			labels = append(labels, psink.LabelPair{Name: "env", Value: env})
-		}
-		// NO version, NO pyroscope_spy, NO language.
-	}
-	return labels
 }
