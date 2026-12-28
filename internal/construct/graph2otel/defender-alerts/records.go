@@ -198,3 +198,16 @@ func jsonString(v any) string {
 	}
 	return string(b)
 }
+
+// writeMailClick models a separate fictional mail delivery per click. The pinned
+// urlclickevents test has matching SourceId and NetworkMessageId for Email.
+// No other family is assumed to have observed this delivery.
+func writeMailClick(tick *common.Tick, user common.User, at time.Time, ip string) {
+	const destination = "https://portal.example.org/news"
+	message := ledger.NewEventGUID()
+	logRecord(tick, urlClickEvent, at, otlp.SeverityInfo, "ClickAllowed "+destination+" by "+user.UPN, map[string]any{
+		"account_upn": user.UPN, "action_type": "ClickAllowed", "app_name": "Mail", "app_version": "0.0.0000",
+		"ip_address": ip, "is_clicked_through": "false", "network_message_id": message, "report_id": ledger.NewEventGUID(),
+		"source_id": message, "url": destination, "url_chain": jsonString([]string{destination}), "workload": emailWorkload,
+	})
+}

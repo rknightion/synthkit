@@ -120,7 +120,7 @@ func (w *Workload) faroMeta(r *ledger.Request) faro.Meta {
 		App: faro.App{
 			Name:        w.browserServiceName(),
 			Namespace:   frontendNamespace,
-			Version:     serviceVersion,
+			Version:     w.version,
 			Environment: w.env,
 		},
 		Browser: faro.Browser{Name: "Chrome", Version: "126.0", OS: "Windows", Language: "en-US"},
