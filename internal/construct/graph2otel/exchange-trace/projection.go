@@ -14,7 +14,7 @@ import (
 )
 
 // NewProjection prepares one tenant's offline projection of explicitly supplied
-// episodes. It is not called by Config.Build. Without a source, it registers
+// episodes. Without a source, it registers
 // nothing. The poll window restricts observations; it does not schedule mail.
 func NewProjection(source EpisodeSource) common.Family {
 	if source == nil {

@@ -285,7 +285,9 @@ func buildGraph2otel(raw any, fx *fixture.Set) (core.Construct, error) {
 		familyBuilder{string(graphAreaExchangeConfig), func() (common.Family, error) {
 			return bindGraph2otelRuntimeArea(graphAreaExchangeConfig, func() (common.Family, error) { return c.ExchangeConfig.Build(world) })
 		}},
-		familyBuilder{"exchange-trace", c.ExchangeTrace.Build},
+		familyBuilder{"exchange-trace", func() (common.Family, error) {
+			return c.ExchangeTrace.Build(graphMessageSource(world))
+		}},
 		familyBuilder{"m365-sharepoint", c.M365Sharepoint.Build},
 		familyBuilder{"purview", c.Purview.Build},
 		familyBuilder{"defender-device-activity", c.DefenderDeviceActivity.Build},
