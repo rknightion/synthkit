@@ -63,6 +63,7 @@ Home = "index.md"
     { "NVLink domain health" = "ai-factory/nvlink.md" },
     { SNMP = "ai-factory/snmpexporter.md" },
     { "Rack Power and Liquid Cooling" = "ai-factory/rackfacility.md" },
+    { "Spectrum-X" = "ai-factory/spectrumx.md" },
     { DCGM = "ai-factory/dcgm.md" },
     { "GPU driver logs" = "ai-factory/driver.md" },
     { Redfish = "ai-factory/redfish.md" },

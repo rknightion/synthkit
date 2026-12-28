@@ -54,6 +54,7 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 |---|---|---|---|---|
 | `bcm` | `construct/bcm` | SCRAPE-ONLY | The [Mission Control 2.3.1 configuration](https://docs.nvidia.com/mission-control/docs/2.3.1/nmc-software-installation-guide/nmc-observability-stack-configuration.md) defines a Prometheus scrape of CMDaemon on `/exporter`. The [selected series](bcm.md) retain the exporter's names. | 2026-12-28 |
 | `runai` | `construct/runai` | **UNRESOLVED** | The [v2.17 inventory](runai.md) establishes published names and dimensions. It leaves native OTLP support unverified. Keep this scheduler profile on remote write pending SK-136. | 2026-12-28 |
+| `spectrumx` | `construct/spectrumx` | OTEL-NATIVE | [Cumulus Linux 5.16](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-516/Monitoring-and-Troubleshooting/Open-Telemetry-Export/) publishes native OTLP gauge payloads. The [fabric contract](fabric.md) defines the NetQ projection. | 2026-12-28 |
 | `dcgm` | `construct/dcgm` | SCRAPE-ONLY | The modeled producer is NVIDIA dcgm-exporter 4.8.4, whose [pinned project contract](https://github.com/NVIDIA/dcgm-exporter/blob/fafd151148052628061a80450b4ee037a5fa0c3c/AGENTS.md) specifies Prometheus text output and whose selected CSV fields are verified by the H100 capture. Scrape-to-OTLP conversion is transport, not a native form for this exporter profile. This verdict makes no claim about other GPU metric producers. | 2026-10-15 |
 | `redfish` | `construct/redfish` | SCRAPE-ONLY | The [SAPCC collector](https://github.com/sapcc/redfish-exporter/blob/cec3d798521034113c5305b26d8cbf177555f33b/collector.py) supplies Prometheus metric families. Separate iDRAC syslog events provide no native metric form. | 2026-12-28 |
 | `graph2otel` | `construct/graph2otel` | OTEL-NATIVE | The pinned [graph2otel provider](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/provider.go) sends native OTLP metrics and the [signal catalogue](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/spec/signal-catalog.json) distinguishes native names from their Prometheus projections. | 2026-12-03 |
@@ -118,10 +119,10 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 
 | Verdict | Kinds |
 |---|---|
-| OTEL-NATIVE | 28 (19 have a different namespace: 17 CloudWatch kinds + `csp_azure` + `csp_gcp`; all six captured-service consumers remain RW-only) |
+| OTEL-NATIVE | 29 (19 have a different namespace: 17 CloudWatch kinds + `csp_azure` + `csp_gcp`; all six captured-service consumers remain RW-only) |
 | SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 29 (including `k8s_profiling`, which has no metrics class at all) |
 | UNRESOLVED | 2 (`portkey_gateway`, `runai`) |
-| **Total** | **59** |
+| **Total** | **60** |
 
 The original 2026-08-27 study found one built OTEL-NATIVE kind (`web_service`). That historical implementation count is not a current inventory; the receiver promotion adds one native kind to the verdict table.
 
