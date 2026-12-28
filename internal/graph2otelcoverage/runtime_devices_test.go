@@ -114,7 +114,7 @@ var deviceCatalogueGaps = map[string][]string{
 	// Defender deviceinfo, devicelogon, devicenetwork and devicenetworkinfo
 	// copy optional columns from the source record. No join, distribution,
 	// adapter detail or additional payload is established for this cohort.
-	"defender.device_info":         {"client_version", "is_azure_ad_joined", "join_type", "os_distribution", "registry_device_tag"},
+	"defender.device_info":         {"client_version", "is_azure_ad_joined", "join_type", "onboarding_status", "os_distribution", "registry_device_tag"},
 	"defender.device_logon":        {"additional_fields"},
 	"defender.device_network":      {"additional_fields"},
 	"defender.device_network_info": {"network_adapter_name", "network_adapter_type"},
