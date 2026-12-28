@@ -369,6 +369,15 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 			return time.Time{}, "", fmt.Errorf("Purview snapshot requires graph transport")
 		}
 		collectionClock = true
+	case "defender.allow_block_list", "defender.mdo_policy", "defender.mdo_rule", "defender.mdo_unreferenced_policy", "defender.quarantine":
+		if record.Attrs["ingest_transport"] != "exchange_online" {
+			return time.Time{}, "", fmt.Errorf("Office snapshot requires exchange_online transport")
+		}
+		collectionClock = true
+	case "defender.email", "defender.email_attachment", "defender.email_post_delivery", "defender.email_url", "defender.teams_message", "defender.teams_message_url":
+		if record.Attrs["ingest_transport"] != "blob" {
+			return time.Time{}, "", fmt.Errorf("Office event requires blob transport")
+		}
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
 		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config",
 		"m365.exchange_audit_bypass", "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy",

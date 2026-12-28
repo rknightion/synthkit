@@ -160,6 +160,8 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	checkDeviceInputs(t, catalogue, devices, inventory, pending, reqs, witness)
 	checkDirectoryRemoval(t, pending, reqs, witness, reducedDirectory)
 	checkEntraCensusRemoval(t, pending, reqs, witness, risk, inventory, catalogue)
+	t.Run("office", func(t *testing.T) { checkOffice(t, catalogue, reqs, metricFrames, logFrames) })
+	checkMessageTrace(t, catalogue, reqs, metricFrames, logFrames, end)
 	checkEntraActivityClocks(t, start, end, logFrames)
 	checkEntraActivityRemovals(t, catalogue, inventory, pending, reqs, voiceWitness, healthWitnessFor)
 	checkCompletedSourceCapture(t, start, metricFrames, logFrames)
