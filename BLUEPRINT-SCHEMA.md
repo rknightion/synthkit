@@ -1499,6 +1499,19 @@ Provisioned AWS/Redshift snapshots and sparse I/O latency (remote-write only)
 | `clusters[].wlm_queues[].waiting` | float | yes |  |
 | `clusters[].wlm_queues[].running` | float | yes |  |
 
+## runai config
+
+**Location:** `integrations.runai`  ·  **group:** integration
+
+Run:ai v2.17 scheduler allocation and project queues on Kubernetes
+
+| key | type | optional | description |
+|---|---|---|---|
+| `queues[]` | object |  | One entry per project in the selected single-pool scheduler. |
+| `queues[].project` | string |  | Existing project name, also used as queue_name. |
+| `queues[].cpu_quota` | string |  | CPU limit as displayed by the exporter. |
+| `queues[].memory_quota` | string |  | Memory limit as displayed by the exporter. |
+
 ## scheduler config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology

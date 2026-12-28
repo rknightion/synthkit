@@ -142,6 +142,32 @@ func gpuWorkloadKeys(w GPUWorkloadPlan) []string {
 	}
 	return gpuUnique(out)
 }
+
+// GPUWorkloadWindow returns cycle ordinal, elapsed time and the completion offset
+// for a resolved workload in the allocation snapshot's minute bucket.
+func GPUWorkloadWindow(seed string, w GPUWorkloadPlan, bucket int64) (int64, time.Duration, time.Duration) {
+	c := int64(w.Cycle / time.Minute)
+	phase := int64(gpuHash(seed, "allocation_phase", w.Key) % uint64(c))
+	ordinal := gpuFloorDiv(bucket+phase, c)
+	pos := bucket + phase - ordinal*c
+	lo, hi := int64(w.RunningMin/time.Minute), int64(w.RunningMax/time.Minute)
+	running := lo + int64(gpuHash(seed, "allocation_duration", w.Key, strconv.FormatInt(ordinal, 10))%uint64(hi-lo+1))
+	pending := int64(w.PendingFor / time.Minute)
+
+	return ordinal, time.Duration(pos) * time.Minute, time.Duration(pending+running) * time.Minute
+}
+
+// EffectiveQuota returns this project's whole-GPU limit after shared faults.
+func (p GPUProject) EffectiveQuota(faults []GPUFault) int {
+	quota := p.GPUQuota
+	for _, f := range faults {
+		if f.Mode == "gpu_quota_exhaustion" && f.Target == p.Key {
+			quota = min(quota, int(math.Floor(float64(p.GPUQuota)*(1-f.Intensity))))
+		}
+	}
+	return quota
+}
+
 func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSnapshot {
 	out := GPUSnapshot{origin: t, At: now.UTC(), Bucket: gpuFloorDiv(now.UTC().Unix(), 60)}
 	if t == nil {
@@ -158,17 +184,11 @@ func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSn
 		}
 	}
 	for _, w := range workloads {
-		c := int64(w.Cycle / time.Minute)
-		phase := int64(gpuHash(t.Seed, "allocation_phase", w.Key) % uint64(c))
-		ordinal := gpuFloorDiv(out.Bucket+phase, c)
-		pos := out.Bucket + phase - ordinal*c
-		lo, hi := int64(w.RunningMin/time.Minute), int64(w.RunningMax/time.Minute)
-		running := lo + int64(gpuHash(t.Seed, "allocation_duration", w.Key, strconv.FormatInt(ordinal, 10))%uint64(hi-lo+1))
-		pending := int64(w.PendingFor / time.Minute)
+		ordinal, pos, end := GPUWorkloadWindow(t.Seed, w, out.Bucket)
 		st := GPUWorkloadStatus{WorkloadKey: w.Key, ExecutionID: GPUExecutionID(t.Seed, w.Key, ordinal), CycleOrdinal: ordinal, Phase: "pending"}
-		if pos >= pending && pos < pending+running {
+		if pos >= w.PendingFor && pos < end {
 			candidate[w.Key] = true
-		} else if pos == pending+running {
+		} else if pos == end {
 			st.Phase = "completed"
 		}
 		statuses[w.Key] = st
@@ -242,20 +262,6 @@ func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSn
 				}
 			}
 		}
-		if fault.Mode == "gpu_quota_exhaustion" {
-			quota := 0
-			for _, s := range t.Schedulers {
-				for _, p := range s.Projects {
-					if p.Key == fault.Target {
-						quota = p.GPUQuota
-					}
-				}
-			}
-			effective := int(math.Floor(float64(quota) * (1 - fault.Intensity)))
-			if effective < quotas[fault.Target] {
-				quotas[fault.Target] = effective
-			}
-		}
 		if fault.Mode == "gpu_preemption_storm" {
 			var victims []GPUWorkloadPlan
 			for _, s := range t.Schedulers {
@@ -282,6 +288,11 @@ func GPUAllocationPlan(t *GPUTopology, now time.Time, eval GPUFailureEval) GPUSn
 				st.CauseTargets = append(st.CauseTargets, fault.Target)
 				statuses[w.Key] = st
 			}
+		}
+	}
+	for _, s := range t.Schedulers {
+		for _, p := range s.Projects {
+			quotas[p.Key] = p.EffectiveQuota(out.Faults)
 		}
 	}
 	final := admit(excluded, unavailable, quotas)

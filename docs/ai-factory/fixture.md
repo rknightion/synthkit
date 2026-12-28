@@ -207,7 +207,7 @@ must not be translated into unsourced hardware throttle codes.
 Generic topology/physics support does not prove vendor exporter or renderer
 acceptance. Root immutable master-tick state/time capture and network-topology
 adapters, standalone/cluster driver logs, and operator/KSM capacity/lifecycle
-adapters have separate owners and gates. Run:ai exposition/query, other correlated
+adapters have separate owners and gates. See [Run:ai](runai.md) for scheduler joins. Other correlated
 NVLink profiles, Slurm job-labelled mapping and other thermal/framebuffer envelopes
 retain their source/policy barriers. HGX physical inventory is not NVSwitch
 exporter exposition or entity-ID admission. Actual DCGM/KSM joins, driver logs and
