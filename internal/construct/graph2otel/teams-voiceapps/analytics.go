@@ -147,7 +147,7 @@ type voiceInput struct {
 	source         callfacts.SourceBatch
 }
 
-func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, input voiceInput, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) {
+func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, input voiceInput, log func(string, otlp.LogRecord), metric func(otlp.Metric), complete func(common.CompletedPoll)) int {
 	active := mode != common.AreaMuted
 	if p.start.IsZero() {
 		p.start = now
@@ -164,8 +164,14 @@ func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, inp
 	due := grid.After(p.last)
 	var poll common.CompletedPoll
 	var ordinary, edge map[string]queueCounts
+	var rows int
 	if due {
-		ordinary, poll = p.scan(now, oldest, through, tenant, active, log)
+		// Only legs accepted from this scan belong to the source window.
+		// Resume legs and batch summaries below are separate offers.
+		ordinary, poll = p.scan(now, oldest, through, tenant, active, func(event string, record otlp.LogRecord) {
+			rows++
+			log(event, record)
+		})
 		p.last = grid
 		// Standing rates reflect accepted ordinary legs, including a partial
 		// scan. Completeness only governs whether the edge may merge them.
@@ -214,6 +220,7 @@ func (p *voicePoll) poll(now time.Time, mode common.AreaMode, tenant string, inp
 	if due {
 		complete(poll)
 	}
+	return rows
 }
 
 func (p *voicePoll) scan(now, oldest, through time.Time, tenant string, active bool, log func(string, otlp.LogRecord)) (map[string]queueCounts, common.CompletedPoll) {

@@ -99,9 +99,6 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 					tick.Source(cqCollector)
 				default:
 					tick.Source(voiceCollector)
-					if event != cqBatch {
-						tick.Rows(1)
-					}
 				}
 				record.EventName = event
 				tick.Emitter.Log(transport, record)
@@ -137,7 +134,11 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 		// into the same roster. Only this plan bypasses the minute frontier.
 		input.edge = append(input.edge, edge.drain(tick.Now, queues, &model)...)
 		tick.Source("")
-		voice.poll(tick.Now, tick.AreaMode, tick.World.TenantID, input, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
+		rows := voice.poll(tick.Now, tick.AreaMode, tick.World.TenantID, input, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
+		if rows > 0 {
+			tick.Source(voiceCollector)
+			tick.Rows(rows)
+		}
 		return nil
 	}
 }
