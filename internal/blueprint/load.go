@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/rknightion/synthkit/internal/core"
 )
@@ -322,7 +322,7 @@ func strictDecode(node *yaml.Node, out any, where string) error {
 	return nil
 }
 
-// RedactYAMLDecodeError strips backtick-quoted scalar values that gopkg.in/yaml.v3
+// RedactYAMLDecodeError strips backtick-quoted scalar values that go.yaml.in/yaml/v3
 // embeds in decode and type errors while keeping locations, field names, tags and
 // target types intact.
 func RedactYAMLDecodeError(err error) error {

@@ -7,7 +7,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 	"math"
 	"net/netip"
 	"reflect"
@@ -447,6 +447,10 @@ func validateResolvedEffect(r *Resolved, reg *core.Registry, e EffectDecl, axes 
 				if (ci.Fixtures.GPU.CoversTarget(ci.Kind, e.Mode, key) || (ci.Kind == "dcgm" && ci.Fixtures.GPU.CoversConstraintTarget(e.Mode, key))) && gpuInstanceOwnsTarget(ci, key) {
 					covered = true
 				}
+			} else if owner, ok := ci.Config.(interface {
+				CoversLocalGPUFault(*fixture.GPUSelection, string, string) bool
+			}); ok {
+				covered = covered || owner.CoversLocalGPUFault(ci.Fixtures.GPU, e.Mode, key)
 			} else if gpuLocalMembership(ci.Fixtures.GPU, key) {
 				covered = true
 			}
