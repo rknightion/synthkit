@@ -119,9 +119,12 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 	}
 	for _, n := range e.nodes {
 		labels := maps.Clone(target)
-		labels["base_type"], labels["category"], labels["hostname"], labels["type"] = "Device", "default", n.Node.Hostname, "PhysicalNode"
+		labels["hostname"] = n.Node.Hostname
 		add := func(name, param string, value float64) {
 			l := maps.Clone(labels)
+			if name == "rf_leakdetector" {
+				l["base_type"], l["category"], l["type"] = "Device", "default", "PhysicalNode"
+			}
 			if param != "" {
 				l["parameter"] = param
 			}
@@ -148,8 +151,9 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 		add("devicestatus", "", status)
 		add("alertlevel", "count", alerts)
 		if !down {
-			add("memorytotal", "", n.Node.Capacity.MemBytes)
-			add("memoryfree", "", n.Node.Capacity.MemBytes/2)
+			// Quiet node examples from BCM 11 monitoring §10.6.2.1.
+			add("loadone", "", 0.04)
+			add("blockedprocesses", "", 0)
 		}
 	}
 	for _, r := range e.racks {

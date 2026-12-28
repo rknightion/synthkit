@@ -33,7 +33,7 @@ Use the following modes in [incidents](../incidents.md) or through live control.
 
 | Mode | Target | Effect |
 |---|---|---|
-| `bcm_node_down` | Node, such as `node:worker-0000` | BCM reports the node down and stops reporting its memory. Other consumers keep their own state. |
+| `bcm_node_down` | Node, such as `node:worker-0000` | BCM reports the node down and stops reporting its load and blocked process count. Other consumers keep their own state. |
 | `gpu_node_drain` | Node, rack or compute tray | The shared drain also appears as node loss in BCM. |
 | `gpu_cooling_fault` | Rack or liquid rack cooling distribution unit | Affected nodes raise alerts while leak detectors keep their current state. |
 | `gpu_leak_detected` | Liquid rack or its cooling distribution unit | Affected detectors and the rack count rise. Air racks have no leak readings. |
@@ -46,4 +46,7 @@ restore readings on the next minute tick. For a healthy scrape, inspect
 
 The [signal contract](https://github.com/rknightion/synthkit/blob/main/signals/bcm.md)
 distinguishes vendor examples from projected labels and synthetic values.
-This integration emits no service logs or separate health check results.
+The lowercase `loadone` and `blockedprocesses` names and the alert count label
+are projections from documented per-node samples. The exporter units for
+memory readings remain unconfirmed, so BCM omits them. It also emits no
+service logs or separate health check results.

@@ -20,21 +20,34 @@ The [scrape health gauge][health] is collector output. No HTTP request takes pla
 | Gauge | Additional labels | Evidence and model |
 |---|---|---|
 | `up` | None | Prometheus v3.12.0 reports 1 on success and 0 on failure. |
-| `devicestatus` | Device | [BCM 11 enumeration][enum] maps DeviceStatus to this name, 0 up and 1 down. |
-| `alertlevel` | Device, `parameter="count"` | [BCM 11 measurables][metrics] and [monitoring §10.2.8][alerts] define the count variant. Each active synthetic issue counts once. |
-| `memorytotal` | Device | [MemoryTotal][metrics] represents system memory. The model uses declared node capacity in bytes. |
-| `memoryfree` | Device | Projected lowercase spelling of [MemoryFree][metrics]. The model assumes half of system memory is free. |
-| `rf_leakdetector` | Device, `parameter="Chassis_0_LeakDetector_1_ColdPlate"` | [Leak example][leak] shows this gauge and value 0. The model uses 1 for detection. |
+| `devicestatus` | `hostname` | [BCM 11 enumeration][enum] maps DeviceStatus to this name, 0 up and 1 down. [Dashboard steps 4, 5 and 7][obs] query it and use the hostname legend. |
+| `alertlevel` | `hostname`, `parameter="count"` | [Monitoring §10.2.3][alerts] shows Name AlertLevel, Parameter count and Cumulative no. Section 10.6.2.1 shows this count per node. Each active synthetic issue counts once. |
+| `loadone` | `hostname` | Projected from [LoadOne][metrics], the one-minute load average. The quiet-node model uses the 0.04 example in [§10.6.2.1][alerts]. |
+| `blockedprocesses` | `hostname` | Projected from [BlockedProcesses][metrics], a count of processes waiting for I/O. The same [node samples][alerts] show 0 processes. |
+| `rf_leakdetector` | `base_type="Device"`, `category`, `hostname`, `type="PhysicalNode"`, `parameter="Chassis_0_LeakDetector_1_ColdPlate"` | [Leak example][leak] shows this gauge and value 0. The model uses 1 for detection and the [setup example][setup] category `default`. |
 | `deviceswithleaks` | `base_type="Rack"`, `name` | [Leak example][leak] counts devices with a leak. The model counts selected affected nodes in this rack. |
 
-Device means `base_type="Device"`, `type="PhysicalNode"`, `category="default"`
-and `hostname` from the GPU fixture. The setup example shows these labels on
-`writetime_total`. The leak example shows the detector labels with another
-category. Reusing the device labels, omitting an absent parameter, representing
-the count variant with `parameter` and using byte gauges are projections.
-Only the two leak rows have complete exporter examples here. The lowercase
-projection follows the documented DeviceStatus mapping. No cumulative metric
-is inferred from it.
+## Evidence for the projection
+
+[Monitoring §10.6.2.1][alerts] shows the entity and parameter columns in
+`samplenow -s UP` and a separate `samplenow` query for LoadOne. The selected
+entity is the node hostname. The node rows distinguish the count parameter
+from the maximum and sum variants. BlockedProcesses and LoadOne have no
+parameter. The [setup output][setup] and [leak output][leak] show how a
+physical node and a measurable parameter appear as `hostname` and `parameter`.
+For example, the [GB200 measurable table][gb200] gives RF_LeakDetector a
+chassis parameter and the leak output carries the same string in `parameter`.
+
+The projection keeps those node and parameter identities. It follows the
+[DeviceStatus mapping][enum] for lowercase names. The vendor examples establish
+the two leak label sets directly. They do not show complete exposition lines
+for the other node gauges. These omit `base_type`, `category` and `type`.
+The projected rows support the documented node queries without claiming a
+complete raw label inventory.
+
+The [Grafana example][obs] shows `memorytotal` values without an exporter unit.
+[Monitoring §10.2.3][alerts] gives human-readable MemoryFree values. Neither
+establishes a raw byte scale. Both memory gauges are withheld.
 
 ## Synthetic behaviour
 
@@ -46,7 +59,7 @@ GB200/GB300 leak example to synthetic liquid cooling. It makes no claim about
 which sensors ship on other systems or which building management MQTT points
 are exposed by CMDaemon.
 
-Node loss removes both memory readings. Cooling trouble adds an alert without
+Node loss removes the load and blocked process readings. Cooling trouble adds an alert without
 a leak. A leak activates every selected detector in the affected rack. On client
 certificate expiry, only `up=0` remains until the next successful scrape.
 The [operator guide](../docs/ai-factory/bcm.md) lists the targets.
@@ -63,3 +76,4 @@ and cumulative measurements outside this profile.
 [targets]: https://github.com/prometheus/prometheus/blob/v3.12.0/scrape/target.go
 [labels]: https://github.com/prometheus/common/blob/v0.67.5/model/labels.go
 [health]: https://github.com/prometheus/prometheus/blob/v3.12.0/scrape/scrape.go
+[gb200]: https://docs.nvidia.com/base-command-manager/product-manuals/11/nvidia-mission-control/mcmetricshealthchecksactions.md
