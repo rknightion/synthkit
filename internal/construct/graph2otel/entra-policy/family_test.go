@@ -18,9 +18,10 @@ import (
 )
 
 type capture struct {
-	common.Emitter // Any call other than Metric and Log is unexpected.
-	metrics        map[string]otlp.Metric
-	logs           map[string][]otlp.LogRecord
+	common.Emitter
+	intervals []common.Collector
+	metrics   map[string]otlp.Metric
+	logs      map[string][]otlp.LogRecord
 }
 
 func (c *capture) Metric(m otlp.Metric) {
@@ -319,4 +320,100 @@ func decodeRow(t *testing.T, row []json.RawMessage, dst ...any) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func (c *capture) CollectorInterval(v common.Collector) {
+	c.intervals = append(c.intervals, v)
+}
+
+func TestPolicyCollectorCadence(t *testing.T) {
+	disabled, err := (entrapolicy.Config{}).Build()
+	if err != nil || disabled.Emit != nil || len(disabled.Collectors)+len(disabled.Signals) != 0 {
+		t.Fatalf("disabled family = %+v, %v", disabled, err)
+	}
+	family, err := (entrapolicy.Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := policyWorld(t, "policy-schedule", true)
+	start := time.Date(2026, 12, 7, 10, 7, 0, 0, time.UTC)
+	fast := []string{"entra.agreements", "entra.auth_methods_policy", "entra.auth_strength", "entra.conditional_access", "entra.cross_tenant_access"}
+	slow := []string{"entra.gsa", "entra.related_tenants", "entra.tenant_policy"}
+	all := slices.Concat(fast, slow)
+	if len(family.Collectors) != len(all) || !family.RuntimeObservable {
+		t.Fatalf("registration: %+v", family)
+	}
+	var registered []string
+	for _, c := range family.Collectors {
+		registered = append(registered, c.Name)
+		want := 15 * time.Minute
+		if slices.Contains(slow, c.Name) {
+			want = 6 * time.Hour
+		}
+		if c.Interval != want || c.Transport != common.TransportGraph {
+			t.Errorf("collector %+v, want Graph every %s", c, want)
+		}
+	}
+
+	slices.Sort(registered)
+	if !slices.Equal(registered, all) {
+		t.Fatalf("registered %v, want %v", registered, all)
+	}
+	check := func(offset time.Duration, mode common.AreaMode, wantPolls []string, wantLogs, wantMetrics int) {
+		t.Helper()
+		now := start.Add(offset)
+		got := &capture{metrics: map[string]otlp.Metric{}, logs: map[string][]otlp.LogRecord{}}
+		tick := &common.Tick{World: world, Now: now, AreaMode: mode, Emitter: got, Polls: &common.PollBatch{}}
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, poll := range tick.Polls.Completed() {
+			if poll.Result != common.PollSuccess || !poll.Finished.Equal(now) || poll.Watermark != nil {
+				t.Errorf("at %s: %+v", offset, poll)
+			}
+			names = append(names, poll.Collector)
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, wantPolls) || len(got.logs) != wantLogs || len(got.metrics) != wantMetrics {
+			t.Fatalf("at %s: polls %v, events %d, metrics %d; want %v, %d, %d", offset, names, len(got.logs), len(got.metrics), wantPolls, wantLogs, wantMetrics)
+		}
+		if wantMetrics == 0 {
+			return
+		}
+		if !slices.Equal(got.intervals, family.Collectors) {
+			t.Errorf("intervals = %v", got.intervals)
+		}
+		wantTwins := 0
+		if slices.Contains(wantPolls, "entra.related_tenants") {
+			wantTwins = 2
+		}
+		if n := len(got.logs["entra.related_tenant"]); n != wantTwins {
+			t.Errorf("at %s: %d partners, want %d", offset, n, wantTwins)
+		}
+		for suffix, count := range map[string]int{
+			"discovery_enabled": 1, "can_receive_invitations": 1, "total": 2, "with_metrics": 5,
+			"b2b_registered_users": 2, "b2b_signin_users": 2, "multi_tenant_applications": 2,
+		} {
+			m := got.metrics["entra.related_tenants."+suffix]
+			if len(m.Numbers) != count {
+				t.Errorf("at %s: %s has %d rows, want %d", offset, suffix, len(m.Numbers), count)
+			}
+			for _, p := range m.Numbers {
+				if !p.Time.Equal(now) {
+					t.Errorf("stale %s time %v at %v", suffix, p.Time, now)
+				}
+			}
+		}
+	}
+	check(0, common.AreaNormal, all, 11, 26)
+	check(30*time.Second, common.AreaNormal, nil, 0, 0)
+	check(time.Minute, common.AreaNormal, nil, 0, 26)
+	check(15*time.Minute, common.AreaNormal, fast, 7, 26)
+	check(17*time.Minute, common.AreaNormal, nil, 0, 26)
+	check(19*time.Minute, common.AreaResumed, all, 11, 26)
+	check(19*time.Minute, common.AreaResumed, nil, 0, 0)
+	check(30*time.Minute, common.AreaNormal, fast, 7, 26)
+	check(6*time.Hour, common.AreaResumed, all, 11, 26)
+	check(12*time.Hour, common.AreaNormal, all, 11, 26)
 }
