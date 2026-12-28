@@ -9,6 +9,8 @@ environments:
   - name: prod # One Teams tenant, not separate production and test stacks.
 integrations:
   graph2otel:
+    # Intune and Defender track one work laptop per employee.
+    device_count: 2000
     tenant:
       id: "cbef2efd-c915-45c7-b7e4-a095375f1846" # Generated UUID, not a directory ID.
       display_name: Example Midsize Tenant
@@ -158,9 +160,35 @@ integrations:
     # per fully active window). Graph activity is one row per request: background integrations
     # and occasional delegated reads model about 130 rows per active window, not a measured rate.
     entra_signin: {enabled: true}
+    # Four core apps cover workflow, reporting, builds and an assistant.
+    # One more per full 100 staff gives 24 registrations in all.
+    entra_directory: {enabled: true}
+    entra_apps: {enabled: true}
+    entra_risk: {enabled: true}
+    entra_policy: {enabled: true}
+    entra_governance: {enabled: true}
+    intune_devices: {enabled: true}
+    intune_config: {enabled: true}
+    intune_updates: {enabled: true}
+    intune_analytics: {enabled: true}
+    intune_platform: {enabled: true}
     # The pin emits one log per mailbox at each hourly census. Assume one mailbox per staff
     # member (2,000 logs plus six configuration rows); bounded gauges are read every 60s.
     exchange_config: {enabled: true}
+    # Sample 100 desks at three messages per desk per working hour.
+    # Trace and Office protection observe the same deliveries.
+    exchange_trace: {enabled: true}
+    defender_office: {enabled: true}
+    # Assume one alert per 2,000 user workdays across the whole directory.
+    # Only the endpoint tables use the managed workstation cohort.
+    defender_alerts: {enabled: true}
+    defender_device_activity: {enabled: true}
+    defender_device_state: {enabled: true}
+    defender_tvm: {enabled: true}
+    mdca: {enabled: true}
+    purview: {enabled: true}
+    m365_audit: {enabled: true}
+    m365_sharepoint: {enabled: true}
     m365_health: {enabled: true}
     selfobs_collectors: {enabled: true}
-    # Omit selfobs_exporter: B1 is the only process writer in the planned pair.
+    # Only the small tenant runs the process exporter.
