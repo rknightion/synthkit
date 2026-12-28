@@ -34,6 +34,7 @@ const OPERATIONAL_ERROR_TEXT: Record<string, string> = {
   authentication: "authentication failed",
   permission: "permission denied",
   rate_limited: "rate limited",
+  greater_than_max_sample_age: "log timestamp exceeds maximum sample age",
   rejected: "request rejected",
   transport: "transport failed",
   internal: "internal error",

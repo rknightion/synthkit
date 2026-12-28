@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/rknightion/synthkit/internal/pushhook"
 	"github.com/rknightion/synthkit/internal/sink/httpretry"
 	"github.com/rknightion/synthkit/internal/sink/internal/gzipbody"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 type egress struct {
@@ -86,7 +88,10 @@ func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint st
 		attemptAck := pushhook.Acknowledgement{Status: pushhook.AckUnknown}
 		status, sent, err := e.delivery.SendTracked(rctx, e.hc, httpReq, func(resp *http.Response) (int, error) {
 			if resp.StatusCode/100 != 2 {
-				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+				if resp.StatusCode == http.StatusBadRequest && e.sinkName == "otlplogs" {
+					return resp.StatusCode, operationalerr.New(logRejection(resp.Body))
+				}
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxRejectionBytes))
 				return resp.StatusCode, fmt.Errorf("otlp %s: HTTP %d", e.sinkName, resp.StatusCode)
 			}
 			var err error
@@ -101,6 +106,9 @@ func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint st
 		return status, err
 	})
 	code := operationalerr.Classify(terminalStatus, retryErr)
+	if terminalStatus == http.StatusBadRequest && e.sinkName == "otlplogs" {
+		code = operationalerr.CodeOf(retryErr)
+	}
 	if submittedOnly {
 		// A refused retry may end the series without a new HTTP outcome. Keep
 		// request evidence separate from the terminal error's classification.
@@ -116,4 +124,38 @@ func (e egress) postGzip(ctx context.Context, gz []byte, items int, blueprint st
 		})
 	}
 	return submitted, httpretry.Preserve(retryErr, operationalerr.New(code))
+}
+
+const maxRejectionBytes = 512
+
+// Loki pkg/validation GreaterThanMaxSampleAgeErrorMsg, optionally grouped
+// by pkg/util/errors.GroupedErrors. Require both parts of the diagnostic.
+var ageDiagnostic = regexp.MustCompile(`(^|; )([0-9]+ errors like: )?entry for stream '.*' has timestamp too old: [^,]+, oldest acceptable timestamp is: [0-9]`)
+
+// Loki's OTLPError writes google.rpc.Status with code omitted and message
+// (field 2) first. Grouped validation errors can exceed our read budget.
+// Inspect only that message prefix, never opaque details.
+func logRejection(r io.Reader) operationalerr.Code {
+	body, err := io.ReadAll(io.LimitReader(r, maxRejectionBytes))
+	if err != nil || len(body) == 0 || body[0] != 0x12 {
+		return operationalerr.CodeRejected
+	}
+	size, n := protowire.ConsumeVarint(body[1:])
+	if n < 0 {
+		return operationalerr.CodeRejected
+	}
+	message := body[1+n:]
+	if size > uint64(len(message)) && len(body) < maxRejectionBytes {
+		return operationalerr.CodeRejected
+	}
+	text := string(message[:min(size, uint64(len(message)))])
+	// A reason says nothing about accepted counts.
+	switch {
+	case ageDiagnostic.MatchString(text):
+		return operationalerr.CodeGreaterThanMaxSampleAge
+	case strings.HasPrefix(text, "ingestion rate limit exceeded for user "):
+		return operationalerr.CodeRateLimited
+	default:
+		return operationalerr.CodeRejected
+	}
 }

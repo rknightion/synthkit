@@ -23,6 +23,8 @@ const (
 	CodeRejected       Code = "rejected"
 	CodeTransport      Code = "transport"
 	CodeInternal       Code = "internal"
+
+	CodeGreaterThanMaxSampleAge Code = "greater_than_max_sample_age"
 )
 
 type codedError struct {
@@ -69,6 +71,8 @@ func Message(code Code) string {
 		return "permission denied"
 	case CodeRateLimited:
 		return "rate limited"
+	case CodeGreaterThanMaxSampleAge:
+		return "log timestamp exceeds maximum sample age"
 	case CodeRejected:
 		return "request rejected"
 	case CodeTransport:
@@ -89,6 +93,7 @@ func Normalize(code Code) Code {
 		CodeAuthentication,
 		CodePermission,
 		CodeRateLimited,
+		CodeGreaterThanMaxSampleAge,
 		CodeRejected,
 		CodeTransport,
 		CodeInternal:

@@ -80,6 +80,20 @@ test("renders a row per sink with an ok/err indicator and surfaces the failing s
   expect(container.textContent).not.toContain("raw canary");
 });
 
+test("identifies over-age OTLP logs without exposing the receiver response", () => {
+  const status: StatusReport = {
+    sinks: [sink({ sink: "otlplogs", pushes: 1, failures: 1, last_error_ms: now,
+      last_error_code: "greater_than_max_sample_age", last_error: "raw canary" })],
+    dry_run: false,
+    persist: persist(),
+  };
+  const { getByText, container } = render(() => (
+    <StoreProvider store={storeWith(status)}><Status /></StoreProvider>
+  ));
+  expect(getByText(/log timestamp exceeds maximum sample age/)).toBeInTheDocument();
+  expect(container.textContent).not.toContain("raw canary");
+});
+
 test("renders the prominent dry-run badge when dry_run is true", () => {
   const status: StatusReport = {
     sinks: [sink({ sink: "promrw", last_success_ms: now, total_items: 1 })],
