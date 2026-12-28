@@ -95,6 +95,7 @@ type compiled struct {
 	cumD    float64
 	arr     []point // cumulative arrival breakpoints, oldest first (queue only)
 
+	pending   *rec    // grouped members publish together after the capacity pass
 	curveHold float64 // current baseline for a resource with hold_ms_idle
 
 	// transport reports that a rejection here fails the caller's connection or handshake (it
@@ -111,6 +112,7 @@ type compiled struct {
 type Model struct {
 	mu      sync.Mutex
 	order   []*compiled // dependencies, credentials and rules, then capacity kinds in demand.from order
+	groups  []*concurrencyGroup
 	curves  []*compiled // concurrency resources with a load-following hold
 	nCap    int         // the capacity kinds, the tail of order
 	byName  map[string]*compiled
@@ -128,8 +130,19 @@ func Compile(s Set) (*Model, error) {
 	m := &Model{byName: map[string]*compiled{}}
 	var decl []*compiled
 	for _, d := range s.Envs {
+		groups := map[string]*concurrencyGroup{}
 		for _, r := range d.Resources {
 			c := &compiled{r: r, decl: d, alias: EnvAlias(r.Name, d.Env), knee: r.Knee, slow: r.SlowFactor, ring: make([]rec, ringSteps)}
+			if g := r.SharedConcurrency; g != nil {
+				group := groups[g.Group]
+				if group == nil {
+					group = &concurrencyGroup{limit: float64(g.Limit)}
+					groups[g.Group] = group
+					m.groups = append(m.groups, group)
+				}
+				group.members = append(group.members, c)
+				c.pending = new(rec)
+			}
 			if c.knee == 0 {
 				c.knee = defaultKnee
 			}
@@ -653,7 +666,7 @@ func (m *Model) step(k int64, clk Clock) {
 		cf.prepare(clk, t)
 	}
 	caps := m.order[split:]
-	if len(m.late) == 0 {
+	if len(m.late) == 0 && len(m.groups) == 0 {
 		for _, c := range caps {
 			m.solve(c, k, t, clk)
 		}
@@ -677,6 +690,11 @@ func (m *Model) step(k int64, clk Clock) {
 			m.solve(c, k, t, clk)
 		}
 		settled := true
+		for _, group := range m.groups {
+			if !group.publish() {
+				settled = false
+			}
+		}
 		for i, c := range m.late {
 			now := c.lateValue()
 			for j := range now {
@@ -785,9 +803,13 @@ func (m *Model) solve(c *compiled, k int64, t time.Time, clk Clock) {
 		h := c.hold(lf)
 		occ := c.occupancy(h, lf, failed)
 		d := base
+		if c.pending != nil {
+			// Both this member and its peers must see the same previous assignment.
+			d = c.amplified(base, c.last.st.RejectShare)
+		}
 		res := c.capPhysics(d, occ, i)
 		c.solving = true
-		for n := 0; n < maxFixedPoint && len(c.loads) > 0; n++ {
+		for n := 0; n < maxFixedPoint && len(c.loads) > 0 && c.pending == nil; n++ {
 			c.iterWait = res.wait
 			next := c.amplified(base, res.reject)
 			if math.Abs(next-d) <= 1e-12*math.Max(1, next) {
@@ -826,6 +848,10 @@ func (m *Model) solve(c *compiled, k int64, t time.Time, clk Clock) {
 		st.BaselineHoldMS = c.baseline()
 		r.failed = r.served * failed
 		r.failedHold = h // failed work keeps the full hold (see occupancy)
+	}
+	if c.pending != nil {
+		*c.pending = r
+		return
 	}
 	c.ring[mod(k, ringSteps)] = r
 	c.last = r

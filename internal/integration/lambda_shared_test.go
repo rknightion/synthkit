@@ -185,3 +185,59 @@ func TestSharedLambdaResends(t *testing.T) {
 	sameCount(t, "shared admitted", admitted, g.invocations)
 	sameCount(t, "shared throttles", throttled, g.throttles)
 }
+
+func TestSharedLambdaRegionalIsolation(t *testing.T) {
+	const other = `  - name: dev
+    cloud:
+      provider: aws
+      account_id: "444455556666"
+      region: eu-west-1
+      vpc_id: vpc-dev
+      cloudwatch: {albs: 0, s3_buckets: 0, nlb: false, ebs: false, nat_gateway: false, eks: false, firehose: false, private_link: false}
+      lambda:
+        functions:
+          - {name: neighbour, resource: isolated}
+    resources:
+      - name: isolated
+        kind: concurrency
+        size: 30
+        hold_ms: 1000
+        shared_concurrency: {group: regional, limit: 25}
+        demand: {peak_rps: 20, load: constant}
+`
+	for _, env := range []string{other, strings.NewReplacer("444455556666", "111122223333", "eu-west-1", "us-east-2").Replace(other)} {
+		text := strings.Replace(sharedLambdaFixture(), "scenarios:", env+"scenarios:", 1)
+		reg, res, err := loadLambdaCausal(t, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := blueprint.Load([]byte(strings.Replace(text, "resource: isolated", "resource: neighbour", 1)), reg); err == nil {
+			t.Fatal("cross-environment binding accepted")
+		}
+		mc := &coretest.MetricCapture{}
+		r := runner.New(runner.Sinks{Metrics: mc, Logs: &coretest.LogCapture{}, Traces: &coretest.TraceCapture{}}, reg, runner.Options{})
+		if err := r.AddBlueprint(res); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.RunOnce(context.Background(), time.Date(2026, 10, 24, 9, 37, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		for _, s := range mc.All() {
+			if s.Name != "aws_lambda_unreserved_concurrent_executions_maximum" {
+				continue
+			}
+			want := 20.0
+			if s.Labels["account_id"] == "111122223333" && s.Labels["region"] == "eu-west-1" {
+				want = 14
+			}
+			if s.Value != want {
+				t.Fatalf("wrong account usage %+v want %v", s, want)
+			}
+			seen++
+		}
+		if seen != 2 {
+			t.Fatalf("got %d regional snapshots", seen)
+		}
+	}
+}
