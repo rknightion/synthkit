@@ -83,6 +83,9 @@ func (s *snapshot) export(t *common.Tick, c common.Collector, poll func(common.E
 		}
 		s.next = t.Now.Add(c.Interval - t.Now.Sub(s.next)%c.Interval)
 	}
+	// Settings and storage refresh independently. Only a fresh snapshot
+	// contributes points to its collector's handoff.
+	t.FreshSource(c.Name)
 	for _, m := range s.gauges {
 		m.Numbers = slices.Clone(m.Numbers)
 		for i := range m.Numbers {
