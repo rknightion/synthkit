@@ -1,6 +1,6 @@
 import { test, expect, vi, beforeEach } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { Incidents } from "./Incidents";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
@@ -220,6 +220,87 @@ test("disabling an active failure posts failures {[mode]:{enabled:false,...}}", 
   expect(f.bodyFor("failures")).toEqual({
     latency: { enabled: false, intensity: 0.4, scope: "" },
   });
+});
+
+test("partitions failure scopes and preserves them through toggles", async () => {
+  const user = userEvent.setup();
+  const f = stubFetchOK();
+  const disabledBlueprints = ["beta"];
+  const otherFailures: State["failures"] = {
+    unscoped: { enabled: true, intensity: 0.4, scope: "" },
+    unmatched: { enabled: true, intensity: 0.6, scope: "external:worker" },
+    scoped: { enabled: true, intensity: 0.7, scope: "worker" },
+    disabledTarget: { enabled: true, intensity: 0.8, scope: "archived" },
+  };
+  const store = fakeStore({
+    state: defaultState({ disabled_blueprints: disabledBlueprints, failures: otherFailures }),
+    schema: schema({
+      blueprints: ["alpha", "beta"],
+      modes: [mode("latency")],
+      targets: [
+        target({ blueprint: "beta", name: "worker" }),
+        target({ blueprint: "alpha", name: "worker" }),
+        target({ blueprint: "beta", name: "archived" }),
+      ],
+    }),
+  });
+  const [snapshot, setSnapshot] = createSignal(store.state);
+  const { getByRole, getAllByRole, getByTestId, getByText } = renderIncidents({
+    ...store,
+    get state() { return snapshot(); },
+    refresh: async () => {
+      const patch = f.bodyFor("failures") as State["failures"];
+      setSnapshot((current) => ({
+        ...current,
+        state: defaultState({
+          ...current.state,
+          failures: { ...current.state?.failures, ...patch },
+        }),
+      }));
+    },
+  });
+
+  expect(getByTestId("incidents-global-scope")).toHaveValue("app:*");
+  await user.click(getByTestId("incidents-global-inject"));
+  await user.click(getByRole("button", { name: "Inject failure" }));
+  await flush();
+  const wildcard = { enabled: true, intensity: 0.5, scope: "app:*" };
+  expect(f.bodyFor("failures")).toEqual({ latency: wildcard });
+  expect(getByTestId("incidents-fdisable-latency")).toBeInTheDocument();
+
+  const global = within(getByText("Global failure injection").closest("section")!);
+  const alpha = within(getByText("alpha").closest("section")!);
+  await user.click(getByText("Show 1 disabled blueprint"));
+  const beta = within(getByText("beta").closest("section")!);
+  expect(global.getByText(/^latency · app:\*/)).toBeInTheDocument();
+  expect(global.getByText(/^unscoped · \(all\)/)).toBeInTheDocument();
+  expect(global.getByText(/^unmatched · external:worker/)).toBeInTheDocument();
+  expect(alpha.getByText(/^scoped · worker/)).toBeInTheDocument();
+  expect(beta.getByText(/^disabledTarget · archived/)).toBeInTheDocument();
+  expect(getAllByRole("button", { name: "disable" })).toHaveLength(Object.keys(otherFailures).length + 1);
+
+  for (const [name, setting] of Object.entries({
+    latency: wildcard,
+    unscoped: otherFailures.unscoped,
+    unmatched: otherFailures.unmatched,
+  })) {
+    const toggle = global.getByTestId("incidents-fdisable-" + name);
+    f.fn.mockClear();
+    await user.click(toggle);
+    await flush();
+    expect(f.bodyFor("failures")).toEqual({ [name]: { ...setting, enabled: false } });
+    expect(toggle).toHaveTextContent("re-enable");
+    f.fn.mockClear();
+    await user.click(toggle);
+    await flush();
+    expect(f.bodyFor("failures")).toEqual({ [name]: setting });
+    expect(toggle).toHaveTextContent("disable");
+  }
+
+  f.fn.mockClear();
+  await user.click(alpha.getByRole("button", { name: "disable" }));
+  await flush();
+  expect(f.bodyFor("failures")).toEqual({ scoped: { ...otherFailures.scoped, enabled: false } });
 });
 
 test.each([
