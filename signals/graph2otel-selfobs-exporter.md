@@ -67,7 +67,10 @@ metrics:
 Volume, outcomes and lag share `tenant_id`, `io.m7kni.exporter.collector.name` and
 `ingest_transport`. The first window poll uses `cold_start_backfill`. Later windows and
 snapshots use `steady_state` (`internal/collector/scheduler.go`). An empty poll can report zero fetched rows. Reading a cached gauge
-between polls adds no source rows or handoffs. HTTP latency and report timings are fixture
+between polls adds no source rows or handoffs. When a resumed area offers fresh output
+without a scheduled read, the exporter counts the point or log handoff. Source records,
+HTTP requests and report jobs advance only for completed polls.
+HTTP latency and report timings are fixture
 assumptions. The model includes logical requests, without pagination or retries.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and
 network traffic remain unobserved.

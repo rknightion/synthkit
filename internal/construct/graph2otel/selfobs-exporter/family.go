@@ -67,25 +67,34 @@ func (c Config) Build() (common.Family, error) {
 				if h == nil {
 					continue
 				}
-				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
-				if windowCollector(c.Name) && !started[c.Name] {
-					started[c.Name] = true
-					a.TrafficClass = ColdStartBackfill
-				}
 				if h.Rows < 0 || h.Dropped < 0 {
 					return fmt.Errorf("graph2otel: negative record count for %q", c.Name)
 				}
-				n := uint64(h.Rows)
-				r := RecordCounts{Fetched: n + uint64(h.Dropped), Mapped: n, Emitted: n, Dropped: uint64(h.Dropped)}
-				result := RunSuccess
-				if n == 0 {
-					result = RunEmpty
-				}
+				// A resumed area can offer its current inventory between polls.
+				// Only a completed read advances source and request accounting.
+				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
 				if poll, ok := completed[c.Name]; ok {
-					result = RunResult(poll.Result)
-				}
-				if err := p.ObservePoll(CompletedPoll{a, t.Now, result, r}); err != nil {
-					return err
+					if windowCollector(c.Name) && !started[c.Name] {
+						started[c.Name] = true
+						a.TrafficClass = ColdStartBackfill
+					}
+					n := uint64(h.Rows)
+					r := RecordCounts{Fetched: n + uint64(h.Dropped), Mapped: n, Emitted: n, Dropped: uint64(h.Dropped)}
+					if err := p.ObservePoll(CompletedPoll{a, t.Now, RunResult(poll.Result), r}); err != nil {
+						return err
+					}
+					if c.Name == "entra.licensing" {
+						premium = true
+					}
+					var size int
+					if c.Transport == common.TransportReportExport && poll.Result == common.PollSuccess {
+						payload, err := h.ReportZIP()
+						if err != nil {
+							return fmt.Errorf("graph2otel %s report: %w", c.Name, err)
+						}
+						size = len(payload)
+					}
+					observeRequests(c, requests, jobs, size)
 				}
 				for _, log := range h.Logs {
 					if err := p.ObserveLogOffer(a.CollectorSource, t.Now, log); err != nil {
@@ -95,18 +104,6 @@ func (c Config) Build() (common.Family, error) {
 				if err := p.ObserveHandoff(a, h.Metrics, h.Logs); err != nil {
 					return err
 				}
-				if c.Name == "entra.licensing" {
-					premium = true
-				}
-				var size int
-				if c.Transport == common.TransportReportExport && completed[c.Name].Result == common.PollSuccess {
-					payload, err := h.ReportZIP()
-					if err != nil {
-						return fmt.Errorf("graph2otel %s report: %w", c.Name, err)
-					}
-					size = len(payload)
-				}
-				observeRequests(c, requests, jobs, size)
 				delete(t.Handoffs, c.Name)
 			}
 			for name := range t.Handoffs {
