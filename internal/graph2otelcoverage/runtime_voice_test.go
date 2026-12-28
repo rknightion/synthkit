@@ -62,6 +62,15 @@ var voiceCatalogueGaps = map[string][]string{
 func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource, baseline capture,
 	pending fs.FS, reqs []requirement, healthWitness inputWitness, voiceWitnessFor func([]otlp.LogResource, capture) inputWitness) {
 	t.Helper()
+	// Preserve poor phone streams and healthy user streams. Neither alone
+	// proves the selected user's poor-stream numerator.
+	withoutPoorUsers := slices.Clone(logs)
+	for i, frame := range logs {
+		withoutPoorUsers[i].Records = slices.DeleteFunc(slices.Clone(frame.Records), func(row otlp.LogRecord) bool {
+			return row.EventName == "teams.call_stream" && row.Attrs["stream_health"] == "poor" &&
+				voiceText(row, "caller_user_principal_name") != "" && voiceText(row, "callee_user_principal_name") != ""
+		})
+	}
 	for _, tc := range []struct {
 		name    string
 		metrics []otlp.MetricResource
@@ -69,6 +78,9 @@ func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResour
 		count   int
 		anchors []string
 	}{
+		{"poor_user_streams", nil, withoutPoorUsers, 1, []string{
+			"dashboard/teams/panel-4006/A/log/teams.call_stream",
+		}},
 		{"calls", withoutMetric(metrics, "teams.calls"), nil, 15, []string{
 			"dashboard/main/panel-392/A/metric/teams.calls",
 			"catalogue/metric/teams.calls", "dashboard/teams/panel-4/A/metric/teams.calls",
@@ -235,7 +247,44 @@ func runVoiceInputFixture(t *testing.T, start time.Time) ([]otlp.MetricResource,
 			t.Fatalf("no actual %s row captured at a report due slot", event)
 		}
 	}
+	checkVoicePacketLoss(t, start, frames)
 	return metrics.Captured(), frames
+}
+
+// Use source time because the first poll can follow recovery. Require the
+// pinned mapper's directional impacts on the same classified audio row.
+func checkVoicePacketLoss(t *testing.T, start time.Time, frames []otlp.LogResource) {
+	t.Helper()
+	onset, recovery := start.Add(30*time.Minute), start.Add(45*time.Minute)
+	var before, after, forward, reverse bool
+	for _, frame := range frames {
+		for _, row := range frame.Records {
+			a := row.Attrs
+			if row.EventName != "teams.call_stream" || a["media"] != "audio" {
+				continue
+			}
+			if a["stream_health"] == "good" {
+				before = before || row.Time.Before(onset)
+				after = after || !row.Time.Before(recovery)
+			}
+			if a["stream_health_cause"] != "packet_loss" {
+				continue
+			}
+			loss, ok := a["average_packet_loss_rate"].(float64)
+			if row.Time.Before(onset) || !row.Time.Before(recovery) || a["stream_health"] != "poor" || !ok || !(loss > .1) {
+				t.Fatalf("unexpected audio packet loss verdict at %s, loss %g", row.Time, loss)
+			}
+			switch a["direction"] {
+			case "callerToCallee":
+				forward = forward || a["caller_impact"] == "impacting" && a["callee_impact"] == "impacted"
+			case "calleeToCaller":
+				reverse = reverse || a["caller_impact"] == "impacted" && a["callee_impact"] == "impacting"
+			}
+		}
+	}
+	if !before || !after || !forward || !reverse {
+		t.Fatalf("voice packet loss evidence: healthy before=%t after=%t, impacts forward=%t reverse=%t", before, after, forward, reverse)
+	}
 }
 
 func checkVoiceReportCollectionTick(row otlp.LogRecord, now time.Time) error {

@@ -33,7 +33,8 @@ func (d *directory) setAppActivity(inventory *directoryfacts.ApplicationInventor
 	for i := range d.apps {
 		a := &d.apps[i]
 		if inventory != nil {
-			a.appID = string(inventory.Applications[i].App.AppID)
+			app := inventory.Applications[i].App
+			a.appID, a.appObjectID = string(app.AppID), string(app.ObjectID)
 		} else {
 			a.appID, a.appObjectID = d.id("app-id", i), d.id("app-object", i)
 		}
@@ -50,9 +51,14 @@ func (d *directory) setAppActivity(inventory *directoryfacts.ApplicationInventor
 		if !a.last.IsZero() {
 			a.requestID = ledger.NewEventGUID()
 		}
-		// Only the standalone model has credential activity facts. Shared
-		// app identity does not establish any credential or its use.
-		if inventory == nil && i%4 != 3 {
+		// Sample the workflow app and one in four additional integrations
+		// for the shared report. This leaves federation-only build workloads
+		// outside the key cohort. Keep the standalone report's broader sample.
+		hasKey := i%4 == 0
+		if inventory == nil {
+			hasKey = i%4 != 3
+		}
+		if d.credentialReport && hasKey {
 			a.keyID = d.id("key", i)
 			a.credentialRowID = d.activityRowID("credential", a.appID, a.keyID)
 			a.keyType = "certificate"
@@ -75,11 +81,6 @@ func (d *directory) activityRowID(kind, appID string, keys ...string) string {
 func (s snapshot) signinActivity() {
 	var principals, credentials [2]int
 	var active int
-	var resourceID string
-	if s.localAppActivity {
-		// The standalone report's auth target is local to its report model.
-		resourceID = s.id("activity-report-resource", 0)
-	}
 	for i := range s.apps {
 		a := &s.apps[i]
 		if a.active && (a.expires.IsZero() || s.now.Before(a.expires)) {
@@ -113,7 +114,7 @@ func (s snapshot) signinActivity() {
 		s.log("entra.app_signin_activity", fmt.Sprintf("service principal %s: last_sign_in=%s", a.appID, last), warn, labels)
 		if a.credentialRowID != "" {
 			labels := attrs{"id": a.credentialRowID, "app_id": a.appID, "app_object_id": a.appObjectID,
-				"resource_id": resourceID, "key_id": a.keyID, "key_type": a.keyType, "key_usage": "verify",
+				"resource_id": s.resourceID, "key_id": a.keyID, "key_type": a.keyType, "key_usage": "verify",
 				"credential_origin": "application", "created_date_time": stamp(a.created), "expiration_date_time": stamp(a.expires)}
 			if !a.last.IsZero() {
 				labels["last_sign_in_date_time"], labels["last_sign_in_request_id"] = last, a.requestID
@@ -123,7 +124,7 @@ func (s snapshot) signinActivity() {
 	}
 	s.gauge("entra.serviceprincipal.signin.stale.total", "{service_principal}", "Service principals with no sign-in within the threshold.",
 		point(principals[0], attrs{"threshold_days": 30}), point(principals[1], attrs{"threshold_days": 90}))
-	if s.localAppActivity {
+	if s.credentialReport {
 		s.gauge("entra.app.credential.signin.stale.total", "{credential}", "App credentials with no sign-in within the threshold.",
 			point(credentials[0], attrs{"threshold_days": 30}), point(credentials[1], attrs{"threshold_days": 90}))
 	}

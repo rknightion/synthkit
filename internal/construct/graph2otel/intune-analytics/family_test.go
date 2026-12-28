@@ -345,7 +345,8 @@ func TestEndpointAnalyticsSnapshotContract(t *testing.T) {
 
 func TestEndpointAnalyticsCohortsReconcile(t *testing.T) {
 	w := testWorld(t, 1800) // Above the pilot limit even after non-Windows users are excluded.
-	f := bindAnalytics(t, w, sharedRoster(t, w))
+	roster := sharedRoster(t, w)
+	f := bindAnalytics(t, w, roster)
 	p := runPoll(t, f, w, time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC))
 	devices := map[string]map[string]any{}
 	for _, row := range p.logs["intune.device_endpoint_analytics"] {
@@ -357,6 +358,18 @@ func TestEndpointAnalyticsCohortsReconcile(t *testing.T) {
 	}
 	if len(devices) != 1024 {
 		t.Fatalf("large estate returned %d devices, want 1024-device pilot", len(devices))
+	}
+	// The pilot takes the first 1,024 Windows devices in census order. A
+	// same-sized sample that includes a Mac or skips an early laptop is wrong.
+	selected := 0
+	for i, d := range roster {
+		want := selected < 1024 && devicefacts.CohortAt(w.Seed, i).IsWindows()
+		if _, reported := devices[string(d.IntuneID)]; reported != want {
+			t.Fatalf("unexpected pilot membership at census ordinal %d", i)
+		}
+		if want {
+			selected++
+		}
 	}
 	stateCounts := map[string]map[string]int{}
 	for event, rows := range p.logs {

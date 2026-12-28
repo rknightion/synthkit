@@ -90,13 +90,20 @@ func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env
 	// Only internal collaboration samples additional employees. The phone
 	// roster is the addressed endpoint and the external caller/callee, not
 	// an implied answering agent or a random subscriber behind an app.
+	var expandGroup bool
 	if c.Phone == nil {
 		users := s.p.sites[local.site].users
 		target := 2
 		if c.Type == "groupCall" {
 			target = 3
-			if r.Float64() < .06 {
+			// Half of internal groups have four to six people. Keep the
+			// original 6% on the shared stream. Additional participants
+			// and their sessions must not shift later phone outcomes.
+			switch u := r.Float64(); {
+			case u < .06:
 				target += 1 + r.IntN(3)
+			case u < .50 && len(users) > target:
+				expandGroup = true
 			}
 		}
 		for next := 1; len(members) < target && next < len(users); next++ {
@@ -136,6 +143,20 @@ func (s *scheduler) fillCall(c *callfacts.Call, local member, userIndex int, env
 	for _, other := range members[1:] {
 		c.Sessions = append(c.Sessions, s.drawSession(c, members[0], other, env))
 	}
+	if expandGroup {
+		// Append after guest selection so the original sessions keep their
+		// endpoint kinds and draw counts, even when a guest joins.
+		p := s.p
+		p.seed ^= uint64(c.Start.UnixNano()) ^ 0x524f53544552
+		extra := newBoundScheduler(p, s.mint, s.assess)
+		users := p.sites[local.site].users
+		target := min(len(users), len(members)+1+extra.rng.IntN(3))
+		for i := len(members); i < target; i++ {
+			other := member{users[(userIndex+i)%len(users)], local.site}
+			c.Roster = append(c.Roster, callfacts.Participant{ID: s.mint(), Identity: other.id})
+			c.Sessions = append(c.Sessions, extra.drawSession(c, local, other, env))
+		}
+	}
 	return c
 }
 
@@ -147,7 +168,7 @@ func (s *scheduler) drawPhone(site sitePopulation, number voicefacts.Number, loc
 		p.Subscriber = local
 	}
 	// The fictional external pool (US 555-0100 through -0199) is separate
-	// from the tenant's UK drama-number reservations. Keys are never phone numbers.
+	// from the tenant's fictional number reservations. Keys are never phone numbers.
 	remote := fmt.Sprintf("+120255501%02d", s.rng.IntN(100))
 	p.From, p.To = number.E164, remote
 	if inbound {
@@ -300,6 +321,13 @@ func (s *scheduler) endpoint(m member) callfacts.Endpoint {
 	return ep
 }
 
+// mediaUnit uses the low 53 bits like math/rand/v2.Rand.Float64 to
+// preserve the seeded media observations across both schedulers.
+func (s *scheduler) mediaUnit() float64 {
+	const scale = 1 << 53
+	return float64(s.mediaRNG.Uint64()&(scale-1)) / scale
+}
+
 func (s *scheduler) network(m member, platform string) callfacts.Network {
 	r := s.rng
 	if m.site < 0 {
@@ -315,7 +343,9 @@ func (s *scheduler) network(m member, platform string) callfacts.Network {
 	case u < .19:
 		n.ConnectionType = "tunnel"
 	}
-	if r.Float64() < .012 || n.ConnectionType == "tunnel" && r.Float64() < .25 {
+	// Preserve the original endpoint and tunnel draws. An additional
+	// independent fallback brings the baseline TCP share to about 15%.
+	if r.Float64() < .012 || n.ConnectionType == "tunnel" && r.Float64() < .25 || s.mediaUnit() < .14 {
 		n.Transport = "tcp"
 	}
 	// For mapped endpoints, derive private hosts from the tenant's declared
@@ -370,6 +400,10 @@ func (s *scheduler) device(m member) callfacts.Device {
 		CPUInsufficient: observed(0.0), Glitch: observed(0.0), LowSpeech: observed(0.0)}
 }
 
+// Assume audio carries packets for 60% of each segment (silence or muted
+// time), including when packet evidence first arrives with a revision.
+const audioActiveShare = .60
+
 func (s *scheduler) measure(media string, sender member, n callfacts.Network, platform string, severity float64, duration time.Duration) callfacts.Measurements {
 	r := s.rng
 	m := callfacts.Measurements{}
@@ -403,7 +437,13 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	if media == "video" {
 		penalty *= 1.8
 	}
-	rtt := 16*math.Exp(.65*r.NormFloat64())*penalty + 190*severity
+	rtt := 16 * math.Exp(.65*r.NormFloat64()) * penalty
+	// Model a small tail of long audio paths. The split and extra delay
+	// are assumptions fitted to a 355 ms p99, not measured route data.
+	if media == "audio" && s.mediaUnit() < .02 {
+		rtt += 250 + 160*s.mediaUnit()
+	}
+	rtt += 190 * severity
 	jitter := math.Exp(.50*r.NormFloat64())*penalty + 36*severity
 	loss := .15 * severity
 	if r.Float64() < .09 {
@@ -412,7 +452,11 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	if r.Float64() < .0018 {
 		jitter += 30 + 10*r.Float64()
 	}
-	packets := int64(duration.Seconds() * (12 + 27*r.Float64()))
+	activeSeconds := duration.Seconds()
+	if media == "audio" {
+		activeSeconds *= audioActiveShare
+	}
+	packets := int64(activeSeconds * (12 + 27*r.Float64()))
 	if media == "video" {
 		packets *= 3
 	}
@@ -431,10 +475,21 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 		return m
 	}
 	m.AudioCodec = "satin"
-	if sender.id.Kind == "pstn" {
+	// Assume phone and service legs favour PCMU and browsers use Opus.
+	// Other clients can negotiate either as well as SATIN. Only the
+	// aggregate codec mix is observed, not this endpoint split.
+	switch {
+	case sender.id.Kind == "pstn" || sender.id.Kind == "app":
 		m.AudioCodec = "pcmu"
-	} else if platform == "web" {
+	case platform == "web":
 		m.AudioCodec = "opus"
+	default:
+		switch u := s.mediaUnit(); {
+		case u < .18:
+			m.AudioCodec = "opus"
+		case u < .28:
+			m.AudioCodec = "pcmu"
+		}
 	}
 	m.AverageAudioJitterMs, m.MaxAudioJitterMs = observed(jitter*.9), observed(jitter*1.6)
 	m.AverageConcealed = observed(min(1, loss+.002*r.Float64()))

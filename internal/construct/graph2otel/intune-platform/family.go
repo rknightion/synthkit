@@ -30,8 +30,8 @@ func (c Config) Build() (common.Family, error) {
 	}), nil
 }
 
-// BuildWithRoster prepares the passive product projection explicitly. The
-// registry still uses Build. The roster must be this tenant's canonical prefix;
+// BuildWithRoster prepares the runner's passive product projection. The
+// roster must be this tenant's canonical prefix;
 // an empty roster selects no endpoints. The projection takes its own copy.
 func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
