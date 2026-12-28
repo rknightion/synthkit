@@ -103,6 +103,7 @@ export function Search(): JSX.Element {
 			  class="search-input"
 			  type="text"
 			  role="combobox"
+			  aria-label="Search blueprints, kinds, constructs, config, and metrics"
 			  aria-controls="search-results"
 			  aria-expanded="true"
 			  placeholder="Search blueprints, kinds, constructs, config, metrics…"
