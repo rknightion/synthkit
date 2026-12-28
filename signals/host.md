@@ -517,7 +517,7 @@ stream_labels:
   unit: <systemd-unit>          # e.g. sshd.service, docker.service, kernel
   level: info|warning|error
   boot_id: <short-hex>          # stable per host; low-card (NOT a UUID)
-  transport: journal
+  transport: journal|kernel     # kernel only for the driver records below
 structured_metadata:
   pid: <pid>
   uid: <uid>
@@ -537,6 +537,43 @@ structured_metadata:
 > limit); `systemd-udevd.service`→`(udev-worker)`; `systemd-logind.service`→`systemd-logind`;
 > `tailscaled.service`→`tailscaled`; `rsyslog.service`→`rsyslogd`; `alloy.service`→`alloy`;
 > `kernel`→`kernel`. `command` is NEVER constant across distinct units.
+
+### NVIDIA kernel observations
+
+The [Fabric Manager guide, Runtime NVSwitch and GPU Errors](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#runtime-nvswitch-and-gpu-errors)
+(7 October 2026 revision) supplies the NVRM prefixes, field order, PCI spelling
+and three SXid 28006 records, including the severity, engine and data words.
+The [Xid introduction](https://docs.nvidia.com/deploy/xid-errors/latest/introduction.html#what-is-an-sxid-message)
+(22 December 2026 revision) limits SXids to Hopper and earlier.
+The [DCGM profile](dcgm.md) pins exporter 4.8.4, driver 595.91.07 and the
+admitted eight-GPU H100 SXM HGX devices. There is no Blackwell projection.
+
+Each fresh, available GPU observation with an active `gpu_xid_burst` produces
+one `NVRM: GPU at PCI:<address>: <UUID>` and one
+`NVRM: GPU Board Serial Number: <serial>`, then one
+`NVRM: Xid (PCI:<address>): <code>` per counted event at the same instant.
+The fixture supplies UUID, board serial and PCI identity. NVRM shows four
+domain digits and omits the function. DCGM shows eight digits and the function.
+Codes 48, 63, 64 and 74 follow the
+[exporter Xid table](https://github.com/NVIDIA/dcgm-exporter/blob/4.8.4/internal/pkg/collector/xid_errors.go).
+The guide's channel example is for code 45. Raw suffixes, process details and
+PID are omitted. Grouping once per burst is a synthetic assumption.
+
+A positive `gpu_nvlink_error_burst` rate on switch 3 port 46 replays the single
+non-fatal example once per fresh observation. The [595.91.07 topology package](https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/nvidia-fabricmanager_595.91.07-1ubuntu1_amd64.deb)
+maps module 3 link 1 to that port in
+[the pinned projection](../internal/fixture/gpu_hgx_links.csv).
+Using the example's `nvidia-nvswitch3`, PCI `0000:c1:00.0` and link number for
+that edge is a modelling choice. It establishes no physical switch enumeration,
+fault conversion ratio, separate Fabric Manager file format or causal GPU Xid.
+
+Standalone Linux uses the journal labels above with `unit=kernel`,
+`transport=kernel` ([systemd 257 _TRANSPORT](https://www.freedesktop.org/software/systemd/man/257/systemd.journal-fields.html#_TRANSPORT=))
+and no process metadata. Cluster nodes use the existing
+[Kubernetes journal](k8s.md) label set with `unit=kernel` and `service_name=kernel`.
+The synthetic error priority uses the existing lowercase host and uppercase cluster
+conventions. All device details stay in the body. Idle, disabled and unselected
+nodes produce no driver lines.
 
 ### Windows event-log stream
 
