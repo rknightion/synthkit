@@ -6,7 +6,7 @@ state from the same controller that logs completions. The
 [versioned guide](https://github.com/SchedMD/slurm/blob/slurm-25-11-0-1/doc/html/metrics.shtml)
 defines the endpoints. The plugin's emitted names take precedence over examples.
 
-## Remote Write gauges
+## Remote Write gauges [slug: slurm]
 
 Each row gives the complete family set for one endpoint in this profile. All
 values are snapshot counts. Use the gauge directly, including for completed jobs.

@@ -1524,6 +1524,14 @@ EventBridge Scheduler fixed-rate schedule CloudWatch metrics (remote-write only)
 | `schedules[].rate` | string |  | Rate is an EventBridge Scheduler rate expression, rate(<value> <unit>) with a whole positive value and unit minute(s), hour(s) or day(s), for example "rate(5 minutes)". Cron and one-time at() expressions are rejected. |
 | `schedules[].target_error_fraction` | float |  | TargetErrorFraction is the opt-in failure mode: the fraction of runs, in [0,1], whose target API call returns an error. Each failed run adds one TargetErrorCount and, with no retries modelled, one InvocationDroppedCount. Failed runs are evenly spaced with fractional carry. Zero (the default) emits neither metric. |
 
+## slurm config
+
+**Location:** `integrations.slurm`  ·  **group:** integration
+
+Slurm 25.11 OpenMetrics gauges and controller completion logs for one GPU scheduler
+
+_(no configurable fields)_
+
 ## snowflake config
 
 **Location:** `integrations.snowflake`  ·  **group:** integration
