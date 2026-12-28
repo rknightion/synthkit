@@ -29,7 +29,7 @@ Names below are native names before receiver translation. Provenance is graph2ot
 
 ## Modelled polling and omission
 
-- The `entra.risk` collector projects the risky user subset and its gauge every 15 minutes. The twin retains the
+- The `entra.risk` collector refreshes the risky user subset every 15 minutes. The twin retains the
   assessment time as `risk_last_updated`, not as the native source timestamp. The Graph mapper
   does not supply that timestamp. Known false flags are retained as booleans; empty populations
   emit no bucket. The bucket counts describe risky users, not the whole directory. Detection and
@@ -81,8 +81,10 @@ sparse detections leave both absent, as well as `source` and `detection_timing_t
 so the shared directory lineage does not fill it. Detection record IDs are fresh and independent of
 subject IDs. No request, correlation or attack detail is inferred.
 
-Principal snapshots share the modelled 15-minute risk cadence; agent snapshots have their own
-15-minute cadence. Both detections use 30-minute windows and the pinned 15-minute publication lag. The gauges count
-only the matching twins. The simulated workload snapshot can show remediation after an earlier
+Principal snapshots share the user-risk poll. Agent snapshots have a separate 15-minute poll.
+Each poll replaces its standing gauge buckets. Metrics exports between polls repeat the latest
+counts with the current export time, and snapshot twins are emitted only on polls. A bucket
+that becomes empty is omitted from that poll onwards. Both detections use 30-minute windows
+and the pinned 15-minute publication lag. The simulated workload snapshot can show remediation after an earlier
 confirmed detection; it does not describe how remediation happened. These are passive model
 outcomes, not calibrated prevalence or evidence of live collection.

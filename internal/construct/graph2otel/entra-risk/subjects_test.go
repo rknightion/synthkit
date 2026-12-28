@@ -106,9 +106,13 @@ func TestSharedRiskSubjects(t *testing.T) {
 			}
 			assertSubjectGauge(t, c, "entra.risky_service_principals.total", "{service_principal}", sample.now, sp)
 			assertSubjectGauge(t, c, "entra.risky_agents.total", "{agent}", sample.now, agent)
-			if repeat := poll(t, f, w, sample.now.Add(time.Minute)); len(repeat.logs) != 0 || len(repeat.metrics) != 0 {
-				t.Fatalf("duplicate/off-grid risk publication: %+v", repeat)
+			between := sample.now.Add(time.Minute)
+			repeat := poll(t, f, w, between)
+			if len(repeat.logs) != 0 || len(repeat.metrics) != 2 {
+				t.Fatalf("want two standing gauges and no repeat logs: %+v", repeat)
 			}
+			assertSubjectGauge(t, repeat, "entra.risky_service_principals.total", "{service_principal}", between, sp)
+			assertSubjectGauge(t, repeat, "entra.risky_agents.total", "{agent}", between, agent)
 			later := sample.now.Add(24 * time.Hour)
 			updated := poll(t, f, w, later)
 			spLater := subjectRow(t, updated, "entra.risky_service_principal")
@@ -116,6 +120,13 @@ func TestSharedRiskSubjects(t *testing.T) {
 				t.Fatalf("remediated snapshot changes subject or loses the outcome timestamp: %+v", spLater)
 			}
 			assertSubjectGauge(t, updated, "entra.risky_service_principals.total", "{service_principal}", later, spLater)
+			assertSubjectGauge(t, poll(t, f, w, later.Add(time.Minute)), "entra.risky_service_principals.total", "{service_principal}", later.Add(time.Minute), spLater)
+			for _, offset := range []time.Duration{0, time.Minute} {
+				at := sample.now.Add(7*24*time.Hour + offset)
+				if c := poll(t, f, w, at); len(c.metrics)+len(c.logs) != 0 {
+					t.Fatalf("expired risky principal or agent still appears at %v: %+v", at, c)
+				}
+			}
 		}
 		// A fresh projector observing the same source window gets fresh event IDs.
 		rebuilt, err := entrarisk.NewProjection(inventory)

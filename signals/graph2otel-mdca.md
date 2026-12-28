@@ -34,11 +34,14 @@ Native OTLP metrics carry `tenant_id` in addition to the dimensions below.
 The hourly snapshot repeats the current state for the trailing 30 days. The small app inventory
 stays below the source's 500-app cap, so `apps_truncated` measures zero. The distinct limit of 50
 domains per app bounds the log attribute while `domain_count` retains the original count.
+The five discovery gauges retain the last hourly values between polls and use the current
+metrics export time. The associated inventory logs repeat on polls.
 
 Parse observations use a five-minute lag, start with four hours of history and catch up at most
 one day. Queued and completed versions share a task ID. A failed task leaves the last successful
-counts intact. The gauges continue to reflect that success on empty polls, including the increasing
-age. When [collector health](graph2otel-selfobs-collectors.md) is enabled, each due collection
+counts intact. The three parse gauges refresh on the ten-minute poll, including on empty polls.
+Age is measured at that poll and exported with its latest value between polls. The cumulative
+task counter advances on completed task verdicts. When [collector health](graph2otel-selfobs-collectors.md) is enabled, each due collection
 reports one completion. A simulated parse window with no new task versions completes empty. Its
 watermark tracks the latest task creation time and stays there through empty windows. The Graph
 snapshot supplies no watermark.
