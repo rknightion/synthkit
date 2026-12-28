@@ -341,6 +341,10 @@ under its caller, with its own attempts and timing. An edge back to an ancestor 
 The default keeps the first path. With `add_call_time: true`, a service completing its calls
 adds all sequential attempts and backoffs to its own work. Failed calls still stop the sequence.
 A hold covering a called dependency already includes its time, so the loader rejects this combination.
+When any reachable service opts in, the entire request uses the 1 ms minimum CLIENT span
+duration for each attempt, including nested calls. Each attempt checks its own timeout before
+applying this minimum. Its caller includes the minimum when checking its deadline and deciding
+whether to retry.
 
 - `db.system.name` is `postgresql` (postgres), `mysql`, `redis` (cache) or `mongodb` (docdb).
 - `db.namespace` — the logical database (the DB fixture's first `Databases` entry, e.g. `app`).
