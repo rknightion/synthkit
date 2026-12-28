@@ -516,6 +516,10 @@ func (c *Construct) nativeHistogramPoint(spec nativeMetricSpec, hist state.Histo
 		count:        hist.Count,
 	}
 	c.otlpState.histogramPrev[key] = current
+	// Keep the cached cumulative buckets and source units private. Only the
+	// outgoing point is converted to interval counts and receiver units.
+	current.bounds = append([]float64(nil), current.bounds...)
+	current.bucketCounts = append([]uint64(nil), current.bucketCounts...)
 	if seen {
 		current.sum = nonNegativeDelta(current.sum, previous.sum)
 		current.count = uint64Delta(current.count, previous.count)
@@ -539,8 +543,8 @@ func (c *Construct) nativeHistogramPoint(spec nativeMetricSpec, hist state.Histo
 		Time:         now,
 		Sum:          current.sum,
 		Count:        current.count,
-		Bounds:       append([]float64(nil), current.bounds...),
-		BucketCounts: append([]uint64(nil), current.bucketCounts...),
+		Bounds:       current.bounds,
+		BucketCounts: current.bucketCounts,
 	}
 }
 
