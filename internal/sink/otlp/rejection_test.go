@@ -82,3 +82,10 @@ func TestLogRejectionReason(t *testing.T) {
 		})
 	}
 }
+
+func TestLogRejectionReasonReadBound(t *testing.T) {
+	r := &boundedAckReader{remaining: 20 << 20}
+	if code := logRejection(r); code != operationalerr.CodeRejected || r.read > 512 {
+		t.Fatalf("oversized invalid response: read=%d code=%q", r.read, code)
+	}
+}
