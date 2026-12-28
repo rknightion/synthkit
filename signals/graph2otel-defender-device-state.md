@@ -48,11 +48,12 @@ The snapshots omit action, process and report fields.
 
 ## Windows catalogue omissions
 
-The [DeviceInfo sample](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/deviceinfo/deviceinfo_test.go)
-supports `onboarding_status=Onboarded`, consistent with the same active Windows sensors in the
-Defender exposure graph. Its macOS `client_version`, `os_distribution` and `registry_device_tag`
-do not describe the Windows cohort. The roster has no join facts for `join_type` or
-`is_azure_ad_joined`, even when the device has an Entra registration.
+The [DeviceInfo mapper](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/deviceinfo/deviceinfo.go)
+reads `OnboardingStatus` separately from sensor health. The shared roster supplies no onboarding
+fact, so DeviceInfo omits `onboarding_status` even when the sensor is active. The separate
+exposure graph sample describes its own source. An Entra registration alone supplies neither
+`join_type` nor `is_azure_ad_joined`. The [macOS sample](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/deviceinfo/deviceinfo_test.go)
+supplies no Windows values for `client_version`, `os_distribution` or `registry_device_tag`.
 
 The [network adapter sample](https://github.com/rknightion/graph2otel/blob/752c2ae/internal/collectors/defender/devicenetworkinfo/devicenetworkinfo_test.go)
 describes a tunnel. It supplies no Windows pair for `network_adapter_name` and
