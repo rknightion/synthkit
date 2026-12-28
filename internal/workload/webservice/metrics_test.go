@@ -422,8 +422,8 @@ func TestCounterFamiliesStrictlyIncreaseAcrossTicks(t *testing.T) {
 				continue
 			}
 			if s.Value <= v1 {
-				t.Errorf("counter %q did NOT strictly increase: tick1=%.6f tick2=%.6f",
-					name, v1, s.Value)
+				t.Errorf("counter %q did NOT strictly increase: tick1=%.6f tick2=%.6f labels=%s",
+					name, v1, s.Value, sig)
 			}
 		}
 	}
