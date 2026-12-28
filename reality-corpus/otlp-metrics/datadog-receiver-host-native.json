@@ -7,7 +7,7 @@
   },
   "capture_volume": {
     "observed_contract_counts": [
-      1
+      3
     ],
     "runs": 1
   },
@@ -51,6 +51,80 @@
         "transports": [
           "otlp_metrics"
         ]
+      },
+      {
+        "instrument_type_source": "native Gauge projects directly to inventory gauge",
+        "instrument_types": [
+          "gauge"
+        ],
+        "labels": [
+          {
+            "key": "device",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "device_name",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "host.name",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "source",
+            "values": [],
+            "values_elided": true
+          }
+        ],
+        "name": "system.io.rrqm_s",
+        "producers": [
+          {
+            "name": "datadog-receiver-host"
+          }
+        ],
+        "transports": [
+          "otlp_metrics"
+        ]
+      },
+      {
+        "instrument_type_source": "native Gauge projects directly to inventory gauge",
+        "instrument_types": [
+          "gauge"
+        ],
+        "labels": [
+          {
+            "key": "device",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "device_name",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "host.name",
+            "values": [],
+            "values_elided": true
+          },
+          {
+            "key": "source",
+            "values": [],
+            "values_elided": true
+          }
+        ],
+        "name": "system.io.wrqm_s",
+        "producers": [
+          {
+            "name": "datadog-receiver-host"
+          }
+        ],
+        "transports": [
+          "otlp_metrics"
+        ]
       }
     ],
     "profiles": [],
@@ -62,8 +136,8 @@
   "source": {
     "capture_limitations": [
       {
-        "id": "supported-example-projection",
-        "text": "Projects only example_metric.increment from e2e/acceptance/datadog-host-native-envelope-2026-09-09.json. The full native artifact preserves 281 observed names; other host families remain unimplemented, not unsupported."
+        "id": "selected-host-projection",
+        "text": "Projects example_metric.increment and the two disk merge gauges from e2e/acceptance/datadog-host-native-envelope-2026-09-09.json. The full native artifact preserves 281 observed names."
       },
       {
         "id": "flattened-compatibility-projection",
@@ -83,7 +157,7 @@
     "collector": "grafana/alloy",
     "collector_role": "audited",
     "collector_version": "1.19.2",
-    "instrument_type_source": "Native non-monotonic cumulative Sum uses inventory gauge as a compatibility category only; the immutable host artifact retains actual native semantics.",
+    "instrument_type_source": "Native Gauges project directly to inventory gauge. The native non-monotonic cumulative Sum for example_metric.increment uses inventory gauge as a compatibility category. The immutable host artifact retains actual native semantics.",
     "kind": "datadog_receiver_native_envelope",
     "permutation": "standalone-host-agent-alloy-egress",
     "substrate": "host"

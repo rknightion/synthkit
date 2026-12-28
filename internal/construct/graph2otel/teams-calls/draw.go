@@ -306,8 +306,16 @@ func (s *scheduler) endpoint(m member) callfacts.Endpoint {
 		}
 		ep.Agent = callfacts.Agent{Header: "Teams client", Platform: p, ProductFamily: "teams", Version: "25110.2.4"}
 		ep.DeviceName = fmt.Sprintf("Endpoint %03d", 1+r.IntN(500))
-		if r.Float64() < .015 {
+		// Microsoft Teams CQD review guide: Rate My Call prompts on 10%
+		// of calls. Assume 20% respond, one in ten of those thumbs down.
+		// Reuse the endpoint draw so other call facts keep their sequence.
+		switch u := r.Float64(); {
+		case u < .015:
 			ep.Feedback = &callfacts.Feedback{Rating: "notRated"}
+		case u < .017:
+			ep.Feedback = &callfacts.Feedback{Rating: "bad"}
+		case u < .035:
+			ep.Feedback = &callfacts.Feedback{Rating: "excellent"}
 		}
 	}
 	return ep

@@ -52,6 +52,7 @@ type scheduler struct {
 	rng                     *rand.Rand
 	mediaRNG                *rand.PCG
 	employeeRNG, inboundRNG *rand.Rand
+	revisionRNG             *rand.PCG
 	mint                    func() string
 	assess                  Assessor
 	origin, lastMinute      time.Time
@@ -67,6 +68,7 @@ type pendingCall struct {
 	order          uint64
 	version, count int64
 	revise         bool
+	latePackets    bool
 	record         callfacts.Record
 }
 
@@ -112,6 +114,7 @@ func newBoundScheduler(p population, mint func() string, a Assessor) *scheduler 
 		s.employeeRNG = rand.New(rand.NewPCG(p.seed, 0x454d504c4f59))
 	}
 	s.inboundRNG = rand.New(rand.NewPCG(p.seed, 0x494e424f554e44))
+	s.revisionRNG = rand.NewPCG(p.seed, 0x524556495345)
 	return s
 }
 
@@ -170,6 +173,11 @@ func (s *scheduler) pollRecords(now time.Time, batch *callfacts.Batch) *recordPo
 		switch {
 		case p.version == 1:
 			p.record = s.assess.Assess(p.call)
+			if p.latePackets {
+				withholdAudioPackets(&p.record)
+			}
+		case p.version == 2 && p.latePackets:
+			p.record = s.assess.Assess(p.call)
 		case p.version == 2 && p.revise:
 			if revised := refineMeasurements(p.call); revised != nil {
 				p.record = s.assess.Assess(revised)
@@ -211,7 +219,27 @@ func (s *scheduler) enqueue(c *callfacts.Call) {
 	}
 	poll := firstRelease(c.End, s.rng.IntN(18*60+1))
 	s.nextOrder++
-	heap.Push(&s.queue, &pendingCall{call: c, at: poll, order: s.nextOrder, count: count, version: 1, revise: count > 1})
+	// Assume one in ten revised calls receives its audio packet counts
+	// together in the second response. Keep this draw off the call clock.
+	// Match rand/v2.Rand.Float64 by scaling the low 53 bits of each PCG draw.
+	const scale = 1 << 53
+	late := count > 1 && float64(s.revisionRNG.Uint64()%scale)/scale < .10
+	heap.Push(&s.queue, &pendingCall{call: c, at: poll, order: s.nextOrder, count: count, version: 1, revise: count > 1, latePackets: late})
+}
+
+// Only the fresh assessment belongs to this version. The shared source
+// keeps the original packet draws for the next poll. Video and sharing
+// may still classify a call even while all audio evidence is pending.
+func withholdAudioPackets(r *callfacts.Record) {
+	r.Rollup.Health, r.Rollup.PoorStreams = unclassified, 0
+	for i := range r.Streams {
+		s := &r.Streams[i]
+		if s.Media == "audio" {
+			s.Measurements.PacketUtilization = nil
+			s.Verdict = ClassifyStream(s.MediaLabel, s.Measurements)
+		}
+		observeQuality(&r.Rollup, *s)
+	}
 }
 
 func firstRelease(end time.Time, extraSeconds int) time.Time {

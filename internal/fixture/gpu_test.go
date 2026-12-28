@@ -5,7 +5,7 @@ package fixture_test
 import (
 	"encoding/json"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 	"os"
 	"reflect"
 	"slices"
