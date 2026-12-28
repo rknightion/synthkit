@@ -56,6 +56,9 @@ func TestBCMScrape(t *testing.T) {
 		if err := r.RunOnce(t.Context(), now); err != nil {
 			t.Fatal(err)
 		}
+		if len(capture.Find("memoryfree")) != 0 || len(capture.Find("memorytotal")) != 0 {
+			t.Fatal("BCM memory gauge lacks a sourced wire unit")
+		}
 		got := map[string]float64{}
 		for _, s := range capture.All() {
 			if !s.T.Equal(now) {
@@ -68,11 +71,12 @@ func TestBCMScrape(t *testing.T) {
 			case "deviceswithleaks":
 				labels["base_type"], labels["name"] = "Rack", "wet"
 			default:
-				labels["base_type"], labels["category"], labels["hostname"], labels["type"] = "Device", "default", id, "PhysicalNode"
+				labels["hostname"] = id
 				if s.Name == "alertlevel" {
 					labels["parameter"] = "count"
 				}
 				if s.Name == "rf_leakdetector" {
+					labels["base_type"], labels["category"], labels["type"] = "Device", "default", "PhysicalNode"
 					labels["parameter"] = "Chassis_0_LeakDetector_1_ColdPlate"
 				}
 			}
@@ -91,8 +95,8 @@ func TestBCMScrape(t *testing.T) {
 	for _, host := range []string{"worker-0000", "worker-0001", "worker-0002"} {
 		baseline["devicestatus/"+host] = 0
 		baseline["alertlevel/"+host] = 0
-		baseline["memorytotal/"+host] = 512 << 30
-		baseline["memoryfree/"+host] = 256 << 30
+		baseline["loadone/"+host] = 0.04
+		baseline["blockedprocesses/"+host] = 0
 	}
 	check := func(mode, scope string, want map[string]float64) {
 		t.Helper()
@@ -104,8 +108,8 @@ func TestBCMScrape(t *testing.T) {
 	down := maps.Clone(baseline)
 	down["devicestatus/worker-0000"] = 1
 	down["alertlevel/worker-0000"] = 1
-	delete(down, "memorytotal/worker-0000")
-	delete(down, "memoryfree/worker-0000")
+	delete(down, "loadone/worker-0000")
+	delete(down, "blockedprocesses/worker-0000")
 	check("bcm_node_down", "node:worker-0000", down)
 	check("gpu_node_drain", "rack:lab/dry", down)
 	cooling := maps.Clone(baseline)
