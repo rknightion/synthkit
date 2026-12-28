@@ -3,6 +3,8 @@
 package runner
 
 import (
+	"math"
+	"math/bits"
 	"math/rand/v2"
 	"time"
 
@@ -37,27 +39,51 @@ func graphMessageWindow(world *common.World, from, to time.Time) []exchangetrace
 	if local.Weekday() == time.Saturday || local.Weekday() == time.Sunday || local.Hour() < 8 || local.Hour() >= 18 {
 		return nil
 	}
-	rng := rand.New(rand.NewPCG(world.Seed^0x6d61696c, uint64(to.Unix())))
+	// PCG only positions fictional traffic. The ledger mints all event IDs.
+	window := to.Sub(from)
+	if window <= 0 {
+		return nil
+	}
+	seconds := to.Unix()
+	// Preserve the sign bit for pre-epoch simulation clocks.
+	seed := uint64(seconds & math.MaxInt64)
+	if seconds < 0 {
+		seed |= 1 << 63
+	}
+	rng := rand.NewPCG(world.Seed^0x6d61696c, seed)
+	// Keep the original math/rand/v2 bounded sequence, including the
+	// low-bit mask for powers of two and rejection of partial buckets.
+	draw := func(bound uint64) uint64 {
+		if bound&(bound-1) == 0 {
+			return rng.Uint64() & (bound - 1)
+		}
+		for {
+			bucket, remainder := bits.Mul64(rng.Uint64(), bound)
+			if remainder >= -bound%bound {
+				return bucket
+			}
+		}
+	}
 	n := len(world.Users)
-	member := func(i int) messagefacts.Member {
+	member := func(i uint64) messagefacts.Member {
 		return messagefacts.Member{TenantID: world.TenantID, UserID: world.Users[i].ID}
 	}
 	var rows []exchangetrace.EpisodeObservation
 	for range min(n, 100) {
-		if rng.IntN(2) == 0 {
+		if draw(2) == 0 {
 			continue
 		}
-		i := rng.IntN(n)
+		i := draw(uint64(n))
 		row := exchangetrace.EpisodeObservation{
 			Recipient: member(i), Status: "Delivered", Subject: "Office update",
-			Received: to.Add(-time.Duration(rng.Int64N(int64(to.Sub(from))))).UTC().Format(time.RFC3339Nano),
+			Received: to.Add(-time.Duration(draw(uint64(window)) & math.MaxInt64)).UTC().Format(time.RFC3339Nano),
 			FromIP:   "192.0.2.17",
 		}
 		// Assume some colleagues have remote mailboxes behind an outbound
 		// relay. External inbound mail has no ToIP in the pinned mapper.
 		var sender *messagefacts.Member
-		if n > 1 && rng.IntN(2) == 0 {
-			colleague := member((i + 1) % n)
+		if n > 1 && draw(2) == 0 {
+			colleague := member((i + 1) % uint64(n))
 			sender = &colleague
 			row.FromIP, row.ToIP = "198.51.100.21", "203.0.113.9"
 		}
@@ -68,9 +94,9 @@ func graphMessageWindow(world *common.World, from, to time.Time) []exchangetrace
 		row.Episode = episode
 		// Illustrative office mail with headers and a short body, and an
 		// occasional delivery failure (one in a hundred attempts).
-		size := float64(2048 + rng.IntN(30*1024))
+		size := float64(2048 + draw(30*1024))
 		row.Size = &size
-		if rng.IntN(100) == 0 {
+		if draw(100) == 0 {
 			row.Status = "Failed"
 		}
 		rows = append(rows, row)
