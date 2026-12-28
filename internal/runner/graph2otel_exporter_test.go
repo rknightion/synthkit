@@ -136,7 +136,11 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 								t.Fatalf("unexpected report throttle baseline: %+v", p)
 							}
 							baselines[report] = true
-						case "graph2otel.otlp.retry_attempts", "graph2otel.otlp.transmitted_payload.bytes", "graph2otel.report_job.bytes":
+						case "graph2otel.report_job.bytes":
+							if p.Value <= 0 || fixture != "coverage" || name == "" || len(p.Attrs) != 2 || p.Attrs["tenant_id"] != "aaaaaaaa-aaaa-8aaa-aaaa-aaaaaaaaaaaa" {
+								t.Fatalf("unexpected report ZIP measurement: %+v", p)
+							}
+						case "graph2otel.otlp.retry_attempts", "graph2otel.otlp.transmitted_payload.bytes":
 							t.Fatalf("unexpected transport measurement %s", m.Name)
 						case "graph2otel.series.active":
 							if len(p.Attrs) != 1 || strings.HasPrefix(p.Attrs["metric.name"].(string), "graph2otel.series.") {

@@ -133,6 +133,12 @@ func (p poll) epmSummary(name, body string, extra map[string]any) {
 			continue
 		}
 		label := elevationType(kind)
+		if name == "epm_elevations_by_publisher" {
+			p.ReportRow([]string{"CompanyName", "ElevationType", "ElevationCount"}, fictionalPublisher, label, strconv.Itoa(n))
+		} else {
+			p.ReportRow([]string{"CompanyName", "ElevationType", "FileVersion", "Hash", "InternalName", "ElevationCount", "FileName", "IsBackgroundProcess"},
+				fictionalPublisher, label, "1.0.0", maintenanceHash, fictionalFile, strconv.Itoa(n), fictionalFile, "False")
+		}
 		attrs := map[string]any{"company_name": fictionalPublisher, "elevation_count": strconv.Itoa(n), "elevation_type": label}
 		maps.Copy(attrs, extra)
 		p.log(name, body, kind == 1, attrs, time.Time{})
@@ -149,6 +155,8 @@ func (*platform) epmUsers(p poll) {
 		row := rows[i]
 		managed += row[0]
 		unmanaged += row[1]
+		p.ReportRow([]string{"ManagedCount", "UnmanagedCount", "TotalCount", "Upn"},
+			strconv.Itoa(row[0]), strconv.Itoa(row[1]), strconv.Itoa(row[0]+row[1]), p.World.Users[i].UPN)
 		p.log("epm_elevations_by_user", "Intune EPM elevations by user", row[1] > 0, map[string]any{
 			"upn": p.World.Users[i].UPN, "managed_count": strconv.Itoa(row[0]), "unmanaged_count": strconv.Itoa(row[1]), "total_count": strconv.Itoa(row[0] + row[1]),
 		}, time.Time{})

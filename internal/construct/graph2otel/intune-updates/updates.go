@@ -107,6 +107,10 @@ func updateReports(t *common.Tick, fleet []device, targets reportTargets) {
 			severity = otlp.SeverityWarn
 		}
 		target := targets.forDevice(d)
+		if target.id != "" {
+			t.ReportRow([]string{"PolicyId", "DeviceId", "DeviceName", "UPN", "AggregateState", "AggregateState_loc", "CurrentDeviceUpdateStatus", "CurrentDeviceUpdateStatus_loc", "LatestAlertMessage", "LatestAlertMessage_loc"},
+				featureID, string(target.id), target.name, target.upn, aggregate, aggregateLoc, status, statusLoc, "0", "Not applicable")
+		}
 		a := target.attrs()
 		a["policy_name"], a["feature_update_version"] = featurePolicy, featureVersion
 		a["aggregate_state"], a["aggregate_state_localized"] = aggregate, aggregateLoc
@@ -142,14 +146,23 @@ func updateReports(t *common.Tick, fleet []device, targets reportTargets) {
 	statuses.emit(t, "intune.feature_update_devices.update_status", "{device}", "policy_name", "device_update_status")
 	alerts.emit(t, "intune.feature_update_devices.alerts", "{device}", "policy_name", "latest_alert_message")
 	t.Source("intune.feature_update_summary")
-	t.Rows(len(feature))
+	policySummary(t, feature, "FeatureUpdateVersion", featureID, featurePolicy, featureVersion)
 	feature.emit(t, "intune.feature_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name", "feature_update_version")
 	t.Source("intune.quality_update_summary")
-	t.Rows(len(quality))
+	policySummary(t, quality, "ExpediteQUReleaseDate", qualityID, qualityPolicy, releaseDate)
 	quality.emit(t, "intune.quality_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name", "expedite_release_date")
 	t.Source("intune.driver_update_summary")
-	t.Rows(len(driver))
+	t.Rows(1) // One driver policy row expands into four states.
 	driver.emit(t, "intune.driver_update_summary.devices", "{device}", "update_deployment_state", "policy_id", "policy_name")
+}
+
+// The pinned feature and quality summary collectors read one selected
+// policy row and expand the three count columns into separate gauges.
+func policySummary(t *common.Tick, states counts, dimension, id, name, version string) {
+	t.Rows(1)
+	count := func(state string) string { return strconv.Itoa(states[[4]string{state, id, name, version}]) }
+	t.ReportRow([]string{"PolicyId", "PolicyName", dimension, "CountDevicesInProgressStatus", "CountDevicesErrorStatus", "CountDevicesSuccessStatus"},
+		id, name, version, count("in_progress"), count("error"), count("success"))
 }
 
 func windowsUpdates(t *common.Tick) {
