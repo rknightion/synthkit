@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/construct/lambda"
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/shape"
