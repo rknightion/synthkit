@@ -5,12 +5,15 @@ package dbo11ymysql_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +77,38 @@ func sortedMySQL(series []promrw.Series) []promrw.Series {
 	return series
 }
 
+// Keep the original architecture-specific controls. Reverse only the three
+// intentional wire changes from #729 after checking the new encodings.
+// This fixture has no embedded quotes or backslashes.
+func preBindingBody(t *testing.T, op, body string, at time.Time) string {
+	t.Helper()
+	fields := decodeLine(t, op, body)
+	body = " " + body // Match complete field names, including the first.
+	for key, value := range fields {
+		if value == "" || strings.ContainsAny(value, " \t\r\n\"\\") {
+			continue
+		}
+		old := value
+		switch key {
+		case "table_spec":
+			spec := string(decodePayload(t, fields, key))
+			if spec != `{"columns":[{"auto_increment":true,"name":"id","not_null":true,"primary_key":true,"type":"int"},{"name":"name","type":"varchar(255)"}],"indexes":[{"columns":["id"],"name":"PRIMARY","nullable":false,"type":"BTREE","unique":true}]}` {
+				t.Fatalf("unexpected table_spec bytes: %s", spec)
+			}
+			old = base64.StdEncoding.EncodeToString([]byte(`{"columns":[{"auto_increment":true,"default_value":"","name":"id","not_null":true,"primary_key":true,"type":"int"},{"auto_increment":false,"default_value":"","name":"name","not_null":false,"primary_key":false,"type":"varchar(255)"}],"foreign_keys":[],"indexes":[{"columns":["id"],"name":"PRIMARY","nullable":false,"type":"BTREE","unique":true}]}`))
+		case "explain_plan_output":
+			plan := string(decodePayload(t, fields, key))
+			stamp := `"generatedAt":"` + at.Format(time.RFC3339) + `"`
+			if !strings.Contains(plan, stamp) {
+				t.Fatalf("plan missing %s", stamp)
+			}
+			old = base64.StdEncoding.EncodeToString([]byte(strings.Replace(plan, stamp, `"generatedAt":"2026-06-10T13:00:00Z"`, 1)))
+		}
+		body = strings.Replace(body, " "+key+`="`+value+`"`, " "+key+"="+old, 1)
+	}
+	return body[1:]
+}
+
 func TestMySQLUnboundExactOutput(t *testing.T) {
 	c := mysqlBuild(t, &dbo11ymysql.Config{})
 	mc, lc := &coretest.MetricCapture{}, &coretest.LogCapture{}
@@ -84,7 +119,14 @@ func TestMySQLUnboundExactOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	data, err := json.Marshal([]any{sortedMySQL(mc.All()), lc.Streams})
+	control := slices.Clone(lc.Streams)
+	for i, stream := range control {
+		control[i].Lines = slices.Clone(stream.Lines)
+		for j, line := range stream.Lines {
+			control[i].Lines[j].Body = preBindingBody(t, stream.Labels["op"], line.Body, line.T)
+		}
+	}
+	data, err := json.Marshal([]any{sortedMySQL(mc.All()), control})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,11 +235,13 @@ func TestMySQLBoundTick(t *testing.T) {
 						if op != "query_sample" {
 							key = "wait_time"
 						}
-						bd, err := time.ParseDuration(parseLogfmtField(baseLine.Body, key))
+						baseFields := decodeLine(t, op, baseLine.Body)
+						fields := decodeLine(t, op, line.Body)
+						bd, err := time.ParseDuration(baseFields[key])
 						if err != nil {
 							t.Fatal(err)
 						}
-						fd, err := time.ParseDuration(parseLogfmtField(line.Body, key))
+						fd, err := time.ParseDuration(fields[key])
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -205,14 +249,14 @@ func TestMySQLBoundTick(t *testing.T) {
 							t.Fatalf("%s not coherently scaled: %s", op, line.Body)
 						}
 						if op == "query_sample" {
-							if parseLogfmtField(line.Body, "elapsed_time") != parseLogfmtField(line.Body, "elapsed_time_ms") {
+							if fields["elapsed_time"] != fields["elapsed_time_ms"] {
 								t.Fatal("elapsed fields differ")
 							}
 							want := at.Add(-fd).Add(-time.Duration(li%4) * 15 * time.Second)
 							if line.T.Sub(want) > time.Nanosecond || want.Sub(line.T) > time.Nanosecond {
 								t.Fatalf("query start %v want %v", line.T, want)
 							}
-							digest := parseLogfmtField(line.Body, "digest")
+							digest := fields["digest"]
 							found := false
 							for _, s := range fm.Find("mysql_perf_schema_events_statements_seconds_total") {
 								if s.Labels["digest"] == digest {
@@ -223,7 +267,7 @@ func TestMySQLBoundTick(t *testing.T) {
 								t.Fatal("metric/log digest join missing")
 							}
 						} else {
-							if parseLogfmtField(line.Body, "wait_event_name") != parseLogfmtField(baseLine.Body, "wait_event_name") {
+							if fields["wait_event_name"] != baseFields["wait_event_name"] {
 								t.Fatal("binding reclassified acquisition wait as server wait")
 							}
 						}
