@@ -2323,6 +2323,7 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `nettopo_walker_degraded` | axis: network |  | walker outcome errors climb; edge count under-reports (partial topology visibility) |
 | `node_not_ready` | axis: cluster |  | a node flips NotReady; its pods go Pending |
 | `oom_kill` | axis: cluster |  | containers OOM-killed; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restart count climbs, status reason OOMKilled |
+| `pdu_near_limit` | axis: pdu |  | Shift rack load towards one of two metered feeds |
 | `pod_crashloop` | axis: cluster |  | pods crash-looping; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restarts climb, phase Pending not Running |
 | `pool_exhausted` | axis: resource |  | pool: effective size shrinks to size x (1 - intensity) (connections leaked or held elsewhere) |
 | `portkey_scrape_degraded` | axis: cloud |  | Portkey Analytics scrape degrades — API error_rate and 4xx/5xx share climb, latency rises, and the poller falls behind (poller errors + window lag grow) |

@@ -50,11 +50,15 @@ func (cfg *Config) ResolveIntegration(fx *fixture.Set) error {
 }
 
 type exporter struct {
-	instance string
-	nodes    []*fixture.GPUNode
-	racks    []fixture.GPURack
-	cdus     map[string][]string
-	domains  map[string]fixture.NVLinkDomain
+	instance  string
+	nodes     []*fixture.GPUNode
+	racks     []fixture.GPURack
+	cdus      map[string][]string
+	topology  *fixture.GPUTopology
+	equipment []fixture.GPUDevice
+	shelves   map[string]int
+	loops     map[string]int
+	domains   map[string]fixture.NVLinkDomain
 }
 
 // New binds a single exporter to the selected nodes and their cooling devices.
@@ -64,6 +68,19 @@ func New(raw any, fx *fixture.Set) (core.Construct, error) {
 		return nil, err
 	}
 	e := &exporter{instance: cfg.HeadNode + ":8081", nodes: fx.GPU.Nodes(), racks: fx.GPU.Racks(), cdus: map[string][]string{}}
+	e.topology = fx.GPU.Topology
+	e.shelves, e.loops = map[string]int{}, map[string]int{}
+	for _, d := range fx.GPU.FacilityDevices() {
+		switch d.Kind {
+		case "cdu":
+			e.loops[d.RackKey]++
+		case "power_shelf":
+			e.shelves[d.RackKey]++
+		default:
+			continue
+		}
+		e.equipment = append(e.equipment, d)
+	}
 	e.domains = fx.GPU.CompleteNVL72Domains()
 	for _, d := range fx.GPU.Devices() {
 		if d.Kind == "cdu" {
@@ -165,6 +182,31 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 			l := maps.Clone(target)
 			l["base_type"], l["name"] = "Rack", r.Name
 			rows = append(rows, promrw.Series{Name: "deviceswithleaks", Labels: l, T: now, Value: count})
+		}
+	}
+	if len(e.equipment) > 0 {
+		var eval fixture.GPUFailureEval
+		if w.Shape != nil {
+			eval = w.Shape.Eval
+		}
+		points, err := e.topology.RackReadings(now, eval)
+		if err != nil {
+			return err
+		}
+		for _, d := range e.equipment {
+			p := points[d.RackKey]
+			add := func(name string, value float64) {
+				l := maps.Clone(target)
+				l["hostname"] = d.Name
+				rows = append(rows, promrw.Series{Name: name, Labels: l, T: now, Value: value})
+			}
+			if d.Kind == "power_shelf" {
+				add("rf_summary_metrics_power", p.PowerW/float64(e.shelves[d.RackKey]))
+			} else if p.FlowLPM != nil {
+				add("cduliquidflow", *p.FlowLPM/float64(e.loops[d.RackKey]))
+				add("cduliquidsupplytemperature", *p.SupplyTempC)
+				add("cduliquidreturntemperature", *p.ReturnTempC)
+			}
 		}
 	}
 	if len(e.domains) > 0 {

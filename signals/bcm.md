@@ -77,3 +77,32 @@ and cumulative measurements outside this profile.
 [labels]: https://github.com/prometheus/common/blob/v0.67.5/model/labels.go
 [health]: https://github.com/prometheus/prometheus/blob/v3.12.0/scrape/scrape.go
 [gb200]: https://docs.nvidia.com/base-command-manager/product-manuals/11/nvidia-mission-control/mcmetricshealthchecksactions.md
+
+## Rack equipment projections
+
+[BCM 11 Mission Control][gb200] documents these instantaneous measurables on
+DGX GB200. The synthetic model also applies them to declared equipment on
+other rack shapes. The [Mission Control 2.2.0 exporter setup][push] shows how
+to select CDU points with `PushMonitoringDeviceStatusMetrics`. [Table 11.4][gb200]
+gives a shelf power measurable with an explicit watt unit. It gives no scale
+for the separate PSU input power total, which this model omits.
+
+| Projected gauge | BCM 11 source | Value |
+|---|---|---|
+| `cduliquidflow` | Table 11.5, `CDULiquidFlow` | Secondary flow in litres per minute, divided equally among the rack's CDUs. |
+| `cduliquidsupplytemperature` | Table 11.5, `CDULiquidSupplyTemperature` | Supply temperature in degrees Celsius. |
+| `cduliquidreturntemperature` | Table 11.5, `CDULiquidReturnTemperature` | Return temperature in degrees Celsius. |
+| `rf_summary_metrics_power` | Table 11.4, `RF_Summary_Metrics_Power` | Watts per shelf, assuming equal sharing and negligible conversion loss. |
+
+Each minute, the [DeviceStatus convention][enum] supplies lowercase spellings.
+The [device example][setup] supplies the projected `hostname` label, here the
+facility device name. The only other labels are the same `job` and `instance`
+as the node scrape. Only complete selected racks contribute these readings.
+CDU readings require liquid cooling. The [rack example](../e2e/fixtures/rackfacility.yaml)
+adds four samples. [SK-145](../cantfind.md) tracks raw exposition and the
+conflict between table 11.5 and the [MQTT v2 status definition][mqtt].
+The simulation models pump loss through flow, supply temperature and rack
+alerts. It emits neither a status code nor an energy counter.
+
+[push]: https://docs.nvidia.com/mission-control/docs/2.2.0/nmc-software-installation-guide/nmc-observability-stack-configuration
+[mqtt]: https://docs.nvidia.com/pdf/BCM-MQTT-Point%20Interface-Specification.pdf

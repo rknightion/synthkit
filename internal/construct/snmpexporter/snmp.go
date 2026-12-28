@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	nearLimit   = "pdu_near_limit"
 	kind        = "snmp_exporter"
 	unreachable = "snmp_unreachable"
 	authFailure = "snmp_v3_auth_failure"
@@ -35,6 +36,7 @@ type Config struct {
 	Job string `yaml:"job"`
 	// Devices lists distinct targets. Environment fan-out would duplicate their series.
 	Devices []Device `yaml:"devices"`
+	meters  []Device
 }
 
 // Device selects the walks in one target scrape.
@@ -46,7 +48,8 @@ type Device struct {
 	// Interfaces sets the if_mib port count (default 1, maximum 128).
 	Interfaces int `yaml:"interfaces"`
 	// Location supplies the required pduLocation lookup for infrapower_pdu.
-	Location string `yaml:"location"`
+	Location   string `yaml:"location"`
+	rack, peer string
 }
 
 // Registration exposes a scrape-only substrate integration.
@@ -56,6 +59,7 @@ func Registration() core.ConstructReg {
 		Group: core.GroupIntegration, Scope: core.ScopeSubstrate,
 		NewConfig: func() any { return &Config{} }, Build: build,
 		FailureModes: []failuremode.Mode{
+			{Name: nearLimit, Axis: "pdu", Help: "Shift rack load towards one of two metered feeds"},
 			{Name: unreachable, Axis: failuremode.AxisNetwork, Help: "SNMP target times out"},
 			{Name: authFailure, Axis: failuremode.AxisNetwork, Help: "SNMPv3 target rejects authentication"},
 			{Name: slowWalk, Axis: failuremode.AxisNetwork, Help: "SNMP walks slow down but succeed"},
@@ -72,17 +76,25 @@ func (c *Config) job() string {
 
 // ResolveIntegration rejects collisions and unsupported walks during blueprint loading.
 func (c *Config) ResolveIntegration(fx *fixture.Set) error {
+	c.meters = nil
 	if fx != nil && fx.GPU != nil {
-		return fmt.Errorf("snmp_exporter devices cannot consume GPU selectors")
+		if c.Devices != nil {
+			return fmt.Errorf("snmp_exporter devices cannot consume GPU selectors")
+		}
+		var err error
+		c.meters, err = rackMeters(fx.GPU)
+		if err != nil {
+			return err
+		}
 	}
 	if fx != nil && fx.Env != nil {
 		return fmt.Errorf("snmp_exporter does not support environment fan-out")
 	}
-	if strings.TrimSpace(c.job()) == "" || len(c.Devices) == 0 {
+	if strings.TrimSpace(c.job()) == "" || len(c.targets()) == 0 {
 		return fmt.Errorf("snmp_exporter requires a nonblank job and devices")
 	}
 	ids := map[string]bool{}
-	for _, d := range c.Devices {
+	for _, d := range c.targets() {
 		if d.ID == "" || strings.ContainsAny(d.ID, "@/# \t\r\n") || strings.HasSuffix(d.ID, ":*") || ids[d.ID] {
 			return fmt.Errorf("invalid or duplicate SNMP device id %q", d.ID)
 		}
@@ -105,10 +117,17 @@ func (c *Config) ResolveIntegration(fx *fixture.Set) error {
 	return nil
 }
 
+func (c *Config) targets() []Device {
+	if c.meters != nil {
+		return c.meters
+	}
+	return c.Devices
+}
+
 // IdentityClaims prevents two blueprints from polling the same job and instance.
 func (c *Config) IdentityClaims() [][2]string {
 	var out [][2]string
-	for _, d := range c.Devices {
+	for _, d := range c.targets() {
 		out = append(out, [2]string{"SNMP target", fmt.Sprintf("%q %q", c.job(), d.ID)})
 	}
 	return out
@@ -117,18 +136,25 @@ func (c *Config) IdentityClaims() [][2]string {
 // FailureTargets lets incidents affect one poll without disrupting its neighbours.
 func (c *Config) FailureTargets() []failuremode.Target {
 	var out []failuremode.Target
-	for _, d := range c.Devices {
+	for _, d := range c.targets() {
 		out = append(out, failuremode.Target{Name: d.ID, Axis: failuremode.AxisNetwork})
+		if d.peer != "" {
+			out = append(out, failuremode.Target{Name: "feed:" + d.ID, Axis: "pdu"})
+		}
 	}
 	return out
 }
 
-type exporter struct{ targets []target }
+type exporter struct {
+	targets  []target
+	topology *fixture.GPUTopology
+}
 type target struct {
 	Device
 	labels   map[string]string
 	readings *state.State
 	last     time.Time
+	watts    float64
 }
 
 func build(cfg any, fx *fixture.Set) (core.Construct, error) {
@@ -140,7 +166,10 @@ func build(cfg any, fx *fixture.Set) (core.Construct, error) {
 		return nil, err
 	}
 	e := &exporter{}
-	for _, d := range c.Devices {
+	if fx != nil && fx.GPU != nil {
+		e.topology = fx.GPU.Topology
+	}
+	for _, d := range c.targets() {
 		e.targets = append(e.targets, target{Device: d, labels: map[string]string{"job": c.job(), "instance": d.ID}, readings: state.NewState()})
 	}
 	return e, nil
@@ -151,6 +180,23 @@ func (*exporter) Interval() time.Duration     { return time.Minute }
 func (*exporter) Signals() []core.SignalClass { return []core.SignalClass{core.Metrics} }
 
 func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error {
+	if w == nil {
+		return nil
+	}
+	if e.topology != nil {
+		var eval fixture.GPUFailureEval
+		if w.Shape != nil {
+			eval = w.Shape.Eval
+		}
+		points, err := e.topology.RackReadings(now, eval)
+		if err != nil {
+			return err
+		}
+		for i := range e.targets {
+			t := &e.targets[i]
+			t.watts = t.feedPower(now, eval, points[t.rack].PowerW)
+		}
+	}
 	var batch []promrw.Series
 	for i := range e.targets {
 		batch = append(batch, e.targets[i].poll(now, w.Shape)...)
@@ -245,7 +291,12 @@ func (t *target) meter(now time.Time, eng *shape.Engine) {
 	if eng != nil {
 		amps = math.Round(amps*eng.Wander(t.ID, now, 0.1)*10) / 10
 	}
+	watts := 230 * amps * 0.95
+	if t.rack != "" {
+		watts = t.watts
+		amps = math.Round(watts/(230*0.95)*10) / 10
+	}
 	t.readings.Set("pduMainLoadVoltage", l, 230)
 	t.readings.Set("pduMainLoadAmp", l, amps)
-	t.readings.Set("pduMainActivePower", l, math.Round(230*amps*0.95*100)/100)
+	t.readings.Set("pduMainActivePower", l, math.Round(watts*100)/100)
 }

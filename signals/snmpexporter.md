@@ -100,3 +100,18 @@ metrics:
   - {root: pduMainLoadAmp, type: gauge, unit: amperes, v: ok}
   - {root: pduMainActivePower, type: gauge, unit: watts, v: ok}
 ```
+
+### Rack feeds
+
+With GPU pool selection, one sourced `infrapower_pdu` walk per declared
+meter uses the same [v0.30.1 readings and lookups](https://github.com/prometheus/snmp_exporter/blob/v0.30.1/snmp.yml#L23734-L23812).
+Both `instance` and `pduName` take the equipment name. The rack key supplies
+`pduLocation`. One feed meters the full rack. Two split its active power
+equally at baseline. Watts round to hundredths and amps to tenths, using
+230 V and a synthetic power factor of 0.95. The [rack example](../e2e/fixtures/rackfacility.yaml)
+has two meters, each with three readings and seven scrape samples per minute.
+
+The `pdu_near_limit` scenario transfers existing load towards one feed,
+up to 95% of an illustrative 32 A rating when the rack draws enough power.
+The two incoming feeds model separate branches. There are no circuit-table
+objects or additional labels. See [SK-135](../cantfind.md) for those gaps.
