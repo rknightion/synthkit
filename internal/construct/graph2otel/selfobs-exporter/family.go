@@ -118,23 +118,29 @@ func (c Config) Build() (common.Family, error) {
 }
 
 func publishDelivery(t *common.Tick, delivered map[string]uint64) {
-	for _, suffix := range []string{"degraded", "export_attempts", "export_successes"} {
+	// Pinned telemetry/delivery.go reports every signal delta, including zero,
+	// before the current writer callback can contribute to the next report.
+	for _, suffix := range []string{"degraded", "export_attempts", "export_successes", "export_failures", "force_flush_failures", "shutdown_failures"} {
 		m := otlp.Metric{Name: "graph2otel.otlp.delivery." + suffix, Kind: otlp.MetricSum, Monotonic: true, Unit: "{operation}"}
 		if suffix == "degraded" {
 			m.Kind, m.Monotonic, m.Unit = otlp.MetricGauge, false, "1"
 		}
 		for _, signal := range []string{"logs", "metrics"} {
-			point := otlp.NumberPoint{Time: t.Now, Attrs: map[string]any{"signal": signal}}
+			p := otlp.NumberPoint{Time: t.Now, Attrs: map[string]any{"signal": signal}}
 			if m.Monotonic {
-				if delivered[signal] == 0 {
-					continue
-				}
-				point.Start, point.Value = t.Process.Started, float64(delivered[signal])
+				p.Start = t.Process.Started
 			}
-			m.Numbers = append(m.Numbers, point)
+			if suffix == "export_attempts" || suffix == "export_successes" {
+				p.Value = float64(delivered[signal])
+			}
+			m.Numbers = append(m.Numbers, p)
 		}
-		if len(m.Numbers) > 0 {
-			t.Emitter.ProcessMetric(m)
-		}
+		t.Emitter.ProcessMetric(m)
 	}
+	// Provider.ReportSelfObs requests the process-wide zero even before
+	// any log admission. Unlike delivery counters it has no signal attribute.
+	t.Emitter.ProcessMetric(otlp.Metric{
+		Name: "graph2otel.otlp.logs.dropped_records", Unit: "{record}", Kind: otlp.MetricSum, Monotonic: true,
+		Numbers: []otlp.NumberPoint{{Start: t.Process.Started, Time: t.Now}},
+	})
 }

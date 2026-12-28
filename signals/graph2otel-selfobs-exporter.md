@@ -24,12 +24,17 @@ metrics:
   - {root: graph2otel.otlp.delivery.degraded, type: gauge, unit: '1', v: ok}
   - {root: graph2otel.otlp.delivery.export_attempts, type: counter, unit: '{operation}', v: ok}
   - {root: graph2otel.otlp.delivery.export_successes, type: counter, unit: '{operation}', v: ok}
+  - {root: graph2otel.otlp.delivery.export_failures, type: counter, unit: '{operation}', v: ok}
+  - {root: graph2otel.otlp.delivery.force_flush_failures, type: counter, unit: '{operation}', v: ok}
+  - {root: graph2otel.otlp.delivery.shutdown_failures, type: counter, unit: '{operation}', v: ok}
+  - {root: graph2otel.otlp.logs.dropped_records, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.http.client.request.duration, type: histogram, unit: s, v: ok}
   - {root: graph2otel.exo.http.client.request.duration, type: histogram, unit: s, v: ok}
   - {root: graph2otel.teams_admin.http.client.request.duration, type: histogram, unit: s, v: ok}
   - {root: graph2otel.hunt.http.client.request.duration, type: histogram, unit: s, v: ok}
   - {root: graph2otel.mdca.http.client.request.duration, type: histogram, unit: s, v: ok}
   - {root: graph2otel.o365activity.http.client.request.duration, type: histogram, unit: s, v: ok}
+  - {root: graph2otel.report_job.throttle_exhausted, type: counter, unit: '{job}', v: ok}
   - {root: graph2otel.report_job.jobs, type: counter, unit: '{job}', v: ok}
   - {root: graph2otel.report_job.poll_count, type: gauge, unit: '{poll}', v: ok}
   - {root: graph2otel.report_job.duration, type: gauge, unit: s, v: ok}
@@ -43,7 +48,10 @@ metrics:
 | `ingest.emitted_points` | Tenant-stamped handoffs by `traffic_class` and `signal` (`metric` or `log`). One histogram point counts once regardless of bucket or sample count. | `telemetry/volume.go`, `telemetry/capacity.go` |
 | `event.lag` | Seconds from source event time to offer. Undated inventory and the startup marker produce no samples. | `telemetry/eventlag.go` |
 | `series.active`, `series.total` | Distinct attribute sets per `metric.name` in this export and their total. Both exclude `graph2otel.series.*`. | `telemetry/cardinality.go`, `telemetry/limit.go` |
-| `otlp.delivery.degraded`, `otlp.delivery.export_attempts`, `otlp.delivery.export_successes` | Process state per `signal` (`logs`, `metrics`). Each successful writer callback counts once on the next export, even when the batch contains several log domains. | `telemetry/delivery.go` |
+| `otlp.delivery.degraded`, `otlp.delivery.export_attempts`, `otlp.delivery.export_successes` | Process state per `signal` (`logs`, `metrics`). Attempts and successes start at zero. Each successful writer callback counts once on the next export, even when the batch contains several log domains. | `telemetry/delivery.go` |
+| `otlp.delivery.export_failures`, `otlp.delivery.force_flush_failures`, `otlp.delivery.shutdown_failures` | Healthy reports include zero for each signal, including before the first callback. | `telemetry/delivery.go` |
+| `otlp.logs.dropped_records` | The provider requests a zero baseline on every healthy report. The process counter has no attributes. | `telemetry/provider.go`, `telemetry/delivery.go` |
+| `report_job.throttle_exhausted` | A report job starts this counter at zero for its tenant and `report_name`. Only the jobs counter carries `result`. | `exportjob/exportjob.go` |
 | `tenant.license_tier` | The directory's enabled `AAD_PREMIUM` subscription supplies `tier=entra_p1`. | `license/emit.go`, `license/license.go` |
 | `http.client.request.duration`, `exo.http.client.request.duration`, `teams_admin.http.client.request.duration`, `hunt.http.client.request.duration`, `mdca.http.client.request.duration`, `o365activity.http.client.request.duration` | Successful synthetic requests by method, response status and server address. Client-specific keys are `exo.cmdlet`, `teams_admin.resource`, `hunt.query`, `mdca.operation` and `o365.operation`. Activity requires the `o365_activity` feed. | `{graph,exo,teamsadmin,hunt,mdca,o365activity}client/transport.go`, `adminhttp/adminhttp.go` |
 | `report_job.jobs`, `report_job.poll_count`, `report_job.duration` | Intune exports by `report_name`. Each small report completes on its first status check. The jobs counter adds `result=completed`. | `exportjob/exportjob.go`, `collectors/intune/` |
@@ -71,8 +79,7 @@ The following names omit the common `graph2otel.` prefix.
 | `exo.http_4xx`, `exo.http_5xx`, `exo.throttle.count`, `teams_admin.http_4xx`, `teams_admin.http_5xx`, `teams_admin.throttle.count`, `hunt.http_4xx`, `hunt.http_5xx`, `hunt.throttle.count` | No admin client errors or throttling. | `adminhttp/adminhttp.go`, `{exo,teamsadmin,hunt}client/transport.go` |
 | `mdca.http_4xx`, `mdca.http_5xx`, `mdca.throttle.count`, `o365activity.http_4xx`, `o365activity.http_5xx`, `o365activity.throttle.count` | No failed or throttled requests. | `mdcaclient/transport.go`, `o365activityclient/transport.go` |
 | `ingest.cost.projected`, `otlp.transmitted_payload.bytes`, `otlp.retry_attempts` | No configured price schedule or exporter transport recording accepted compressed payloads and retries. | `telemetry/capacity.go`, `telemetry/otlptransport.go` |
-| `otlp.delivery.export_failures`, `otlp.delivery.force_flush_failures`, `otlp.delivery.shutdown_failures`, `otlp.logs.dropped_records` | No failed callbacks or dropped logs in the healthy model. | `telemetry/delivery.go` |
-| `report_job.bytes`, `report_job.throttle_exhausted` | The model supplies report rows directly. It has no downloaded ZIP length or exhausted retry budget. | `exportjob/exportjob.go` |
+| `report_job.bytes` | The model supplies report rows directly. It has no downloaded ZIP length. | `exportjob/exportjob.go` |
 | `series.limit`, `series.clipped` | No positive per-metric limit or clipped series. | `telemetry/cardinality.go`, `telemetry/limit.go` |
 
 ## Shared wire contract

@@ -55,8 +55,8 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 			"teams.pstn_gateway.count":          {"{gateway}", "enabled", map[string]float64{"true": 1}},
 			// Four intervals, four network gauges, four availability points, seven collection
 			// instruments per completed poll (three network and one call), and one build point.
-			// Exporter adds 4 source, 9 outcome, 5 handoff, 7 HTTP and 2 delivery series.
-			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 68}},
+			// Exporter adds 4 source, 9 outcome, 5 handoff, 7 HTTP and 13 delivery series.
+			"graph2otel.series.total": {"{series}", "", map[string]float64{"": 79}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,7 +117,10 @@ func TestGraph2otelDefaultAndSelectedCollectors(t *testing.T) {
 				exporter = map[string]int{
 					"graph2otel.http.client.request.duration": 1, "graph2otel.teams_admin.http.client.request.duration": 6,
 					"graph2otel.ingest.source_records": 4, "graph2otel.record.outcomes": 9, "graph2otel.ingest.emitted_points": 5,
-					"graph2otel.series.active": 18, "graph2otel.otlp.delivery.degraded": 2,
+					"graph2otel.series.active": 24, "graph2otel.otlp.delivery.degraded": 2,
+					"graph2otel.otlp.delivery.export_attempts": 2, "graph2otel.otlp.delivery.export_successes": 2,
+					"graph2otel.otlp.delivery.export_failures": 2, "graph2otel.otlp.delivery.force_flush_failures": 2,
+					"graph2otel.otlp.delivery.shutdown_failures": 2, "graph2otel.otlp.logs.dropped_records": 1,
 				}
 			}
 			for _, res := range resources {
@@ -421,8 +424,8 @@ func TestGraph2otelProcessWriterClaims(t *testing.T) {
 		for _, m := range res.Metrics {
 			switch m.Name {
 			case "graph2otel.series.total":
-				// One interval, one empty Graph read, one source counter and two delivery gauges.
-				if len(m.Numbers) != 1 || m.Numbers[0].Value != 5 || len(m.Numbers[0].Attrs) != 0 {
+				// One interval, one empty Graph read, one source counter and 13 delivery points.
+				if len(m.Numbers) != 1 || m.Numbers[0].Value != 16 || len(m.Numbers[0].Attrs) != 0 {
 					t.Fatalf("unexpected series.total points: %+v", m.Numbers)
 				}
 				processPoints++
