@@ -232,7 +232,7 @@ func refineMeasurements(c *callfacts.Call) *callfacts.Call {
 					revised.Sessions[i].Segments = append([]callfacts.Segment(nil), session.Segments...)
 					revised.Sessions[i].Segments[j].Media = append([]callfacts.Media(nil), segment.Media...)
 					revised.Sessions[i].Segments[j].Media[k].Streams = append([]callfacts.Stream(nil), media.Streams...)
-					packets := int64(segment.End.Sub(segment.Start).Seconds() * 25)
+					packets := int64(segment.End.Sub(segment.Start).Seconds() * audioActiveShare * 25)
 					revised.Sessions[i].Segments[j].Media[k].Streams[l].Measurements.PacketUtilization = &packets
 					return &revised
 				}
