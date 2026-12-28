@@ -1,4 +1,4 @@
-import { onMount, onCleanup, type ParentProps } from "solid-js";
+import { createEffect, on, onMount, onCleanup, type ParentProps } from "solid-js";
 import { Router, Route, useLocation } from "@solidjs/router";
 import { StoreProvider, createControlStore } from "./store/store";
 import { Rail } from "./shell/Rail";
@@ -30,13 +30,16 @@ const hasActiveSelection = () => {
 export default function App() {
   const store = createControlStore({ shouldPause: hasActiveSelection });
   onMount(() => {
-    void store.refresh();
     store.start();
     onCleanup(() => store.stop());
   });
   const base = runtimeRouterBase();
   const Shell = (props: ParentProps) => {
     const location = useLocation();
+    createEffect(on(() => location.pathname, (pathname) => {
+      const route = pathname.slice(base.length).replace(/\/+$/, "") || "/";
+      void store.enter(route);
+    }));
     let main!: HTMLElement;
     return (
       <div class="app">
