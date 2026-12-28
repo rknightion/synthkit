@@ -5,6 +5,7 @@ package defenderalerts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/netip"
 	"slices"
@@ -95,7 +96,7 @@ func TestDefenderAlertsPublicBuild(t *testing.T) {
 	tick.Now = tick.Now.Add(15 * time.Minute)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := family.Emit(ctx, &tick); err != context.Canceled || len(tick.Polls.Completed()) != 0 {
+	if err := family.Emit(ctx, &tick); !errors.Is(err, context.Canceled) || len(tick.Polls.Completed()) != 0 {
 		t.Fatalf("cancelled poll: %v, %+v", err, tick.Polls.Completed())
 	}
 }
