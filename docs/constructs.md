@@ -7,7 +7,7 @@ reader: user
 
 # Constructs & Workloads
 
-synthkit's catalog is a collection of isolated construct and workload modules. The current catalog has **50 construct kinds** and **3 workload kinds** (53 total). Each construct is a separate Go package under `internal/construct/<kind>/`; workloads live under `internal/workload/<kind>/`. Neither constructs nor workloads import each other or the blueprint package — isolation is enforced by `internal/archtest`.
+synthkit's catalog is a collection of isolated construct and workload modules. Each construct is a separate Go package under `internal/construct/<kind>/`; workloads live under `internal/workload/<kind>/`. Neither constructs nor workloads import each other or the blueprint package. `internal/archtest` enforces this isolation.
 
 ## Construct granularity principle
 
@@ -182,7 +182,7 @@ Both are substrate-scoped. Sub-families are gated by `sub_signals: [...]` in the
 
 ## AI & LLM
 
-The vLLM integration uses substrate scope. Other AI/LLM constructs use blueprint scope. gen_ai metrics go via `sink/promrw` final names; spans via the hand-encoded OTLP seam. The OTel metrics SDK ban applies.
+The vLLM integration uses substrate scope. See the signal area for each other construct's scope. gen_ai metrics go via `sink/promrw` final names; spans via the hand-encoded OTLP seam. The OTel metrics SDK ban applies.
 
 | Kind | Description | Signal area | Blueprint declaration |
 |---|---|---|---|
@@ -195,6 +195,18 @@ The vLLM integration uses substrate scope. Other AI/LLM constructs use blueprint
 | `langsmith_platform` | LangSmith platform-level metrics: run volumes, latency, token counts. | [langsmith](signal-areas.md) | `integrations: langsmith_platform` |
 | `snowflake` | Snowflake Cortex usage and query metrics via the Snowflake Grafana integration. | [snowflake](signal-areas.md) | `integrations: snowflake` |
 | `qualification_pipeline` | AI qualification pipeline metrics (model evaluation + selection flow). | [qualification](signal-areas.md) | `integrations: qualification_pipeline` |
+
+## AI Factory infrastructure
+
+These integrations use substrate scope. Select the fixture inventory described in each guide.
+
+| Kind | Description | Blueprint declaration |
+|---|---|---|
+| [`bcm`](ai-factory/bcm.md) | CMDaemon device and rack telemetry, with optional forwarded alerts. | `integrations: bcm` |
+| [`redfish`](ai-factory/redfish.md) | Server health, power and iDRAC events. | `integrations: redfish` |
+| [`runai`](ai-factory/runai.md) | Project queues and GPU ownership. | `integrations: runai` |
+| [`slurm`](ai-factory/slurm.md) | Scheduler gauges and completion logs. | `integrations: slurm` |
+| [`vast`](ai-factory/vast.md) | External VAST exporter metrics. | `integrations: vast` |
 
 ## Network
 

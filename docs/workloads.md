@@ -179,6 +179,11 @@ identifies the callee SERVER span when available; otherwise it is omitted while 
 
 `endpoints` are drawn uniformly across each minted request; `error_rate` and `p95_ms` shape the per-route latency distribution and error fraction in both spans and span-metrics.
 
+Client span metrics use the downstream hop's span name and split calls and latency by the
+observed outcome of that hop. A successful hop can belong to a failed request. If the active
+ledger window has no hop observations, the client metric has no attributed failures. The same
+hop names and outcome split apply to Beyla span metrics.
+
 With `otel.metrics: true`, the native HTTP duration histogram also follows the endpoint latency
 model and a scoped `latency_spike` control. Its cumulative count represents modeled traffic,
 including at volumes above its sampling budget. See the

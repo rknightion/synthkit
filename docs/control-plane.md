@@ -111,6 +111,8 @@ readiness gaps show **Not ready** unless setup is required. Diagnostics appear b
 cards, initially collapsed unless there is an error; expand them to see warnings and informational
 entries. Sortable table headers and incident failure actions can be operated with Enter or Space.
 In X-ray, the copy button is separate from the inventory disclosure.
+X-ray shows overall series, construct and blueprint totals. Filter the inventory by blueprint,
+construct or signal, select **Capped only**, or change the sort order to find a particular entry.
 
 With no `BLUEPRINT_NAMES` selection, the UI remains available in a distinct **Setup required**
 state and states that no synthetic telemetry is emitted. The public readiness probe remains healthy

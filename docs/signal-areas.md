@@ -29,7 +29,7 @@ The catalogue is organised into groups below. The **Scope** column is `blueprint
 | Area file | What it models | Scope | Sink(s) |
 |---|---|---|---|
 | [`signals/k8s.md`](https://github.com/rknightion/synthkit/blob/main/signals/k8s.md) | Kubernetes monitoring substrate: KSM (`kube_*`), node-exporter (`node_*`), cAdvisor (`container_*`), kubelet (`kubelet_*`), conformance/discovery, Kubernetes Events log stream, and add-on pod correlation labels. The `k8s-addon-pod-correlation` family joins add-on pod identity into the k8s series via shared `fixture.PodIP`. | substrate | promrw (+ loki for events) |
-| [`signals/k8s-addons.md`](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) | k8s controller add-ons: AWS Load Balancer Controller, ExternalDNS, CoreDNS, VPC CNI, cert-manager, cluster-autoscaler, EBS-CSI driver, KSM ingress extension, Karpenter, ArgoCD, Envoy Gateway. Each emits its own Prometheus metrics families; all substrate-scoped, disambiguated by `cluster` + `k8s_cluster_name`. | substrate | promrw |
+| [`signals/k8s-addons.md`](https://github.com/rknightion/synthkit/blob/main/signals/k8s-addons.md) | k8s controller add-ons: AWS Load Balancer Controller, ExternalDNS, CoreDNS, VPC CNI, cert-manager, cluster-autoscaler, EBS-CSI driver, KSM ingress extension, Karpenter, ArgoCD, Envoy Gateway and GPU Operator. Each emits its own Prometheus metrics families; all substrate-scoped, disambiguated by `cluster` + `k8s_cluster_name`. | substrate | promrw |
 
 ---
 
@@ -151,6 +151,14 @@ The global rules that apply to every area above — push topology, blueprint sel
 For how to read and verify the catalogue, see [Reading the Catalogue](signals.md). For open / unverified items, see [`cantfind.md`](https://github.com/rknightion/synthkit/blob/main/cantfind.md).
 
 ## GPU telemetry
+
+| Area file | What it models | Scope | Sink(s) |
+|---|---|---|---|
+| [`signals/bcm.md`](https://github.com/rknightion/synthkit/blob/main/signals/bcm.md) | CMDaemon node, rack equipment and scrape health. | substrate | promrw |
+| [`signals/nvlink.md`](https://github.com/rknightion/synthkit/blob/main/signals/nvlink.md) | NVL72 domain counts and optional forwarded alert logs. | substrate | promrw + loki |
+| [`signals/redfish.md`](https://github.com/rknightion/synthkit/blob/main/signals/redfish.md) | Redfish chassis health and power, and iDRAC events. | substrate | promrw + loki |
+| [`signals/runai.md`](https://github.com/rknightion/synthkit/blob/main/signals/runai.md) | Run:ai queues, workload waits and GPU ownership. | substrate | promrw |
+| [`signals/slurm.md`](https://github.com/rknightion/synthkit/blob/main/signals/slurm.md) | Slurm controller gauges and completion logs. | substrate | promrw + loki |
 
 The [H100 HGX DCGM contract](https://github.com/rknightion/synthkit/blob/main/signals/dcgm.md)
 records the pinned H100 SXM HGX exporter profiles, event semantics and physical limits.
