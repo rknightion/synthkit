@@ -1,8 +1,10 @@
 import { test, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import userEvent from "@testing-library/user-event";
 import { Global } from "./Global";
-import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
+import { createControlStore, StoreProvider, type ControlStore, type Snapshot } from "../store/store";
+import { TopBar } from "../shell/TopBar";
 import type { Schema, State, TargetInfo } from "../api/types";
 
 beforeEach(() => { vi.restoreAllMocks(); });
@@ -310,4 +312,67 @@ test("a mutation failure surfaces the action-error banner", async () => {
   await userEvent.click(getByTestId("global-vol-preset-2"));
   const banner = await findByTestId("global-action-error");
   expect(banner.textContent).toContain("nope");
+});
+
+test("control freshness: Reset all replaces a committed volume across controls", async () => {
+  let volume = 1;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (url === "/control/load") volume = JSON.parse(String(init?.body)).volume_multiplier;
+    if (url === "/control/reset") volume = 1;
+    if (url === "/control/schema") return Response.json(schema());
+    return Response.json(defaultState({ volume_multiplier: volume }));
+  });
+  const store = createControlStore();
+  const history = createMemoryHistory();
+  history.set({ value: "/global" });
+  const { getByTestId, getByRole } = render(() => (
+    <StoreProvider store={store}>
+      <MemoryRouter history={history} root={(props) => <><TopBar />{props.children}</>}>
+        <Route path="/global" component={Global} />
+      </MemoryRouter>
+    </StoreProvider>
+  ));
+  await store.refresh();
+  const assertVolume = (expected: number) => {
+    expect(getByTestId("global-vol-shown")).toHaveTextContent(`${expected}×`);
+    expect(getByTestId("global-vol-range")).toHaveValue(String(expected));
+    expect(getByTestId("global-vol-num")).toHaveValue(expected);
+    expect(getByTestId(`global-vol-preset-${expected}`)).toHaveAttribute("aria-pressed", "true");
+  };
+  assertVolume(1);
+  const user = userEvent.setup();
+  await user.click(getByTestId("global-vol-preset-5"));
+  await waitFor(() => assertVolume(5));
+  await user.click(getByRole("button", { name: "Reset all" }));
+  const dialog = getByRole("dialog", { name: /Reset ALL 1 active deviation/ });
+  await user.click(within(dialog).getByRole("button", { name: "Reset all" }));
+  await waitFor(() => assertVolume(1));
+});
+
+test("control freshness: a failed volume readback clears the slider draft", async () => {
+  let failState = false;
+  const fetchControl = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/control/load") failState = true;
+    if (url === "/control/state" && failState) return new Response("Unavailable", { status: 503 });
+    if (url === "/control/schema") return Response.json(schema());
+    return Response.json(defaultState());
+  });
+  const store = createControlStore();
+  const { getByTestId, findByTestId } = renderGlobal(store);
+  await store.refresh();
+
+  const range = getByTestId("global-vol-range");
+  fireEvent.input(range, { target: { value: "5" } });
+  expect(getByTestId("global-vol-shown")).toHaveTextContent("5×");
+  expect(getByTestId("global-vol-num")).toHaveValue(5);
+  expect(fetchControl).not.toHaveBeenCalledWith("/control/load", expect.anything());
+  fireEvent.change(range);
+  expect(await findByTestId("global-error")).toHaveTextContent("Unavailable");
+  await flush();
+
+  failState = false;
+  await store.refresh();
+  expect(getByTestId("global-vol-shown")).toHaveTextContent("1×");
+  expect(getByTestId("global-vol-range")).toHaveValue("1");
+  expect(getByTestId("global-vol-num")).toHaveValue(1);
 });
