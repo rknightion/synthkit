@@ -208,13 +208,14 @@ type ServiceNode struct {
 	Logs          []telemetryspec.LogSpec     `yaml:"logs"`    // inline custom log streams
 	Spans         []telemetryspec.SpanSpec    `yaml:"spans"`   // inline custom spans (extra attrs on this node's span)
 	Calls         []string                    `yaml:"calls"`   // downstream node names (the graph edges / propagation)
-	// DBInstance (db/cache leaf nodes only) names the BASE blueprint database this node represents
-	// (e.g. "orders-pg"); the workload resolves it per-env against the binding's Databases to the
-	// concrete RDS instance "<db_instance>-<lower(env)>" (case-insensitive env suffix; exact name
-	// is the primary match). The resolved RDS identity decorates this node's db-CLIENT span
-	// (db.system.name / db.namespace / server.address) so the trace links to the env's RDS instance
-	// — faithful to real OTel/Beyla DB instrumentation. Empty ⇒ the leaf carries no DB identity
-	// (back-compatible: the edge stays the bare node name).
+	// AddCallTime adds sequential calls (including retries and backoff) to this
+	// service's own work on completion. Requires causal resources. A hold that
+	// already covers a called dependency cannot also add its duration.
+	AddCallTime bool `yaml:"add_call_time"`
+	// DBInstance identifies the database or cache represented by this leaf.
+	// A base name resolves to the same environment's suffixed fixture first,
+	// then the exact name. The caller's CLIENT span carries the resolved
+	// identity (postgresql, mysql, redis or mongodb for DocumentDB).
 	DBInstance  string                  `yaml:"db_instance"`
 	Pages       []PageDecl              `yaml:"pages"`        // RUM navigation inventory (frontend entry only; empty ⇒ single-page behavior). RUM-only page-views, never backend-traced.
 	External    bool                    `yaml:"external"`     // remote/managed service in another team's estate (e.g. a SaaS gateway): still appears as a connected span/hop in the trace, but is NOT placed as a k8s deployment on the caller's cluster
@@ -314,6 +315,9 @@ type Traffic struct {
 	// apps should set this to seconds (e.g. 9000) so http_server_request_duration + the in-process
 	// invoke_workflow/agent/chat span latencies reflect real LLM-wait time, not HTTP speed.
 	RequestLatencyP95Ms float64 `yaml:"request_latency_p95_ms"`
+	// CallsPerPath visits a shared service once per caller path in a causal
+	// request. Back edges are skipped. Omitted keeps the first caller only.
+	CallsPerPath bool `yaml:"calls_per_path"`
 	// FromResource names a declared queue resource whose served (processed) rate is this app's
 	// request rate, replacing off_peak_rps and peak_rps (which are then ignored); the entry is
 	// typically a worker. Requires resources.

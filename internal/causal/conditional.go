@@ -95,7 +95,7 @@ func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 		return copy
 	}
 	for i, n := range source.nodes {
-		node := flowNode{policy: n.policy, covered: n.covered, mean: n.mean, shift: n.shift, storm: n.storm, hop: n.hop, hopKey: n.hopKey}
+		node := flowNode{addCallTime: n.addCallTime, policy: n.policy, covered: n.covered, mean: n.mean, shift: n.shift, storm: n.storm, hop: n.hop, hopKey: n.hopKey}
 		node.policy.RetryOn = slices.Clone(n.policy.RetryOn)
 		node.kids = slices.Clone(n.kids)
 		node.dur = copyResource(n.dur)

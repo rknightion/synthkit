@@ -330,7 +330,19 @@ Graph showed no `Service→RDSInstance` edge. We emit the **current** semconv na
 NOT emit the deprecated `db.name` alongside `db.namespace`. (The older `web_service` db hop still uses
 the legacy `db.system`/`db.name` form — see `[slug: traces-span-tree]` S3; the two coexist.)
 
-- `db.system.name` — `postgresql` (postgres) | `mysql` | `redis` (cache).
+For Amazon DocumentDB, the [cluster endpoint](https://docs.aws.amazon.com/documentdb/latest/devguide/how-it-works.html)
+accepts a MongoDB driver connection. Follow the [OpenTelemetry MongoDB client convention](https://opentelemetry.io/docs/specs/semconv/db/mongodb/)
+and emit `db.system.name=mongodb`. The first label of `server.address` identifies the CloudWatch
+cluster. Every caller in the environment uses the same cluster endpoint. DocumentDB has no
+dbo11y projection.
+
+With `traffic.calls_per_path: true`, each path to a shared service gets a separate CLIENT span
+under its caller, with its own attempts and timing. An edge back to an ancestor is skipped.
+The default keeps the first path. With `add_call_time: true`, a service completing its calls
+adds all sequential attempts and backoffs to its own work. Failed calls still stop the sequence.
+A hold covering a called dependency already includes its time, so the loader rejects this combination.
+
+- `db.system.name` is `postgresql` (postgres), `mysql`, `redis` (cache) or `mongodb` (docdb).
 - `db.namespace` — the logical database (the DB fixture's first `Databases` entry, e.g. `app`).
 - `server.address` — the RDS endpoint FQDN (reused from `buildDBFixture`'s host, stored in the DB
   fixture's `InstanceKey`); its **first DNS label is the RDS `db_instance_identifier`** (e.g.
@@ -357,14 +369,15 @@ app_db_leaf_client_span:
     per_env: "{base}-{lower(env)}"    # same-env instance preferred (case-insensitive)
     fallback: exact-name match
   attributes:                          # stable OTel semconv (NOT the deprecated db.name)
-    - db.system.name                  # postgresql | mysql | redis
+    - db.system.name                  # postgresql | mysql | redis | mongodb
     - db.namespace                    # logical database (e.g. app)
-    - server.address                  # RDS endpoint FQDN; first DNS label = db_instance_identifier
+    - server.address                  # RDS or DocumentDB endpoint FQDN
     - app.correlation_id             # universal correlation (vendor-neutral, 2026-06-23)
     - request_id
     - session_id
   join:
     db_instance_identifier: first DNS label of server.address   # → dbo11y RDS instance metrics
+    dimension_DBClusterIdentifier: first DNS label of server.address   # DocumentDB only
   provenance: 2026-06-17 — app db-leaf RDS link (Option A); faithful to OTel/Beyla DB semconv, demoability-motivated
 ```
 

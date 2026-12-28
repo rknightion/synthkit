@@ -11,8 +11,8 @@ import (
 )
 
 // Flow is one workload's declared request tree, so the model can derive how much of a resource's
-// demand the workload's requests actually deliver to it. Nodes are the services in the order the
-// workload walks them (depth-first pre-order of its spanning tree): Nodes[0] is the entry, every
+// demand the workload's requests actually deliver to it. Nodes are invocations in the order the
+// workload walks them (depth-first pre-order of its request tree): Nodes[0] is the entry, every
 // caller precedes its callees, and a caller's callees appear in call order.
 //
 // A request meets a node's Uses in order and stops at the first rejection; it then calls the
@@ -23,7 +23,7 @@ import (
 // calls the rule's node never resends a rule rejection; a caller further up sees the mapped status
 // and resends it like any other. A call with a timeout (Policy.TimeoutMS) also fails as a timeout
 // when the attempt runs past it (see timedOut). A healthy tree (no resource rejecting, no hop
-// error, no timeout declared) delivers exactly one arrival per request to every resource it uses.
+// error, no timeout declared) delivers one arrival per invocation to each resource it uses.
 //
 // Every attempt of a call re-runs the callee's whole subtree, so a resource receives one arrival
 // per evaluation of its node that gets past the node's earlier uses: a caller resending a
@@ -57,6 +57,8 @@ type FlowNode struct {
 	Uses []string
 	// RuleAfterCalls is a rule removed from arrival Uses and evaluated on child success.
 	RuleAfterCalls string
+	// AddCallTime adds the completed child sequence to independent own work.
+	AddCallTime bool
 	// Duration names the use (pool, concurrency or dependency) whose effective hold or latency is
 	// the mean of the node's own work, drawn lognormal with DurationSigma; "" when the node's
 	// work uses Flow.Legacy's existing app duration sampler, if supplied.
@@ -275,15 +277,16 @@ func (d *dist) add(k outcomeKey, p float64) {
 }
 
 type flowNode struct {
-	policy    CallPolicy
-	uses      []*compiled
-	afterRule *compiled
-	kids      []int
-	dur       *compiled   // the Duration use; nil = none
-	extra     []*compiled // used dependencies other than dur and dur's held_across (their slowing adds to the work)
-	stretch   FaultScale
-	hopErr    HopError
-	hopKey    outcomeKey
+	addCallTime bool
+	policy      CallPolicy
+	uses        []*compiled
+	afterRule   *compiled
+	kids        []int
+	dur         *compiled   // the Duration use; nil = none
+	extra       []*compiled // used dependencies other than dur and dur's held_across (their slowing adds to the work)
+	stretch     FaultScale
+	hopErr      HopError
+	hopKey      outcomeKey
 
 	// Per step (prepare): the mean of the node's own work, the slowed extra dependencies' added
 	// latency, the stretch factor and the hop error share.
@@ -364,6 +367,7 @@ func compileFlow(f *Flow, byName map[string]*compiled) *cflow {
 	}
 	for i, n := range f.Nodes {
 		fn := &cf.nodes[i]
+		fn.addCallTime = n.AddCallTime
 		fn.policy = n.Policy
 		fn.afterRule = byName[n.RuleAfterCalls]
 		for _, u := range n.Uses {
@@ -958,6 +962,9 @@ func (cf *cflow) computeTimed(n int, rej rejectFn, bins int, materialize bool, l
 			{own, fn.shift + path.held},
 			{PreWorkFraction * pre, float64(PreWorkFraction*preShift) + path.ms},
 		}
+		if fn.addCallTime {
+			terms = []durationTerm{{own, fn.shift + path.ms}}
+		}
 		p := path.p
 		if rule := fn.afterRule; rule != nil {
 			reject := rej(rule)
@@ -979,7 +986,7 @@ func (cf *cflow) computeChildren(n int, remaining float64, rej rejectFn, bins in
 	fi, failures := scratch.take()
 	defer func() { scratch.keep(fi, failures) }()
 	for _, k := range fn.kids {
-		edge := cf.computeEdge(k, rej, bins, legacy, fresh)
+		edge := cf.computeEdge(k, rej, bins, legacy, fresh, fn.addCallTime)
 		ni, next := scratch.take()
 		for _, path := range paths {
 			for _, e := range edge {
@@ -1006,7 +1013,7 @@ func (cf *cflow) computeChildren(n int, remaining float64, rej rejectFn, bins in
 // computeEdge keeps the elapsed duration of all failed attempts and exponential backoffs,
 // as well as the final outcome. A timeout clips an attempt's client time, not its subtree's
 // demand: the evaluator still evaluates that subtree before reporting the timeout.
-func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, fresh bool) []elapsed {
+func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, fresh, additive bool) []elapsed {
 	pol := cf.nodes[n].policy
 	scratch := cf.evalScratch(legacy)
 	active := []elapsed{{p: 1}}
@@ -1026,6 +1033,9 @@ func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, 
 		ni, next := scratch.take()
 		for _, prefix := range active {
 			for _, a := range attempt {
+				if additive {
+					a.ms = math.Max(1, a.ms)
+				}
 				e := elapsed{key: a.key, p: prefix.p * a.p, ms: prefix.ms + backoff + a.ms}
 				if j < pol.Retries && a.key != (outcomeKey{}) && !a.key.rule && pol.Retryable(a.key.class.Class(), a.key.status) {
 					e.key = outcomeKey{}
