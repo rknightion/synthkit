@@ -62,23 +62,25 @@ export function Config(): JSX.Element {
         never transmitted.
       </p>
 
+      <div role="alert" aria-atomic="true">
+        <Show when={!s().loading && s().errors["config"]}>
+          {(message) => (
+            <div class="cfg-fetch-err" data-testid="config-error">
+              Failed to load config: {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!s().loading}
         fallback={
-          <div class="cfg-loading" data-testid="config-loading">
+          <div class="cfg-loading" data-testid="config-loading" role="status">
             <span class="cfg-spinner" />
             Loading config…
           </div>
         }
       >
-        <Show
-          when={!s().errors["config"]}
-          fallback={
-            <div class="cfg-fetch-err" data-testid="config-error">
-              Failed to load config: {s().errors["config"]}
-            </div>
-          }
-        >
+        <Show when={!s().errors["config"]}>
           <Show
             when={s().config}
             fallback={

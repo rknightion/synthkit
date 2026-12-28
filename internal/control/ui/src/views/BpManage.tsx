@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import { createSignal, createUniqueId, For, Show, type Accessor, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, delJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
@@ -392,6 +392,28 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
       .finally(() => setSaving(false));
   };
 
+  const renderValidation = (r: Accessor<ValidationResult>) => (
+    <div
+      class={"bpm-vresult " + (r().ok ? "ok" : "err")}
+      data-testid="bpm-vresult"
+    >
+      <div class="bpm-vsummary">
+        {r().ok
+          ? ["✓ Valid blueprint: " + (r().name || ""), cardStr(r())]
+              .filter(Boolean)
+              .join(" · ")
+          : "✕ Validation failed"}
+      </div>
+      <Show when={(r().diagnostics ?? []).length > 0}>
+        <div class="bpm-vdiags">
+          <For each={r().diagnostics}>
+            {(d) => <div class="bpm-vdiag">{d}</div>}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+
   return (
     <section class="sec" id="bpm-paste">
       <div class="sec-label">Paste YAML blueprint</div>
@@ -462,33 +484,17 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
             </button>
           </div>
 
-          <Show when={vres()}>
-            {(r) => (
-              <div
-                class={"bpm-vresult " + (r().ok ? "ok" : "err")}
-                data-testid="bpm-vresult"
-              >
-                <div class="bpm-vsummary">
-                  {r().ok
-                    ? ["✓ Valid blueprint: " + (r().name || ""), cardStr(r())]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "✕ Validation failed"}
-                </div>
-                <Show when={(r().diagnostics ?? []).length > 0}>
-                  <div class="bpm-vdiags">
-                    <For each={r().diagnostics}>
-                      {(d) => <div class="bpm-vdiag">{d}</div>}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            )}
-          </Show>
-
-          <Show when={fieldErr()}>
-            <div class="field-err" data-testid="bpm-field-err">{fieldErr()}</div>
-          </Show>
+          <div role="status" aria-atomic="true">
+            <Show when={vres()?.ok ? vres() : undefined}>{renderValidation}</Show>
+          </div>
+          <div role="alert" aria-atomic="true">
+            <Show when={vres()?.ok === false ? vres() : undefined}>{renderValidation}</Show>
+          </div>
+          <div role="alert" aria-atomic="true">
+            <Show when={fieldErr()}>
+              <div class="field-err" data-testid="bpm-field-err">{fieldErr()}</div>
+            </Show>
+          </div>
         </div>
       </div>
     </section>
@@ -646,9 +652,11 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             {saving() ? "Adding and fetching…" : "Add source & Fetch now"}
           </button>
         </div>
-        <Show when={err()}>
-          <div class="field-err" data-testid="bpm-src-err">{err()}</div>
-        </Show>
+        <div role="alert" aria-atomic="true">
+          <Show when={err()}>
+            <div class="field-err" data-testid="bpm-src-err">{err()}</div>
+          </Show>
+        </div>
       </div>
     </>
   );
@@ -697,6 +705,7 @@ const VIEW_CSS = `
 .bpm-prov.git     { background:var(--panel); color:var(--dim); border:1px solid var(--bd); }
 
 .bpm-form { display:flex; flex-direction:column; gap:11px; }
+.bpm-form > :is([role="status"], [role="alert"]):empty { position:absolute; }
 .bpm-form label { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:4px; }
 .bpm-form input[type=text] { width:100%; font:13px var(--mono); border:1px solid var(--bd);
   border-radius:8px; padding:7px 10px; background:var(--panel); color:var(--tx); }

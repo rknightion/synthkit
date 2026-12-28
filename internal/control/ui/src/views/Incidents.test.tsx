@@ -481,7 +481,7 @@ test("accessible names: the schedule group labels its options and every schedule
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [],
   }));
-  await user.click(page.getByRole("button", { name: "Scheduled" }));
+  await user.click(page.getByRole("tab", { name: "Scheduled" }));
 
   for (const name of ["Blueprint", "Failure mode", "Target"]) {
     expect(page.getByRole("combobox", { name })).toBeInTheDocument();

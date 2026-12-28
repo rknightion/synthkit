@@ -24,7 +24,11 @@ import type {
 // node (NOT the fatal error), exactly as the legacy view degraded.
 
 const TAB_KEY = "synthkit-incidents-tab";
-type Tab = "ondemand" | "scheduled";
+const INCIDENT_TABS = [
+  { key: "ondemand", label: "On-demand" },
+  { key: "scheduled", label: "Scheduled" },
+] as const;
+type Tab = (typeof INCIDENT_TABS)[number]["key"];
 
 // ── client-side schedule_spec parser (timeline layout ONLY, not grammar authority) ──
 // spec form: "mode@at/dur[#intensity][@scope]". Returns the geometry the 24h track needs.
@@ -106,13 +110,31 @@ export function Incidents(): JSX.Element {
   // persist best-effort, matching the defensive pattern in shell/ThemeToggle.tsx.
   const initialTab = (): Tab => (globalThis.localStorage?.getItem(TAB_KEY) === "scheduled" ? "scheduled" : "ondemand");
   const [tab, setTabSig] = createSignal<Tab>(initialTab());
+  const tabsId = createUniqueId();
+  const tabId = (t: Tab) => `${tabsId}-tab-${t}`;
+  const panelId = (t: Tab) => `${tabsId}-panel-${t}`;
+  const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {};
   const setTab = (t: Tab) => {
+    if (tab() === t) return;
     try {
       globalThis.localStorage?.setItem(TAB_KEY, t);
     } catch {
       /* ignore */
     }
     setTabSig(t);
+  };
+  const moveTabFocus = (event: KeyboardEvent, index: number) => {
+    const count = INCIDENT_TABS.length;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index - 1 + count) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    tabButtons[INCIDENT_TABS[next].key]?.focus();
   };
 
   // ── action error (mutation failures surface here, not silently swallowed) ────
@@ -172,54 +194,75 @@ export function Incidents(): JSX.Element {
             onDismiss={() => setActionErr(undefined)}
           />
 
-          {/* tabbar */}
-          <div class="tabbar">
-            <button
-              class={tab() === "ondemand" ? "tab active" : "tab"}
-              data-testid="incidents-tab-ondemand"
-              onClick={() => setTab("ondemand")}
-            >
-              On-demand
-            </button>
-            <button
-              class={tab() === "scheduled" ? "tab active" : "tab"}
-              data-testid="incidents-tab-scheduled"
-              onClick={() => setTab("scheduled")}
-            >
-              Scheduled
-            </button>
+          <div class="tabbar" role="tablist" aria-label="Incident controls">
+            <For each={INCIDENT_TABS}>
+              {({ key, label }, index) => (
+                <button
+                  ref={(button) => { tabButtons[key] = button; }}
+                  id={tabId(key)}
+                  type="button"
+                  role="tab"
+                  class={tab() === key ? "tab active" : "tab"}
+                  aria-selected={tab() === key}
+                  aria-controls={panelId(key)}
+                  tabIndex={tab() === key ? 0 : -1}
+                  data-testid={`incidents-tab-${key}`}
+                  onClick={() => setTab(key)}
+                  onFocus={() => setTab(key)}
+                  onKeyDown={(event) => moveTabFocus(event, index())}
+                >
+                  {label}
+                </button>
+              )}
+            </For>
           </div>
 
-          <Show when={tab() === "ondemand"}>
-            <div class="tabbody" data-testid="incidents-panel-ondemand">
-              <OnDemand
-                blueprints={blueprints()}
-                disabledSet={disabledSet()}
-                modes={modes()}
-                targets={targets()}
-                failures={failures()}
-                scenariosFor={scenariosFor}
-                activeScnSet={activeScnSet()}
-                injectFailure={injectFailure}
-                setFailureEnabled={setFailureEnabled}
-                toggleScenario={toggleScenario}
-              />
-            </div>
-          </Show>
+          <div
+            id={panelId("ondemand")}
+            role="tabpanel"
+            aria-labelledby={tabId("ondemand")}
+            tabIndex={0}
+            hidden={tab() !== "ondemand"}
+          >
+            <Show when={tab() === "ondemand"}>
+              <div class="tabbody" data-testid="incidents-panel-ondemand">
+                <OnDemand
+                  blueprints={blueprints()}
+                  disabledSet={disabledSet()}
+                  modes={modes()}
+                  targets={targets()}
+                  failures={failures()}
+                  scenariosFor={scenariosFor}
+                  activeScnSet={activeScnSet()}
+                  injectFailure={injectFailure}
+                  setFailureEnabled={setFailureEnabled}
+                  toggleScenario={toggleScenario}
+                />
+              </div>
+            </Show>
+          </div>
 
-          <Show when={tab() === "scheduled"}>
-            <div class="tabbody" data-testid="incidents-panel-scheduled">
-              <Scheduled
-                blueprints={blueprints()}
-                modes={modes()}
-                targets={targets()}
-                incidents={incidents()}
-                unavailable={incidentsUnavailable()}
-                deleteIncident={deleteIncident}
-                onSchedule={(body) => runMutation(postJSON("incidents", body))}
-              />
-            </div>
-          </Show>
+          <div
+            id={panelId("scheduled")}
+            role="tabpanel"
+            aria-labelledby={tabId("scheduled")}
+            tabIndex={0}
+            hidden={tab() !== "scheduled"}
+          >
+            <Show when={tab() === "scheduled"}>
+              <div class="tabbody" data-testid="incidents-panel-scheduled">
+                <Scheduled
+                  blueprints={blueprints()}
+                  modes={modes()}
+                  targets={targets()}
+                  incidents={incidents()}
+                  unavailable={incidentsUnavailable()}
+                  deleteIncident={deleteIncident}
+                  onSchedule={(body) => runMutation(postJSON("incidents", body))}
+                />
+              </div>
+            </Show>
+          </div>
         </Show>
       </Show>
     </section>
@@ -983,9 +1026,11 @@ function ScheduleForm(props: {
         </div>
       </div>
 
-      <Show when={err()}>
-        <div class="field-err" data-testid="incidents-sched-err">{err()}</div>
-      </Show>
+      <div role="alert" aria-atomic="true">
+        <Show when={err()}>
+          <div class="field-err" data-testid="incidents-sched-err">{err()}</div>
+        </Show>
+      </div>
       <button class="go" data-testid="incidents-sched-submit" onClick={submit}>+ Schedule incident</button>
     </div>
   );

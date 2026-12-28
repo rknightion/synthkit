@@ -256,12 +256,12 @@ export function Blueprint(): JSX.Element {
             <div class={isDisabled() ? "bp-dimmed" : ""}>
               {/* ── live service scaling ───────────────────────────────────── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Live service scaling
                   <Show when={scalables().length}>
                     <span class="meta">node count cascades automatically</span>
                   </Show>
-                </div>
+                </h2>
                 <div class="panel">
                   <Show
                     when={scalables().length > 0}
@@ -307,9 +307,9 @@ export function Blueprint(): JSX.Element {
 
               {/* ── constructs (per-instance enable/disable) ───────────────── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Constructs<span class="meta">{constructs().length} in this blueprint</span>
-                </div>
+                </h2>
                 <div class="panel">
                   <Show
                     when={constructs().length > 0}
@@ -352,9 +352,9 @@ export function Blueprint(): JSX.Element {
 
               {/* ── blueprint source (resolved constructs + lazy raw YAML) ──── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Blueprint<span class="meta">what it built · what was declared</span>
-                </div>
+                </h2>
                 <div class="panel">
                   <h3>Resolved constructs</h3>
                   <p class="gh">
@@ -433,7 +433,7 @@ function Graph2otelAreas(props: {
       <Show when={available().length > 0}>
         <section class="sec">
           <div class="panel">
-            <h3>Graph2otel area overrides</h3>
+            <h2 class="bp-area-heading">Graph2otel area overrides</h2>
             <p class="gh">
               Temporary, process-local overrides. They do not change the blueprint declaration.
               Restarting the process, changing leader or removing and re-adding the blueprint
@@ -648,7 +648,7 @@ const VIEW_CSS = `
 .sec-label .meta { font-weight:500; text-transform:none; letter-spacing:0; font-size:11.5px; }
 
 .panel { background:var(--panel2); border:1px solid var(--bd); border-radius:12px; padding:16px 18px; }
-.panel h3 { font:700 14px system-ui; color:var(--tx); margin:0 0 6px; }
+.panel h3, .panel .bp-area-heading { font:700 14px system-ui; color:var(--tx); margin:0 0 6px; }
 .panel .gh { font-size:12.5px; color:var(--dim); margin:0 0 14px; line-height:1.5; }
 
 .empty { color:var(--dim); font-size:13px; padding:14px; text-align:center;

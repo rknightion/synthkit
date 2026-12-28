@@ -78,23 +78,25 @@ export function Health(): JSX.Element {
         </a>
       </Show>
 
+      <div role="alert" aria-atomic="true">
+        <Show when={!s().loading && s().errors["health"]}>
+          {(message) => (
+            <div class="h-fetch-err" data-testid="health-error">
+              Failed to load health: {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!s().loading}
         fallback={
-          <div class="h-loading" data-testid="health-loading">
+          <div class="h-loading" data-testid="health-loading" role="status">
             <span class="h-spinner" />
             Loading health…
           </div>
         }
       >
-        <Show
-          when={!s().errors["health"]}
-          fallback={
-            <div class="h-fetch-err" data-testid="health-error">
-              Failed to load health: {s().errors["health"]}
-            </div>
-          }
-        >
+        <Show when={!s().errors["health"]}>
           {/* ── process stats ─────────────────────────────────────────────── */}
           <Show when={process_()}>
             {(proc) => (
