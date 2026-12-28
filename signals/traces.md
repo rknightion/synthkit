@@ -110,6 +110,11 @@ attributes to describe the handled result, not a universal handled-error attribu
   operations. An HTTP or gRPC SERVER still follows its protocol's status rules. CLIENT failures
   remain ERROR. Authors may use empty-kind SpanSpec attributes with `ref: outcome` and
   `ref: error_code` for their own application marker key/value; synthkit invents no fixed marker.
+- A service with `rule_after_calls` evaluates that rule after all its calls succeed.
+  A rejected operation retains the completed child CLIENT spans and their elapsed time,
+  including retries and backoff. A handled 4xx leaves the originating operation UNSET.
+  The successful store call keeps its own status and duration in traces and span metrics.
+  An unabsorbed child failure bypasses the rule. A caller timeout can mask a late rejection.
 - `http.response.status_code` is stamped on failing HTTP service hops and a failing SERVER root,
   never on gRPC hops or worker/stream/job operations; db/cache leaf CLIENT spans get `error.type` only.
 - `error.type` is set only on a span whose status is ERROR (a SERVER span answering 4xx or 429

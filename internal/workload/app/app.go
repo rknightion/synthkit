@@ -255,6 +255,9 @@ type ServiceNode struct {
 	// resource's effective hold, one bound to a dependency from its latency; a queue here is the
 	// producer side (an enqueue that fails only when the queue is full). Requires resources.
 	Uses []string `yaml:"uses"`
+	// RuleAfterCalls names one rule in uses to evaluate only after all calls succeed.
+	// Omit it to evaluate every rule on arrival in uses order.
+	RuleAfterCalls string `yaml:"rule_after_calls"`
 	// CallPolicies is this service's per-callee client policy, keyed by names in calls:
 	// timeout_ms (0 = none), retries (0..3), backoff_ms (doubled per resend), retry_on (5xx,
 	// throttle, timeout, connect) and propagate_throttle (pass a callee 429 on as 429, not 503).

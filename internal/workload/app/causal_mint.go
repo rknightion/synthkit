@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -41,7 +42,7 @@ func (c *Config) causalOpted() bool {
 		return true
 	}
 	for _, s := range c.Services {
-		if len(s.Uses) > 0 || len(s.CallPolicies) > 0 || s.Worker {
+		if len(s.Uses) > 0 || s.RuleAfterCalls != "" || len(s.CallPolicies) > 0 || s.Worker {
 			return true
 		}
 	}
@@ -94,6 +95,7 @@ type causalPlan struct {
 
 // causalNode is one service's resolved resources and client policies.
 type causalNode struct {
+	afterRule string
 	uses      []string // resolved names in application order; a dependency's credentials follow it
 	durRes    string   // resource whose hold or latency is the base duration; "" = the legacy draw
 	extraDeps []string // used dependencies that are neither durRes nor its held_across
@@ -243,7 +245,7 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 				return nil, fmt.Errorf("app service %q: call_policies %q: backoff_ms %s must be at most %d (ten minutes)", sn.Name, callee, strconv.FormatFloat(pol.BackoffMS, 'g', -1, 64), maxPolicyMS)
 			}
 		}
-		if len(sn.Uses) > 0 && !reach[sn.Name] {
+		if (len(sn.Uses) > 0 || sn.RuleAfterCalls != "") && !reach[sn.Name] {
 			return nil, fmt.Errorf("app service %q: uses needs a service the entry can reach", sn.Name)
 		}
 	}
@@ -271,6 +273,14 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			fn.Policy = g.byName[parent[name]].decl.CallPolicies[name]
 		}
 		cn := &causalNode{policies: n.decl.CallPolicies, leaf: n.kind.leaf, server: n.kind.serverSpan}
+		if u := n.decl.RuleAfterCalls; u != "" {
+			r, err := resolve(u)
+			if err != nil || r.Kind != causal.KindRule || !slices.Contains(n.decl.Uses, u) {
+				return nil, fmt.Errorf("app service %q: rule_after_calls %q must name a rule in uses", name, u)
+			}
+			cn.afterRule = r.Name
+			fn.RuleAfterCalls = r.Name
+		}
 		seen, lit := map[string]bool{}, map[string]bool{}
 		add := func(r causal.Resource) {
 			if !seen[r.Name] {
@@ -289,6 +299,9 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			}
 			if name == p.entry && (r.Kind == causal.KindDependency || r.Kind == causal.KindCredential) {
 				return nil, fmt.Errorf("app service %q: uses %q: a %s applies to the call into a service, and nothing calls the entry; put it on the called service", name, u, r.Kind)
+			}
+			if r.Name == cn.afterRule {
+				continue
 			}
 			add(r)
 			if r.Kind == causal.KindDependency {
@@ -654,8 +667,8 @@ func (ev *evaluator) baseMS(name, path string, legacyMS float64, fresh bool, li 
 			// service's own time is the rest, at least the work before its first call.
 			f := spread / math.Exp(causalDurationSigma*causalDurationSigma/2)
 			bd.covered, bd.dep = true, r.HeldAcross
-			bd.pre = r.HoldMS * f
-			bd.own = math.Max(r.HoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*r.HoldMS) * f
+			bd.pre = st.BaselineHoldMS * f
+			bd.own = math.Max(st.BaselineHoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*st.BaselineHoldMS) * f
 		}
 	}
 	for _, dep := range cn.extraDeps {
@@ -748,6 +761,16 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 		res.durMS = wait + math.Max(bd.own+heldSpan, float64(preWorkFraction*pre0)+(cursor-childStart))
 	} else {
 		res.durMS = wait + math.Max(d0, float64(preWorkFraction*pre0)+(cursor-childStart))
+	}
+	// A handled rejection consumes the same elapsed work as a success, including
+	// every completed child attempt. A failed child has already returned above.
+	if u := cn.afterRule; u != "" {
+		if e := ev.p.model.Apply(u, ev.now, ev.draw.Scope(path+"/"+u)); e.Fail {
+			ev.touched = true
+			res.ok, res.ownRule = false, true
+			res.class, res.status, res.fault = e.Class, e.Status, faultOf(e)
+			return res
+		}
 	}
 	if li >= 0 {
 		if cause := ev.hopCause(li, path, name, fresh); cause != "" {
