@@ -316,7 +316,50 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
+	if entraSnapshot(record.EventName) {
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Entra snapshot requires graph transport")
+		}
+		collectionClock = true
+	}
 	switch record.EventName {
+	case "defender.exposure_graph_node", "defender.exposure_graph_edge", "defender.oauth_app", "defender.software", "defender.secure_config", "defender.vulnerability":
+		// The pinned TVM mappers leave Event.Timestamp unset even for tables with scan dates.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("TVM snapshot requires graph transport")
+		}
+		collectionClock = true
+	case "intune.app_health", "intune.app_registration", "intune.autopilot.sync",
+		"intune.cloud_pki_authority", "intune.cloud_pki_leaf_certificate", "intune.connector",
+		"intune.device_app_health", "intune.device_battery_health", "intune.device_encryption",
+		"intune.device_endpoint_analytics", "intune.device_hardware", "intune.device_malware_state",
+		"intune.device_resource_performance", "intune.device_startup_process", "intune.device_work_from_anywhere",
+		"intune.remediation_run_states", "intune.role_assignment", "intune.role_definition",
+		"intune.windows_update_deployment", "intune.windows_update_policy":
+		// At graph2otel 752c2ae these Graph state twins leave Event.Timestamp
+		// unset. Endpoint Analytics boots instead use their parsed startTime.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires graph transport")
+		}
+		collectionClock = true
+	case "intune.app_install_status", "intune.autopilot_deployment", "intune.autopilot_deployment_apps",
+		"intune.autopilot_deployment_scripts", "intune.config_assignment_status", "intune.config_profile_device_status",
+		"intune.config_setting_status", "intune.defender_agent", "intune.device_attestation",
+		"intune.device_boot_security", "intune.devices_without_compliance_policy", "intune.epm_denied",
+		"intune.epm_elevations", "intune.epm_elevations_by_publisher", "intune.epm_elevations_by_user",
+		"intune.feature_update_device", "intune.firewall_status", "intune.noncompliant_setting":
+		// The report export mappers at the same pin omit source time on
+		// these snapshots. epmelevationevents supplies its own timestamp.
+		if record.Attrs["ingest_transport"] != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune snapshot requires report_export transport")
+		}
+		collectionClock = true
+	case "intune.device_certificate":
+		// Both certificates and certinventoryreport emit this untimed twin.
+		if route := record.Attrs["ingest_transport"]; route != "graph" && route != "report_export" {
+			return time.Time{}, "", fmt.Errorf("Intune certificate requires graph or report_export transport")
+		}
+		collectionClock = true
 	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
 		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",
 		"purview.retention_event_type", "purview.retention_label", "purview.sensitivity_label":
@@ -326,12 +369,29 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 			return time.Time{}, "", fmt.Errorf("Purview snapshot requires graph transport")
 		}
 		collectionClock = true
+	case "defender.allow_block_list", "defender.mdo_policy", "defender.mdo_rule", "defender.mdo_unreferenced_policy", "defender.quarantine":
+		if record.Attrs["ingest_transport"] != "exchange_online" {
+			return time.Time{}, "", fmt.Errorf("Office snapshot requires exchange_online transport")
+		}
+		collectionClock = true
+	case "defender.email", "defender.email_attachment", "defender.email_post_delivery", "defender.email_url", "defender.teams_message", "defender.teams_message_url":
+		if record.Attrs["ingest_transport"] != "blob" {
+			return time.Time{}, "", fmt.Errorf("Office event requires blob transport")
+		}
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
-		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config":
-		// These six direct Exchange Online mappers at graph2otel 752c2ae leave
+		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config",
+		"m365.exchange_audit_bypass", "m365.exchange_connection_filter_policy", "m365.exchange_outbound_spam_policy",
+		"m365.exchange_remote_domain", "m365.exchange_transport_rule", "m365.inbox_rule", "m365.mailbox_delegation":
+		// These direct Exchange Online mappers at graph2otel 752c2ae leave
 		// Event.Timestamp unset. Configuration dates are attributes, not clocks.
 		if record.Attrs["ingest_transport"] != "exchange_online" {
 			return time.Time{}, "", fmt.Errorf("Exchange snapshot requires exchange_online transport")
+		}
+		collectionClock = true
+	case "m365.mailbox_usage":
+		// The Graph report has activity dates but no source event timestamp.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("mailbox usage snapshot requires graph transport")
 		}
 		collectionClock = true
 	case "teams.network_region", "teams.network_site", "teams.network_subnet", "teams.pstn_gateway", "teams.ip_phone_policy", "teams.sip_devices_configuration":
@@ -340,6 +400,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	case "m365.team", "m365.team_channel", "m365.teams_app", "m365.service_message", "m365.collaboration_activity_user":
 		// The teams, servicemessage and collaborationactivity mappers at the same pin
 		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
+		collectionClock = true
+	case "mdca.discovery_stream", "mdca.discovered_app":
+		// At graph2otel 752c2ae, clouddiscovery streamTwin and emitApp leave Event.Timestamp unset.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("MDCA inventory snapshot requires graph transport")
+		}
 		collectionClock = true
 	case "m365.sharepoint_settings", "m365.drive_storage":
 		// At 752c2ae sharepointsettings.Collect and storage.emitTwin leave

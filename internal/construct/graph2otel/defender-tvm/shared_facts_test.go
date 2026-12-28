@@ -142,8 +142,9 @@ func TestSuppliedFactsProjectOnlySourcedIdentityFields(t *testing.T) {
 	if deviceNodes != len(devices) || !principal || !registration {
 		t.Fatalf("wrong joined graph census: device nodes=%d, principal=%v, logical app=%v", deviceNodes, principal, registration)
 	}
-	if len(out.logs) != 3 || len(out.logs["defender.exposure_graph_edge"]) != 0 {
-		t.Fatal("expected only software, graph node and OAuth inventory")
+	// The non-prefix roster has no older viewer or corresponding bulletin.
+	if len(out.logs) != 5 || len(out.logs["defender.exposure_graph_edge"]) != 1 || len(out.logs["defender.secure_config"]) != 2 || len(out.logs["defender.vulnerability"]) != 0 {
+		t.Fatal("expected software, configuration, graph nodes, one app edge and OAuth inventory")
 	}
 	seenApp := false
 	for _, r := range out.logs["defender.oauth_app"] {
@@ -213,7 +214,8 @@ func TestBoundEmptyFactsDoNotCreateUnobservedInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := &capture{t: t, logs: map[string][]otlp.LogRecord{}, metrics: map[string]otlp.Metric{}}
-	if err := f.Emit(t.Context(), &common.Tick{World: w, Now: time.Unix(600, 0), Emitter: out}); err != nil {
+	tick := &common.Tick{World: w, Now: time.Unix(600, 0), Emitter: out, Polls: &common.PollBatch{}}
+	if err := f.Emit(t.Context(), tick); err != nil {
 		t.Fatal(err)
 	}
 	if len(out.logs) != 0 || len(out.metrics) != 0 {
@@ -222,9 +224,133 @@ func TestBoundEmptyFactsDoNotCreateUnobservedInventory(t *testing.T) {
 	want := []common.Collector{
 		{Name: "defender.exposure_graph", Transport: common.TransportGraph, Interval: 6 * time.Hour},
 		{Name: "defender.oauth_app", Transport: common.TransportGraph, Interval: 6 * time.Hour},
+		{Name: "defender.secure_config", Transport: common.TransportGraph, Interval: 6 * time.Hour},
 		{Name: "defender.software_inventory", Transport: common.TransportGraph, Interval: 6 * time.Hour},
+		{Name: "defender.vulnerabilities", Transport: common.TransportGraph, Interval: 6 * time.Hour},
+	}
+	polls := tick.Polls.Completed()
+	if len(polls) != len(want) {
+		t.Fatalf("got %d empty completions", len(polls))
+	}
+	for i, p := range polls {
+		if p.Collector != want[i].Name || p.Result != common.PollEmpty || p.Finished != tick.Now || p.Watermark != nil {
+			t.Errorf("invalid empty completion %+v", p)
+		}
 	}
 	if !slices.Equal(f.Collectors, want) || !slices.Equal(out.collectors, want) {
 		t.Fatal("missing explicit family collector metadata")
+	}
+}
+
+func TestTVMReportClockAndJoins(t *testing.T) {
+	n := 50
+	w, err := common.NewWorld("tvm-reports", common.TenantConfig{UserCount: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices, err := devicefacts.NewRoster(w, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps, err := directoryfacts.NewApplicationInventory(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := (tvm.Config{}).BuildWithFacts(w.TenantID, devices, &apps)
+	if err != nil || disabled.Emit != nil || len(disabled.Collectors)+len(disabled.Signals) != 0 {
+		t.Fatalf("disabled TVM contributed a family: %v", err)
+	}
+	family, err := (tvm.Config{Enabled: true}).BuildWithFacts(w.TenantID, devices, &apps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 1, 2, 17, 0, 0, time.UTC)
+	for _, step := range []struct {
+		after time.Duration
+		due   bool
+	}{{0, true}, {time.Hour, false}, {6 * time.Hour, true}, {25 * time.Hour, true}, {29 * time.Hour, false}, {30 * time.Hour, true}} {
+		out := &capture{t: t, logs: map[string][]otlp.LogRecord{}, metrics: map[string]otlp.Metric{}}
+		tick := &common.Tick{World: w, Now: start.Add(step.after), Emitter: out, Polls: &common.PollBatch{}}
+		if err := family.Emit(t.Context(), tick); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.metrics) != 17 {
+			t.Fatalf("%v: got %d gauges", step, len(out.metrics))
+		}
+		for name, m := range out.metrics {
+			for _, p := range m.Numbers {
+				if !p.Time.Equal(tick.Now) {
+					t.Fatalf("stale %s at %v", name, step)
+				}
+			}
+		}
+		polls := tick.Polls.Completed()
+		if !step.due {
+			if len(out.logs)+len(polls) != 0 {
+				t.Fatal("a cached export repeated a twin or completion")
+			}
+			continue
+		}
+		if len(polls) != 5 || len(out.logs) != 6 {
+			t.Fatalf("expected five completions and six event types at %v", step)
+		}
+		for i, p := range polls {
+			if p.Collector != family.Collectors[i].Name || p.Result != common.PollSuccess || p.Finished != tick.Now || p.Watermark != nil {
+				t.Errorf("invalid snapshot completion %+v", p)
+			}
+		}
+		nodes := map[any]map[string]any{}
+		for _, r := range out.logs["defender.exposure_graph_node"] {
+			nodes[r.Attrs["node_id"]] = r.Attrs
+		}
+		for _, r := range out.logs["defender.exposure_graph_edge"] {
+			a := r.Attrs
+			source, target := nodes[a["source_node_id"]], nodes[a["target_node_id"]]
+			if source["node_label"] != "Microsoft Entra OAuth App" || target["node_label"] != "serviceprincipal" || source["entity_ids"] != target["app_id"] || source["node_name"] != a["source_node_name"] || target["node_name"] != a["target_node_name"] {
+				t.Fatal("edge did not join its application and principal")
+			}
+		}
+		old := map[any]map[string]any{}
+		for _, r := range out.logs["defender.software"] {
+			if r.Attrs["end_of_support_status"] == "EOS Version" {
+				old[r.Attrs["device_id"]] = r.Attrs
+			}
+		}
+		for _, r := range out.logs["defender.vulnerability"] {
+			a := r.Attrs
+			in := old[a["device_id"]]
+			if in == nil || in["software_name"] != a["software_name"] || in["software_version"] != a["software_version"] || a["cve_id"] != "FICTIONAL-001" || a["cvss_vector"] != nil || a["recommended_security_update"] != nil {
+				t.Fatal("bulletin missing its install or carrying absent details")
+			}
+		}
+		var impact float64
+		failed := 0
+		for _, r := range out.logs["defender.secure_config"] {
+			if r.Attrs["is_compliant"] == "false" {
+				failed++
+				impact += r.Attrs["configuration_impact"].(float64)
+				if r.Severity != otlp.SeverityWarn {
+					t.Fatal("missing warning")
+				}
+			}
+		}
+		for name, want := range map[string]float64{
+			"defender.secure_config.assessments":          40,
+			"defender.secure_config.noncompliant_devices": float64(failed),
+			"defender.secure_config.impact_at_risk":       impact,
+			"defender.vulnerability.instances":            float64(len(old)),
+			"defender.vulnerability.cves":                 1,
+			"defender.vulnerability.affected_devices":     float64(len(old)),
+			"defender.exposure_graph.edges":               float64(len(out.logs["defender.exposure_graph_edge"])),
+			"defender.exposure_graph.excluded_labels":     0,
+		} {
+			var got float64
+			for _, p := range out.metrics[name].Numbers {
+				got += p.Value
+			}
+			if got != want {
+				t.Errorf("%s = %v, want %v", name, got, want)
+			}
+		}
 	}
 }

@@ -146,7 +146,9 @@ func malware(t *common.Tick, transport common.Transport, devices []device) {
 		body := fmt.Sprintf("device %s: malware_protection_enabled=true real_time_protection_enabled=true product_status=%s", d.id, raw)
 		twin(t, transport, "intune.device_malware_state", body, d.signatureOverdue, a)
 	}
-	if windows <= sweepLimit {
+	// The source clears both snapshots when no Windows device reported
+	// protection state, even for a fleet below the sweep threshold.
+	if len(statuses) > 0 {
 		signals.emit(t, "intune.defender.protection_state", "{device}", "signal")
 		statuses.emit(t, "intune.defender.product_status", "{device}", "status")
 	}

@@ -38,6 +38,7 @@ type servicePrincipal struct {
 }
 
 type credential struct {
+	customKeyID                               string
 	owner                                     entity
 	ownerType, kind, id, name, keyType, usage string
 	start, end                                time.Time
@@ -63,6 +64,7 @@ type agent struct {
 }
 
 type inventory struct {
+	makerAppID  string
 	apps        []application
 	principals  []servicePrincipal
 	credentials []credential

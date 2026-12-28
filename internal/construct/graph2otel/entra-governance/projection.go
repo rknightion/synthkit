@@ -25,7 +25,7 @@ type StandingPrincipalFact struct {
 }
 
 // NewProjection returns a fresh, user-only synthetic model bound by its first
-// accepted tenant tick. It is independent of the registered interval stub.
+// accepted tenant tick.
 func NewProjection() common.Family {
 	return newProjection(nil)
 }

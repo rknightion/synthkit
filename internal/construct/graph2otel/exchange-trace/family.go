@@ -4,7 +4,7 @@
 package exchangetrace
 
 import (
-	"time"
+	"errors"
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 )
@@ -16,8 +16,12 @@ type Config struct {
 }
 
 // Build returns the per-tenant exchange-trace family.
-func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "m365.message_trace", Transport: common.TransportExchangeOnline, Interval: 10 * time.Minute,
-	}), nil
+func (c Config) Build(source EpisodeSource) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	if source == nil {
+		return common.Family{}, errors.New("message trace requires an episode source")
+	}
+	return NewProjection(source), nil
 }

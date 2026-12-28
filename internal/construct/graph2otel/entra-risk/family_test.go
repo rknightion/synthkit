@@ -38,7 +38,7 @@ func (*capture) SeriesTotal()                               { panic("risk does n
 
 func setup(t *testing.T) (common.Family, *common.World) {
 	t.Helper()
-	family, err := entrarisk.NewProjection(nil)
+	family, err := (entrarisk.Config{Enabled: true}).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

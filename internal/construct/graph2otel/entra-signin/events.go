@@ -24,6 +24,14 @@ func (s *streams) record(tick *common.Tick, rng *rand.Rand, transport common.Tra
 		if transport == common.TransportBlob && recent(tick.Now, at) && tick.AreaMode != common.AreaMuted {
 			s.metrics.signins.add(event.labels, at)
 		}
+	case directoryAudit:
+		rec = s.audit(user, at)
+	case provisioning:
+		rec = s.provision(user, at)
+	case networkAccess:
+		rec = s.traffic(rng, office, user, at)
+	case graphNotifications:
+		rec = s.notification(rng, user, at)
 	case graphActivity:
 		event := s.activity(rng, s.domain, office, user, at)
 		rec = event.log()
