@@ -104,7 +104,7 @@ Three tiers, enforced in [`internal/archtest/arch_test.go`](internal/archtest/ar
   add dbo11y while preserving same-minute pool connection agreement, duration-only wait projection
   and unbound isolation ([`signals/dbo11y.md`](signals/dbo11y.md#causal-database-bindings),
   [`docs/incidents.md`](docs/incidents.md#bound-constructs)). App `db_instance` trace identities
-  admit only `postgres`, `mysql` and `redis` fixtures (fail closed otherwise).
+  admit only `postgres`, `mysql`, `redis` and `docdb` (as `mongodb`) fixtures. Fail closed otherwise.
 - **Declared pipelines (`internal/pipelinerun`)**: deterministic run-window seam for Glue/MWAA,
   not a telemetry-name contract. Pipeline names are unique blueprint-wide; stage targets are
   `<pipeline>.<stage>` ([`docs/constructs.md`](docs/constructs.md#declared-pipelines),

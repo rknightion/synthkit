@@ -615,7 +615,7 @@ func (w *Workload) causalSpanWindow(now time.Time, world *core.World) *causalSpa
 			continue
 		}
 		if cw == nil {
-			cw = &causalSpanWindow{w: w, reqs: reqs, hurt: map[*ledger.Request][]bool{}, declared: w.declaredHealthySpans()}
+			cw = &causalSpanWindow{w: w, reqs: reqs, hurt: map[*ledger.Request][]bool{}, declared: w.declaredHealthySpans(now)}
 		}
 		cw.hurt[r] = faultedHops(r)
 	}
@@ -744,26 +744,31 @@ func (w *Workload) learnHealthySpans(reqs []*ledger.Request) {
 // held dependency called by the holder contributes inside its hold, not in addition to it.
 // Undeclared own durations have no fallback: legacy APM draws are unrelated to resource holds.
 // Learned row references always take precedence over these configuration-only references.
-func (w *Workload) declaredHealthySpans() map[string]float64 {
+func (w *Workload) declaredHealthySpans(now time.Time) map[string]float64 {
 	p := w.m.causal
 	refs := map[string]float64{}
-	parent, order := spanTree(w.graph)
-	children := map[string][]string{}
-	for _, name := range order[1:] {
-		children[parent[name]] = append(children[parent[name]], name)
+	children := make([][]int, len(p.tree))
+	for i, call := range p.tree[1:] {
+		children[call.parent] = append(children[call.parent], i+1)
 	}
-	var visit func(string) float64
-	visit = func(name string) float64 {
+	var visit func(int) float64
+	visit = func(i int) float64 {
+		name := p.tree[i].name
 		cn := p.nodes[name]
 		r := p.res[cn.durRes]
 		base := r.HoldMS
+		if r.HoldMSIdle != nil {
+			st, _ := p.model.State(cn.durRes, now)
+			base = st.BaselineHoldMS
+		}
 		if r.Kind == causal.KindDependency {
 			base = r.LatencyMS
 		}
 		var calls, held float64
 		covered := false
-		for _, child := range children[name] {
-			d := visit(child)
+		for _, j := range children[i] {
+			child := p.tree[j].name
+			d := visit(j)
 			if timeout := cn.policies[child].TimeoutMS; timeout > 0 && d > timeout {
 				d = timeout
 			}
@@ -781,7 +786,9 @@ func (w *Workload) declaredHealthySpans() map[string]float64 {
 		}
 		pre := float64(preWorkFraction * base)
 		d := math.Max(base, pre+calls)
-		if covered {
+		if cn.addCallTime {
+			d = base + calls
+		} else if covered {
 			own := math.Max(base-p.res[r.HeldAcross].LatencyMS, pre)
 			d = math.Max(own+held, pre+calls)
 		}
@@ -789,7 +796,7 @@ func (w *Workload) declaredHealthySpans() map[string]float64 {
 		refs[serverRefKey(name)] = d / 1000
 		return d
 	}
-	visit(p.entry)
+	visit(0)
 	return refs
 }
 
