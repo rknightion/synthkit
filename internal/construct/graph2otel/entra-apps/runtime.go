@@ -5,14 +5,12 @@ package entraapps
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/fixture"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
-	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // BuildWithInventory binds all four application collectors to one tenant's
@@ -31,9 +29,9 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 		{Name: "entra.consent", Transport: common.TransportGraph, Interval: 15 * time.Minute},
 	}
 	var inv *inventory
-	var first, observed time.Time
+	var first time.Time
 	last := make([]time.Time, len(collectors))
-	standing := make([][]otlp.Metric, len(collectors))
+	standing := make([]common.GaugeSnapshot, len(collectors))
 	return common.Family{
 		Collectors: collectors,
 		Signals:    []core.SignalClass{core.OTLPMetrics, core.OTLPLogs},
@@ -61,26 +59,12 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 					}
 				}
 			}
-			for _, collector := range collectors {
-				tick.Emitter.CollectorInterval(collector)
-			}
-			if !tick.Now.After(observed) {
-				return nil
-			}
-			observed = tick.Now
 			for i, collector := range collectors {
+				tick.Emitter.CollectorInterval(collector)
 				// A late tick observes current state once, without replaying old snapshots.
 				boundary := first.Add(tick.Now.Sub(first).Truncate(collector.Interval))
 				if !boundary.After(last[i]) {
-					// Readers may retain earlier observations. Only timestamps
-					// change, so share the immutable attributes and copy points.
-					for _, m := range standing[i] {
-						m.Numbers = slices.Clone(m.Numbers)
-						for j := range m.Numbers {
-							m.Numbers[j].Time = tick.Now
-						}
-						tick.Emitter.Metric(m)
-					}
+					standing[i].Observe(tick)
 					continue
 				}
 				last[i] = boundary
@@ -95,9 +79,9 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 				case "entra.consent":
 					out.projectConsent(tick.Now, inv, shared, len(tick.World.Users))
 				}
-				standing[i] = out.Metrics
+				poll := standing[i].Poll(tick)
 				for _, m := range out.Metrics {
-					tick.Emitter.Metric(m)
+					poll.Emitter.Metric(m)
 				}
 				for _, r := range out.Logs {
 					tick.Emitter.Log(common.TransportGraph, r)
