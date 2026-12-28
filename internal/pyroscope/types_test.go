@@ -2,7 +2,10 @@
 
 package pyroscope
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestProfileTypeSelectors(t *testing.T) {
 	if ProcessCPU.Selector() != "process_cpu:cpu:nanoseconds:cpu:nanoseconds" {
@@ -64,7 +67,7 @@ func TestRuntimeTypesAll(t *testing.T) {
 func TestSDKRuntimeTypes(t *testing.T) {
 	// Go SDK: must return 11 types including GoroutinesSDK (plural) but NOT the Alloy
 	// async-profiler types (MemoryAllocInNewTLABBytes, JavaMutexContentions).
-	goTypes := SDKRuntimeTypes("go")
+	goTypes := SDKRuntimeTypes("go", nil)
 	wantGo := []ProfileType{
 		ProcessCPU, ProcessCPUSamples,
 		MemoryAllocObjects, MemoryAllocSpace, MemoryInuseObjects, MemoryInuseSpace,
@@ -82,7 +85,7 @@ func TestSDKRuntimeTypes(t *testing.T) {
 	}
 
 	// JVM SDK: UNCAPTURED — must return ONLY process_cpu (not the async-profiler set).
-	jvmTypes := SDKRuntimeTypes("jvm")
+	jvmTypes := SDKRuntimeTypes("jvm", nil)
 	if len(jvmTypes) != 1 || jvmTypes[0].Selector() != ProcessCPU.Selector() {
 		t.Fatalf("SDKRuntimeTypes(jvm): expected [process_cpu] only, got %d types: %v", len(jvmTypes), jvmTypes)
 	}
@@ -97,17 +100,36 @@ func TestSDKRuntimeTypes(t *testing.T) {
 	}
 
 	// Python SDK: process_cpu only.
-	pyTypes := SDKRuntimeTypes("python")
+	pyTypes := SDKRuntimeTypes("python", nil)
 	if len(pyTypes) != 1 || pyTypes[0].Selector() != ProcessCPU.Selector() {
 		t.Fatalf("SDKRuntimeTypes(python): expected [process_cpu] only, got %d types", len(pyTypes))
 	}
 
 	// Uncaptured runtimes: all return [process_cpu] only.
 	for _, rt := range []string{"node", "dotnet", "unknown", ""} {
-		types := SDKRuntimeTypes(rt)
+		types := SDKRuntimeTypes(rt, nil)
 		if len(types) != 1 || types[0].Selector() != ProcessCPU.Selector() {
 			t.Fatalf("SDKRuntimeTypes(%q): expected [process_cpu] only, got %d types", rt, len(types))
 		}
+	}
+}
+
+func TestSDKRuntimeTypesAllowlist(t *testing.T) {
+	// The allowlist names families, so both CPU variants survive in SDK order.
+	var selectors []string
+	for _, pt := range SDKRuntimeTypes("go", []string{"goroutines", "process_cpu", "process_cpu"}) {
+		selectors = append(selectors, pt.Selector())
+	}
+	want := []string{
+		"process_cpu:cpu:nanoseconds:cpu:nanoseconds",
+		"process_cpu:samples:count:cpu:nanoseconds",
+		"goroutines:goroutine:count:goroutine:count",
+	}
+	if !slices.Equal(selectors, want) {
+		t.Errorf("selected profile types = %v, want %v", selectors, want)
+	}
+	if got := SDKRuntimeTypes("jvm", []string{"memory", "mutex"}); len(got) != 0 {
+		t.Errorf("JVM SDK push allowlist selected scrape-only families: %v", got)
 	}
 }
 

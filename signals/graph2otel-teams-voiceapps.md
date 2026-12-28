@@ -24,12 +24,15 @@ suppresses their export. The in-memory watermark marks the lagged end drained by
 not the latest report row or export time. An empty drained window can advance it; a gap beyond
 the scanned overlap cannot. This is not a durable checkpoint or delivery receipt.
 
-The synthetic queue consumes one prepared inbound PSTN cohort. A report leg must match the
+The synthetic queue consumes prepared inbound PSTN calls. A report leg must match the
 shared assignment's site, ingress number, phone route, resource account and selected config
 IDs. One ingress can offer several queues; the source chooses one option and the projector does
 not redial, reselect or read Graph record revisions as new arrivals. Menu entry and agent answer
 fit inside the source call's time budget. Each queue uses its own roster of tenant users. An
 opted-in user cannot answer another leg while occupied, even if listed in more than one queue.
+Switch-on calls publish immediately but share the same agents as ordinary calls. A caller
+can use a gap between existing reservations if the talk ends by the next reservation.
+An agent becomes free at the previous leg's end, even if that leg has yet to publish.
 As arrivals rise, a call can wait for that user's release, disconnect, time out, or hit a
 configured queue limit. The wait is not the talk time. Logs retain participant details, not
 metric dimensions or stream labels.

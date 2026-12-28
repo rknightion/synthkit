@@ -22,11 +22,15 @@ All three signal types flow over a single OTLP/HTTP endpoint to the self-obs sta
 
 | Signal | What it covers |
 |---|---|
-| **Metrics** | `synthkit.push` (count/items/bytes/duration per sink/blueprint/outcome), `synthkit.tick` (invocations + duration), `synthkit.cycle.duration`, `synthkit.dropped_ticks`, delivery-queue depth/flush/loss metrics (`synthkit.queue.*`), Fleet Management operations (`synthkit.fleet.*`), observable gauges: `synthkit.ledger.size`, `synthkit.volume.multiplier`, `synthkit.blueprint.count`, `synthkit.cardinality.series`, and the delivery manifest (`synthkit.delivery.manifest.*`) |
+| **Metrics** | `synthkit.push` (attempts by sink, blueprint and outcome), `synthkit.tick` (invocations + duration), `synthkit.cycle.duration`, `synthkit.dropped_ticks`, delivery-queue depth/flush/loss metrics (`synthkit.queue.*`), Fleet Management operations (`synthkit.fleet.*`), observable gauges: `synthkit.ledger.size`, `synthkit.volume.multiplier`, `synthkit.blueprint.count`, `synthkit.cardinality.series`, and the delivery manifest (`synthkit.delivery.manifest.*`) |
 | **Traces** | Per-tick spans wrapping each construct invocation; `cycle` spans (backdated to the generation window); `push <sink>` child spans for each live push; `flush <sink>` spans for the decoupled delivery queue; `fleet <op>` spans for FM registration and heartbeat round-trips |
 | **Logs** | Structured OTLP LogRecords for push failures (event=`push_error`), tick errors (event=`tick_error`), FM failures (event=`fleet_error`), config-change events (event=`config_change`), and the operational heartbeat (every 5 minutes) |
 
 Go runtime metrics (goroutines, memory, GC) are collected via the OTel contrib runtime instrumentation against the self-obs `MeterProvider`.
+
+`synthkit.push.items` and `synthkit.push.bytes` count successful live pushes by sink and
+blueprint. Only sinks that report request body sizes contribute bytes. `synthkit.push.duration`
+covers both successful and failed live attempts.
 
 Delivery-queue metrics use only the bounded `sink` label:
 

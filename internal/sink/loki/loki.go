@@ -209,8 +209,7 @@ func (s *Sink) Write(ctx context.Context, streams []Stream) error {
 	if s.Observe != nil {
 		start = time.Now()
 	}
-	var lastStatus int
-	retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).Do(ctx, func(rctx context.Context) (int, error) {
+	lastStatus, retryErr := s.delivery.Policy(httpretry.EmitOncePolicy()).DoStatus(ctx, func(rctx context.Context) (int, error) {
 		// Rebuild request per attempt — bytes.NewReader is re-readable only from the start,
 		// so create a fresh reader from the same gz slice each time.
 		req, err := http.NewRequestWithContext(rctx, http.MethodPost, s.url, bytes.NewReader(gz))
@@ -223,10 +222,8 @@ func (s *Sink) Write(ctx context.Context, streams []Stream) error {
 		return s.delivery.Send(rctx, s.hc, req, func(resp *http.Response) (int, error) {
 			if resp.StatusCode/100 != 2 {
 				b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-				lastStatus = resp.StatusCode
 				return resp.StatusCode, fmt.Errorf("loki push: HTTP %d: %s", resp.StatusCode, b)
 			}
-			lastStatus = resp.StatusCode
 			return resp.StatusCode, nil
 		})
 	})

@@ -19,10 +19,10 @@ const (
 	mainTenantSeries     = "graph2otel_collector_availability"
 )
 
-// fixtureWitness selects one declared fixture tenant. Only the two pinned Main
-// network queries opt in; an unsupported form at either site must not fall back
-// to the general selector witness (which can match literals or a saved All).
+// Keep the stricter checks for the two Main network queries ahead of the
+// shared bindings. An unsupported form at either site must not fall back.
 func (i observation) fixtureWitness(c catalogue, tenant string) func(requirement) (bool, error) {
+	bound := i.withBindings(c, i, tenant, i.witness)
 	return func(r requirement) (bool, error) {
 		switch r.id {
 		case mainSubnetCoverageID:
@@ -30,7 +30,7 @@ func (i observation) fixtureWitness(c catalogue, tenant string) func(requirement
 		case mainGatewayCountID:
 			return i.mainNetworkInput(c, r, tenant, "enabled")
 		default:
-			return i.witness(r)
+			return bound(r)
 		}
 	}
 }

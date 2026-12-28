@@ -5,22 +5,92 @@ package queue
 import (
 	"context"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// Empty queues must not reserve payload storage for every potential item.
+// Empty queues must not reserve payload storage for the channel or idle senders.
 func TestIdleCapacityDoesNotReservePayloads(t *testing.T) {
 	type payload [256]byte
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	q := New[payload](Options{Capacity: 100000}, func(context.Context, []payload) error { return nil }, func(payload) uint64 { return 0 }, nil)
+	q := New[payload](Options{Shards: 8, BatchMax: 5000, Deadline: time.Hour, Capacity: 100000},
+		func(context.Context, []payload) error { return nil }, func(payload) uint64 { return 0 }, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := q.DrainJoined(ctx); err != nil {
+			t.Errorf("drain: %v", err)
+		}
+	})
+	q.Start()
+	// The barrier reaches every sender after it has started, without sending any payloads.
+	if err := q.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(q)
-	if got := after.TotalAlloc - before.TotalAlloc; got > 4*1024*1024 {
-		t.Fatalf("idle queue allocated %d bytes; want <=4 MiB for 100000 pointer slots and metadata", got)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("started idle queue allocated %d bytes", allocated)
+	if allocated > 4*1024*1024 {
+		t.Fatalf("started idle queue exceeded the 4 MiB allocation budget: got %d bytes", allocated)
+	}
+}
+
+func TestFlushReleasesPayloads(t *testing.T) {
+	const payloadSize = 4 * 1024 * 1024
+	type payload *[payloadSize]byte
+	var delivered []byte
+	q := New[payload](Options{Shards: 1, BatchMax: 32, Deadline: time.Hour, Capacity: 32},
+		func(_ context.Context, batch []payload) error {
+			for _, item := range batch {
+				delivered = append(delivered, item[0])
+			}
+			return nil
+		}, func(payload) uint64 { return 0 }, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := q.DrainJoined(ctx); err != nil {
+			t.Errorf("drain: %v", err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := q.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	want := []byte{1, 2, 3, 4}
+	batch := make([]payload, len(want))
+	for i, marker := range want {
+		batch[i] = new([payloadSize]byte)
+		batch[i][0] = marker
+	}
+	if err := q.Write(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	clear(batch) // Only the queue owns the references from here.
+	if err := q.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(delivered, want) || q.Depth() != 0 {
+		t.Fatalf("delivered %v, depth %d; want %v, depth 0", delivered, q.Depth(), want)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(q)
+	retained := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	t.Logf("queue retained %d heap bytes after delivering 16 MiB of payloads", retained)
+	if retained > payloadSize/2 {
+		t.Fatalf("flushed payloads remain live: heap grew by %d bytes", retained)
 	}
 }
 

@@ -118,8 +118,8 @@ type receiptPart struct {
 	receipt *writeReceipt
 }
 
-// New builds a queue. flush ships a batch via the real sink; shard returns a stable
-// routing key (same identity → same ordered sender). obs may be nil.
+// New builds a queue. flush borrows a batch slice for the duration of the sink call.
+// shard returns a stable routing key (same identity → same ordered sender). obs may be nil.
 func New[T any](opts Options, flush func(context.Context, []T) error, shard func(T) uint64, obs Observer) *Queue[T] {
 	opts = opts.withDefaults()
 	q := &Queue[T]{opts: opts, flush: flush, shard: shard, obs: obs, stop: make(chan struct{}), done: make(chan struct{}), flushSerial: make(chan struct{}, 1)}
@@ -247,7 +247,7 @@ func (q *Queue[T]) StartContext(ctx context.Context) {
 // (protects cumulative counters / I3).
 func (q *Queue[T]) sender(shard int) {
 	ch := q.chans[shard]
-	pending := make([]T, 0, q.opts.BatchMax)
+	var pending []T
 	var parts []receiptPart
 	appendItem := func(item *entry[T]) {
 		if item.receipt != nil {
@@ -263,8 +263,7 @@ func (q *Queue[T]) sender(shard int) {
 		if err := q.flushPending(shard, &pending, parts); err != nil && unreported == nil {
 			unreported = err
 		}
-		clear(parts)
-		parts = parts[:0]
+		parts = resetBatch(parts, q.opts.BatchMax)
 		return unreported
 	}
 	timer := time.NewTimer(q.opts.Deadline)
@@ -364,8 +363,18 @@ func (q *Queue[T]) flushPending(shard int, pending *[]T, parts []receiptPart) er
 			Sequence: sequence, Attempted: len(items), Dropped: dropped,
 			Duration: time.Since(start0), Code: firstCode})
 	}
-	*pending = items[:0]
+	*pending = resetBatch(items, q.opts.BatchMax)
 	return result
+}
+
+func resetBatch[T any](items []T, batchMax int) []T {
+	clear(items)
+	// A barrier can collect more than one batch. Release storage grown for that
+	// burst and keep the capacity that ordinary size-triggered flushes can reuse.
+	if len(items) > batchMax {
+		return nil
+	}
+	return items[:0]
 }
 
 // Drain stops the senders after flushing pending items, bounded by ctx. Idempotent.
