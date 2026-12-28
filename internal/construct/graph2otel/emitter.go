@@ -4,6 +4,7 @@ package graph2otel
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
@@ -210,6 +212,40 @@ func (e *emitter) emitIntervals() {
 // modelled export interval. Report after all projectors, not per emitter call.
 func (e *emitter) SeriesTotal() { e.wantSeriesTotal = true }
 
+// Most instruments repeat one set of string keys across all number points.
+// With a fixed key order, length-prefixed string values identify precisely the
+// same series as JSON. Fall back for the entire instrument on any exception,
+// including invalid UTF-8 which JSON normalises.
+func stringSeriesCount(points []otlp.NumberPoint) (int, bool) {
+	if len(points) == 0 || points[0].Attrs == nil {
+		return 0, false
+	}
+	keys := slices.Sorted(maps.Keys(points[0].Attrs))
+	for _, key := range keys {
+		if !utf8.ValidString(key) {
+			return 0, false
+		}
+	}
+	seen := make(map[string]struct{}, len(points))
+	var buf []byte
+	for _, p := range points {
+		if p.Attrs == nil || len(p.Attrs) != len(keys) {
+			return 0, false
+		}
+		buf = buf[:0]
+		for _, key := range keys {
+			value, ok := p.Attrs[key].(string)
+			if !ok || !utf8.ValidString(value) {
+				return 0, false
+			}
+			buf = binary.AppendUvarint(buf, uint64(len(value)))
+			buf = append(buf, value...)
+		}
+		seen[string(buf)] = struct{}{}
+	}
+	return len(seen), true
+}
+
 func (e *emitter) emitSeriesTotal() {
 	if !e.wantSeriesTotal {
 		return
@@ -218,6 +254,12 @@ func (e *emitter) emitSeriesTotal() {
 	for name, m := range e.metrics {
 		if strings.HasPrefix(name, "graph2otel.series.") {
 			continue
+		}
+		if len(m.Histograms) == 0 && len(m.ExpHistograms) == 0 {
+			if n, ok := stringSeriesCount(m.Numbers); ok {
+				total += n
+				continue
+			}
 		}
 		seen := make(map[string]bool)
 		add := func(attrs map[string]any) {
