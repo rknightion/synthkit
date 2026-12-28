@@ -65,7 +65,7 @@ storage, preview the `otlp-native` blueprint without credentials, then connect G
 verify fresh metrics, logs and traces. The current stable image includes the operator UI and
 dashboard generator. You do not need Go, Node.js, `just`, `gcx` or an AI assistant for this path.
 
-The [dashboard tools guide](docs/tools.md#synthkit-dash-grafana-dashboard-generator) covers optional
+The [dashboard tools guide](docs/tools.md#synthkit-dash--grafana-dashboard-generator) covers optional
 Docker-contained exports. The [installation guide](docs/installation.md) covers source builds;
 the [deployment guide](docs/deployment.md#container-image) records the default image's release,
 digest and provenance.

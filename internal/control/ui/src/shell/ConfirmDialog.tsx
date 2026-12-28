@@ -1,8 +1,7 @@
 import { Show, createSignal, type JSX } from "solid-js";
+import { createModalFocus } from "./modalFocus";
 
-// Reusable confirm primitive for destructive actions. Plain Solid for Phase 1;
-// Phase 3 swaps the internals to Kobalte's dialog for focus-trap/return without
-// changing this prop surface.
+// Reusable confirmation for destructive actions. Initial focus is on Cancel.
 export interface ConfirmDialogProps {
   open: boolean;
   message: string;
@@ -13,6 +12,8 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
+  let cancelButton: HTMLButtonElement | undefined;
+  const onKeyDown = createModalFocus(() => props.open, () => cancelButton, () => props.onCancel());
   return (
     <Show when={props.open}>
       <div
@@ -20,6 +21,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
         role="dialog"
         aria-modal="true"
         aria-label={props.message}
+        on:keydown={onKeyDown}
         onClick={(e) => {
           if (e.target === e.currentTarget) props.onCancel();
         }}
@@ -27,7 +29,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
         <div class="cfm-box">
           <p class="cfm-msg">{props.message}</p>
           <div class="cfm-actions">
-            <button type="button" class="cfm-btn" onClick={() => props.onCancel()}>
+            <button ref={cancelButton} type="button" class="cfm-btn" onClick={() => props.onCancel()}>
               {props.cancelLabel ?? "Cancel"}
             </button>
             <button type="button" class="cfm-btn danger" onClick={() => props.onConfirm()}>
@@ -62,7 +64,11 @@ export function ConfirmButton(props: ConfirmButtonProps): JSX.Element {
         class={props.class}
         data-testid={props.testid}
         disabled={props.disabled}
-        onClick={() => { if (!props.disabled) setOpen(true); }}
+        onClick={(event) => {
+          if (props.disabled) return;
+          event.currentTarget.focus();
+          setOpen(true);
+        }}
       >
         {props.label}
       </button>

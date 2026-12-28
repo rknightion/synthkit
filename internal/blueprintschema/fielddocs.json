@@ -409,6 +409,7 @@
   "github.com/rknightion/synthkit/internal/construct/fleetmgmt.roleSpec.name": "\"alloy-metrics\" | \"alloy-singleton\" | \"alloy-logs\" | \"alloy-profiles\" | \"alloy-receiver\"",
   "github.com/rknightion/synthkit/internal/construct/fleetmgmt.roleSpec.perNode": "true ⇒ one collector per live node (DaemonSet)",
   "github.com/rknightion/synthkit/internal/construct/fleetmgmt.roleSpec.workload": "\"statefulset\" | \"deployment\" | \"daemonset\"",
+  "github.com/rknightion/synthkit/internal/construct/glue.Config.ExtendedMetrics": "ExtendedMetrics adds 25 captured Glue families, including executor, resource, throughput and successful-run metrics. Requires CloudWatch remote_write.",
   "github.com/rknightion/synthkit/internal/construct/glue.Config.Jobs": "Jobs is the list of AWS Glue job names to emit. If empty, one synthetic job derived from fx.Seed is used.",
   "github.com/rknightion/synthkit/internal/construct/glue.Config.Pipelines": "Pipelines are the environment's declared pipelines, set by the composition root from the blueprint's single cloud.pipelines declaration (never decoded from this block).",
   "github.com/rknightion/synthkit/internal/construct/glue.Construct.stageJobs": "jobs driven by a declared pipeline stage",

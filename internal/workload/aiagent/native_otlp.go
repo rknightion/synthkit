@@ -4,6 +4,8 @@ package aiagent
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,9 +37,25 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 		w.otlpColdStart = now
 	}
 
+	// Keep resources in declaration order. Only coding defaults can split a
+	// fleet today, and explicit service and job values can reunite it.
+	type group struct {
+		attrs  map[string]any
+		points []state.HistoPoint
+	}
+	var groups []group
+	groupByName := map[string]int{}
+	resourceReq := &ledger.Request{Env: w.env, Cluster: w.cluster}
 	// Retain original configured tag keys: underscore mangling is not invertible.
 	tagKeys := map[string]map[string]string{}
 	for _, agent := range w.cfg.Agents {
+		attrs := resourceAttrs(w.cfg.Resource, agent, resourceReq)
+		index := slices.IndexFunc(groups, func(g group) bool { return maps.Equal(g.attrs, attrs) })
+		if index < 0 {
+			index = len(groups)
+			groups = append(groups, group{attrs: attrs})
+		}
+		groupByName[agent.Name] = index
 		keys := map[string]string{}
 		for key := range agent.Tags {
 			if strings.TrimSpace(key) != "" {
@@ -45,16 +63,42 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 			}
 		}
 		tagKeys[agent.Name] = keys
+		if agent.Archetype != archCodingClaudeCode && agent.Archetype != archGeneralOrchestration {
+			continue
+		}
 		for _, sub := range agent.Subagents {
 			name := sub
-			if sigil.IsCoding(agent.Archetype) {
+			if agent.Archetype == archCodingClaudeCode {
 				name = agent.Name + "/" + sub
 			}
+			groupByName[name] = index
 			tagKeys[name] = keys
 		}
 	}
+	for _, p := range points {
+		if p.Name != metricTokenUsage && p.Name != metricOpDuration {
+			continue
+		}
+		if i, ok := groupByName[p.Labels[labelAgentName]]; ok {
+			groups[i].points = append(groups[i].points, p)
+		}
+	}
+	resources := make([]otlp.MetricResource, 0, len(groups))
+	for _, g := range groups {
+		metrics := nativeAIMetrics(g.points, now, w.otlpColdStart, tagKeys)
+		if len(metrics) > 0 {
+			resources = append(resources, otlp.MetricResource{Attrs: g.attrs, Metrics: metrics})
+		}
+	}
+	if len(resources) == 0 {
+		return nil
+	}
+	return world.OTLPMetrics.Write(ctx, resources)
+}
+
+func nativeAIMetrics(points []state.HistoPoint, now, start time.Time, tagKeys map[string]map[string]string) []otlp.Metric {
 	metrics := make([]otlp.Metric, 0, 2)
-	if tokenPoints := nativeAIHistogramPoints(points, metricTokenUsage, true, now, w.otlpColdStart, tagKeys); len(tokenPoints) > 0 {
+	if tokenPoints := nativeAIHistogramPoints(points, metricTokenUsage, true, now, start, tagKeys); len(tokenPoints) > 0 {
 		metrics = append(metrics, otlp.Metric{
 			Name:        metricTokenUsageOTLP,
 			Unit:        "{token}",
@@ -63,7 +107,7 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 			Histograms:  tokenPoints,
 		})
 	}
-	if durationPoints := nativeAIHistogramPoints(points, metricOpDuration, false, now, w.otlpColdStart, tagKeys); len(durationPoints) > 0 {
+	if durationPoints := nativeAIHistogramPoints(points, metricOpDuration, false, now, start, tagKeys); len(durationPoints) > 0 {
 		metrics = append(metrics, otlp.Metric{
 			Name:        metricOpDurationOTLP,
 			Unit:        "s",
@@ -72,19 +116,7 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 			Histograms:  durationPoints,
 		})
 	}
-	if len(metrics) == 0 {
-		return nil
-	}
-
-	firstAgent := AgentDecl{}
-	if len(w.cfg.Agents) > 0 {
-		firstAgent = w.cfg.Agents[0]
-	}
-	resourceReq := &ledger.Request{Env: w.env, Cluster: w.cluster}
-	return world.OTLPMetrics.Write(ctx, []otlp.MetricResource{{
-		Attrs:   resourceAttrs(w.cfg.Resource, firstAgent, resourceReq),
-		Metrics: metrics,
-	}})
+	return metrics
 }
 
 // These are the semantic OTLP names obtained by inverting the documented gen_ai metric

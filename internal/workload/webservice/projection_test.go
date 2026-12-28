@@ -5,11 +5,14 @@ package webservice
 import (
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +24,10 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/faro"
 	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
+
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // faroCapture is a core.RUMSink that records every beacon (test double for the binding's
@@ -458,40 +465,124 @@ func TestProjectTraces_ServiceHopTree(t *testing.T) {
 }
 
 func TestProjectLogs_ServiceHopFailureLine(t *testing.T) {
-	w, _ := buildWS(t, nil) // name "test-api", env "prod", cluster "test-prod-use1", namespace "test-api"
+	w, _ := buildWS(t, nil)
 	r := &ledger.Request{
 		Correlation: ledger.Correlation{TraceID: "0123456789abcdef0123456789abcdef", SpanID: "1111111111111111", CorrelationID: "corr", RequestID: "req", SessionID: "sess"},
 		Workload:    "test-api", Env: "prod", Cluster: "test-prod-use1", Route: "POST /v1/pay",
 		Start: time.Date(2026, 6, 15, 13, 0, 0, 0, time.UTC), Duration: 100 * time.Millisecond, Outcome: ledger.OutcomeServerError, StatusCode: 500,
 		Calls: []ledger.Call{
 			{Kind: "service", Target: "payments", SpanID: "aaaaaaaaaaaaaaaa", PeerSpanID: "bbbbbbbbbbbbbbbb", ParentHopIndex: -1, Duration: 30 * time.Millisecond, Failed: true},
+			{Kind: "service", Target: "receipts", SpanID: "cccccccccccccccc", ParentHopIndex: -1, Duration: 20 * time.Millisecond, Failed: true},
 		},
 	}
-	lc := &coretest.LogCapture{}
-	world := coretest.World(nil, lc, nil)
-	if err := w.ProjectBatch(context.Background(), r.Start, world, []*ledger.Request{r}); err != nil {
+
+	var mu sync.Mutex
+	var traces collectortrace.ExportTraceServiceRequest
+	var logs struct {
+		Streams []struct {
+			Labels map[string]string   `json:"stream"`
+			Values [][]json.RawMessage `json:"values"`
+		} `json:"streams"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer req.Body.Close()
+		body, err := gzip.NewReader(req.Body)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer body.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		switch req.URL.Path {
+		case "/v1/traces":
+			var raw []byte
+			raw, err = io.ReadAll(body)
+			if err == nil {
+				err = proto.Unmarshal(raw, &traces)
+			}
+		case "/loki/api/v1/push":
+			err = json.NewDecoder(body).Decode(&logs)
+		default:
+			t.Errorf("unexpected export path %s", req.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			t.Errorf("decode %s: %v", req.URL.Path, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	world := coretest.World(nil, nil, nil)
+	world.Logs = loki.New(server.URL+"/loki/api/v1/push", "fixture", "fixture", false)
+	world.Traces = otlp.New(server.URL, "fixture", "fixture", false)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := w.ProjectBatch(ctx, r.Start, world, []*ledger.Request{r}); err != nil {
 		t.Fatal(err)
 	}
-	// Expect a stream with service_name=payments carrying a line whose span_id == the service
-	// hop's CLIENT span id (aaaa…), trace_id == request trace. (Inline scan — there is no hasLine helper.)
-	var found bool
-	for _, st := range lc.Streams {
-		if st.Labels["service_name"] != "payments" {
-			continue
-		}
-		if st.Labels["service_namespace"] != "test-api" || st.Labels["env"] != "prod" {
-			t.Fatalf("callee log identity disagrees with its trace resource: %v", st.Labels)
-		}
-		for _, ln := range st.Lines {
-			if ln.Meta["deployment_environment"] != "prod" {
-				t.Fatalf("callee log lost the native app environment filter: %v", ln.Meta)
+
+	mu.Lock()
+	defer mu.Unlock()
+	serverSpans := map[string]*tracepb.Span{}
+	for _, res := range traces.GetResourceSpans() {
+		var service string
+		for _, attr := range res.GetResource().GetAttributes() {
+			if attr.GetKey() == "service.name" {
+				service = attr.GetValue().GetStringValue()
+				break
 			}
-			if ln.Meta["span_id"] == "aaaaaaaaaaaaaaaa" && ln.Meta["trace_id"] == r.TraceID {
-				found = true
+		}
+		for _, scope := range res.GetScopeSpans() {
+			for _, span := range scope.GetSpans() {
+				if span.GetKind() == tracepb.Span_SPAN_KIND_SERVER {
+					serverSpans[service] = span
+				}
 			}
 		}
 	}
-	if !found {
-		t.Fatal("expected a payments-stream failure line carrying the hop span_id")
+
+	calleeLogs := map[string]map[string]string{}
+	for _, stream := range logs.Streams {
+		service := stream.Labels["service_name"]
+		if service != "payments" && service != "receipts" {
+			continue
+		}
+		if stream.Labels["service_namespace"] != "test-api" || stream.Labels["env"] != "prod" || stream.Labels["level"] != "error" {
+			t.Fatalf("unexpected callee error stream identity: %v", stream.Labels)
+		}
+		if _, exists := calleeLogs[service]; exists || len(stream.Values) != 1 || len(stream.Values[0]) != 3 {
+			t.Fatalf("expected one %s error line with structured metadata", service)
+		}
+		var metadata map[string]string
+		if err := json.Unmarshal(stream.Values[0][2], &metadata); err != nil {
+			t.Fatal(err)
+		}
+		if metadata["deployment_environment"] != "prod" || metadata["trace_id"] != r.TraceID {
+			t.Fatalf("callee log lost environment or trace correlation: %v", metadata)
+		}
+		calleeLogs[service] = metadata
+	}
+
+	payments := serverSpans["payments"]
+	if payments == nil || calleeLogs["payments"] == nil {
+		t.Fatal("expected the payments SERVER span and callee error line")
+	}
+	if got, want := calleeLogs["payments"]["span_id"], hex.EncodeToString(payments.GetSpanId()); got != want {
+		t.Errorf("payments callee log span_id = %q, want SERVER span ID %q", got, want)
+	}
+	if got, want := calleeLogs["payments"]["trace_id"], hex.EncodeToString(payments.GetTraceId()); got != want {
+		t.Errorf("payments callee log trace_id = %q, want SERVER trace ID %q", got, want)
+	}
+	if serverSpans["receipts"] != nil || calleeLogs["receipts"] == nil {
+		t.Fatal("expected the receipts error line with no receipts SERVER span")
+	}
+	if id, ok := calleeLogs["receipts"]["span_id"]; ok {
+		t.Errorf("receipts callee log has span_id %q without a peer SERVER span", id)
 	}
 }

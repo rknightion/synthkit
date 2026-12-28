@@ -12,11 +12,12 @@ func TestOneOptedInAgentCannotAnswerConcurrentCalls(t *testing.T) {
 	const active = "support@example.net"
 	policy := queueConfig{id: testCQ, routing: new(3), timeout: 45 * time.Second, overflow: 5,
 		agents: []queueAgent{{id: "off", upn: "offline@example.net"}, {id: "on", upn: active, optedIn: true}}}
-	q := queueModel{}
+	var q queuePlan
+	var model queueModel
 	step := func(start time.Time, budget time.Duration, suffix string) (voiceLeg, voiceLeg) {
 		f := routedCall{attendant: testAA, queue: testCQ, conference: "conference-" + suffix, dialog: "dialog-" + suffix, start: start, end: start.Add(budget)}
-		legs := q.plan(f)
-		legs = append(legs, q.drain(f.end, map[string]queueConfig{testCQ: policy})...)
+		legs := q.add(f)
+		legs = append(legs, q.drain(f.end, map[string]queueConfig{testCQ: policy}, &model)...)
 		if len(legs) != 2 || legs[0].queue || !legs[1].queue || !legs[0].start.Equal(start) || !legs[0].end.Equal(legs[1].start) || legs[1].end.After(f.end) || legs[1].end.Before(legs[1].start) || legs[0].conference != f.conference || legs[1].dialog != f.dialog {
 			t.Fatalf("legs left routed call budget/keys: %+v", legs)
 		}

@@ -77,6 +77,7 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 	var voice voicePoll
 	var admin adminPoll
 	var model queueModel
+	var ordinary queuePlan
 	family := common.Family{
 		Collectors: []common.Collector{
 			{Name: voiceCollector, Transport: common.TransportVAAC, Interval: voiceInterval},
@@ -97,29 +98,31 @@ func NewProjection(inventory *voicefacts.Inventory, policies map[string]QueuePol
 		}
 		admin.poll(tick.Now, tick.AreaMode, snapshot, log(common.TransportTeamsAdmin), tick.Emitter.Metric, tick.RecordCompletedPoll)
 		var input voiceInput
+		var edge queuePlan
 		if batch != nil {
 			input.source = batch.Source
-			input.ordinary = planCalls(&model, batch.Calls, allowed, appUPNs)
+			input.ordinary = planCalls(&ordinary, batch.Calls, allowed, appUPNs)
 			if tick.AreaMode == common.AreaResumed && tick.Now.After(voice.lastObservation) && batch.Edge != nil {
 				// An ended app leg is not enough if its parent is unfinished.
 				// Filter a copy: the cohort is shared with other projectors.
 				ready := slices.DeleteFunc(slices.Clone(batch.Edge.Calls), func(c *callfacts.Call) bool {
 					return c == nil || c.Start.IsZero() || !c.End.After(c.Start) || c.End.After(tick.Now)
 				})
-				var isolated queueModel
-				input.edge = planCalls(&isolated, ready, allowed, appUPNs)
-				input.edge = append(input.edge, isolated.drain(tick.Now, queues)...)
+				input.edge = planCalls(&edge, ready, allowed, appUPNs)
 			}
 		}
 		// The scheduler announces completed source minutes. A menu may cross
 		// that frontier; wait for the next minute before assigning its agent.
-		input.ordinary = append(input.ordinary, model.drain(tick.Now.UTC().Truncate(time.Minute), queues)...)
+		input.ordinary = append(input.ordinary, ordinary.drain(tick.Now.UTC().Truncate(time.Minute), queues, &model)...)
+		// Honour ordinary commitments before fitting just-completed calls
+		// into the same roster. Only this plan bypasses the minute frontier.
+		input.edge = append(input.edge, edge.drain(tick.Now, queues, &model)...)
 		voice.poll(tick.Now, tick.AreaMode, tick.World.TenantID, input, log(common.TransportVAAC), tick.Emitter.Metric, tick.RecordCompletedPoll)
 		return nil
 	}
 }
 
-func planCalls(model *queueModel, calls []*callfacts.Call, allowed map[routeKey]struct{}, appUPNs map[string]string) []voiceLeg {
+func planCalls(plan *queuePlan, calls []*callfacts.Call, allowed map[routeKey]struct{}, appUPNs map[string]string) []voiceLeg {
 	var legs []voiceLeg
 	for _, c := range calls {
 		if c == nil || c.Phone == nil || !c.Phone.Inbound || !c.Phone.IsServiceNumber || c.Phone.VoiceApp == nil {
@@ -135,7 +138,7 @@ func planCalls(model *queueModel, calls []*callfacts.Call, allowed map[routeKey]
 		if _, ok := allowed[key]; !ok || v.Start.Before(c.Start) || v.End.After(c.End) {
 			continue
 		}
-		legs = append(legs, model.plan(routedCall{attendant: key.attendant, attendantUPN: appUPNs[key.attendant], queue: key.queue, queueUPN: appUPNs[key.queue],
+		legs = append(legs, plan.add(routedCall{attendant: key.attendant, attendantUPN: appUPNs[key.attendant], queue: key.queue, queueUPN: appUPNs[key.queue],
 			conference: v.ConferenceID, dialog: v.DialogID, start: v.Start, end: v.End})...)
 	}
 	return legs
