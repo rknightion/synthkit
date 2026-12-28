@@ -42,8 +42,8 @@ var gpuContracts = []GPUFailureContract{
 	{"gpu_storage_latency", []failuremode.Axis{AxisGPUStorage}, []string{"vast", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
 	{"gpu_cooling_fault", []failuremode.Axis{AxisGPURack, AxisGPUDevice}, []string{"rack_facility", "snmp_exporter", "bcm", "dcgm", "redfish", "runai", "inference_serving"}, "cooling"},
 	{"gpu_leak_detected", []failuremode.Axis{AxisGPURack, AxisGPUDevice}, []string{"rack_facility", "snmp_exporter", "bcm", "mission_control"}, "health event"},
-	{"gpu_nvlink_degraded", []failuremode.Axis{AxisNVLinkDomain, AxisNVLinkPartition}, []string{"nvlink", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
-	{"gpu_nvswitch_tray_failure", []failuremode.Axis{AxisGPUTray}, []string{"nvlink", "dcgm", "mission_control", "runai", "slurm", "inference_serving"}, "slowdown"},
+	{"gpu_nvlink_degraded", []failuremode.Axis{AxisNVLinkDomain, AxisNVLinkPartition}, []string{"nvlink", "bcm", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
+	{"gpu_nvswitch_tray_failure", []failuremode.Axis{AxisGPUTray}, []string{"nvlink", "bcm", "dcgm", "mission_control", "runai", "slurm", "inference_serving"}, "slowdown"},
 	{"gpu_nvlink_error_burst", []failuremode.Axis{AxisGPU, AxisNVLinkDomain, AxisNVLinkPartition, AxisNVLinkSwitch, AxisNVLinkPort}, []string{"nvlink", "dcgm"}, "confirmed edge errors"},
 }
 
@@ -342,6 +342,14 @@ func (s *GPUSelection) CoversTarget(kind, mode, key string) bool {
 		}
 		return false
 	}
+	if kind == "bcm" && (mode == "gpu_nvlink_degraded" || mode == "gpu_nvswitch_tray_failure") {
+		for _, d := range s.CompleteNVL72Domains() {
+			if key == d.Key || slices.Contains(x.ParentKeys, d.Key) {
+				return true
+			}
+		}
+		return false
+	}
 	if kind == "nvlink" {
 		for _, d := range s.Domains() {
 			if mode == "gpu_nvlink_error_burst" {
@@ -426,5 +434,27 @@ func GPUFaults(t *GPUTopology, at time.Time, eval GPUFailureEval) []GPUFault {
 		}
 		return out[i].Mode < out[j].Mode
 	})
+	return out
+}
+
+// CompleteNVL72Domains restricts rack-wide health reporting and fault targets
+// to NVL72 racks whose compute trays are all selected, even across pools.
+func (s *GPUSelection) CompleteNVL72Domains() map[string]NVLinkDomain {
+	selected := map[string]int{}
+	for _, n := range s.Nodes() {
+		selected[n.RackKey]++
+	}
+	complete := map[string]bool{}
+	for _, r := range s.Racks() {
+		if r.Shape == "nvl72" && selected[r.Key] == len(r.ComputeTrayKeys) {
+			complete[r.DomainKey] = true
+		}
+	}
+	out := map[string]NVLinkDomain{}
+	for _, d := range s.Domains() {
+		if complete[d.Key] {
+			out[d.Key] = d
+		}
+	}
 	return out
 }
