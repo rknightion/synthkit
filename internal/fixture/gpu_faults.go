@@ -33,9 +33,9 @@ const (
 
 var gpuContracts = []GPUFailureContract{
 	{"gpu_xid_burst", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster"}, "nonfatal event"},
-	{"gpu_fallen_off_bus", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster", "gpuoperator", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
-	{"gpu_node_drain", []failuremode.Axis{AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "k8s_cluster", "gpuoperator", "bcm", "redfish", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
-	{"gpu_operand_unavailable", []failuremode.Axis{AxisGPUNode}, []string{"gpuoperator", "k8s_cluster", "dcgm", "runai", "inference_serving"}, "unavailable"},
+	{"gpu_fallen_off_bus", []failuremode.Axis{AxisGPU, AxisGPUNode, AxisGPUTray}, []string{"dcgm", "host", "k8s_cluster", "gpu_operator", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
+	{"gpu_node_drain", []failuremode.Axis{AxisGPUNode, AxisGPURack, AxisGPUTray}, []string{"dcgm", "k8s_cluster", "gpu_operator", "bcm", "redfish", "runai", "slurm", "mission_control", "inference_serving"}, "unavailable"},
+	{"gpu_operand_unavailable", []failuremode.Axis{AxisGPUNode}, []string{"gpu_operator", "k8s_cluster", "dcgm", "runai", "inference_serving"}, "unavailable"},
 	{"gpu_preemption_storm", []failuremode.Axis{AxisGPUScheduler, AxisGPUProject, AxisGPUWorkload}, []string{"runai", "slurm", "dcgm", "k8s_cluster", "inference_serving", "mission_control"}, "preemption"},
 	{"gpu_quota_exhaustion", []failuremode.Axis{AxisGPUProject}, []string{"runai", "slurm", "dcgm", "k8s_cluster", "inference_serving"}, "quota"},
 	{"gpu_backend_congestion", []failuremode.Axis{AxisGPUFabric, AxisGPUSwitch, AxisGPUPort}, []string{"spectrumx", "dcgm", "runai", "slurm", "inference_serving"}, "slowdown"},
@@ -375,7 +375,7 @@ func (s *GPUSelection) CoversTarget(kind, mode, key string) bool {
 		}
 	}
 	for _, n := range s.Nodes() {
-		if (kind == "gpuoperator" || kind == "networkoperator" || kind == "k8s_cluster") && n.KubernetesCluster == "" {
+		if (kind == "gpu_operator" || kind == "networkoperator" || kind == "k8s_cluster") && n.KubernetesCluster == "" {
 			continue
 		}
 		if kind == "host" && (n.KubernetesCluster != "" || n.Host == nil) {

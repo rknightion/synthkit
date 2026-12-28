@@ -516,7 +516,7 @@ func emitOneDaemonSet(st *state.State, cluster, ns, name string, n float64) {
 	st.Set("kube_daemonset_status_updated_number_scheduled", base, n)
 }
 
-func emitKSMDaemonSets(st *state.State, cluster string, cl *fixture.Cluster, nodeCount int) {
+func emitKSMDaemonSets(st *state.State, cluster string, cl *fixture.Cluster, nodeCount int, gpu gpuKSM) {
 	n := float64(nodeCount)
 	// node-exporter in "monitoring" (always present).
 	emitOneDaemonSet(st, cluster, "monitoring", nodeExporterDS, n)
@@ -528,7 +528,8 @@ func emitKSMDaemonSets(st *state.State, cluster string, cl *fixture.Cluster, nod
 	// with a real Controller + resolver-minted per-node PodNames). One pod/node like the rest.
 	for _, wl := range cl.SubstrateWorkloads {
 		if wlController(wl) == "daemonset" {
-			emitOneDaemonSet(st, cluster, wl.Namespace, wl.Name, n)
+			emitOneDaemonSet(st, cluster, wl.Namespace, wl.Name, float64(gpu.replicas(&wl, 0, nodeCount)))
+			gpu.driverStatus(st, cluster, wl)
 		}
 	}
 	// Blueprint-declared DaemonSet workloads (one pod/node, like the substrate set).
@@ -788,7 +789,7 @@ func buildAffectedSets(
 	replicas int,
 	cluster string,
 	oomActive bool, oomInten float64,
-	crashActive bool, crashInten float64,
+	crashActive bool, crashInten float64, gpu gpuKSM,
 ) (oomAffected, crashAffected map[string]bool) {
 	oomAffected = map[string]bool{}
 	crashAffected = map[string]bool{}
@@ -806,7 +807,7 @@ func buildAffectedSets(
 			if fwl == nil && ns == "kube-system" {
 				reps = addonDeployReplicas(deploy)
 			} else {
-				reps = substrateReps(fwl, replicas, len(nodes))
+				reps = gpu.replicas(fwl, replicas, len(nodes))
 			}
 			for ri := 0; ri < reps; ri++ {
 				var pod string
@@ -874,6 +875,7 @@ func emitKSMPods(
 	now time.Time,
 	w *core.World,
 	notReadyIdx int,
+	gpu gpuKSM,
 ) {
 	// All 5 real phase enum values (audit: kube_pod_status_phase). Only Running/Pending ever
 	// non-zero; Failed/Succeeded/Unknown stay 0 at baseline.
@@ -891,7 +893,7 @@ func emitKSMPods(
 	// Pre-scanning avoids the AT-LEAST-1 floor complexity inside the hot per-pod loop: we
 	// collect all UIDs, run podAffected, and if none were selected we force the minimum-hash
 	// pod to be affected. This is O(pods) extra work but keeps the loop body clean.
-	oomAffectedUIDs, crashAffectedUIDs := buildAffectedSets(cl, nodes, replicas, cluster, oomActive, oomInten, crashActive, crashInten)
+	oomAffectedUIDs, crashAffectedUIDs := buildAffectedSets(cl, nodes, replicas, cluster, oomActive, oomInten, crashActive, crashInten, gpu)
 
 	notReadyNode := ""
 	if notReadyIdx >= 0 && notReadyIdx < len(nodes) {
@@ -919,7 +921,7 @@ func emitKSMPods(
 			if fwl == nil && ns == "kube-system" {
 				reps = addonDeployReplicas(deploy)
 			} else {
-				reps = substrateReps(fwl, replicas, len(nodes))
+				reps = gpu.replicas(fwl, replicas, len(nodes))
 			}
 
 			for ri := 0; ri < reps; ri++ {
@@ -1043,15 +1045,29 @@ func emitKSMPods(
 						"namespace": ns, "pod": pod, "container": container, "node": node,
 						"resource": "memory", "unit": "byte", "uid": uid,
 					}), rl.memVal)
+					if fwl != nil && gpu.requests[fwl.GPUWorkerKey] > 0 {
+						st.Set(rl.metric, merge(ksmLabels(cluster), map[string]string{
+							"namespace": ns, "pod": pod, "container": container, "node": node,
+							"resource": "nvidia_com_gpu", "unit": "integer", "uid": uid,
+						}), float64(gpu.requests[fwl.GPUWorkerKey]))
+					}
 				}
 				// Startup churn: deterministic per-pod, per-bucket (see churn.go).
 				// Does not affect crashActive / notReadyNode logic — incidents override.
 				wReason, startup := startingUp(ns, pod, now)
+				isDriver := gpu.operands[deploy] && deploy == "nvidia-driver-daemonset"
+				driverCrash := isDriver && gpu.driverCrashes[node]
+				if gpu.operands[deploy] || (fwl != nil && fwl.GPUPhase != "") {
+					startup = false
+				}
 
 				// kube_pod_status_phase — all 5 phases emitted per pod (0/1). Running steady-state;
 				// pod_crashloop / node_not_ready move Running→Pending; startup transient also → Pending.
 				// crashAffectedUIDs selects only the intensity-fraction of pods for pod_crashloop.
-				running := !crashAffectedUIDs[uid] && node != notReadyNode && !startup
+				running := !driverCrash && !crashAffectedUIDs[uid] && node != notReadyNode && !startup
+				if fwl != nil && fwl.GPUPhase != "" {
+					running = running && fwl.GPUPhase == "running"
+				}
 				for _, phase := range phases {
 					val := 0.0
 					switch phase {
@@ -1096,13 +1112,21 @@ func emitKSMPods(
 				// per container; reason ∈ {ContainerCreating, PodInitializing} for normal
 				// transients (error reasons are incident-only). Confirmed real on a live reference cluster 2026-06-16.
 				waitingVal := 0.0
-				if startup {
+				if startup || driverCrash {
 					waitingVal = 1
 				}
 				waitingLbls := merge(ksmLabels(cluster), map[string]string{
 					"namespace": ns, "pod": pod, "container": container, "uid": uid,
 				})
 				st.Set("kube_pod_container_status_waiting", waitingLbls, waitingVal)
+				if isDriver {
+					labels := merge(waitingLbls, map[string]string{"reason": "CrashLoopBackOff"})
+					if driverCrash {
+						st.Set("kube_pod_container_status_waiting_reason", labels, 1)
+					} else {
+						st.DeleteGauge("kube_pod_container_status_waiting_reason", labels)
+					}
+				}
 				// Emit reason series for both normal-transient reasons (bounded cardinality).
 				// Value 1 only for the active reason; 0 for the other (real KSM emits all
 				// known reason series at 0 when not waiting, preserving the label set).
@@ -1122,6 +1146,9 @@ func emitKSMPods(
 					"namespace": ns, "pod": pod, "container": container, "uid": uid,
 				})
 				restartDelta := 0.0
+				if driverCrash {
+					restartDelta++
+				}
 				if oomAffectedUIDs[uid] && oomFactor > 1 {
 					restartDelta += oomFactor - 1
 				}
