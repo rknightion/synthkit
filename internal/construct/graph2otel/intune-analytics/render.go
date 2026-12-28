@@ -358,6 +358,7 @@ func (h *histogramSeries) observe(now time.Time, name, label string, value int) 
 		(*h)[k] = p
 	}
 	i, _ := slices.BinarySearch(p.Bounds, v)
+	p.Time = now // Last actual observation. The reader retimes its own copy.
 	p.BucketCounts[i]++
 	p.Count++
 	p.Sum += v
@@ -368,17 +369,19 @@ func (h histogramSeries) emit(t *common.Tick) {
 	for _, name := range []string{deviceScore, bootTime, loginTime, batteryScore, resourceScore} {
 		unit, _, _ := (histogramKey{name: name}).contract()
 		m := otlp.Metric{Name: metricPrefix + name, Unit: unit, Kind: otlp.MetricHistogram, Temporality: otlp.TemporalityCumulative}
+		var observed []bool
 		keys := slices.SortedFunc(maps.Keys(h), func(a, b histogramKey) int { return strings.Compare(a.label, b.label) })
 		for _, k := range keys {
 			if k.name == name {
 				p := *h[k]
+				observed = append(observed, p.Time.Equal(t.Now))
 				p.Time = t.Now
 				p.BucketCounts = slices.Clone(p.BucketCounts)
 				m.Histograms = append(m.Histograms, p)
 			}
 		}
 		if len(m.Histograms) > 0 {
-			t.Emitter.Metric(m)
+			t.EmitCumulative(m, observed)
 		}
 	}
 }

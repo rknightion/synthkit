@@ -3,6 +3,7 @@
 package common
 
 import (
+	"slices"
 	"time"
 
 	"github.com/rknightion/synthkit/internal/sink/otlp"
@@ -77,6 +78,32 @@ func (t *Tick) FreshSource(name string) {
 		name = ""
 	}
 	t.Source(name)
+}
+
+// EmitCumulative exports every retained counter or histogram in order. Only
+// series observed in this poll contribute to its metric handoff. Leave the
+// logical read and its binding intact for subsequent observations. The caller
+// supplies one flag per point in the same order as the metric.
+func (t *Tick) EmitCumulative(m otlp.Metric, observed []bool) {
+	source := t.Polls.Offered()
+	if source == nil || !slices.Contains(observed, false) {
+		t.Emitter.Metric(m)
+		return
+	}
+	for i, fresh := range observed {
+		t.Polls.source = source
+		if !fresh {
+			t.Polls.source = nil
+		}
+		part := m
+		if m.Kind == otlp.MetricHistogram {
+			part.Histograms = m.Histograms[i : i+1]
+		} else {
+			part.Numbers = m.Numbers[i : i+1]
+		}
+		t.Emitter.Metric(part)
+	}
+	t.Polls.source = source
 }
 
 // RememberGauge retains a snapshot's originating collector through a cache.

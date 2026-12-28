@@ -65,6 +65,7 @@ func (p poll) month(visit func(time.Time, int, int)) {
 
 func (m *platform) epmEvents(p poll) {
 	from, to := p.window(0, 30*day)
+	previous := m.elevationTotals
 	p.elevations(from, to, func(ts time.Time, i, kind int) {
 		if m.elevationStart.IsZero() {
 			m.elevationStart = from
@@ -81,14 +82,16 @@ func (m *platform) epmEvents(p poll) {
 		}, ts)
 	})
 	var points []otlp.NumberPoint
+	var observed []bool
 	for i, n := range m.elevationTotals {
 		if n == 0 {
 			continue
 		}
+		observed = append(observed, n > previous[i])
 		points = append(points, otlp.NumberPoint{Value: n, Attrs: map[string]any{"elevation_type": elevationType(i), "result": "0"}, Time: p.Now, Start: m.elevationStart})
 	}
 	if len(points) > 0 {
-		p.Emitter.Metric(otlp.Metric{Name: "intune.epm_elevation_events.count", Description: metricDescriptions["epm_elevation_events.count"], Unit: "{event}", Kind: otlp.MetricSum, Monotonic: true, Temporality: otlp.TemporalityCumulative, Numbers: points})
+		p.EmitCumulative(otlp.Metric{Name: "intune.epm_elevation_events.count", Description: metricDescriptions["epm_elevation_events.count"], Unit: "{event}", Kind: otlp.MetricSum, Monotonic: true, Temporality: otlp.TemporalityCumulative, Numbers: points}, observed)
 	}
 }
 

@@ -82,7 +82,9 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 		tick.CompleteSource(ctx, collector.Name, &to)
 	}
 	// Sample known cumulative series between source polls, without adding rows.
-	tick.Source("")
+	if len(fresh) == 0 {
+		tick.Source("")
+	}
 	if len(m.totals) != 0 {
 		statuses := slices.Sorted(maps.Keys(m.totals))
 		m.emitCounter(tick, statuses, fresh, "m365.message_trace.messages", "{message}",
@@ -92,6 +94,7 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 			"Total size of the messages ingested from the Exchange Online message trace, by delivery status.",
 			func(x volume) float64 { return x.bytes })
 	}
+	tick.Source("")
 	return nil
 }
 
@@ -101,28 +104,14 @@ func (m *model) emitCounter(tick *common.Tick, statuses []string, fresh map[stri
 		Monotonic: true, Temporality: otlp.TemporalityCumulative,
 		Numbers: make([]otlp.NumberPoint, 0, len(m.totals)),
 	}
-	for _, status := range statuses {
+	observed := make([]bool, len(statuses))
+	for i, status := range statuses {
+		observed[i] = fresh[status]
 		point := otlp.NumberPoint{Start: m.start, Time: tick.Now, Value: value(m.totals[status])}
 		if status != "" {
 			point.Attrs = map[string]any{"status": status}
 		}
 		metric.Numbers = append(metric.Numbers, point)
 	}
-	if len(fresh) == 0 {
-		tick.Emitter.Metric(metric)
-		return
-	}
-	// The tenant emitter appends points in order, retaining cached values
-	// on the wire without attributing them to this poll.
-	points := metric.Numbers
-	for i, status := range statuses {
-		if fresh[status] {
-			tick.FreshSource(collector.Name)
-		} else {
-			tick.Source("")
-		}
-		metric.Numbers = points[i : i+1]
-		tick.Emitter.Metric(metric)
-	}
-	tick.Source("")
+	tick.EmitCumulative(metric, observed)
 }
