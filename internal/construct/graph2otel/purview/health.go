@@ -41,6 +41,9 @@ func projectHealth(tick *common.Tick, cases []Case) {
 	holds, sources, operations := buckets{}, buckets{}, buckets{}
 	var custodians, noncustodial count
 	for _, c := range covered {
+		// Custodians, non-custodial sources, holds and operations.
+		// Each hold has a mailbox list and a site list.
+		tick.GraphLookups(4 + 2*len(c.Holds))
 		custodians.add(c.Custodians)
 		noncustodial.add(c.NoncustodialSources)
 		for _, h := range c.Holds {

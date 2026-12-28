@@ -84,6 +84,7 @@ func (e *estate) software(t *common.Tick) {
 	t.Rows(len(groups))
 	for _, status := range []string{"", eosVersion} {
 		if g := groups[status]; g != nil {
+			t.HuntQuery("software_twin")
 			// Unlike the twin, the gauge has a meaningful empty (supported) bucket.
 			a := attrs{"end_of_support_status": status}
 			installs = append(installs, point(a, float64(g.rows)))

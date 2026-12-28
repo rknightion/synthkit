@@ -20,10 +20,33 @@ type ExportObserver struct {
 // stamped points handed to the provider on this tick.
 type Handoff struct {
 	Rows, Filtered, Dropped int
-	ExtraGraphGETs          int
+	ExtraGraphGETs          uint64
+	GraphBatches            uint64
+	HuntQueries             []string
 	report                  *reportArchive
 	Metrics                 []otlp.Metric
 	Logs                    []otlp.LogRecord
+}
+
+// GraphLookups adds successful per-entity reads beyond the fixed snapshot.
+func (t *Tick) GraphLookups(n int) {
+	if h := t.Polls.Offered(); h != nil && n > 0 {
+		h.ExtraGraphGETs += uint64(n)
+	}
+}
+
+// GraphBatch records one POST per group of up to 20 device lookups.
+func (t *Tick) GraphBatch(devices int) {
+	if h := t.Polls.Offered(); h != nil && devices > 0 {
+		h.GraphBatches += (uint64(devices) + 19) / 20
+	}
+}
+
+// HuntQuery records a bounded query label for one observed twin cohort.
+func (t *Tick) HuntQuery(label string) {
+	if h := t.Polls.Offered(); h != nil {
+		h.HuntQueries = append(h.HuntQueries, label)
+	}
 }
 
 // Source binds subsequent offers to the poll that produced them. An empty

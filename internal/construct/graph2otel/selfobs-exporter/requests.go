@@ -76,12 +76,67 @@ var queries = map[string][]string{
 
 type request struct{ client, method, label string }
 
+// Fixed single-page reads in the modelled inventory at graph2otel a9f64b76.
+// Count each selected list, report, count query or overview separately.
+// The matching internal/collectors subpackages own the source operations.
+// A plain list takes one GET. The source records data-dependent lookups,
+// batch POSTs and hunting queries on the same read as its source rows.
+var snapshotGETs = map[string]uint64{
+	"entra.agent_governance":        4,
+	"entra.agreements":              2,
+	"entra.app_ownership":           3,
+	"entra.conditional_access":      2,
+	"entra.consent":                 2,
+	"entra.credential_expiry":       2,
+	"entra.cross_tenant_access":     3,
+	"entra.deleted_items":           5,
+	"entra.devices":                 15,
+	"entra.directory_counts":        5,
+	"entra.directory_recovery":      2,
+	"entra.groups":                  11,
+	"entra.gsa":                     6,
+	"entra.licensing":               2,
+	"entra.pim_alerts":              3,
+	"entra.pim_role_policies":       2,
+	"entra.related_tenants":         2,
+	"entra.risk":                    2,
+	"entra.roles":                   7,
+	"entra.secure_score":            2,
+	"entra.service_activity":        19,
+	"entra.signin_activity":         3,
+	"entra.tenant_policy":           6,
+	"entra.users":                   12,
+	"intune.app_protection":         6,
+	"intune.apple_tokens":           3,
+	"intune.autopilot":              4,
+	"intune.certificates":           3,
+	"intune.cloud_pki":              3,
+	"intune.compliance":             5,
+	"intune.config_profiles":        3,
+	"intune.connectors":             4,
+	"intune.devices":                2,
+	"intune.endpoint_analytics":     11,
+	"intune.gpo_analytics":          2,
+	"intune.mobile_apps":            3,
+	"intune.rbac":                   3,
+	"intune.remediation_run_states": 2,
+	"intune.scripts":                4,
+	"intune.settings_catalog":       6,
+	"intune.updates":                7,
+	"intune.windows_updates":        2,
+	"m365.collaboration_activity":   3,
+	"m365.storage":                  4,
+	"m365.teams_usage":              3,
+	"mdca.cloud_discovery":          2,
+	"purview.retention_labels":      2,
+}
+
 type reportJob struct {
 	count uint64
 	size  int
 }
 
-func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]reportJob, size, extraGraphGETs int) {
+func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]reportJob, size int, h *common.Handoff) {
 	add := func(client, method string, labels ...string) {
 		for _, label := range labels {
 			requests[request{client, method, label}]++
@@ -91,18 +146,12 @@ func observeRequests(c common.Collector, requests map[request]uint64, jobs map[s
 	case common.TransportGraph:
 		if labels := queries[c.Name]; len(labels) > 0 {
 			add("hunt", "POST", labels...)
+			add("hunt", "POST", h.HuntQueries...)
 		} else {
-			// Each report has its own Graph request. CSV redirects do not
-			// count as another Graph request. Inventory lookups are reported
-			// by the source and only belong to a completed read.
-			gets := 1
-			switch c.Name {
-			case "m365.teams_usage", "m365.collaboration_activity":
-				gets = 3
-			case "m365.storage":
-				gets = 4
+			requests[request{"", "GET", ""}] += max(1, snapshotGETs[c.Name]) + h.ExtraGraphGETs
+			if h.GraphBatches > 0 {
+				requests[request{"", "POST", ""}] += h.GraphBatches
 			}
-			requests[request{"", "GET", ""}] += uint64(gets + extraGraphGETs)
 		}
 	case common.TransportAuditQuery:
 		add("", "POST", "")

@@ -16,6 +16,9 @@ func (e *estate) secureConfig(t *common.Tick) {
 	const category = "Application"
 	const id = "scid-fictional-01"
 	const impact = 2.0
+	if len(e.devices) > 0 {
+		t.HuntQuery("secureconfig_twin_" + category)
+	}
 	failed := 0
 	for _, d := range e.devices {
 		compliant := d.slot%7 != 0
@@ -65,6 +68,7 @@ func (e *estate) advisories(t *common.Tick) {
 	if group.rows == 0 {
 		return
 	}
+	t.HuntQuery("vuln_twin_Medium")
 	t.Rows(1)
 	a := attrs{"severity": "Medium", "exploit_available": "false"}
 	for _, m := range []struct {

@@ -68,6 +68,8 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 				report = &fresh
 			}
 			tick.Source(collector.Name)
+			// Filter startup-process requests by the selected managed devices.
+			tick.GraphBatch(len(report.devices))
 			render(gauges.Poll(tick), report, &histograms)
 			tick.CompleteSource(ctx, collector.Name, nil)
 			return nil

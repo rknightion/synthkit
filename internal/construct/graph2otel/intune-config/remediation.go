@@ -49,6 +49,7 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 		if len(platform.devices) == 0 {
 			continue
 		}
+		t.GraphLookups(1) // Script run summary.
 		t.Rows(1)
 		var success, failed int
 		for _, d := range platform.devices {
@@ -68,6 +69,7 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 	}
 	gauge(t, "script.run_summary", "{run}", platformPoints...)
 
+	t.GraphLookups(1)
 	t.Rows(1) // Health script.
 	var detected [5]int
 	var outcomes [4]int

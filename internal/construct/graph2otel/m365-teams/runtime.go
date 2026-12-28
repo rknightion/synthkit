@@ -56,9 +56,7 @@ func (s *snapshots) emit(tick *common.Tick) {
 			for _, team := range teams {
 				rows += len(team.apps) + len(team.channels)
 			}
-			if h := tick.Polls.Offered(); h != nil {
-				h.ExtraGraphGETs = 3 * len(teams)
-			}
+			tick.GraphLookups(3 * len(teams))
 			recordSnapshot(tick, censusCollector, rows)
 		}
 	}

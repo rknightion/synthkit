@@ -102,7 +102,7 @@ func (c Config) Build() (common.Family, error) {
 						}
 						size = len(payload)
 					}
-					observeRequests(c, requests, jobs, size, h.ExtraGraphGETs)
+					observeRequests(c, requests, jobs, size, h)
 				}
 				for _, log := range h.Logs {
 					if err := p.ObserveLogOffer(a.CollectorSource, t.Now, log); err != nil {

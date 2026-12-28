@@ -133,6 +133,7 @@ func malware(t *common.Tick, transport common.Transport, devices []device) {
 			continue
 		}
 		raw, label, _ := d.defenderStatus()
+		t.GraphLookups(1) // One successful protection-state request.
 		statuses.add(1, label)
 		for _, flag := range []string{"malware_protection_enabled", "real_time_protection_enabled", "tamper_protection_enabled"} {
 			signals.add(1, flag)
@@ -160,6 +161,7 @@ func malware(t *common.Tick, transport common.Transport, devices []device) {
 }
 
 func hardware(t *common.Tick, transport common.Transport, devices []device) {
+	t.GraphBatch(len(devices))
 	var counts, tpm, guard, storage buckets
 	seed := t.World.Seed
 	for _, d := range devices {

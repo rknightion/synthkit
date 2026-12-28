@@ -59,10 +59,8 @@ func (c Config) BuildWithInventory(world *common.World, voice *voicefacts.Invent
 				emitTwins(tick.Emitter, poll.users.logs)
 				tick.Source(devicesCollector)
 				tick.Rows(len(inv.devices))
-				// CollectInventory walks the list, then reads each SIP device's health.
-				if h := tick.Polls.Offered(); h != nil {
-					h.ExtraGraphGETs = len(inv.devices)
-				}
+				// collectInventory walks the list, then reads each SIP device's health.
+				tick.GraphLookups(len(inv.devices))
 				emitTwins(tick.Emitter, poll.devices)
 				for _, completion := range poll.completed {
 					tick.RecordCompletedPoll(completion)
