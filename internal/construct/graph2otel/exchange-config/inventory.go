@@ -95,7 +95,7 @@ func (s snapshot) exo(event string, severity otlp.Severity, a attrs, body string
 	case "m365.mailbox.delegation":
 		name = "m365.mailbox_delegation"
 	}
-	s.FreshSource(name)
+	s.Source(name)
 	s.Rows(1)
 	s.Emitter.Log(common.TransportExchangeOnline, otlp.LogRecord{EventName: event, Severity: severity, Attrs: a, Body: fmt.Sprintf(body, args...)})
 }

@@ -107,7 +107,7 @@ func (s snapshot) usageTwin(m mailbox, at time.Time) {
 		"has_archive": truth(m.archive()), "storage_used_bytes": float64(used), "item_count": float64(items),
 		"issue_warning_quota": float64(48 * gib), "prohibit_send_quota": float64(49 * gib), "prohibit_send_receive_quota": float64(52 * gib),
 		"deleted_item_count": float64(items / 100), "deleted_item_size_bytes": float64((items / 100) * (128 << 10)), "deleted_item_quota_bytes": float64(30 * gib)}
-	s.FreshSource("m365.mailbox_usage")
+	s.Source("m365.mailbox_usage")
 	s.Rows(1)
 	s.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "m365.mailbox_usage", Severity: otlp.SeverityInfo, Attrs: a, Body: "mailbox usage: " + m.UPN})
 }

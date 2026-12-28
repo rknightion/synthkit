@@ -106,6 +106,11 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
 			}
+			// Only scheduled reads refresh the standing gauges. Observe them
+			// before resume-only logs establish their own collector bindings.
+			if observationDue || resumed {
+				observeInventory(tick, gauges)
+			}
 			s := snapshot{Tick: tick, facts: facts}
 			if pollDue || resumed {
 				projectInventoryLogs(tick, facts)
@@ -113,9 +118,6 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			}
 			if reportDue || resumed {
 				s.reportLogs(covered, reportAt)
-			}
-			if observationDue || resumed {
-				observeInventory(tick, gauges)
 			}
 			return nil
 		},

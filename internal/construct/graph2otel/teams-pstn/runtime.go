@@ -75,9 +75,15 @@ func (r *reportRuntime) project(ctx context.Context, tick *common.Tick, batch *c
 			completePoll = summaries
 		}
 	}
-	tick.FreshSource(pstnCollector)
-	r.projection.acceptPSTN(fresh.PSTN, tick.Emitter, true)
-	tick.FreshSource(directRoutingCollector)
+	// A resume cohort can add offers between report polls. Only a
+	// collector with new rows should bind its standing counters again.
+	if len(fresh.PSTN) != 0 {
+		tick.Source(pstnCollector)
+		r.projection.acceptPSTN(fresh.PSTN, tick.Emitter, true)
+	}
+	if len(fresh.DirectRouting) != 0 || len(summaries) != 0 {
+		tick.Source(directRoutingCollector)
+	}
 	if len(fresh.DirectRouting) != 0 {
 		r.projection.acceptEdgeRouting(fresh.DirectRouting, completePoll, tick.Emitter)
 		summaries = withEdge(summaries, r.projection.edge)
