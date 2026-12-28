@@ -130,6 +130,8 @@ test("console accessibility: skip navigation on a prefixed deep link", async () 
   expect(location.pathname + location.search).toBe(path);
 
   await user.tab();
+  expect(within(main).getByRole("button", { name: "Test connections" })).toHaveFocus();
+  await user.tab();
   expect(within(main).getByRole("textbox", { name: /filter/i })).toHaveFocus();
 });
 
