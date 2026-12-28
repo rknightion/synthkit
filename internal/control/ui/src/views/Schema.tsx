@@ -100,38 +100,41 @@ export function Schema(): JSX.Element {
         block. Auto-generated and strict-decoded — any key not listed here fails to load.
       </p>
 
-      {/* ── loading ────────────────────────────────────────────────────────── */}
+      <div role="alert" aria-atomic="true">
+        <Show when={!loading() && fetchErr()}>
+          {(message) => (
+            <div class="sc-fetch-err" data-testid="schema-error">
+              {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!loading()}
         fallback={
-          <div class="sc-loading" data-testid="schema-loading">
+          <div class="sc-loading" data-testid="schema-loading" role="status">
             <span class="sc-spinner" />
             Loading schema…
           </div>
         }
       >
-        {/* ── error ──────────────────────────────────────────────────────────── */}
-        <Show
-          when={!fetchErr()}
-          fallback={
-            <div class="sc-fetch-err" data-testid="schema-error">
-              {fetchErr()}
-            </div>
-          }
-        >
+        <Show when={!fetchErr()}>
           {/* ── data ─────────────────────────────────────────────────────────── */}
           {/* filter bar */}
           <div class="sc-filterbar">
               <input
                 class="sc-filter"
                 type="text"
+                aria-label="Filter schema by key, type, or description"
                 placeholder="Filter by key, type, or description…"
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
                 data-testid="schema-filter"
               />
               <Show when={filter()}>
-                <button class="sc-filter-clear" onClick={() => setFilter("")}>✕</button>
+                <button type="button" class="sc-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                  <span aria-hidden="true">✕</span>
+                </button>
               </Show>
             </div>
 

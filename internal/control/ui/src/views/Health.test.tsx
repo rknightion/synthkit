@@ -89,18 +89,20 @@ const FAKE_HEALTH: HealthReport = {
 
 // ── distinct state tests ────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderHealth(store);
+  const { getByRole, getByTestId, queryByTestId } = renderHealth(store);
   expect(getByTestId("health-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("health-loading"));
   expect(queryByTestId("health-empty")).not.toBeInTheDocument();
   expect(queryByTestId("health-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when health GET fails", () => {
+test("console accessibility: announces a failed health fetch", () => {
   const store = fakeStore({ loading: false, errors: { health: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderHealth(store);
+  const { getByRole, getByTestId, queryByTestId } = renderHealth(store);
   const errNode = getByTestId("health-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("health-loading")).not.toBeInTheDocument();
@@ -245,11 +247,11 @@ test("blueprint row with dropped_ticks > 0 carries the error class", () => {
 
 // ── filter narrows construct rows ────────────────────────────────────────────
 
-test("filter input narrows construct rows by blueprint substring", () => {
+test("accessible names: filter input narrows construct rows by blueprint substring", async () => {
   const store = fakeStore({ health: FAKE_HEALTH });
-  const { getByTestId, queryByTestId } = renderHealth(store);
+  const { getByRole, getByTestId, queryByTestId } = renderHealth(store);
 
-  const filterInput = getByTestId("health-filter") as HTMLInputElement;
+  const filterInput = getByRole("textbox", { name: "Filter constructs by blueprint, kind, or name" });
 
   // Before: all three construct rows present
   expect(getByTestId("cst-row-acme-ec2-web")).toBeInTheDocument();
@@ -261,6 +263,12 @@ test("filter input narrows construct rows by blueprint substring", () => {
   expect(queryByTestId("cst-row-acme-ec2-web")).not.toBeInTheDocument();
   expect(queryByTestId("cst-row-acme-rds-db")).not.toBeInTheDocument();
   expect(getByTestId("cst-row-beta-ec2-app")).toBeInTheDocument();
+
+  const clear = getByRole("button", { name: "Clear filter" });
+  expect(clear).toHaveAttribute("type", "button");
+  await userEvent.click(clear);
+  expect(filterInput).toHaveValue("");
+  expect(queryByTestId("cst-row-acme-ec2-web")).toBeInTheDocument();
 });
 
 test("filter input narrows construct rows by kind substring", () => {
@@ -299,4 +307,9 @@ test("filter with no match hides all construct rows", () => {
   expect(queryByTestId("cst-row-acme-ec2-web")).not.toBeInTheDocument();
   expect(queryByTestId("cst-row-acme-rds-db")).not.toBeInTheDocument();
   expect(queryByTestId("cst-row-beta-ec2-app")).not.toBeInTheDocument();
+});
+
+test("console accessibility: exposes sparkline summary values as an image name", () => {
+  const { getByRole } = renderHealth(fakeStore({ health: FAKE_HEALTH }));
+  expect(getByRole("img", { name: /latest: 14.*min: 10.*max: 15/ })).toBeInTheDocument();
 });

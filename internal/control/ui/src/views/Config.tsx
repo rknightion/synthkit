@@ -62,23 +62,25 @@ export function Config(): JSX.Element {
         never transmitted.
       </p>
 
+      <div role="alert" aria-atomic="true">
+        <Show when={!s().loading && s().errors["config"]}>
+          {(message) => (
+            <div class="cfg-fetch-err" data-testid="config-error">
+              Failed to load config: {message()}
+            </div>
+          )}
+        </Show>
+      </div>
       <Show
         when={!s().loading}
         fallback={
-          <div class="cfg-loading" data-testid="config-loading">
+          <div class="cfg-loading" data-testid="config-loading" role="status">
             <span class="cfg-spinner" />
             Loading config…
           </div>
         }
       >
-        <Show
-          when={!s().errors["config"]}
-          fallback={
-            <div class="cfg-fetch-err" data-testid="config-error">
-              Failed to load config: {s().errors["config"]}
-            </div>
-          }
-        >
+        <Show when={!s().errors["config"]}>
           <Show
             when={s().config}
             fallback={
@@ -92,13 +94,16 @@ export function Config(): JSX.Element {
               <input
                 class="cfg-filter"
                 type="text"
+                aria-label="Filter config by key or value"
                 placeholder="Filter by key or value…"
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
                 data-testid="config-filter"
               />
               <Show when={filter()}>
-                <button class="cfg-filter-clear" onClick={() => setFilter("")}>✕</button>
+                <button type="button" class="cfg-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                  <span aria-hidden="true">✕</span>
+                </button>
               </Show>
             </div>
 

@@ -151,7 +151,7 @@ export function Global(): JSX.Element {
           <Show when={volDesc()}>
             {(d) => (
               <section class="sec">
-                <div class="sec-label">Master volume</div>
+                <h2 class="sec-label">Master volume</h2>
                 <div class="panel">
                   <h3 id="volume-label">Volume multiplier</h3>
                   <p class="gh">{d().help}</p>
@@ -201,7 +201,7 @@ export function Global(): JSX.Element {
 
           <Show when={state()?.chat_metadata_only !== undefined}>
             <section class="sec">
-              <div class="sec-label">Agent Observability</div>
+              <h2 class="sec-label">Agent Observability</h2>
               <div class="panel">
                 <h3>Recorded app chats</h3>
                 <p class="gh">
@@ -231,9 +231,9 @@ export function Global(): JSX.Element {
 
           {/* ── blueprints enable/disable ────────────────────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Blueprints<span class="meta">{blueprints().length} loaded</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Enabled blueprints</h3>
               <p class="gh">
@@ -286,9 +286,9 @@ export function Global(): JSX.Element {
 
           {/* ── per-blueprint span-metrics opt-in ────────────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Span-metrics emission<span class="meta">{blueprints().length} blueprints</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Synthkit span-metrics opt-in</h3>
               <p class="gh">
@@ -331,9 +331,9 @@ export function Global(): JSX.Element {
 
           {/* ── construct kinds enable/disable (global) ──────────────────── */}
           <section class="sec">
-            <div class="sec-label">
+            <h2 class="sec-label">
               Construct kinds<span class="meta">{kinds().length} kinds</span>
-            </div>
+            </h2>
             <div class="panel">
               <h3>Enabled construct kinds</h3>
               <p class="gh">
@@ -368,9 +368,9 @@ export function Global(): JSX.Element {
           {/* ── unscoped scalable targets (fallback bucket) ──────────────── */}
           <Show when={unscopedScalable().length > 0}>
             <section class="sec">
-              <div class="sec-label">
+              <h2 class="sec-label">
                 Scaling — unscoped<span class="meta">targets not matched to a blueprint by name</span>
-              </div>
+              </h2>
               <div class="panel">
                 <h3>Scalable targets</h3>
                 <p class="gh">These scalable targets did not match any blueprint name prefix.</p>
