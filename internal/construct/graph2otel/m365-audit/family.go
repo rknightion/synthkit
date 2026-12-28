@@ -14,11 +14,11 @@ type Config struct {
 	// Enabled turns on this family. Omitted or false emits nothing for this family.
 	Enabled bool `yaml:"enabled,omitempty"`
 	// Transport selects one audit feed, audit_query (default) or o365_activity.
-	Transport common.Transport `yaml:"transport,omitempty"`
+	Transport common.Transport `yaml:"transport,omitempty" json:",omitempty"`
 	// ActivityGeneral adds Teams records from Audit.General to o365_activity.
-	ActivityGeneral bool `yaml:"activity_general,omitempty"`
+	ActivityGeneral bool `yaml:"activity_general,omitempty" json:",omitempty"`
 	// ActivityDirectory adds Audit.AzureActiveDirectory records to o365_activity.
-	ActivityDirectory bool `yaml:"activity_directory,omitempty"`
+	ActivityDirectory bool `yaml:"activity_directory,omitempty" json:",omitempty"`
 }
 
 // Build returns the per-tenant m365-audit family.
