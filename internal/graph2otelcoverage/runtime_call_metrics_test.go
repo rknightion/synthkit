@@ -51,24 +51,27 @@ func TestVoiceCallMetricAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	picker := captureTeamsSiteInputs(t, cat, start)
+	present := actual.withBindings(cat, picker, voiceTenant, actual.witness)
 	for _, name := range []string{"teams.stream.feedback", "teams.call.health_transitions"} {
 		without, err := observed(cat, voiceTenant, withoutMetric(metrics, name), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
+		removed := without.withBindings(cat, picker, voiceTenant, without.witness)
 		matched := 0
 		for _, req := range reqs {
-			if req.id == "catalogue/metric/"+name || req.id == "dashboard/teams/panel-14/A/metric/"+name || req.id == "dashboard/teams/panel-29/A/metric/"+name {
+			if req.signal.name == name {
 				matched++
-				if yes, err := actual.witness(req); err != nil || !yes {
+				if yes, err := present(req); err != nil || !yes {
 					t.Fatalf("missing %s: %v", req.id, err)
 				}
-				if yes, err := without.witness(req); err != nil || yes {
+				if yes, err := removed(req); err != nil || yes {
 					t.Fatalf("removed %s: covered=%v, err=%v", name, yes, err)
 				}
 			}
 		}
-		if matched != 2 {
+		if matched != 3 {
 			t.Fatalf("%s: checked %d requirements", name, matched)
 		}
 	}

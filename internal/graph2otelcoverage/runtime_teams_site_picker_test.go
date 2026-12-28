@@ -32,8 +32,8 @@ func captureTeamsSiteInputs(t *testing.T, c catalogue, start time.Time) observat
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Opt in only for this capture. The ordinary voice fixture and its other
-	// coverage checks run unchanged; this capture cannot qualify any panel.
+	// Opt in only for picker options. Every panel still needs target points
+	// or records from the ordinary voice capture.
 	reg := runner.Catalog()
 	bp, err := blueprint.Load(append(raw, []byte("\n    selfobs_collectors: {enabled: true}\n")...), reg)
 	if err != nil {

@@ -69,10 +69,12 @@ func checkVoiceRemovals(t *testing.T, cat catalogue, metrics []otlp.MetricResour
 		count   int
 		anchors []string
 	}{
-		{"calls", withoutMetric(metrics, "teams.calls"), nil, 14, []string{
+		{"calls", withoutMetric(metrics, "teams.calls"), nil, 15, []string{
+			"dashboard/main/panel-392/A/metric/teams.calls",
 			"catalogue/metric/teams.calls", "dashboard/teams/panel-4/A/metric/teams.calls",
 		}},
-		{"queue_batch", nil, withoutEvent(logs, "teams.call_queue_batch"), 2, []string{
+		{"queue_batch", nil, withoutEvent(logs, "teams.call_queue_batch"), 3, []string{
+			"dashboard/main/panel-420/A/log/teams.call_queue_batch",
 			"catalogue/log/teams.call_queue_batch", "dashboard/teams/panel-87/A/log/teams.call_queue_batch",
 		}},
 		{"phone_snapshot", nil, withoutEvent(logs, "m365.teams.phone_inventory_snapshot"), 2, []string{
