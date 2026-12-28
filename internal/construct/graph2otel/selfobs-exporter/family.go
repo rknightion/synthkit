@@ -27,7 +27,7 @@ func (c Config) Build() (common.Family, error) {
 	var p *Projection
 	delivered := map[string]uint64{}
 	requests := make(map[request]uint64)
-	jobs := make(map[string]uint64)
+	jobs := make(map[string]reportJob)
 	started := map[string]bool{}
 	var premium bool
 	gates := map[string]blobTotals{}
@@ -98,7 +98,15 @@ func (c Config) Build() (common.Family, error) {
 				if c.Name == "entra.licensing" {
 					premium = true
 				}
-				observeRequests(c, requests, jobs)
+				var size int
+				if c.Transport == common.TransportReportExport && completed[c.Name].Result == common.PollSuccess {
+					payload, err := h.ReportZIP()
+					if err != nil {
+						return fmt.Errorf("graph2otel %s report: %w", c.Name, err)
+					}
+					size = len(payload)
+				}
+				observeRequests(c, requests, jobs, size)
 				delete(t.Handoffs, c.Name)
 			}
 			for name := range t.Handoffs {

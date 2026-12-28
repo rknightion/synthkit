@@ -41,6 +41,7 @@ metrics:
   - {root: graph2otel.report_job.throttle_exhausted, type: counter, unit: '{job}', v: ok}
   - {root: graph2otel.report_job.jobs, type: counter, unit: '{job}', v: ok}
   - {root: graph2otel.report_job.poll_count, type: gauge, unit: '{poll}', v: ok}
+  - {root: graph2otel.report_job.bytes, type: gauge, unit: By, v: ok}
   - {root: graph2otel.report_job.duration, type: gauge, unit: s, v: ok}
 ```
 
@@ -57,6 +58,7 @@ metrics:
 | `otlp.delivery.degraded`, `otlp.delivery.export_attempts`, `otlp.delivery.export_successes` | Process state per `signal` (`logs`, `metrics`). Attempts and successes start at zero. Each successful writer callback counts once on the next export, even when the batch contains several log domains. | `telemetry/delivery.go` |
 | `otlp.delivery.export_failures`, `otlp.delivery.force_flush_failures`, `otlp.delivery.shutdown_failures` | Healthy reports include zero for each signal, including before the first callback. | `telemetry/delivery.go` |
 | `otlp.logs.dropped_records` | The provider requests a zero baseline on every healthy report. The process counter has no attributes. | `telemetry/provider.go`, `telemetry/delivery.go` |
+| `report_job.bytes` | Archive length in bytes for the last completed, fully modelled report by `tenant_id` and `report_name`. | `exportjob/exportjob.go`, `exportjob/rows.go` |
 | `report_job.throttle_exhausted` | A report job starts this counter at zero for its tenant and `report_name`. Only the jobs counter carries `result`. | `exportjob/exportjob.go` |
 | `tenant.license_tier` | The directory's enabled `AAD_PREMIUM` subscription supplies `tier=entra_p1`. | `license/emit.go`, `license/license.go` |
 | `http.client.request.duration`, `exo.http.client.request.duration`, `teams_admin.http.client.request.duration`, `hunt.http.client.request.duration`, `mdca.http.client.request.duration`, `o365activity.http.client.request.duration` | Successful synthetic requests by method, response status and server address. Client-specific keys are `exo.cmdlet`, `teams_admin.resource`, `hunt.query`, `mdca.operation` and `o365.operation`. Activity requires the `o365_activity` feed. | `{graph,exo,teamsadmin,hunt,mdca,o365activity}client/transport.go`, `adminhttp/adminhttp.go` |
@@ -77,6 +79,32 @@ and fresh Graph activity also reports the lifetime path count. These collector p
 `tenant_id` and `io.m7kni.exporter.collector.name`. They enter handoff volume only on a fresh
 offer (`internal/telemetry/volume.go`).
 
+## Report archive measurements
+
+At each refresh the collector writes its selected synthetic rows into one compressed
+`export.csv` entry in memory. The entry name and LF line endings follow
+`internal/exportjob/exportjob_test.go`. The gauge measures the complete ZIP after close.
+The exporter retains only its length between polls. An empty table or an incomplete
+device join produces no measurement. Each update policy contributes one source row
+even when its state columns produce three or four gauge points.
+
+| Measured reports | Column selections under `internal/collectors/intune/` |
+| --- | --- |
+| `AppInstallStatusAggregate` | `appinstallreport/` |
+| `AutopilotV2DeploymentStatus`, `AutopilotV2DeploymentStatusDetailedAppInfo`, `AutopilotV2DeploymentStatusDetailedScriptInfo` | `autopilotdeployment/`, `autopilotdeploymentapps/`, `autopilotdeploymentscripts/` |
+| `FeatureUpdateDeviceState`, `FeatureUpdatePolicyStatusSummary`, `QualityUpdatePolicyStatusSummary` | `featureupdatedevices/`, `featureupdatesummary/`, `qualityupdatesummary/` |
+| `EpmAggregationReportByApplication`, `EpmAggregationReportByPublisher`, `EpmAggregationReportByUser` | `epmelevations/`, `epmelevationsbypublisher/`, `epmelevationsbyuser/` |
+| `AllDeviceCertificates` | `certinventoryreport/` |
+
+The pinned `configassignments`, `configprofiledevicestatus`, `configsettingstatus`,
+`deviceswithoutcompliancepolicy`, `noncompliantsettings` and `firewallstatus` collectors
+use the service's default column set. Their projected fields cannot establish the
+complete CSV. Other projections lack selected source fields. These include driver
+review and pause counts (`driverupdatesummary`), boot and enrolment details
+(`bootsecurity`, `deviceattestation`), full device state across healthy rows
+(`defenderreport`), file product details (`epmdenied`) and rule identifiers
+(`epmelevationevents`). These reports omit the byte gauge.
+
 ## Pending instruments
 
 The following names omit the common `graph2otel.` prefix.
@@ -92,7 +120,6 @@ The following names omit the common `graph2otel.` prefix.
 | `exo.http_4xx`, `exo.http_5xx`, `exo.throttle.count`, `teams_admin.http_4xx`, `teams_admin.http_5xx`, `teams_admin.throttle.count`, `hunt.http_4xx`, `hunt.http_5xx`, `hunt.throttle.count` | No admin client errors or throttling. | `adminhttp/adminhttp.go`, `{exo,teamsadmin,hunt}client/transport.go` |
 | `mdca.http_4xx`, `mdca.http_5xx`, `mdca.throttle.count`, `o365activity.http_4xx`, `o365activity.http_5xx`, `o365activity.throttle.count` | No failed or throttled requests. | `mdcaclient/transport.go`, `o365activityclient/transport.go` |
 | `ingest.cost.projected`, `otlp.transmitted_payload.bytes`, `otlp.retry_attempts` | No configured price schedule or exporter transport recording accepted compressed payloads and retries. | `telemetry/capacity.go`, `telemetry/otlptransport.go` |
-| `report_job.bytes` | The model supplies report rows directly. The exporter measures the downloaded archive with `len(zipBytes)`, which requires a ZIP payload. | `exportjob/exportjob.go` |
 | `series.limit`, `series.clipped` | No positive per-metric limit or clipped series. | `telemetry/cardinality.go`, `telemetry/limit.go` |
 
 ## Shared wire contract

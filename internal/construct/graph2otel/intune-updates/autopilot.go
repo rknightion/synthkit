@@ -175,29 +175,42 @@ func deploymentReports(t *common.Tick, fleet []device, targets reportTargets) {
 		}
 		target := targets.forDevice(d)
 		a := target.attrs()
-		a["serial_number"], a["enrollment_time"] = d.serial, at.UTC().Format("2006-01-02 15:04:05.0000000")
+		enrolled, seconds := at.UTC().Format("2006-01-02 15:04:05.0000000"), strconv.Itoa(duration)
+		a["serial_number"], a["enrollment_time"] = d.serial, enrolled
 		a["deployment_status"], a["phase"], a["result_code"] = status, phase, result
-		a["current_provisioning_phase"], a["deployment_duration_seconds"] = current, strconv.Itoa(duration)
+		a["current_provisioning_phase"], a["deployment_duration_seconds"] = current, seconds
 		deployments.add(1, status)
 		t.Source("intune.autopilot_deployment")
+		if target.id != "" {
+			t.ReportRow([]string{"DeviceId", "DeviceName", "SerialNumber", "UPN", "EnrollmentTimeInUtc", "CurrentProvisioningPhase", "DeploymentStatus", "DeploymentDurationTimeInSeconds", "Phase", "ResultCode"},
+				string(target.id), target.name, d.serial, target.upn, enrolled, current, status, seconds, phase, result)
+		}
 		snapshot(t, transport, "intune.autopilot_deployment", "Intune Autopilot device-preparation deployment status", severity, a)
 
 		// A single office suite and a setup script are assigned during preparation.
 		// App installs can succeed even if later account setup fails.
-		apps.add(1, "2")
+		const appName, appType, selected, installStatus, scriptName = "Workstation office suite", "OfficeSuiteApp", "True", "2", "Workstation settings"
+		apps.add(1, installStatus)
 		app := map[string]any{
-			"application_id": appID, "app_name": "Workstation office suite", "app_type": "OfficeSuiteApp",
-			"is_admin_selected": "True", "policy_install_status": "2",
+			"application_id": appID, "app_name": appName, "app_type": appType,
+			"is_admin_selected": selected, "policy_install_status": installStatus,
 		}
 		target.stampTarget(app)
 		t.Source("intune.autopilot_deployment_apps")
+		if target.id != "" {
+			t.ReportRow([]string{"DeviceId", "ApplicationId", "ApplicationName", "AppType", "IsAdminSelected", "PolicyInstallStatus"},
+				string(target.id), appID, appName, appType, selected, installStatus)
+		}
 		snapshot(t, transport, "intune.autopilot_deployment_apps", "Intune Autopilot device-preparation app install status", otlp.SeverityInfo, app)
-		scripts.add(1, "2")
+		scripts.add(1, installStatus)
 		script := map[string]any{
-			"policy_id": scriptID, "display_name": "Workstation settings", "policy_install_status": "2",
+			"policy_id": scriptID, "display_name": scriptName, "policy_install_status": installStatus,
 		}
 		target.stampTarget(script)
 		t.Source("intune.autopilot_deployment_scripts")
+		if target.id != "" {
+			t.ReportRow([]string{"DeviceId", "PolicyId", "DisplayName", "PolicyInstallStatus"}, string(target.id), scriptID, scriptName, installStatus)
+		}
 		snapshot(t, transport, "intune.autopilot_deployment_scripts", "Intune Autopilot device-preparation script execution status", otlp.SeverityInfo, script)
 	}
 	t.Source("intune.autopilot_deployment")

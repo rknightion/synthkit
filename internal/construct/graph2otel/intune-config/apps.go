@@ -71,8 +71,11 @@ func appCatalogue(e *estate) []app {
 func appInstallStatus(t *common.Tick, e *estate, transport common.Transport) {
 	var counts bucketCounts[[2]string]
 	for _, a := range e.apps {
+		id := a.id(e.tenant)
+		t.ReportRow([]string{"DisplayName", "ApplicationId", "Platform", "Publisher", "InstalledDeviceCount", "FailedDeviceCount", "NotApplicableDeviceCount", "NotInstalledDeviceCount", "PendingInstallDeviceCount"},
+			a.name, id, a.code, publisher, strconv.Itoa(a.installs[installed]), strconv.Itoa(a.installs[failed]), strconv.Itoa(a.installs[notApplicable]), strconv.Itoa(a.installs[notInstalled]), strconv.Itoa(a.installs[pending]))
 		twin(t, transport, "app_install_status", "Intune app install status", a.installs[failed] > 0, attrs{
-			"app_id": a.id(e.tenant), "app_name": a.name, "publisher": publisher,
+			"app_id": id, "app_name": a.name, "publisher": publisher,
 			"platform": a.platform, "platform_code": a.code, "installed_device_count": strconv.Itoa(a.installs[installed]),
 			"failed_device_count": strconv.Itoa(a.installs[failed]), "not_applicable_device_count": strconv.Itoa(a.installs[notApplicable]),
 			"not_installed_device_count": strconv.Itoa(a.installs[notInstalled]), "pending_install_device_count": strconv.Itoa(a.installs[pending]),

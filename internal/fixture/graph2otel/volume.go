@@ -19,6 +19,7 @@ type ExportObserver struct {
 // stamped points handed to the provider on this tick.
 type Handoff struct {
 	Rows, Dropped int
+	report        *reportArchive
 	Metrics       []otlp.Metric
 	Logs          []otlp.LogRecord
 }

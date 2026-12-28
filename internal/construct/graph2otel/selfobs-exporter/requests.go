@@ -76,7 +76,12 @@ var queries = map[string][]string{
 
 type request struct{ client, method, label string }
 
-func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]uint64) {
+type reportJob struct {
+	count uint64
+	size  int
+}
+
+func observeRequests(c common.Collector, requests map[request]uint64, jobs map[string]reportJob, size int) {
 	add := func(client, method string, labels ...string) {
 		for _, label := range labels {
 			requests[request{client, method, label}]++
@@ -94,7 +99,7 @@ func observeRequests(c common.Collector, requests map[request]uint64, jobs map[s
 		add("", "GET", "")
 	case common.TransportReportExport:
 		if name := reports[c.Name]; name != "" {
-			jobs[name]++
+			jobs[name] = reportJob{count: jobs[name].count + 1, size: size}
 			add("", "POST", "")
 			add("", "GET", "")
 		}
@@ -112,7 +117,7 @@ func observeRequests(c common.Collector, requests map[request]uint64, jobs map[s
 // Model a small, single-page response per logical read. List requests are
 // subsecond, Teams admin lists take one second and server-side hunting
 // takes several seconds. Bucket boundaries are the pinned transport defaults.
-func publishRequests(t *common.Tick, requests map[request]uint64, jobs map[string]uint64) {
+func publishRequests(t *common.Tick, requests map[request]uint64, jobs map[string]reportJob) {
 	for _, r := range slices.SortedFunc(maps.Keys(requests), func(a, b request) int {
 		return cmp.Or(cmp.Compare(a.client, b.client), cmp.Compare(a.method, b.method), cmp.Compare(a.label, b.label))
 	}) {
@@ -155,8 +160,12 @@ func publishRequests(t *common.Tick, requests map[request]uint64, jobs map[strin
 		}{
 			// exportjob.baselineThrottleExhausted adds zero on entry for this report.
 			{"throttle_exhausted", "{job}", 0},
-			{"jobs", "{job}", float64(jobs[name])}, {"poll_count", "{poll}", 1}, {"duration", "s", 3.5},
+			{"bytes", "By", float64(jobs[name].size)},
+			{"jobs", "{job}", float64(jobs[name].count)}, {"poll_count", "{poll}", 1}, {"duration", "s", 3.5},
 		} {
+			if d.suffix == "bytes" && jobs[name].size == 0 {
+				continue
+			}
 			m := otlp.Metric{Name: "graph2otel.report_job." + d.suffix, Unit: d.unit, Kind: otlp.MetricGauge}
 			p := otlp.NumberPoint{Time: t.Now, Value: d.value, Attrs: map[string]any{"report_name": name}}
 			if d.suffix == "jobs" || d.suffix == "throttle_exhausted" {

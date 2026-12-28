@@ -90,8 +90,11 @@ func (m *platform) deviceCertificates(p poll, render func(deviceCertificate, int
 // Synthetic identifiers join one issued certificate across the three views.
 // Reserve the first two serials for the root and issuing authorities.
 func (p poll) stampCertificate(attrs map[string]any, serial int) {
-	attrs["serial_number"] = fmt.Sprintf("%016X", serial)
-	attrs["thumbprint"] = fmt.Sprintf("%016X%024X", p.World.Seed, serial)
+	attrs["serial_number"], attrs["thumbprint"] = p.certificateIDs(serial)
+}
+
+func (p poll) certificateIDs(serial int) (string, string) {
+	return fmt.Sprintf("%016X", serial), fmt.Sprintf("%016X%024X", p.World.Seed, serial)
 }
 
 func expiryWindow(now, end time.Time, labels [6]string, inclusive bool) string {
@@ -156,14 +159,23 @@ func (m *platform) certInventory(p poll) {
 			status = "Issued" // The report spelling differs from Graph issuance_state.
 		}
 		endpoint := m.managedEndpoint(p, i)
-		attrs := map[string]any{"device_id": endpoint.id, "device_name": endpoint.name, "user_id": user.ID, "upn": user.UPN, "issuer_name": issuer, "policy_id": p.localID("certificate-profile", 0), "certificate_status": status, "state_bucket": row.inventory}
+		policyID := p.localID("certificate-profile", 0)
+		attrs := map[string]any{"device_id": endpoint.id, "device_name": endpoint.name, "user_id": user.ID, "upn": user.UPN, "issuer_name": issuer, "policy_id": policyID, "certificate_status": status, "state_bucket": row.inventory}
+		// Pending certificates have no issued identity or validity period.
+		// Leave their CSV cells absent and omit the corresponding log attributes.
+		var serial, thumbprint, subject, from, to, enhanced, usage string
 		if !row.expires.IsZero() {
-			p.stampCertificate(attrs, i+3)
-			attrs["enhanced_key_usage"] = "Client Authentication"
-			attrs["key_usage"] = "Digital Signature, Key Encipherment"
-			attrs["valid_from"], attrs["valid_to"] = timestamp(row.issued), timestamp(row.expires)
-			attrs["subject_name"] = "CN=" + endpoint.name
+			serial, thumbprint = p.certificateIDs(i + 3)
+			subject = "CN=" + endpoint.name
+			from, to = timestamp(row.issued), timestamp(row.expires)
+			enhanced, usage = "Client Authentication", "Digital Signature, Key Encipherment"
+			attrs["serial_number"], attrs["thumbprint"] = serial, thumbprint
+			attrs["enhanced_key_usage"], attrs["key_usage"] = enhanced, usage
+			attrs["valid_from"], attrs["valid_to"] = from, to
+			attrs["subject_name"] = subject
 		}
+		p.ReportRow([]string{"CertificateStatus", "DeviceId", "DeviceName", "IssuerName", "PolicyId", "SerialNumber", "SubjectName", "Thumbprint", "UPN", "UserId", "ValidFrom", "ValidTo", "EnhancedKeyUsage", "KeyUsage"},
+			status, endpoint.id, endpoint.name, issuer, policyID, serial, subject, thumbprint, user.UPN, user.ID, from, to, enhanced, usage)
 		p.log("device_certificate", "Intune device certificate "+row.inventory, row.inventory == "revoked", attrs, time.Time{})
 	})
 	p.gauge("cert_inventory.days_until_expiry", "{certificate}", counts(dates, "bucket", "issuer")...)
