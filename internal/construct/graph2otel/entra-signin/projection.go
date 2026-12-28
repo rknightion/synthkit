@@ -167,6 +167,9 @@ func (s *streams) emit(ctx context.Context, tick *common.Tick) error {
 		}
 	}
 	s.lastTick = tick.Now
+	// Freshness is local to this tick, even if the preceding resume was
+	// cancelled before its standing metrics could be published.
+	s.metrics.resetUpdates()
 	var full [len(sources)]bool
 	for i, src := range sources {
 		tick.Emitter.CollectorInterval(src.Collector)
@@ -286,7 +289,8 @@ func (s *streams) collectEdge(tick *common.Tick, src source) {
 		}
 	}
 	if selected >= 0 {
-		tick.Rows(1)
+		// This extra offer is outside the scheduled poll's lagged window.
+		// Keep its log and derived metrics without advancing source rows.
 		s.drawAt(tick, rng, src, s.offices[selected], business, rate, at)
 	}
 }
