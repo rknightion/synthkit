@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/fixture"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func hgxMinimalDecl() Decl {
