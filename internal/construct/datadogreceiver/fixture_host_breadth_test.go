@@ -16,13 +16,6 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 )
 
-// hostBreadthOutOfScope names the two non-network candidates with no admissible
-// merged-operation source. They are tracked separately and must not be emitted.
-var hostBreadthOutOfScope = map[string]bool{
-	"system.io.rrqm_s": true,
-	"system.io.wrqm_s": true,
-}
-
 func hostBreadthFamilies(t *testing.T) []storageVerdictFamily {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "reality-corpus", "verdicts", "*host-classification.json"))
@@ -40,7 +33,7 @@ func hostBreadthFamilies(t *testing.T) []storageVerdictFamily {
 	var families []storageVerdictFamily
 	for _, family := range verdict.Families {
 		if family.Category != "observed_unimplemented_fixture_mechanics_candidate" ||
-			strings.HasPrefix(family.Name, "system.net.") || hostBreadthOutOfScope[family.Name] {
+			strings.HasPrefix(family.Name, "system.net.") {
 			continue
 		}
 		families = append(families, family)
@@ -49,9 +42,9 @@ func hostBreadthFamilies(t *testing.T) []storageVerdictFamily {
 	return families
 }
 
-func TestHostTickEmitsAll78NonNetworkVerdictEnvelopes(t *testing.T) {
+func TestHostTickEmitsAll80NonNetworkVerdictEnvelopes(t *testing.T) {
 	families := hostBreadthFamilies(t)
-	if got, want := len(families), 78; got != want {
+	if got, want := len(families), 80; got != want {
 		t.Fatalf("non-network acceptance families = %d, want %d", got, want)
 	}
 	constructed, err := Build(hostConfig(t), nil)
@@ -78,12 +71,15 @@ func TestHostTickEmitsAll78NonNetworkVerdictEnvelopes(t *testing.T) {
 		for _, resource := range resources {
 			if err := matchesCapturedEnvelope(resource, want); err != nil {
 				t.Errorf("%s: %v", family.Name, err)
+				continue
 			}
-		}
-	}
-	for name := range hostBreadthOutOfScope {
-		if len(got[name]) != 0 {
-			t.Errorf("%s has no admissible source and must not be emitted", name)
+			switch family.Name {
+			case "system.io.rrqm_s", "system.io.wrqm_s":
+				// The standalone fixture models Linux nomerges=2.
+				if v := resource.Metrics[0].Numbers[0].Value; v != 0 {
+					t.Errorf("%s = %v, want 0 merged requests/s", family.Name, v)
+				}
+			}
 		}
 	}
 

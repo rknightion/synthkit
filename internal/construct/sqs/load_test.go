@@ -11,7 +11,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/shape"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // A Tuesday (2026-11-03) and the Saturday after it, in the engine's UTC anchor.

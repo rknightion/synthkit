@@ -26,7 +26,7 @@ import (
 	"github.com/rknightion/synthkit/internal/ha"
 	lease "github.com/rknightion/synthkit/internal/ha/kubernetes"
 	"github.com/rknightion/synthkit/internal/smstore/smstoretest"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func renderedFleetConfig(t *testing.T) *config.Config {
