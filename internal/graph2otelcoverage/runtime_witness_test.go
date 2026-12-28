@@ -138,7 +138,7 @@ func planInputs(x *queryExpr, required []string, unresolved bool, out map[*query
 				}
 			}
 		}
-	case "min_over_time", "max_over_time":
+	case "first_over_time", "min_over_time", "max_over_time":
 		keys = required
 		if x.by != nil {
 			keys = x.by
