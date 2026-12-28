@@ -69,7 +69,7 @@ func TestDashboardRequirementsRefuseLostScope(t *testing.T) {
 
 func pinnedCatalogue(t *testing.T) catalogue {
 	t.Helper()
-	c, err := readCatalogue(pinned(t, "signal-catalog.json", "afc312fe992cda9b67aec3be5928e7d758474698399d2d9a881f963e20b0fd07"))
+	c, err := readCatalogue(pinned(t, "signal-catalog.json", "77289a41e6d634ef2c317e7b13178d058187469e76ca3d763de28923bbdc90fb"))
 	if err != nil {
 		t.Fatal(err)
 	}
