@@ -136,6 +136,7 @@ that arbitrary outgoing payloads have been inspected.
 **Cumulative counters.** Counters and histograms are cumulative across ticks (`internal/state`). The sink always pushes running totals, never deltas. A process restart resets counters, producing a clean `rate()` window.
 
 **Blueprint selector stamped once.** The scoped metric/log/span writer in the composition root stamps `blueprint=<label>` after cloning the label set — constructs never stamp it. Substrate series carry no blueprint label.
+OTLP trace instrumentation scopes are retained when the selector is stamped.
 
 ---
 
