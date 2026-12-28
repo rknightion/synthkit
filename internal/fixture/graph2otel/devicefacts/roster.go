@@ -54,7 +54,7 @@ func NewRoster(world *common.World, count int) ([]Device, error) {
 	names := identity.New(world.Seed)
 	rows := make([]Device, count)
 	for i, user := range world.Users[:count] {
-		rows[i] = deviceAt(tenant, names, i, user)
+		rows[i] = deviceAt(tenant, names, uint64(i), user)
 	}
 	return rows, nil
 }
@@ -68,7 +68,7 @@ func ValidateRoster(world *common.World, rows []Device) error {
 	}
 	names := identity.New(world.Seed)
 	for i, row := range rows {
-		if row != deviceAt(tenant, names, i, world.Users[i]) {
+		if row != deviceAt(tenant, names, uint64(i), world.Users[i]) {
 			return fmt.Errorf("device roster row %d does not match the tenant census", i)
 		}
 	}
@@ -89,14 +89,14 @@ func rosterTenant(world *common.World, count int) (string, error) {
 	return tenant, nil
 }
 
-func deviceAt(tenant string, names identity.Generator, i int, user common.User) Device {
+func deviceAt(tenant string, names identity.Generator, i uint64, user common.User) Device {
 	// Preserve the matching recipes already used by the Intune and Defender
 	// candidates. The namespaces remain distinct even for the same user.
 	return Device{
 		IntuneID:   IntuneManagedDeviceID(uuid("intune-managed-device\x00" + tenant + "\x00" + user.ID)),
 		EntraID:    EntraRegistrationID(uuid(tenant + ":aad-device:" + user.ID)),
 		DefenderID: DefenderMachineID(fixture.HexID(tenant, 40, "defender-device", user.ID)),
-		Name:       names.DeviceName(uint64(i)),
+		Name:       names.DeviceName(i),
 		UserID:     user.ID,
 		SiteID:     user.SiteID,
 	}
