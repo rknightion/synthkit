@@ -49,7 +49,7 @@ type environment struct {
 
 type scheduler struct {
 	p                       population
-	rng                     *rand.Rand
+	rng, mediaRNG           *rand.Rand
 	employeeRNG, inboundRNG *rand.Rand
 	mint                    func() string
 	assess                  Assessor
@@ -95,6 +95,9 @@ func newScheduler(p population, mint func() string) *scheduler {
 		p.sites[i].reflexiveIP = ownedReflexiveIP(site.Site, a.Sites)
 	}
 	s := &scheduler{p: p, mint: mint, assess: a, rng: rand.New(rand.NewPCG(p.seed, 0x5445414d53))}
+	// Calibrated media choices must not consume the shared draws that
+	// determine later call clocks and routing outcomes.
+	s.mediaRNG = rand.New(rand.NewPCG(p.seed, 0x4d45444941))
 	// Retain the original draw stream for the unconfigured UC-only case.
 	// Opt-in clocks are separate so extra inbound calls or menu choices do
 	// not move employee starts through the shared detail/model draws.

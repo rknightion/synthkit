@@ -309,9 +309,9 @@ func (s *scheduler) network(m member, platform string) callfacts.Network {
 	case u < .19:
 		n.ConnectionType = "tunnel"
 	}
-	// Fit the observed 86% UDP-dominant calls at the endpoint level.
-	// A tunnel still has an additional chance of TCP fallback.
-	if r.Float64() < .15 || n.ConnectionType == "tunnel" && r.Float64() < .25 {
+	// Preserve the original endpoint and tunnel draws. An additional
+	// independent fallback brings the baseline TCP share to about 15%.
+	if r.Float64() < .012 || n.ConnectionType == "tunnel" && r.Float64() < .25 || s.mediaRNG.Float64() < .14 {
 		n.Transport = "tcp"
 	}
 	// For mapped endpoints, derive private hosts from the tenant's declared
@@ -406,8 +406,8 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	rtt := 16 * math.Exp(.65*r.NormFloat64()) * penalty
 	// Model a small tail of long audio paths. The split and extra delay
 	// are assumptions fitted to a 355 ms p99, not measured route data.
-	if media == "audio" && r.Float64() < .02 {
-		rtt += 250 + 160*r.Float64()
+	if media == "audio" && s.mediaRNG.Float64() < .02 {
+		rtt += 250 + 160*s.mediaRNG.Float64()
 	}
 	rtt += 190 * severity
 	jitter := math.Exp(.50*r.NormFloat64())*penalty + 36*severity
@@ -450,7 +450,7 @@ func (s *scheduler) measure(media string, sender member, n callfacts.Network, pl
 	case platform == "web":
 		m.AudioCodec = "opus"
 	default:
-		switch u := r.Float64(); {
+		switch u := s.mediaRNG.Float64(); {
 		case u < .18:
 			m.AudioCodec = "opus"
 		case u < .28:
