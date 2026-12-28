@@ -10,10 +10,10 @@
       "entra.signin.count": [3, "bfdaae421ff40873"],
       "graph2otel.collection.budget": [17, "309adafb9844a4a4"],
       "graph2otel.collection.last_timestamp": [17, "5ee2c4277e6f988a"],
-      "graph2otel.collection.outcomes": [17, "c7f76c1ebff0c2ad"],
+      "graph2otel.collection.outcomes": [17, "aab6501edaf29702"],
       "graph2otel.collection.staleness": [17, "76a0ed6b67c081b0"],
       "graph2otel.collection.success": [17, "3220755aaf6b7b8d"],
-      "graph2otel.collector.availability": [29, "45efac8fb0d42c78"],
+      "graph2otel.collector.availability": [29, "3cac7546184efc12"],
       "graph2otel.collector.expected_interval": [29, "ca4690ef54644aef"],
       "graph2otel.collector.watermark_timestamp": [3, "2399009038fc39f0"],
       "io.m7kni.exporter.collector.duration": [17, "c4be567f04ebd61f"],
@@ -38,22 +38,22 @@
       "m365.teams.installed_apps.total": [6, "397be777ee202c53"],
       "m365.teams.membership.total": [3, "b35a4320bf753db4"],
       "m365.teams.ownerless.total": [1, "d8e9a104dfbdb489"],
-      "m365.teams.phone_numbers.total": [2, "12d48c5e94ec7210"],
-      "m365.teams.phone_numbers.unassigned": [1, "032b6b797cecc38f"],
+      "m365.teams.phone_numbers.total": [3, "173b4e9ed7e89a49"],
+      "m365.teams.phone_numbers.unassigned": [1, "b4737f8ca492b7bf"],
       "m365.teams.total": [3, "b68060a7627af15f"],
       "m365.teams.user_configuration.effective_policy_assignments": [3, "d604c53f771a3d3c"],
-      "m365.teams.user_configuration.users": [2, "8ac7b8c9567b00b3"],
+      "m365.teams.user_configuration.users": [2, "b77a9e608354d53a"],
       "m365.teams.with_guests.total": [1, "c7d1c05923e474a0"],
       "m365.teams_usage.activity.users": [150, "47d3b7597b538d63"],
       "m365.teams_usage.names_concealed": [1, "e9512fbd7099cd90"],
       "m365.teams_usage.report_refresh_timestamp": [2, "cb17263c813e2cb7"],
-      "teams.call_queue.count": [1, "e50f2bd83217ca10"],
+      "teams.call_queue.count": [1, "c13c13f9787a06d7"],
       "teams.device_usage.users": [7, "85bd161f36787dcd"],
       "teams.network_subnet.csv_coverage": [3, "38f1a7cfccee41df"],
       "teams.pstn_gateway.count": [1, "a9e6183840488d33"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [14104, "2a6b333174b0d99a"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [14112, "3ae40cd3d28ca837"]
     }
   }
 }
