@@ -416,14 +416,43 @@ func (s *GPUSelection) Targets(kind string) []GPUTarget {
 	}
 	return out
 }
+
+// nvlinkErrorTargets computes the union of gpuEdgeAffected over confirmed
+// links once per snapshot. Multiple links can share an endpoint or parent.
+func nvlinkErrorTargets(t *GPUTopology) map[string]bool {
+	reachable := map[string]bool{}
+	for _, d := range t.Domains {
+		for _, l := range d.Links {
+			for _, key := range [...]string{l.GPUKey, l.SwitchPortKey} {
+				if reachable[key] {
+					continue
+				}
+				reachable[key] = true
+				for _, parent := range t.GPUParentTargets(key) {
+					reachable[parent] = true
+				}
+			}
+		}
+	}
+	return reachable
+}
+
 func GPUFaults(t *GPUTopology, at time.Time, eval GPUFailureEval) []GPUFault {
 	var out []GPUFault
 	if t == nil || eval == nil {
 		return out
 	}
 	for _, c := range gpuContracts {
+		var reachable map[string]bool
+		if c.Name == "gpu_nvlink_error_burst" {
+			reachable = nvlinkErrorTargets(t)
+		}
 		for _, x := range t.Targets {
-			if !gpuModeTarget(t, c.Name, x) {
+			if reachable != nil {
+				if !slices.Contains(c.Axes, x.Axis) || !reachable[x.Key] {
+					continue
+				}
+			} else if !gpuModeTarget(t, c.Name, x) {
 				continue
 			}
 			active, i := eval(at, c.Name, x.Key)
