@@ -109,29 +109,11 @@
   },
   {
     "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
-    "reason": "A transition needs successive accepted complete versions with different health. This capture has no such increment.",
-    "ids": [
-      "catalogue/metric/teams.call.health_transitions",
-      "dashboard/main/panel-393/A/metric/teams.call.health_transitions",
-      "dashboard/teams/panel-14/A/metric/teams.call.health_transitions"
-    ]
-  },
-  {
-    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
     "reason": "Neither a changed source start time nor an exhausted call capacity triggered a skipped metric increment.",
     "ids": [
       "catalogue/metric/teams.call.metrics_skipped",
       "dashboard/main/panel-398/A/metric/teams.call.metrics_skipped",
       "dashboard/teams/panel-133/A/metric/teams.call.metrics_skipped"
-    ]
-  },
-  {
-    "source": "graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/collectors/teams/callrecords/metrics.go",
-    "reason": "The first accepted call versions supplied no qualifying endpoint rating for the feedback counter.",
-    "ids": [
-      "catalogue/metric/teams.stream.feedback",
-      "dashboard/main/panel-395/A/metric/teams.stream.feedback",
-      "dashboard/teams/panel-29/A/metric/teams.stream.feedback"
     ]
   },
   {
