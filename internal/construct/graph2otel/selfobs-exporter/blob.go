@@ -9,7 +9,10 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-type blobTotals struct{ emitted, gated uint64 }
+type blobTotals struct {
+	emitted, gated uint64
+	paths          map[string]bool
+}
 
 // Only the Entra sign-in and Graph activity blob readers have a Derive
 // hook. Their event names exclude unrelated blob feeds, and the transport
@@ -62,22 +65,24 @@ func (b *blobTotals) report(t *common.Tick, c common.Collector, h *common.Handof
 	if emitted > 0 {
 		gauge("graph2otel.blob.event_age", "s", freshest.Seconds())
 		if c.Name == "entra.graph_activity" {
-			// The endpoint counter retains every previously seen normalised
-			// path. Count each once across methods and status classes, excluding
-			// the overflow bucket (graphactivity/endpoints.go).
-			paths := map[string]bool{}
+			// A handoff includes only updated endpoint series. Keep the
+			// collector's distinct paths across polls, excluding the overflow
+			// bucket (graphactivity/endpoints.go).
+			if b.paths == nil {
+				b.paths = make(map[string]bool)
+			}
 			for _, m := range h.Metrics {
 				if m.Name != "entra.graph_activity.endpoint_requests" {
 					continue
 				}
 				for _, p := range m.Numbers {
 					if path, _ := p.Attrs["normalized_path"].(string); path != "" && path != "other" {
-						paths[path] = true
+						b.paths[path] = true
 					}
 				}
 			}
-			if len(paths) > 0 {
-				gauge("graph2otel.blob.endpoint_paths", "{path}", float64(len(paths)))
+			if len(b.paths) > 0 {
+				gauge("graph2otel.blob.endpoint_paths", "{path}", float64(len(b.paths)))
 			}
 		}
 	}
