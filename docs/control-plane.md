@@ -273,6 +273,20 @@ when the target node has no matching emitted metric or log family.
 The root path `/` serves the Infinity JSON host. Every Infinity data route requires the same Basic
 auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 
+### Test connections
+
+Choose **Config → Test connections** or send an empty `POST /control/preflight` without
+query parameters. This action requires a configured `CONTROL_TOKEN` and Basic authentication
+even on loopback. A missing token or failed sign-in returns HTTP 401. A second request during
+a check returns HTTP 409.
+
+The server sends empty authenticated requests to the configured Prometheus, Loki and OTLP
+destinations, even in dry run. Opening or refreshing the page sends no probes. The response
+maps `prometheus`, `loki` and `otlp` to `ready` or a failure code. A ready result means the
+endpoint accepted the probe. Check [sink readiness](#check-sink-readiness) for delivery status.
+Missing or invalid mandatory settings return `{"code":"not-configured"}` before any probe.
+Correct the [credentials and URLs](credentials.md) in the deployment, restart and test again.
+
 ### Mutations (POST / DELETE — guarded by CONTROL_TOKEN when set)
 
 | Endpoint | Body | Description |
@@ -283,6 +297,7 @@ auth when `CONTROL_TOKEN` is set; only `/healthz` remains public.
 | `POST /control/scenarios/deactivate` | `{"scenario": "bp/name"}` | Remove one active scenario. Idempotent; validates the scenario against the derived schema. |
 | `POST /control/scaling` | `{"blueprint/workload": 4, ...}` | Set live workload pod counts (merge into existing scaling map). Each target must be live-scalable within its blueprint-declared bounds. Node count cascades automatically via `fixture.DeriveNodes`. |
 | `POST /control/failures` | `{"mode": {"enabled": true, "intensity": 0.8, "scope": "target"}, ...}` | Ad-hoc failure injection (merge). Unknown modes are warned but accepted — an intentional escape hatch for exercising modes not yet in the schema. |
+| `POST /control/faults/halt` | None | Clear enabled ad-hoc failures and active scenarios in one update. Returns the resulting control state. Preserves disabled failure settings, scheduled incidents, disabled blueprint, kind and construct selections, volume, scaling and span metrics settings. The console action is **Halt faults**. |
 | `POST /control/blueprints` | `{"disabled_blueprints": ["name", ...]}` | Full replacement of the disabled blueprint list. Kept for backward compatibility; use the item operations for ordinary UI/client toggles. |
 | `POST /control/blueprints/disable` | `{"blueprint": "name"}` | Add one blueprint to the disabled list. Idempotent. |
 | `POST /control/blueprints/enable` | `{"blueprint": "name"}` | Remove one blueprint from the disabled list. Idempotent. |
