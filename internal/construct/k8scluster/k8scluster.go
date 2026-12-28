@@ -21,6 +21,7 @@ package k8scluster
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,8 +73,10 @@ type PrometheusOperatorRemoteWrite struct {
 
 // Construct renders k8s-monitoring substrate telemetry for one cluster.
 type Construct struct {
-	clust *fixture.Cluster
-	st    *state.State
+	clust    *fixture.Cluster
+	gpuNodes []*fixture.GPUNode
+	operands []fixture.Workload
+	st       *state.State
 
 	// podChurnPerMinute rotates a bounded application-pod identity set when explicitly enabled.
 	// The baseline is zero, preserving the resolved fixture identities byte-for-byte.
@@ -136,9 +139,26 @@ func New(cfg any, fx *fixture.Set) (core.Construct, error) {
 	if err != nil {
 		return nil, err
 	}
+	var gpuNodes []*fixture.GPUNode
+	if slices.Contains(fx.Cluster.Addons, "gpu_operator") {
+		gpuNodes = fx.GPU.Nodes()
+	}
+	operands := fixture.GPUOperatorOperands(fx.Cluster, gpuNodes)
+	if len(operands) > 0 {
+		// KSM indexes workloads by name across namespaces. An ambiguous join
+		// could put a driver on an application node.
+		byName := podWorkloadByName(fx.Cluster)
+		for _, operand := range operands {
+			if byName[operand.Name] != nil {
+				return nil, errors.New("gpu_operator: workload name collides with operand " + operand.Name)
+			}
+		}
+	}
 	baseNames, spans := initPodLifecycleState(fx.Cluster)
 	return &Construct{
 		clust:               fx.Cluster,
+		gpuNodes:            gpuNodes,
+		operands:            operands,
 		collectorProm:       conf != nil && conf.OTelCollectorProm,
 		st:                  state.NewState(),
 		otelMetrics:         otelMetrics,
@@ -201,6 +221,7 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	scale := tickSec / 30.0
 
 	// ── KSM families ────────────────────────────────────────────────────────
+	cl, gpu := c.gpuKSMView(&lc, w, now)
 	emitKSMNodeObjects(c.st, cluster, cl, nodes, factor, c.collectorProm)
 	if c.collectorProm {
 		emitCollectorPromKSMNodeFamilies(c.st, cluster, nodes)
@@ -209,7 +230,7 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	emitKSMDeploymentMeta(c.st, cluster, cl, replicas)
 	emitKSMReplicaSets(c.st, cluster, cl, replicas)
 	emitKSMStatefulSets(c.st, cluster, cl, replicas)
-	emitKSMDaemonSets(c.st, cluster, cl, len(nodes))
+	emitKSMDaemonSets(c.st, cluster, cl, len(nodes), gpu)
 	emitKSMJobsCron(c.st, cluster, cl)
 	emitKSMHPAs(c.st, cluster, cl, replicas, factor)
 	emitKSMStorage(c.st, cluster, cl)
@@ -222,7 +243,8 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		notReadyIdx = 0
 	}
 	emitKSMNodeConditions(c.st, cluster, cl, nodes, notReadyIdx)
-	emitKSMPods(c.st, cluster, cl, nodes, replicas, scale, now, w, notReadyIdx)
+	emitKSMPods(c.st, cluster, cl, nodes, replicas, scale, now, w, notReadyIdx, gpu)
+	cl = &lc
 
 	// ── cAdvisor ────────────────────────────────────────────────────────────
 	emitCAdvisor(c.st, cluster, cl, nodes, replicas, factor, tickSec, scale, now, w, c.collectorProm)

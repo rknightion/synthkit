@@ -32,7 +32,7 @@ Constructs in this group are **substrate-scoped** — they carry no `blueprint` 
 
 ### Kubernetes add-ons
 
-Add-ons are declared under `cluster.addons` in the blueprint. Each is substrate-scoped and emits pod-joined metrics + logs.
+Add-ons are declared under `cluster.addons` in the blueprint. Each is substrate-scoped. The signal area lists the available metrics and logs.
 
 | Kind | Description | Signal area |
 |---|---|---|
@@ -43,6 +43,7 @@ Add-ons are declared under `cluster.addons` in the blueprint. Each is substrate-
 | `ebs_csi` | AWS EBS CSI driver metrics (volume attach, provision, I/O). | [k8s-addons](signal-areas.md) |
 | `envoy_gateway` | Envoy Gateway proxy metrics (upstream/downstream request rates, latency). | [k8s-addons](signal-areas.md) |
 | `external_dns` | ExternalDNS DNS sync and registry metrics. | [k8s-addons](signal-areas.md) |
+| [`gpu_operator`](ai-factory/fixture.md#gpu-operator) | NVIDIA GPU Operator gauges, operand pods and whole GPU resources. | [k8s-addons](signal-areas.md) |
 | `karpenter` | Karpenter node provisioner metrics (node lifecycle, disruption, scheduling). | [k8s-addons](signal-areas.md) |
 | `load_balancer_controller` | AWS Load Balancer Controller metrics. | [k8s-addons](signal-areas.md) |
 | `vpc_cni` | AWS VPC CNI IP allocation metrics. | [k8s-addons](signal-areas.md) |
