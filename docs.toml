@@ -62,6 +62,7 @@ Home = "index.md"
     { DCGM = "ai-factory/dcgm.md" },
     { "Run:ai" = "ai-factory/runai.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
+    { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]
 
 [[site.nav]]

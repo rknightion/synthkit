@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,7 +58,11 @@ func Build(cfg any, fx *fixture.Set) (core.Construct, error) {
 	}
 	c := &construct{db: fx.DB, st: state.NewState()}
 	if rc, ok := cfg.(*Config); ok && rc != nil && rc.resource != "" {
-		r, err := resolveBinding(rc, fx)
+		env := ""
+		if fx.Env != nil {
+			env = fx.Env.Name
+		}
+		r, err := rc.set.ResolveDatabaseBinding("dbo11y_mysql", fx.DB.Name, rc.resource, env)
 		if err != nil {
 			return nil, err
 		}
@@ -469,7 +474,7 @@ func (c *construct) schemaStreams(now time.Time, schema string) []loki.Stream {
 				kv{"schema", schema},
 				kv{"table", tbl},
 				kv{"create_statement", b64(ddl)},
-				kv{"table_spec", b64json(tableSpecJSON(tbl))},
+				kv{"table_spec", b64json(tableSpecJSON())},
 			),
 		})
 	}
@@ -484,18 +489,17 @@ func (c *construct) schemaStreams(now time.Time, schema string) []loki.Stream {
 	return out
 }
 
-// tableSpecJSON returns the §3.2.7 table_spec JSON structure (W1.4: PENDING field types).
-func tableSpecJSON(tbl string) any {
-	_ = tbl
+// Alloy omits zero-valued optional column fields and empty foreign keys,
+// while both index booleans remain required. All five tables share this spec.
+func tableSpecJSON() any {
 	return map[string]any{
 		"columns": []map[string]any{
-			{"name": "id", "type": "int", "not_null": true, "auto_increment": true, "primary_key": true, "default_value": ""},
-			{"name": "name", "type": "varchar(255)", "not_null": false, "auto_increment": false, "primary_key": false, "default_value": ""},
+			{"name": "id", "type": "int", "not_null": true, "auto_increment": true, "primary_key": true},
+			{"name": "name", "type": "varchar(255)"},
 		},
 		"indexes": []map[string]any{
 			{"name": "PRIMARY", "type": "BTREE", "columns": []string{"id"}, "unique": true, "nullable": false},
 		},
-		"foreign_keys": []map[string]any{},
 	}
 }
 
@@ -510,7 +514,7 @@ func (c *construct) explainStreams(now time.Time, schema string) []loki.Stream {
 				kv{"level", "info"},
 				kv{"schema", schema},
 				kv{"digest", q.ID},
-				kv{"explain_plan_output", b64json(explainPlanJSON(q.ID, c.db.EngineVersion))},
+				kv{"explain_plan_output", b64json(explainPlanJSON(q.ID, c.db.EngineVersion, now))},
 			),
 		})
 	}
@@ -522,13 +526,13 @@ func (c *construct) explainStreams(now time.Time, schema string) []loki.Stream {
 
 // explainPlanJSON returns the §3.2.8 explain_plan_output JSON structure.
 // W1.5 PENDING: operation/accessType full enum.
-func explainPlanJSON(digest, engineVersion string) any {
+func explainPlanJSON(digest, engineVersion string, now time.Time) any {
 	return map[string]any{
 		"metadata": map[string]any{
 			"databaseEngine":         "MySQL",
 			"databaseVersion":        engineVersion,
 			"queryIdentifier":        digest,
-			"generatedAt":            "2026-06-10T13:00:00Z",
+			"generatedAt":            now.Format(time.RFC3339),
 			"processingResult":       "success",
 			"processingResultReason": "",
 		},
@@ -673,8 +677,7 @@ func dboStreamLabels(db *fixture.DB, op string) map[string]string {
 
 type kv struct{ k, v string }
 
-// logfmtLine renders ordered key=value pairs as logfmt. Values containing spaces or
-// special characters are double-quoted. Empty values are emitted as key="" (not omitted).
+// Quote every value, including base64 whose trailing = is invalid in bare logfmt.
 func logfmtLine(pairs ...kv) string {
 	var sb strings.Builder
 	for i, p := range pairs {
@@ -683,14 +686,7 @@ func logfmtLine(pairs ...kv) string {
 		}
 		sb.WriteString(p.k)
 		sb.WriteByte('=')
-		needsQuote := strings.ContainsAny(p.v, " \t\r\n\"\\")
-		if needsQuote || p.v == "" {
-			sb.WriteByte('"')
-			sb.WriteString(strings.ReplaceAll(p.v, `"`, `\"`))
-			sb.WriteByte('"')
-		} else {
-			sb.WriteString(p.v)
-		}
+		sb.WriteString(strconv.Quote(p.v))
 	}
 	return sb.String()
 }

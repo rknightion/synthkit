@@ -32,6 +32,10 @@ type Resource struct {
 	// including the held-across dependency's baseline latency, so it is at least that latency_ms.
 	// Required for pool, concurrency and queue.
 	HoldMS float64 `yaml:"hold_ms"`
+	// FailedHoldMS is optional for pool and concurrency only. It is the holder's own work
+	// before a failed call in milliseconds, excluding acquisition wait, attempts and backoff.
+	// Must be finite and in [0, hold_ms]. Omit for 10% of hold_ms.
+	FailedHoldMS *float64 `yaml:"failed_hold_ms,omitempty"`
 	// HeldAcross names a dependency resource (pool, concurrency, queue; optional). The effective
 	// hold is hold_ms + latency_ms(dependency) x (latency factor - 1), and the dependency's
 	// unavailability and its credentials' failures fail admitted work.
@@ -310,6 +314,14 @@ func validateResource(r Resource, byName map[string]Resource) error {
 		unused("size", r.Size != 0)
 		unused("hold_ms", r.HoldMS != 0)
 		unused("held_across", r.HeldAcross != "")
+	}
+
+	if ms := r.FailedHoldMS; ms != nil {
+		if r.Kind != KindPool && r.Kind != KindConcurrency {
+			unused("failed_hold_ms", true)
+		} else if finite("failed_hold_ms", *ms) && (*ms < 0 || *ms > r.HoldMS) {
+			bad("failed_hold_ms must be in [0, hold_ms]")
+		}
 	}
 
 	// pool

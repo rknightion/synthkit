@@ -590,7 +590,7 @@
       "mysql_slave_status_source_ssl_allowed": [1, "1d0864a1dc0e99b7"]
     },
     "logs": {
-      "job=integrations/db-o11y": [181, "d24870a50dc4d653"]
+      "job=integrations/db-o11y": [181, "dc3c105c991ac62a"]
     }
   }
 }

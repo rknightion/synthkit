@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { Config } from "./Config";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
@@ -166,4 +167,34 @@ test("filter hides all rows when no match", () => {
   expect(queryByTestId("cfg-row-GC_PROM_RW")).not.toBeInTheDocument();
   expect(queryByTestId("cfg-row-GC_TOKEN")).not.toBeInTheDocument();
   expect(queryByTestId("cfg-row-GC_ORG_ID")).not.toBeInTheDocument();
+});
+
+test("keyboard: sort grouped config rows without losing focus", async () => {
+  const user = userEvent.setup();
+  const { getAllByRole, getByTestId } = renderConfig(fakeStore({ config: FAKE_CONFIG }));
+  const metrics = within(getAllByRole("table")[0]);
+  const keys = () => metrics.getAllByTestId(/^cfg-row-/).map((row) => row.firstElementChild?.textContent);
+
+  getByTestId("config-filter").focus();
+  await user.tab();
+  const key = metrics.getByRole("button", { name: "key" });
+  expect(key).toHaveFocus();
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(keys()).toEqual(["GC_ORG_ID", "GC_PROM_RW", "GC_TOKEN"]);
+
+  await user.keyboard("{Enter}");
+  expect(key).toHaveFocus();
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "descending");
+  expect(keys()).toEqual(["GC_TOKEN", "GC_PROM_RW", "GC_ORG_ID"]);
+
+  await user.keyboard(" ");
+  expect(key.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(keys()).toEqual(["GC_ORG_ID", "GC_PROM_RW", "GC_TOKEN"]);
+
+  await user.tab();
+  const value = metrics.getByRole("button", { name: "value" });
+  expect(value).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(value.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(key.closest("th")).not.toHaveAttribute("aria-sort");
 });

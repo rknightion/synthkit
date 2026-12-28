@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import { render, fireEvent } from "@solidjs/testing-library";
 import { MemoryRouter, Route } from "@solidjs/router";
+import userEvent from "@testing-library/user-event";
 import { Health } from "./Health";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
 import type { HealthReport } from "../api/types";
@@ -203,6 +204,30 @@ test("p95 column sorts numerically descending", () => {
   expect(names[0]).toBe("app");   // p95 = 100.0 (largest first)
   expect(names[1]).toBe("db");    // p95 = 20.0
   expect(names[2]).toBe("web");   // p95 = 1.0
+});
+
+test("keyboard: sort the construct health columns with native buttons", async () => {
+  const user = userEvent.setup();
+  const { getByRole, getByTestId, getAllByTestId } = renderHealth(fakeStore({ health: FAKE_HEALTH }));
+  getByTestId("health-filter").focus();
+  await user.tab(); // Focus the scrollable construct table panel before its headers.
+
+  for (const name of ["blueprint", "kind", "name", "ticks", "errors", "last outcome", "p95"]) {
+    await user.tab();
+    expect(getByRole("button", { name })).toHaveFocus();
+  }
+
+  const p95 = getByTestId("col-p95");
+  const names = () => getAllByTestId(/^p95-cell-/).map((cell) => cell.dataset.testid!.slice("p95-cell-".length));
+
+  await user.keyboard("{Enter}");
+  expect(p95.closest("th")).toHaveAttribute("aria-sort", "ascending");
+  expect(getByRole("button", { name: "blueprint" }).closest("th")).not.toHaveAttribute("aria-sort");
+  expect(names()).toEqual(["web", "db", "app"]);
+
+  await user.keyboard(" ");
+  expect(p95.closest("th")).toHaveAttribute("aria-sort", "descending");
+  expect(names()).toEqual(["app", "db", "web"]);
 });
 
 // ── dropped_ticks > 0 gets red class ────────────────────────────────────────

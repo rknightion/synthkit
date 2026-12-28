@@ -257,6 +257,15 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
 	switch record.EventName {
+	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
+		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",
+		"purview.retention_event_type", "purview.retention_label", "purview.sensitivity_label":
+		// All five Purview mappers at graph2otel 752c2ae leave Event.Timestamp
+		// unset, including operations that carry their own completion date.
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Purview snapshot requires graph transport")
+		}
+		collectionClock = true
 	case "m365.exchange_accepted_domain", "m365.exchange_audit_config", "m365.exchange_connector",
 		"m365.exchange_dkim_config", "m365.exchange_mailbox", "m365.exchange_org_config":
 		// These six direct Exchange Online mappers at graph2otel 752c2ae leave
@@ -271,6 +280,10 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 	case "m365.team", "m365.team_channel", "m365.teams_app", "m365.service_message", "m365.collaboration_activity_user":
 		// The teams, servicemessage and collaborationactivity mappers at the same pin
 		// leave Event.Timestamp unset. The separate teamsusage report mappers set it.
+		collectionClock = true
+	case "m365.sharepoint_settings", "m365.drive_storage":
+		// At 752c2ae sharepointsettings.Collect and storage.emitTwin leave
+		// Event.Timestamp unset. The storage activity date is a report field.
 		collectionClock = true
 	case "m365.service_health_issue":
 		// servicehealth.issueTwin has no source timestamp. resolutionTwin sets the
