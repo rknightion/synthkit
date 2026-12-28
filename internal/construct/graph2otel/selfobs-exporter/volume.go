@@ -53,6 +53,7 @@ func (a Attribution) valid() bool {
 type Projection struct {
 	start    time.Time
 	counters map[counterKey]uint64
+	ordered  []counterKey
 	lag      map[CollectorSource]lagSeries
 }
 
@@ -126,10 +127,15 @@ func (p *Projection) TenantMetrics(at time.Time) []otlp.Metric {
 	if len(p.lag) != 0 {
 		out = append(out, p.lagMetric(at))
 	}
-	keys := slices.SortedFunc(maps.Keys(p.counters), func(a, b counterKey) int {
-		return cmp.Or(cmp.Compare(a.name, b.name), compareSource(a.collector, b.collector), cmp.Compare(a.traffic, b.traffic), cmp.Compare(a.dimension, b.dimension))
-	})
-	for _, key := range keys {
+	// Cumulative counters only gain keys. Keep their report order until
+	// an observation introduces a new outcome, phase or collector.
+	if len(p.ordered) != len(p.counters) {
+		p.ordered = slices.AppendSeq(p.ordered[:0], maps.Keys(p.counters))
+		slices.SortFunc(p.ordered, func(a, b counterKey) int {
+			return cmp.Or(cmp.Compare(a.name, b.name), compareSource(a.collector, b.collector), cmp.Compare(a.traffic, b.traffic), cmp.Compare(a.dimension, b.dimension))
+		})
+	}
+	for _, key := range p.ordered {
 		if len(out) == 0 || out[len(out)-1].Name != key.name {
 			out = append(out, counterMetric(key.name))
 		}
