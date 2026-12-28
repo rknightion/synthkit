@@ -294,7 +294,6 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			fn.Policy = g.byName[tree[call.parent].name].decl.CallPolicies[name]
 		}
 		fn.AddCallTime = n.decl.AddCallTime
-		p.additiveTimeline = p.additiveTimeline || fn.AddCallTime
 		cn := &causalNode{addCallTime: fn.AddCallTime, policies: n.decl.CallPolicies, leaf: n.kind.leaf, server: n.kind.serverSpan}
 		if u := n.decl.RuleAfterCalls; u != "" {
 			r, err := resolve(u)
@@ -373,6 +372,7 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 		fn.Uses = cn.uses
 		p.nodes[name] = cn
 	}
+	p.additiveTimeline = flow.AdditiveTimeline()
 	names := make([]string, 0, len(peakSum))
 	for n := range peakSum {
 		names = append(names, n)
@@ -538,10 +538,6 @@ func faultOf(e causal.Effect) *ledger.Fault {
 }
 
 func msOf(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
-
-func roundMS(ms float64) float64 {
-	return math.Round(ms*float64(time.Millisecond)) / float64(time.Millisecond)
-}
 
 func durOf(ms float64) time.Duration {
 	d := time.Duration(math.Round(ms * float64(time.Millisecond)))
@@ -741,8 +737,8 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 	// Otherwise a previous sibling's fractional nanosecond can change the
 	// difference between this child's rounded start and end by a nanosecond.
 	if ev.p.additiveTimeline {
-		pre = roundMS(pre)
-		wait = roundMS(wait)
+		pre = causal.RoundTimelineMS(pre)
+		wait = causal.RoundTimelineMS(wait)
 	}
 	cursor := start + wait + pre
 	childStart := cursor
@@ -836,7 +832,7 @@ func (ev *evaluator) edge(parentOut, li int, parentPath string, start float64, f
 			ev.touched = true
 			backoff := float64(pol.BackoffMS * math.Pow(2, float64(k-1)))
 			if ev.p.additiveTimeline {
-				backoff = roundMS(backoff)
+				backoff = causal.RoundTimelineMS(backoff)
 			}
 			t += backoff
 		}

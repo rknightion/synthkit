@@ -70,7 +70,12 @@ func conditionalPair(serial bool, run func(int, bool)) {
 // rings, queues, clocks or original resource pointers are reachable by workers.
 func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 	source := g.flow
-	frozen := &cflow{nodes: make([]flowNode, len(source.nodes)), legacyRootScale: source.legacyRootScale, needsLegacy: source.needsLegacy}
+	frozen := &cflow{
+		nodes:            make([]flowNode, len(source.nodes)),
+		legacyRootScale:  source.legacyRootScale,
+		needsLegacy:      source.needsLegacy,
+		additiveTimeline: source.additiveTimeline,
+	}
 	if source.legacy != nil {
 		copy := *source.legacy
 		frozen.legacy = &copy

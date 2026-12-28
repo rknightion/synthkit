@@ -36,6 +36,18 @@ type Flow struct {
 	Legacy *LegacyTiming
 }
 
+// AdditiveTimeline reports whether every attempt advances the clock by its
+// visible CLIENT span length. Only the services that set AddCallTime sum
+// their own work and child time, but nested calls share that same clock.
+func (f *Flow) AdditiveTimeline() bool {
+	return slices.ContainsFunc(f.Nodes, func(n FlowNode) bool { return n.AddCallTime })
+}
+
+// RoundTimelineMS rounds milliseconds to the nanosecond grid of the request ledger.
+func RoundTimelineMS(ms float64) float64 {
+	return math.Round(ms*float64(time.Millisecond)) / float64(time.Millisecond)
+}
+
 // LegacyTiming describes the existing app timing sampler, not a new blueprint option. The
 // request draw is lognormal with sigma 0.5 and median P95MS/exp(1.645*0.5), floored at 1 ms.
 // After EntryStretch, 70% of it is divided over every non-entry node; each baseline hop gets
@@ -304,6 +316,7 @@ type flowNode struct {
 
 // cflow is a compiled Flow, shared by every load that names it.
 type cflow struct {
+	additiveTimeline     bool
 	nodes                []flowNode
 	legacy               *LegacyTiming
 	needsLegacy          bool
@@ -349,7 +362,7 @@ type legacyCacheEntry struct {
 }
 
 func compileFlow(f *Flow, byName map[string]*compiled) *cflow {
-	cf := &cflow{nodes: make([]flowNode, len(f.Nodes))}
+	cf := &cflow{nodes: make([]flowNode, len(f.Nodes)), additiveTimeline: f.AdditiveTimeline()}
 	if f.Legacy != nil {
 		legacy := *f.Legacy
 		cf.legacy = &legacy
@@ -986,7 +999,7 @@ func (cf *cflow) computeChildren(n int, remaining float64, rej rejectFn, bins in
 	fi, failures := scratch.take()
 	defer func() { scratch.keep(fi, failures) }()
 	for _, k := range fn.kids {
-		edge := cf.computeEdge(k, rej, bins, legacy, fresh, fn.addCallTime)
+		edge := cf.computeEdge(k, rej, bins, legacy, fresh)
 		ni, next := scratch.take()
 		for _, path := range paths {
 			for _, e := range edge {
@@ -1013,7 +1026,7 @@ func (cf *cflow) computeChildren(n int, remaining float64, rej rejectFn, bins in
 // computeEdge keeps the elapsed duration of all failed attempts and exponential backoffs,
 // as well as the final outcome. A timeout clips an attempt's client time, not its subtree's
 // demand: the evaluator still evaluates that subtree before reporting the timeout.
-func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, fresh, additive bool) []elapsed {
+func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, fresh bool) []elapsed {
 	pol := cf.nodes[n].policy
 	scratch := cf.evalScratch(legacy)
 	active := []elapsed{{p: 1}}
@@ -1029,12 +1042,17 @@ func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, 
 		backoff := 0.0
 		if j > 0 {
 			backoff = pol.BackoffMS * math.Pow(2, float64(j-1))
+			if cf.additiveTimeline {
+				backoff = RoundTimelineMS(backoff)
+			}
 		}
 		ni, next := scratch.take()
 		for _, prefix := range active {
 			for _, a := range attempt {
-				if additive {
-					a.ms = math.Max(1, a.ms)
+				// Match the app evaluator after applying this attempt's own
+				// timeout. Its caller waits for at least the 1 ms CLIENT span.
+				if cf.additiveTimeline {
+					a.ms = math.Max(1, RoundTimelineMS(a.ms))
 				}
 				e := elapsed{key: a.key, p: prefix.p * a.p, ms: prefix.ms + backoff + a.ms}
 				if j < pol.Retries && a.key != (outcomeKey{}) && !a.key.rule && pol.Retryable(a.key.class.Class(), a.key.status) {
