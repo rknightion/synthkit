@@ -10,23 +10,32 @@ import (
 )
 
 type traceRow struct {
-	traceID, messageID string
-	sender, recipient  string
-	status             string
-	received           time.Time
-	receivedRaw        string
-	size               float64
-	hasSize            bool
+	traceID, messageID    string
+	fromIP, toIP, subject string
+	sender, recipient     string
+	status                string
+	received              time.Time
+	receivedRaw           string
+	size                  float64
+	hasSize               bool
 }
 
 func (row traceRow) log() otlp.LogRecord {
-	// The passive source supplies no subject. The pinned mapper omits it when absent.
 	attrs := map[string]any{
 		"message_trace_id":    row.traceID,
 		"internet_message_id": row.messageID,
 		"received_time":       row.receivedRaw,
 		"sender_address":      row.sender,
 		"recipient_address":   row.recipient,
+	}
+	if row.fromIP != "" {
+		attrs["from_ip"] = row.fromIP
+	}
+	if row.toIP != "" {
+		attrs["to_ip"] = row.toIP
+	}
+	if row.subject != "" {
+		attrs["subject"] = row.subject
 	}
 	if row.status != "" {
 		attrs["status"] = row.status

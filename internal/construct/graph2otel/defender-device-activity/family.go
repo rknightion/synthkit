@@ -28,7 +28,8 @@ const (
 	pollInterval     = 15 * time.Minute
 )
 
-// Build returns the per-tenant defender-device-activity family.
+// Build exposes the standalone interval when no tenant roster is available.
+// The runner uses BuildWithRoster for all five collectors.
 func (c Config) Build() (common.Family, error) {
 	return common.IntervalStub(c.Enabled, common.Collector{
 		Name: "defender.device_process", Transport: common.TransportBlob, Interval: 15 * time.Minute,

@@ -14,29 +14,15 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
-// BuildWithRoster prepares a passive projection from a read-only roster in
-// census order with canonical managed-device keys for the bound tenant. It is
-// not used by Build or the runner. Unselected workstations keep their report
-// rows without a device ID; an empty roster omits all managed device references.
+// BuildWithRoster projects the runner's read-only roster in census order.
+// Workstations outside the roster retain their report rows without a device ID.
 // The tick world must match the bound tenant, seed and census.
 func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device) (common.Family, error) {
 	if !c.Enabled {
 		return common.Family{}, nil
 	}
-	// User and site placement can coincide across tenants. Compare the
-	// managed key against the shared roster for the selected census prefix.
-	canonical, err := devicefacts.NewRoster(world, len(roster))
-	if err != nil {
+	if err := devicefacts.ValidateRoster(world, roster); err != nil {
 		return common.Family{}, fmt.Errorf("intune-config device roster: %w", err)
-	}
-	for i, row := range roster {
-		expected := canonical[i]
-		if row.UserID != expected.UserID || row.SiteID != expected.SiteID {
-			return common.Family{}, fmt.Errorf("intune-config device roster row %d does not match the tenant census", i)
-		}
-		if row.IntuneID != expected.IntuneID {
-			return common.Family{}, fmt.Errorf("intune-config device roster row %d has a managed-device key outside the admitted tenant census", i)
-		}
 	}
 	return rosterProjection(world, newEstate(world, roster)), nil
 }

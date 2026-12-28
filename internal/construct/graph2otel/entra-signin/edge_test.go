@@ -42,10 +42,10 @@ func TestEntraResumeRespectsSourceLimits(t *testing.T) {
 	for _, rec := range due.logs {
 		counts[entraStreamKey(rec)]++
 	}
-	if counts["entra.graph_activity"] != 10_000 || len(counts) != 6 {
-		t.Fatalf("fixture must reach the Graph source cap with all six streams: %v", counts)
+	if counts["entra.graph_activity"] != 10_000 || len(counts) != 9 || counts["entra.provisioning"] != 0 {
+		t.Fatalf("fixture must reach the Graph source cap with all nine five-minute streams: %v", counts)
 	}
-	wantKinds := map[string]bool{}
+	wantKinds := map[string]bool{"entra.provisioning": true}
 	for kind, count := range counts {
 		if count < 10_000 {
 			wantKinds[kind] = true
@@ -153,7 +153,7 @@ func TestEntraResumeWeightsOfficesAtEventTime(t *testing.T) {
 }
 
 func entraStreamKey(rec capturedLog) string {
-	if rec.EventName == "entra.graph_activity" {
+	if rec.EventName != "entra.signin" {
 		return rec.EventName
 	}
 	return rec.EventName + "/" + key(rec.Attrs, "sign_in_event_types", "app_display_name")
@@ -186,6 +186,9 @@ func assertEntraEdge(t *testing.T, logs []capturedLog, now time.Time, prior []ca
 			t.Errorf("edge %s source age %v; want between 1s and 1m", kind, age)
 		}
 		transport := common.TransportBlob
+		if rec.EventName == "entra.provisioning" || rec.EventName == "entra.directory_audit" || rec.EventName == "entra.network_access_traffic" {
+			transport = common.TransportGraph
+		}
 		switch rec.Attrs["sign_in_event_types"] {
 		case "interactiveUser":
 			transport = common.TransportGraph
@@ -254,6 +257,9 @@ func assertEntraActiveFacts(t *testing.T, out *capture, base time.Time, batches 
 					result = "failure"
 				}
 				add("entra.signin.count", result+"|"+key(a, labels["entra.signin.count"][1:]...), at, 1)
+				continue
+			}
+			if rec.EventName == "entra.graph_notifications" {
 				continue
 			}
 			method := a["request_method"].(string)

@@ -10,16 +10,17 @@ import (
 )
 
 type policy struct {
-	name, platform, odata string
-	devices               []device
+	id, name, platform, odata string
+	devices                   []device
 }
 
 func (e *estate) policies() []policy {
 	// Keep the policy catalogue small: one standard configuration rollout
 	// per work-computer platform, not a policy for each user or site.
+	const windows, mac = "Windows workstation settings", "Mac workstation settings"
 	return []policy{
-		{"Windows workstation settings", "Windows10", "windows_general", e.windows},
-		{"Mac workstation settings", "MacOS", "macos_general", e.macs},
+		{entityID("intune-config-policy", e.tenant, windows), windows, "Windows10", "windows_general", e.windows},
+		{entityID("intune-config-policy", e.tenant, mac), mac, "MacOS", "macos_general", e.macs},
 	}
 }
 
@@ -66,8 +67,8 @@ func configProfiles(t *common.Tick, e *estate, _ common.Transport) {
 	gauge(t, "config_profile.version", "1", versions...)
 }
 
-func assignmentAttrs(e *estate, p policy, d device, status string) attrs {
-	a := attrs{"policy_id": entityID("intune-config-policy", e.tenant, p.name), "policy_name": p.name,
+func assignmentAttrs(p policy, d device, status string) attrs {
+	a := attrs{"policy_id": p.id, "policy_name": p.name,
 		"device_name": d.name, "report_status": status}
 	if d.id != "" {
 		a["device_id"] = d.id
@@ -86,7 +87,7 @@ func configAssignments(t *common.Tick, e *estate, transport common.Transport) {
 		for _, d := range p.devices {
 			s := assignment(d)
 			counts.add([2]string{s.report, p.platform}, 1)
-			a := assignmentAttrs(e, p, d, s.report)
+			a := assignmentAttrs(p, d, s.report)
 			a["assignment_status_code"], a["policy_platform"], a["policy_type"] = s.code, p.platform, "Endpoint Security"
 			twin(t, transport, "config_assignment_status", "Intune config policy assignment status", s.warning, a)
 		}
@@ -102,7 +103,7 @@ func configProfileDeviceStatus(t *common.Tick, e *estate, transport common.Trans
 		for _, d := range p.devices {
 			s := assignment(d)
 			counts.add(s.report, 1)
-			a := assignmentAttrs(e, p, d, s.report)
+			a := assignmentAttrs(p, d, s.report)
 			a["unified_policy_type"] = "GroupPolicyConfiguration"
 			// PolicyStatus is not AssignmentStatus. Use only the distinct
 			// report's sourced pairs, not codes from the assignment report.
@@ -139,9 +140,8 @@ func configSettingStatus(t *common.Tick, e *estate, transport common.Transport) 
 			continue
 		}
 		const setting = "Screen lock timeout"
-		id := entityID("intune-config-policy", e.tenant, p.name)
 		twin(t, transport, "config_setting_status", "Intune configuration-policy per-setting device summary", counts[1]+counts[2] > 0, attrs{
-			"policy_id": id, "setting_id": entityID("intune-config-setting", id, setting), "setting_name": setting,
+			"policy_id": p.id, "setting_id": entityID("intune-config-setting", p.id, setting), "setting_name": setting,
 			"compliant_device_count": strconv.Itoa(counts[0]), "error_device_count": strconv.Itoa(counts[1]), "conflict_device_count": strconv.Itoa(counts[2]),
 		})
 		for i, n := range counts {

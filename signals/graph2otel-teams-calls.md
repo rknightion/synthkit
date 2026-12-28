@@ -13,3 +13,19 @@ The model scales H264S VBSS `video_frame_rate` above 1 fps using the sender's co
 The `shared_reflexive_ip` flag requires the same reported reflexive address from distinct endpoints in one assessed version. The projection does not infer `average_audio_degradation` from concealment or grade. `text_fields_truncated` counts clipped fields in a row and is absent when none are clipped.
 
 The parent supplies the `teams` resource domain, graph2otel scope, `tenant_id`, `ingest_transport` and observation time. Independent log, metric, phone-report and voice-app projections use the same tenant call cohort. Phone-report and voice-app keys remain distinct where the source does not establish equality to Graph call IDs. An unsuccessful Direct Routing attempt can be reported by the phone collector without inventing connected media, a call-record version or a voice-app leg.
+
+## Small tenant calibration
+
+The [small tenant aggregates and 24 December decision](https://github.com/rknightion/synthkit/issues/894) supply the calibration targets. The six published bands cover roster size, audio RTT p99, low packet use, SATIN, Opus and dominant UDP. The [offline check](../internal/integration/graph2otel_calibration_test.go) gives the other nine explicit tolerances. These include model assumptions for PCMU prevalence and the combined share of the three leading codecs, since the source describes their prominence without exact percentages.
+
+Run the check from the repository root.
+
+```sh
+go test ./internal/integration -run '^TestGraph2otelSmallTenantCalibration$' -count=1 -v
+```
+
+The runner loads the [shipped blueprint](../blueprints/graph2otel-small-tenant.yaml) and captures native OTLP logs offline. The cohort covers calls starting from Tuesday 08:00 until Wednesday 15:00 London time in January. A one-hour warm-up excludes switch-on samples. Every five-minute poll includes the intervening source minutes. A two-hour drain covers the maximum one-hour call, up to 40 minutes to first release and three further five-minute revisions.
+
+Each accepted version counts once in the call log distribution. Audio streams count by direction and version, including later segments of calls that started in the window. Percentiles use nearest ranks. Low packet use requires the pinned `low_packet_utilisation` cause on an unclassified stream. Missing packet evidence has a different cause.
+
+The model assumes half of internal groups draw four to six people where staffing permits. Phone calls retain two participants. It assumes a 15% chance of TCP fallback per reported endpoint before the tunnel adjustment. Audio has a 2% long-path component adding 250 to 410 ms, and an assumed 60% active share of segment time for packet counts. Phone and service senders use PCMU, browser senders use Opus and other clients draw from all three codecs. These splits fit aggregate observations and do not establish measured per-direction behaviour.

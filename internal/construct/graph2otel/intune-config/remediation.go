@@ -104,10 +104,11 @@ func scripts(t *common.Tick, e *estate, _ common.Transport) {
 
 func remediationRunStates(t *common.Tick, e *estate, transport common.Transport) {
 	var counts bucketCounts[runState]
+	id := entityID("intune-health-script", e.tenant, healthScript)
 	for _, d := range e.windows {
 		r := remediation(d)
 		counts.add(r, 1)
-		a := attrs{"remediation_id": entityID("intune-health-script", e.tenant, healthScript), "remediation_name": healthScript,
+		a := attrs{"remediation_id": id, "remediation_name": healthScript,
 			"publisher": publisher, "device_name": d.name, "os": d.os, "os_version": d.version, "ownership": "company",
 			"detection_state": r.detection, "remediation_state": r.remediation}
 		if d.id != "" {

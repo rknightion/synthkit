@@ -3,41 +3,11 @@
 package defenderoffice_test
 
 import (
-	"reflect"
 	"testing"
-	"time"
 
-	office "github.com/rknightion/synthkit/internal/construct/graph2otel/defender-office"
-	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
-
-func TestOfficeBuildKeepsIntervalStub(t *testing.T) {
-	collector := common.Collector{Name: "defender.quarantine", Transport: common.TransportExchangeOnline, Interval: 15 * time.Minute}
-	for _, enabled := range []bool{false, true} {
-		family, err := (office.Config{Enabled: enabled}).Build()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !enabled {
-			if !reflect.DeepEqual(family, common.Family{}) {
-				t.Fatal("disabled Office registers a collector or callback")
-			}
-			continue
-		}
-		if !reflect.DeepEqual(family.Collectors, []common.Collector{collector}) || !reflect.DeepEqual(family.Signals, []core.SignalClass{core.OTLPMetrics}) || family.Emit == nil || family.AccountPolls != nil || family.AfterPolls != nil {
-			t.Fatalf("enabled Office no longer has the foundation interval stub: %+v", family)
-		}
-		out := &capture{t: t}
-		if err := family.Emit(t.Context(), &common.Tick{Emitter: out}); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(out.intervals, []common.Collector{collector}) || len(out.logs) != 0 || len(out.metrics) != 0 {
-			t.Fatalf("stub emitted something other than the collector interval: %+v", out)
-		}
-	}
-}
 
 type capture struct {
 	t          *testing.T

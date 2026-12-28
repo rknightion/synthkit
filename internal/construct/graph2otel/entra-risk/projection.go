@@ -14,7 +14,7 @@ import (
 
 // NewProjection builds the offline risk projection for one synthetic tenant.
 // A nil inventory limits projection to user and case telemetry and binds the
-// projection to the first admitted tick's tenant. Config.Build does not use it.
+// projection to the first admitted tick's tenant.
 func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Family, error) {
 	collectors := []common.Collector{
 		{Name: "entra.risk", Transport: common.TransportGraph, Interval: 15 * time.Minute},

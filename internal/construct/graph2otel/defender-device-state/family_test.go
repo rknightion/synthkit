@@ -170,6 +170,43 @@ func TestDefenderDeviceStatePinnedProjection(t *testing.T) {
 	}
 }
 
+func TestDefenderDeviceStateWeeklyVolume(t *testing.T) {
+	world := testWorld(t, 5)
+	roster, err := devicefacts.NewRoster(world, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := fullRoster(t, world)
+	// Both offices use UTC and have enough addresses. Cover a full week of
+	// source windows, including the weekend and all five inventory phases.
+	start := time.Date(2026, 4, 6, 0, 15, 0, 0, time.UTC)
+	counts := map[string]map[string]int{}
+	for at := start; at.Before(start.AddDate(0, 0, 7)); at = at.Add(15 * time.Minute) {
+		for _, row := range collect(t, model, world, at).records {
+			id := row.Attrs["device_id"].(string)
+			if counts[id] == nil {
+				counts[id] = map[string]int{}
+			}
+			counts[id][row.EventName]++
+		}
+	}
+	want := map[string]int{
+		"defender.device_info": 7 * 96, "defender.device_network_info": 7 * 96,
+		"defender.device_network": 5 * 10, "defender.device_logon": 5, "defender.device_event": 1,
+	}
+	if len(counts) != 4 {
+		t.Fatalf("got %d machines, want four Windows machines per five census users", len(counts))
+	}
+	for i, device := range roster {
+		if (37*i+int(world.Seed%100))%5 == 4 {
+			continue
+		}
+		if got := counts[string(device.DefenderID)]; !maps.Equal(got, want) {
+			t.Errorf("device %s weekly observations = %v, want %v", device.Name, got, want)
+		}
+	}
+}
+
 func TestDefenderDeviceStatePollGridAndOmissions(t *testing.T) {
 	disabled, err := (family.Config{}).Build()
 	if err != nil || disabled.Emit != nil || len(disabled.Collectors) != 0 || len(disabled.Signals) != 0 {

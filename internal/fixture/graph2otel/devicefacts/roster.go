@@ -44,15 +44,9 @@ type Device struct {
 // The shared prefix stays the same for a larger or smaller count. Zero selects
 // no endpoints; counts above MaxDevices or the world user count are rejected.
 func NewRoster(world *common.World, count int) ([]Device, error) {
-	if world == nil {
-		return nil, fmt.Errorf("device roster requires a tenant world")
-	}
-	tenant := common.CanonicalTenantID(world.TenantID)
-	if tenant == "" {
-		return nil, fmt.Errorf("device roster requires a valid tenant ID")
-	}
-	if count < 0 || count > min(MaxDevices, len(world.Users)) {
-		return nil, fmt.Errorf("device roster count must be in [0,%d]", min(MaxDevices, len(world.Users)))
+	tenant, err := rosterTenant(world, count)
+	if err != nil {
+		return nil, err
 	}
 	if count == 0 {
 		return nil, nil
@@ -60,18 +54,52 @@ func NewRoster(world *common.World, count int) ([]Device, error) {
 	names := identity.New(world.Seed)
 	rows := make([]Device, count)
 	for i, user := range world.Users[:count] {
-		// Preserve the matching recipes already used by the Intune and Defender
-		// candidates. The namespaces remain distinct even for the same user.
-		rows[i] = Device{
-			IntuneID:   IntuneManagedDeviceID(uuid("intune-managed-device\x00" + tenant + "\x00" + user.ID)),
-			EntraID:    EntraRegistrationID(uuid(tenant + ":aad-device:" + user.ID)),
-			DefenderID: DefenderMachineID(fixture.HexID(tenant, 40, "defender-device", user.ID)),
-			Name:       names.DeviceName(uint64(i)),
-			UserID:     user.ID,
-			SiteID:     user.SiteID,
-		}
+		rows[i] = deviceAt(tenant, names, uint64(i), user)
 	}
 	return rows, nil
+}
+
+// ValidateRoster checks every product key and census position before a roster
+// is shared across families, without allocating another fleet.
+func ValidateRoster(world *common.World, rows []Device) error {
+	tenant, err := rosterTenant(world, len(rows))
+	if err != nil {
+		return err
+	}
+	names := identity.New(world.Seed)
+	for i, row := range rows {
+		if row != deviceAt(tenant, names, uint64(i), world.Users[i]) {
+			return fmt.Errorf("device roster row %d does not match the tenant census", i)
+		}
+	}
+	return nil
+}
+
+func rosterTenant(world *common.World, count int) (string, error) {
+	if world == nil {
+		return "", fmt.Errorf("device roster requires a tenant world")
+	}
+	tenant := common.CanonicalTenantID(world.TenantID)
+	if tenant == "" {
+		return "", fmt.Errorf("device roster requires a valid tenant ID")
+	}
+	if count < 0 || count > min(MaxDevices, len(world.Users)) {
+		return "", fmt.Errorf("device roster count must be in [0,%d]", min(MaxDevices, len(world.Users)))
+	}
+	return tenant, nil
+}
+
+func deviceAt(tenant string, names identity.Generator, i uint64, user common.User) Device {
+	// Preserve the matching recipes already used by the Intune and Defender
+	// candidates. The namespaces remain distinct even for the same user.
+	return Device{
+		IntuneID:   IntuneManagedDeviceID(uuid("intune-managed-device\x00" + tenant + "\x00" + user.ID)),
+		EntraID:    EntraRegistrationID(uuid(tenant + ":aad-device:" + user.ID)),
+		DefenderID: DefenderMachineID(fixture.HexID(tenant, 40, "defender-device", user.ID)),
+		Name:       names.DeviceName(i),
+		UserID:     user.ID,
+		SiteID:     user.SiteID,
+	}
 }
 
 func uuid(frame string) string {

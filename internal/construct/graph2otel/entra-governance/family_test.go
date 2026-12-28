@@ -11,6 +11,7 @@ import (
 
 	gov "github.com/rknightion/synthkit/internal/construct/graph2otel/entra-governance"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
@@ -47,7 +48,11 @@ func estate() *common.World {
 
 func family(t *testing.T) common.Family {
 	t.Helper()
-	return gov.NewProjection()
+	f, err := (gov.Config{Enabled: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 func poll(t *testing.T, f common.Family, w *common.World, at time.Time) *capture {
@@ -242,7 +247,15 @@ func TestDirectoryRoleMemberReviewSubjects(t *testing.T) {
 }
 
 func TestCollectorOwnershipAndCadence(t *testing.T) {
-	f := family(t)
+	w := estate()
+	inventory, err := directoryfacts.NewApplicationInventory(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := (gov.Config{Enabled: true}).BuildWithInventory(&inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]time.Duration{
 		"entra.roles":           10 * time.Minute,
 		"entra.recommendations": 30 * time.Minute, "entra.service_activity": 30 * time.Minute,
@@ -260,11 +273,12 @@ func TestCollectorOwnershipAndCadence(t *testing.T) {
 	if !maps.Equal(registered, want) {
 		t.Fatalf("collectors = %v, want %v", registered, want)
 	}
-	w, at := estate(), time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
+	at := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
 	first := poll(t, f, w, at)
 	if !maps.Equal(first.intervals, want) {
 		t.Fatalf("reported intervals = %v", first.intervals)
 	}
+	assertGovernanceSnapshot(t, first, inventory.Applications[1].Principal)
 	for _, tc := range []struct {
 		elapsed       time.Duration
 		metric, event string
@@ -279,6 +293,9 @@ func TestCollectorOwnershipAndCadence(t *testing.T) {
 		{6 * time.Hour, "entra.pim.alert.count", "entra.pim_alert", true},
 	} {
 		got := poll(t, f, w, at.Add(tc.elapsed))
+		if tc.elapsed == 6*time.Hour {
+			assertGovernanceSnapshot(t, got, inventory.Applications[1].Principal)
+		}
 		_, metric := got.metrics[tc.metric]
 		event := false
 		for _, r := range got.logs {
@@ -289,5 +306,92 @@ func TestCollectorOwnershipAndCadence(t *testing.T) {
 		if metric != tc.want || event != tc.want {
 			t.Errorf("at %s: %s present=%t, %s present=%t; both want %t", tc.elapsed, tc.metric, metric, tc.event, event, tc.want)
 		}
+	}
+}
+
+// The pinned collectors' testdata/signals.json at graph2otel 752c2ae lists
+// the family gauges and log events. Count rows for the 48-user estate.
+func assertGovernanceSnapshot(t *testing.T, got *capture, sp directoryfacts.ServicePrincipal) {
+	t.Helper()
+	units := map[string]string{
+		"entra.pim.assignments.total":                     "{assignment}",
+		"entra.pim.permanent_assignments.total":           "{assignment}",
+		"entra.roles.members.total":                       "{member}",
+		"entra.recommendations.impacted_resources.total":  "{resource}",
+		"entra.recommendations.total":                     "{recommendation}",
+		"entra.service_activity.network_access_apps":      "{app}",
+		"entra.service_activity.network_access_branches":  "{branch}",
+		"entra.service_activity.network_access_users":     "{user}",
+		"entra.service_activity.signins":                  "{signin}",
+		"entra.access_reviews.decisions":                  "{decision}",
+		"entra.access_reviews.instances":                  "{instance}",
+		"entra.access_reviews.total":                      "{review}",
+		"entra.directory_recovery.jobs":                   "{job}",
+		"entra.directory_recovery.jobs_by_status":         "{job}",
+		"entra.directory_recovery.newest_snapshot_age":    "s",
+		"entra.directory_recovery.snapshots":              "{snapshot}",
+		"entra.role_definitions.definitions":              "{definition}",
+		"entra.secure_score.by_category":                  "{score}",
+		"entra.secure_score.control_profiles.by_category": "{control}",
+		"entra.secure_score.control_profiles.by_status":   "{control}",
+		"entra.secure_score.current":                      "{score}",
+		"entra.secure_score.max":                          "{score}",
+		"entra.secure_score.max_by_category":              "{score}",
+		"entra.secure_score.peer_average":                 "{score}",
+		"entra.secure_score.percentage":                   "%",
+		"entra.pim.alert.configurations":                  "{configuration}",
+		"entra.pim.alert.count":                           "{alert}",
+		"entra.pim.alert.incidents":                       "{incident}",
+		"entra.pim.role_policy.requirement":               "{policy}",
+	}
+	if len(got.metrics) != len(units) {
+		t.Errorf("got %d instruments, want %d", len(got.metrics), len(units))
+	}
+	for name, unit := range units {
+		m := got.metrics[name]
+		if m.Kind != otlp.MetricGauge || m.Unit != unit || m.Temporality != otlp.TemporalityCumulative || len(m.Numbers) == 0 {
+			t.Errorf("want populated %s gauge in %s, got %+v", name, unit, m)
+		}
+	}
+	want := map[string]int{
+		"entra.role_member":                  17,
+		"entra.recommendation":               2,
+		"entra.access_review":                2,
+		"entra.access_review_decision":       8,
+		"entra.access_review_instance":       4,
+		"entra.directory_recovery_job":       1,
+		"entra.directory_recovery_snapshot":  7,
+		"entra.role_definition":              5,
+		"entra.secure_score_control":         3,
+		"entra.secure_score_control_profile": 3,
+		"entra.pim_alert":                    3,
+		"entra.pim_role_policy":              4,
+	}
+	counts := make(map[string]int)
+	principals := 0
+	for _, r := range got.logs {
+		counts[r.EventName]++
+		a := r.Attrs
+		if a["principal_type"] == "service_principal" {
+			principals++
+			if r.EventName != "entra.role_member" || a["assignment_type"] != "standing" || a["role_name"] != "Security Reader" ||
+				a["principal_id"] != string(sp.ObjectID) || a["principal_app_id"] != string(sp.AppID) || a["principal_display_name"] != sp.DisplayName {
+				t.Errorf("unexpected standing principal: %+v", r)
+			}
+		}
+	}
+	if principals != 1 || !maps.Equal(counts, want) {
+		t.Errorf("got %d principal rows and %v, want one principal and %v", principals, counts, want)
+	}
+}
+
+func TestGovernanceInventoryGate(t *testing.T) {
+	empty := &directoryfacts.ApplicationInventory{}
+	f, err := (gov.Config{}).BuildWithInventory(empty)
+	if err != nil || f.Emit != nil || len(f.Collectors)+len(f.Signals) != 0 {
+		t.Fatalf("disabled governance registered output: %+v, %v", f, err)
+	}
+	if _, err := (gov.Config{Enabled: true}).BuildWithInventory(empty); err == nil {
+		t.Fatal("accepted a supplied census without an ordinary application")
 	}
 }

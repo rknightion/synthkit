@@ -47,11 +47,14 @@ func TestGraph2otelDirectEntraDirectoryIntervals(t *testing.T) {
 		}
 	})
 	t.Run("ordinary-Build", func(t *testing.T) {
-		stub, err := cfg.Build()
+		projection, err := cfg.Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkIntervalOnly(t, stub, start, 25, map[string]float64{"entra.organization": 900})
+		out := directIntervalTicks(t, projection, 25)(t, start, want)
+		if !out.hasMetric("entra.organization.info") || !slices.Contains(out.events, "entra.user_registration") {
+			t.Error("ordinary Build omitted the directory snapshot")
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		disabled, err := (entradirectory.Config{}).BuildWithApplications(nil)
@@ -102,11 +105,14 @@ func TestGraph2otelDirectM365AuditIntervals(t *testing.T) {
 		})
 	}
 	t.Run("ordinary-Build", func(t *testing.T) {
-		stub, err := (m365audit.Config{Enabled: true}).Build()
+		family, err := (m365audit.Config{Enabled: true}).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkIntervalOnly(t, stub, start, 400, map[string]float64{"m365.unified_audit": 1800})
+		out := directIntervalTicks(t, family, 400)(t, start, map[string]float64{"m365.unified_audit": 1800})
+		if !slices.Contains(out.events, "m365.audit") {
+			t.Fatal("enabled audit query did not emit business-hours events")
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		disabled, err := (m365audit.Config{}).Build()

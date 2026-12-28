@@ -33,13 +33,8 @@ type gaugeDescriptor struct{ name, unit, description string }
 // inventoryGauges projects standing values once from the immutable tenant
 // world. It reads no source history, tick or poll outcome.
 func inventoryGauges(world *common.World) []otlp.Metric {
-	var metrics []otlp.Metric
-	add := func(d gaugeDescriptor, pts ...otlp.NumberPoint) {
-		if len(pts) != 0 {
-			metrics = append(metrics, otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description,
-				Kind: otlp.MetricGauge, Numbers: pts})
-		}
-	}
+	var metrics gaugeSet
+	add := metrics.add
 	add(acceptedDomains, pt(1, attrs{"domain_type": domainType, "is_default_domain": truth(isDefault)}))
 	add(dkimSigning, pt(1, attrs{"enabled": dkimEnabled, "status": dkimStatus}))
 	add(auditConfigEnabled, pt(bit(unifiedAuditEnabled), attrs{"setting": "unified_audit_log_ingestion"}),
@@ -131,4 +126,12 @@ func inventoryGUID(tenant, kind, key string) string {
 
 func (s snapshot) distinguishedName(name string) string {
 	return "CN=" + name + ",DC=" + strings.ReplaceAll(s.World.Domain, ".", ",DC=")
+}
+
+type gaugeSet []otlp.Metric
+
+func (metrics *gaugeSet) add(d gaugeDescriptor, pts ...otlp.NumberPoint) {
+	if len(pts) != 0 {
+		*metrics = append(*metrics, otlp.Metric{Name: d.name, Unit: d.unit, Description: d.description, Kind: otlp.MetricGauge, Numbers: pts})
+	}
 }
