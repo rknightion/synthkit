@@ -107,3 +107,82 @@ test("polling skips a tick when shouldPause is true", async () => {
   expect(spy.mock.calls.length).toBeGreaterThan(whilePaused);
   s.stop();
 });
+
+test("control freshness: retains the last successful core read after a failed refresh", async () => {
+  let failStatus = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/control/incidents") return new Response(null, { status: 404 });
+    if (failStatus && url === "/control/status") return new Response("Unavailable", { status: 503 });
+    return Response.json({});
+  });
+  const store = createControlStore();
+  vi.setSystemTime(1000);
+  await store.refresh();
+  expect(store.state).toMatchObject({ lastSuccessMs: 1000 });
+
+  failStatus = true;
+  vi.setSystemTime(2000);
+  await store.refresh();
+  expect(store.state).toMatchObject({ lastSuccessMs: 1000, errors: { status: "Unavailable" } });
+});
+
+test("control freshness: ignores a late success from before a newer failed core read", async () => {
+  const delayed = Promise.withResolvers<Response>();
+  let stateReply: () => Response | Promise<Response> = () => Response.json({ volume_multiplier: 1 });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    url === "/control/state" ? stateReply() : Response.json({}));
+  const store = createControlStore();
+  vi.setSystemTime(1000);
+  await store.refresh();
+
+  stateReply = () => delayed.promise;
+  const earlier = store.refresh();
+  vi.setSystemTime(2000);
+  stateReply = () => new Response("Unavailable", { status: 503 });
+  await store.refresh();
+  vi.setSystemTime(3000);
+  delayed.resolve(Response.json({ volume_multiplier: 5 }));
+  await earlier;
+  expect(store.state).toMatchObject({
+    lastSuccessMs: 1000,
+    state: { volume_multiplier: 1 },
+    errors: { state: "Unavailable" },
+  });
+});
+
+test("console polling skips only outstanding keys and always issues explicit readback", async () => {
+  const slow = Promise.withResolvers<Response>();
+  let pending = true;
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    url === "/control/state" && pending ? slow.promise : Response.json({ volume_multiplier: 2 }));
+  const count = (path: string) => fetchSpy.mock.calls.filter(([url]) => url === "/control/" + path).length;
+  const store = createControlStore();
+  store.start();
+  try {
+    const first = store.refresh();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(1);
+    expect(count("status")).toBe(2);
+    expect(store.state.lastSuccessMs).toBeUndefined();
+    expect(store.state.refreshing).toBe(true);
+
+    pending = false;
+    await store.refresh();
+    expect(count("state")).toBe(2);
+    expect(count("config")).toBe(2);
+    const success = store.state.lastSuccessMs;
+    expect(success).toBe(Date.now());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(2);
+    expect(count("status")).toBe(4);
+    expect(store.state.lastSuccessMs).toBe(success);
+    slow.resolve(Response.json({ volume_multiplier: 1 }));
+    await first;
+    expect(store.state.state?.volume_multiplier).toBe(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count("state")).toBe(3);
+    expect(store.state.lastSuccessMs).toBe(Date.now());
+  } finally {
+    store.stop();
+  }
+});

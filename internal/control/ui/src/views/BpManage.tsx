@@ -1,10 +1,11 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, createUniqueId, For, Show, type Accessor, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, delJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
 import { ActionError } from "../shell/ActionError";
 import { ManagedControls, managedReason } from "../utils/managedFeatures";
 import type {
+  LiveApplyResponse,
   PendingChanges,
   StagedBlueprint,
   SourceView,
@@ -24,14 +25,6 @@ type LifecycleSource = SourceView & {
   skipped?: string[] | null;
 };
 
-// Ports internal/control/ui.html renderBpManage (the form-heavy external-blueprints view):
-// the pending-changes "restart to apply" banner, the staged-blueprint list with provenance
-// badges + custom-delete, the upload editor (namespace/name/YAML + Validate→diagnostics+
-// cardinality, then Save), and the remote-sources panel (per-source metadata + Fetch/Delete +
-// add-source form). Mutations follow the canonical postJSON/delJSON → .then(refresh)
-// .catch(setActionErr) pattern; destructive ones (delete staged blueprint, delete source)
-// gate behind <ConfirmButton>.
-//
 // SECURITY (I24): a SourceView carries NO secret token — only token_env_var, the NAME of the
 // env var holding it. This view never renders or accepts a raw token value. All user/server
 // content renders as Solid text interpolation (never innerHTML) so blueprint/source strings
@@ -71,6 +64,8 @@ export function BpManage(): JSX.Element {
   const pending = (): PendingChanges | undefined => s().pending;
   const staged = (): StagedBlueprint[] => s().staged ?? [];
   const sources = (): SourceView[] => s().sources ?? [];
+  const live = () => s().state?.live_blueprints ?? [];
+  const uploadsManaged = !!managedReason("custom_uploads");
 
   // pending-changes diff (drives the restart banner + the per-source "update available" badge).
   const added = (): string[] => pending()?.added ?? [];
@@ -81,10 +76,21 @@ export function BpManage(): JSX.Element {
 
   // ── action error (mutation failures surface here, not silently swallowed) ────
   const [actionErr, setActionErr] = createSignal<string>();
+  const [removingLive, setRemovingLive] = createSignal(false);
+  const [removedLive, setRemovedLive] = createSignal("");
   const runMutation = (p: Promise<unknown>) =>
-    void p
+    p
       .then(() => { setActionErr(undefined); return store.refresh(); })
       .catch((e: unknown) => setActionErr(e instanceof ApiError ? e.message : String(e)));
+
+  const removeLive = (name: string) => {
+    setRemovingLive(true);
+    setRemovedLive("");
+    void runMutation(
+      delJSON("blueprints/live?name=" + encodeURIComponent(name))
+        .then(() => setRemovedLive(name)),
+    ).finally(() => setRemovingLive(false));
+  };
 
   // delete a staged custom blueprint by its (namespaced) name — DELETE blueprints/custom?name=…
   const deleteCustom = (name: string) =>
@@ -105,8 +111,8 @@ export function BpManage(): JSX.Element {
         <span class="sub">paste, validate, and manage external blueprint sources</span>
       </div>
       <p class="pane-lead">
-        Paste YAML blueprints directly or pull from remote git sources. Add each effective identity
-        to <code>BLUEPRINT_NAMES</code>; selected changes take effect after a process restart.
+        Apply pasted YAML to the running process or save it for restart. To load staged uploads and
+        remote sources, select their effective identities in <code>BLUEPRINT_NAMES</code> and restart.
       </p>
 
       <Show
@@ -162,7 +168,7 @@ export function BpManage(): JSX.Element {
                   <div class="bpm-empty-actions">
                     Start with a bundled example from <code>blueprints/</code>,{" "}
                     <a href="#bpm-paste">Paste YAML</a>, or <a href="#bpm-git-source">add a git source</a>.
-                    Validate, save, select its identity in <code>BLUEPRINT_NAMES</code>, then restart to apply.
+                    Use Save for restart, select the identity in <code>BLUEPRINT_NAMES</code>, then restart.
                   </div>
                 </div>
               }
@@ -178,7 +184,7 @@ export function BpManage(): JSX.Element {
                       </span>
                       <Show when={isDeletable(bp.provenance || "upload")}>
                         <ConfirmButton
-                          disabled={!!managedReason("custom_uploads")}
+                          disabled={uploadsManaged}
                           class="bpm-btn danger bpm-del-staged"
                           label="✕ Delete"
                           confirmLabel="Delete"
@@ -195,9 +201,44 @@ export function BpManage(): JSX.Element {
           </div>
         </section>
 
+        <section class="sec" aria-label="Live blueprints">
+          <div class="sec-label">Live blueprints</div>
+          <div class="panel">
+            <p class="gh">
+              Synthkit saves live blueprints in control state and restores those that pass validation
+              at restart. Setup mode keeps live readiness off.
+            </p>
+            <Show when={s().errors.state}>
+              {(error) => <p class="field-err" role="alert">Could not refresh live blueprints. {error()}</p>}
+            </Show>
+            <Show when={live().length === 0 && !s().errors.state}>
+              <div class="empty">No live blueprints applied.</div>
+            </Show>
+            <For each={live()}>
+              {(bp) => (
+                <div class="bpm-staged-row">
+                  <span class="bpm-name">{bp.name}</span>
+                  <ConfirmButton
+                    class="bpm-btn danger bpm-del-staged"
+                    label="Remove"
+                    ariaLabel={"Remove live blueprint " + bp.name}
+                    confirmLabel="Remove"
+                    message={`Remove live blueprint "${bp.name}"? This deletes its saved record and stops it if it is running.`}
+                    disabled={uploadsManaged || removingLive()}
+                    onConfirm={() => removeLive(bp.name)}
+                  />
+                </div>
+              )}
+            </For>
+            <div role="status" aria-atomic="true">
+              <Show when={removedLive()}>{(name) => <>Removed live blueprint {name()}.</>}</Show>
+            </div>
+          </div>
+        </section>
+
         {/* ── upload editor ─────────────────────────────────────────────────── */}
         <ManagedControls feature="custom_uploads">
-          <UploadEditor onSaved={() => void store.refresh()} />
+          <UploadEditor onChanged={() => void store.refresh()} />
         </ManagedControls>
 
         {/* ── remote sources panel ──────────────────────────────────────────── */}
@@ -328,16 +369,33 @@ export function BpManage(): JSX.Element {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// Paste editor — namespace + name + YAML; Validate then Save.
+// Paste editor for staging and live apply.
 // ════════════════════════════════════════════════════════════════════════════
-function UploadEditor(props: { onSaved: () => void }): JSX.Element {
+function liveApplyError(error: unknown): string {
+  if (!(error instanceof ApiError)) return String(error);
+  if (error.status === 503) {
+    // Synthetic Monitoring admission returns a structured reason while other failures use text.
+    try {
+      const reason = JSON.parse(error.message)?.reason;
+      if (typeof reason === "string" && reason.trim()) return reason;
+    } catch {
+      return error.message;
+    }
+  }
+  return error.message;
+}
+
+function UploadEditor(props: { onChanged: () => void }): JSX.Element {
+  const fieldId = createUniqueId();
   const [namespace, setNamespace] = createSignal("");
   const [name, setName] = createSignal("");
   const [yaml, setYaml] = createSignal("");
   const [fieldErr, setFieldErr] = createSignal("");
   const [validating, setValidating] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const [mutation, setMutation] = createSignal<"stage" | "live">();
+  const [appliedName, setAppliedName] = createSignal("");
   const [vres, setVres] = createSignal<ValidationResult>();
+  const busy = () => validating() || !!mutation();
   const updateYAML = (value: string) => {
     setYaml(value);
     setVres(undefined);
@@ -363,9 +421,9 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
       .finally(() => setValidating(false));
   };
 
-  // Save posts {namespace, name, yaml}; validates the name client-side first (matches legacy:
-  // required, no "/" or "__"). On success clears the form + the validation result and refreshes.
-  const save = () => {
+  // Both routes validate the submitted YAML and check it against their respective blueprint sets.
+  const submit = (target: "stage" | "live") => {
+    if (busy()) return;
     const y = yaml().trim();
     const n = name().trim();
     const ns = namespace().trim();
@@ -376,72 +434,104 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
       return;
     }
     setFieldErr("");
-    setSaving(true);
-    postJSON("blueprints/custom", { namespace: ns || undefined, name: n, yaml: y })
+    setAppliedName("");
+    setMutation(target);
+    const body = { namespace: ns || undefined, name: n, yaml: y };
+    const request = target === "live"
+      ? postJSON<LiveApplyResponse>("blueprints/live", body).then((r) => setAppliedName(r.blueprint))
+      : postJSON("blueprints/custom", body);
+    request
       .then(() => {
         setNamespace("");
         setName("");
         setYaml("");
         setVres(undefined);
-        props.onSaved();
+        props.onChanged();
       })
       .catch((e: unknown) =>
-        setFieldErr(e instanceof ApiError ? e.message : String(e)),
+        setFieldErr(target === "live" ? liveApplyError(e) : e instanceof ApiError ? e.message : String(e)),
       )
-      .finally(() => setSaving(false));
+      .finally(() => setMutation(undefined));
   };
+
+  const renderValidation = (r: Accessor<ValidationResult>) => (
+    <div
+      class={"bpm-vresult " + (r().ok ? "ok" : "err")}
+      data-testid="bpm-vresult"
+    >
+      <div class="bpm-vsummary">
+        {r().ok
+          ? ["✓ Valid blueprint: " + (r().name || ""), cardStr(r())]
+              .filter(Boolean)
+              .join(" · ")
+          : "✕ Validation failed"}
+      </div>
+      <Show when={(r().diagnostics ?? []).length > 0}>
+        <div class="bpm-vdiags">
+          <For each={r().diagnostics}>
+            {(d) => <div class="bpm-vdiag">{d}</div>}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
 
   return (
     <section class="sec" id="bpm-paste">
       <div class="sec-label">Paste YAML blueprint</div>
       <div class="panel">
         <h3>Paste YAML</h3>
-        <p class="gh">Paste or type a blueprint YAML. Save performs the same preflight on this exact content.</p>
+        <p class="gh">Validate the YAML on its own, save it for restart, or apply it to the running process.</p>
 
         <div class="bpm-form">
           <div class="bpm-row2">
             <div>
-              <label>Namespace (optional)</label>
+              <label for={`${fieldId}-namespace`}>Namespace (optional)</label>
               <input
+                id={`${fieldId}-namespace`}
                 type="text"
                 placeholder="e.g. team-a (optional)"
                 value={namespace()}
                 data-testid="bpm-ns"
+                disabled={!!mutation()}
                 onInput={(e) => setNamespace(e.currentTarget.value)}
               />
             </div>
             <div>
-              <label>Blueprint name (must match YAML name)</label>
+              <label for={`${fieldId}-name`}>Blueprint name (must match YAML name)</label>
               <input
+                id={`${fieldId}-name`}
                 type="text"
                 placeholder="e.g. myapp (required; no / or __ in name)"
                 value={name()}
                 data-testid="bpm-name"
+                disabled={!!mutation()}
                 onInput={(e) => setName(e.currentTarget.value)}
               />
             </div>
           </div>
           <div>
-            <label>Blueprint YAML</label>
+            <label for={`${fieldId}-yaml`}>Blueprint YAML</label>
             <textarea
+              id={`${fieldId}-yaml`}
               placeholder={"# blueprint YAML\nname: myapp\nenvironments:\n  - name: prod\n    …"}
               value={yaml()}
               data-testid="bpm-yaml"
+              disabled={busy()}
               onInput={(e) => updateYAML(e.currentTarget.value)}
             />
           </div>
 
           <div class="bpm-caveat">
-            Prospective identity input: <code>{namespace().trim() || "custom"}/{name().trim() || "&lt;name&gt;"}</code>.
-            Save sanitizes it, returns the effective runtime identity, and checks the prospective staged set,
-            including cross-blueprint identity collisions, before it writes.
+            Identity before sanitisation <code>{namespace().trim() || "custom"}/{name().trim() || "<name>"}</code>.
+            Save for restart checks for collisions in the staged set. Apply live checks the running set.
           </div>
 
           <div class="bpm-actions">
             <button
               type="button"
               class="bpm-btn"
-              disabled={validating()}
+              disabled={busy()}
               data-testid="bpm-validate"
               onClick={validate}
             >
@@ -450,41 +540,36 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
             <button
               type="button"
               class="bpm-btn primary"
-              disabled={saving()}
+              disabled={busy()}
               data-testid="bpm-save"
-              onClick={save}
+              onClick={() => submit("stage")}
             >
-              {saving() ? "Saving…" : "Save"}
+              {mutation() === "stage" ? "Saving…" : "Save for restart"}
             </button>
+            <ConfirmButton
+              class="bpm-btn"
+              label={mutation() === "live" ? "Applying…" : "Apply live"}
+              confirmLabel="Apply live"
+              message="Apply this blueprint to the running process and save it in control state?"
+              disabled={busy()}
+              onConfirm={() => submit("live")}
+            />
           </div>
 
-          <Show when={vres()}>
-            {(r) => (
-              <div
-                class={"bpm-vresult " + (r().ok ? "ok" : "err")}
-                data-testid="bpm-vresult"
-              >
-                <div class="bpm-vsummary">
-                  {r().ok
-                    ? ["✓ Valid blueprint: " + (r().name || ""), cardStr(r())]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "✕ Validation failed"}
-                </div>
-                <Show when={(r().diagnostics ?? []).length > 0}>
-                  <div class="bpm-vdiags">
-                    <For each={r().diagnostics}>
-                      {(d) => <div class="bpm-vdiag">{d}</div>}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            )}
-          </Show>
-
-          <Show when={fieldErr()}>
-            <div class="field-err" data-testid="bpm-field-err">{fieldErr()}</div>
-          </Show>
+          <div role="status" aria-atomic="true">
+            <Show when={vres()?.ok ? vres() : undefined}>{renderValidation}</Show>
+          </div>
+          <div role="status" aria-atomic="true">
+            <Show when={appliedName()}>{(name) => <>Applied live blueprint {name()}.</>}</Show>
+          </div>
+          <div role="alert" aria-atomic="true">
+            <Show when={vres()?.ok === false ? vres() : undefined}>{renderValidation}</Show>
+          </div>
+          <div role="alert" aria-atomic="true">
+            <Show when={fieldErr()}>
+              <div class="field-err" data-testid="bpm-field-err">{fieldErr()}</div>
+            </Show>
+          </div>
         </div>
       </div>
     </section>
@@ -496,6 +581,7 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
 // SECURITY: token_env_var is the env-var NAME only; there is NO secret-token input here.
 // ════════════════════════════════════════════════════════════════════════════
 function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
+  const fieldId = createUniqueId();
   const [id, setID] = createSignal("");
   const [name, setName] = createSignal("");
   const [url, setUrl] = createSignal("");
@@ -548,8 +634,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
       <div class="bpm-form">
         <div class="bpm-row2">
           <div>
-            <label>Stable source ID</label>
+            <label for={`${fieldId}-source-id`}>Stable source ID</label>
             <input
+              id={`${fieldId}-source-id`}
               type="text"
               placeholder="e.g. my-org-blueprints (lowercase slug; required)"
               value={id()}
@@ -558,8 +645,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>Source name</label>
+            <label for={`${fieldId}-name`}>Source name</label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               placeholder="e.g. my-org-blueprints (required)"
               value={name()}
@@ -568,8 +656,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>URL</label>
+            <label for={`${fieldId}-url`}>URL</label>
             <input
+              id={`${fieldId}-url`}
               type="text"
               placeholder="https://github.com/…/blueprints.git (required)"
               value={url()}
@@ -580,8 +669,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
         </div>
         <div class="bpm-row2">
           <div>
-            <label>Ref (branch/tag; required)</label>
+            <label for={`${fieldId}-ref`}>Ref (branch/tag; required)</label>
             <input
+              id={`${fieldId}-ref`}
               type="text"
               placeholder="refs/heads/main"
               value={ref()}
@@ -590,8 +680,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>Subpath</label>
+            <label for={`${fieldId}-subpath`}>Subpath</label>
             <input
+              id={`${fieldId}-subpath`}
               type="text"
               placeholder="blueprints"
               value={subpath()}
@@ -602,8 +693,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
         </div>
         <div class="bpm-row2">
           <div>
-            <label>Namespace prefix (lowercase slug; required)</label>
+            <label for={`${fieldId}-namespace`}>Namespace prefix (lowercase slug; required)</label>
             <input
+              id={`${fieldId}-namespace`}
               type="text"
               placeholder="team-a (required namespace prefix)"
               value={namespace()}
@@ -613,8 +705,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
           </div>
           <div>
             {/* SECURITY: env-var NAME only — never the token value. */}
-            <label>Token env var name (NOT the token)</label>
+            <label for={`${fieldId}-token-env`}>Token env var name (NOT the token)</label>
             <input
+              id={`${fieldId}-token-env`}
               type="text"
               placeholder="MY_GITHUB_TOKEN (env var NAME, not the token value)"
               value={tokenEnv()}
@@ -634,9 +727,11 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             {saving() ? "Adding and fetching…" : "Add source & Fetch now"}
           </button>
         </div>
-        <Show when={err()}>
-          <div class="field-err" data-testid="bpm-src-err">{err()}</div>
-        </Show>
+        <div role="alert" aria-atomic="true">
+          <Show when={err()}>
+            <div class="field-err" data-testid="bpm-src-err">{err()}</div>
+          </Show>
+        </div>
       </div>
     </>
   );
@@ -685,6 +780,7 @@ const VIEW_CSS = `
 .bpm-prov.git     { background:var(--panel); color:var(--dim); border:1px solid var(--bd); }
 
 .bpm-form { display:flex; flex-direction:column; gap:11px; }
+.bpm-form > :is([role="status"], [role="alert"]):empty { position:absolute; }
 .bpm-form label { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:4px; }
 .bpm-form input[type=text] { width:100%; font:13px var(--mono); border:1px solid var(--bd);
   border-radius:8px; padding:7px 10px; background:var(--panel); color:var(--tx); }
