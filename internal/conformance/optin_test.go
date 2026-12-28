@@ -176,6 +176,38 @@ environments:
 `,
 		optIn: ", extended_metrics: true",
 	},
+	"cloud.redshift.clusters[].extended_metrics": {
+		blueprint: `name: optin-redshift
+label: optin-redshift
+environments:
+  - name: prod
+    cloud:
+      provider: aws
+      account_id: "111122223333"
+      region: us-east-1
+      vpc_id: vpc-fixture
+      cloudwatch: {albs: 0, s3_buckets: 0, nlb: false, ebs: false, nat_gateway: false, eks: false, firehose: false, private_link: false}
+      redshift:
+        clusters:
+          - name: warehouse
+            collector_name: fixture-warehouse
+            snapshot: {cpu_percent: 25, database_connections: 7, healthy: true, maintenance: false, disk_used_percent: 40, total_tables: 12}
+            read_io: {operations_per_second: 2, latency_seconds: 0.125}
+            write_io: {operations_per_second: 0.5, latency_seconds: 0.25}
+            wlm_queues: [{name: fixture-queue, waiting: 3, running: 2}]
+            OPT_IN
+`,
+		optIn: `extended_metrics:
+              node_id: node-1
+              commit_queue_length: 3
+              concurrency_scaling_active_clusters: 1
+              max_configured_concurrency_scaling_clusters: 2
+              num_exceeded_schema_quotas: 0
+              network_receive_bytes_per_second: 1024
+              network_transmit_bytes_per_second: 2048
+              read_bytes_per_operation: 4096
+              write_bytes_per_operation: 8192`,
+	},
 	"cloud.scheduler.schedules[].target_error_fraction": {
 		blueprint: `name: optin-scheduler
 label: optin-scheduler
