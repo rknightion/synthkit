@@ -25,17 +25,25 @@ type effectiveness struct{ attempts, effective, sourceSuccess4xx int64 }
 // Projection holds one tenant's cumulative counters and latest Direct Routing
 // snapshot. It has no scheduler; callers supply each window's newly accepted rows.
 type Projection struct {
-	started time.Time
-	usage   map[usageDimensions]float64
-	routing map[routingDimensions]float64
-	seconds float64
-	latest  map[string]effectiveness
-	edge    map[string]effectiveness
+	started      time.Time
+	usage        map[usageDimensions]float64
+	routing      map[routingDimensions]float64
+	seconds      float64
+	latest       map[string]effectiveness
+	edge         map[string]effectiveness
+	freshUsage   map[usageDimensions]bool
+	freshRouting map[routingDimensions]bool
 }
 
 // NewProjection sets the cumulative start before any report is accepted.
 func NewProjection(start time.Time) *Projection {
-	return &Projection{started: start, usage: make(map[usageDimensions]float64), routing: make(map[routingDimensions]float64)}
+	return &Projection{
+		started:      start,
+		usage:        make(map[usageDimensions]float64),
+		routing:      make(map[routingDimensions]float64),
+		freshUsage:   make(map[usageDimensions]bool),
+		freshRouting: make(map[routingDimensions]bool),
+	}
 }
 
 // AcceptPSTN projects newly accepted PSTN usage rows, exactly once per row as
@@ -49,6 +57,8 @@ func (p *Projection) acceptPSTN(rows []PSTNRecord, emitter common.Emitter, count
 		emitter.Log(common.TransportGraph, row.log)
 		if count {
 			p.usage[row.dims]++
+			// A poll and a resume can both update the same series before export.
+			p.freshUsage[row.dims] = true
 			p.seconds += row.secs
 		}
 	}
@@ -77,6 +87,7 @@ func (p *Projection) acceptRoutingAttempts(rows []DirectRoutingRecord, emitter c
 		key := row.dims
 		if count {
 			p.routing[key]++
+			p.freshRouting[key] = true
 		}
 		ratio := ratios[key.trunk]
 		ratio.attempts++
@@ -135,47 +146,68 @@ func summarizeDirectRouting(finished time.Time, ratios map[string]effectiveness,
 // Export projects current values at the given collection time without accepting
 // more rows or repeating any report logs.
 func (p *Projection) Export(now time.Time, emitter common.Emitter) {
-	p.export(now, emitter, func(string) {})
+	p.export(now, emitter, nil, nil)
 }
 
-func (p *Projection) export(now time.Time, emitter common.Emitter, bind func(string)) {
-	bind(pstnCollector)
+func (p *Projection) export(now time.Time, emitter common.Emitter, bind func(string), summaries map[string]effectiveness) {
+	// The tenant emitter merges points in call order. With accounting off,
+	// keep one call per instrument as in the standalone projection.
+	emit := func(m otlp.Metric, collector string, fresh func(int) bool) {
+		if len(m.Numbers) == 0 {
+			return
+		}
+		if bind == nil {
+			emitter.Metric(m)
+			return
+		}
+		points := m.Numbers
+		for i := range points {
+			if fresh(i) {
+				bind(collector)
+			} else {
+				bind("")
+			}
+			m.Numbers = points[i : i+1]
+			emitter.Metric(m)
+		}
+	}
 	usage := otlp.Metric{Name: "teams.pstn.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams PSTN calls"}
-	for _, key := range slices.SortedFunc(maps.Keys(p.usage), func(a, b usageDimensions) int {
+	usageKeys := slices.SortedFunc(maps.Keys(p.usage), func(a, b usageDimensions) int {
 		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.connectivity, b.connectivity))
-	}) {
+	})
+	for _, key := range usageKeys {
 		usage.Numbers = append(usage.Numbers, otlp.NumberPoint{Start: p.started, Time: now, Value: p.usage[key], Attrs: map[string]any{
 			"call_type": key.kind, "connectivity_type": key.connectivity,
 		}})
 	}
 	if len(usage.Numbers) != 0 {
-		emitter.Metric(usage)
-		emitter.Metric(otlp.Metric{Name: "teams.pstn.minutes", Unit: "min", Kind: otlp.MetricSum, Monotonic: true,
+		emit(usage, pstnCollector, func(i int) bool { return p.freshUsage[usageKeys[i]] })
+		emit(otlp.Metric{Name: "teams.pstn.minutes", Unit: "min", Kind: otlp.MetricSum, Monotonic: true,
 			Description: "Connected minutes of new Teams PSTN calls", Numbers: []otlp.NumberPoint{{Start: p.started, Time: now, Value: p.seconds / 60}},
-		})
+		}, pstnCollector, func(int) bool { return len(p.freshUsage) > 0 })
 	}
-	bind(directRoutingCollector)
 	routing := otlp.Metric{Name: "teams.direct_routing.calls", Unit: "{call}", Kind: otlp.MetricSum, Monotonic: true, Description: "New Teams Direct Routing attempts"}
-	for _, key := range slices.SortedFunc(maps.Keys(p.routing), func(a, b routingDimensions) int {
+	routingKeys := slices.SortedFunc(maps.Keys(p.routing), func(a, b routingDimensions) int {
 		return cmp.Or(cmp.Compare(a.trunk, b.trunk), cmp.Compare(a.outcome, b.outcome), cmp.Compare(a.sipClass, b.sipClass))
-	}) {
+	})
+	for _, key := range routingKeys {
 		routing.Numbers = append(routing.Numbers, otlp.NumberPoint{Start: p.started, Time: now, Value: p.routing[key], Attrs: map[string]any{
 			"trunk_fqdn": key.trunk, "outcome": key.outcome, "sip_class": key.sipClass,
 		}})
 	}
-	if len(routing.Numbers) != 0 {
-		emitter.Metric(routing)
-	}
+	emit(routing, directRoutingCollector, func(i int) bool { return p.freshRouting[routingKeys[i]] })
 	gauge := otlp.Metric{Name: "teams.direct_routing.network_effectiveness_ratio", Unit: "1", Kind: otlp.MetricGauge,
 		Description: "Fraction of new Teams Direct Routing attempts that answered or reached a busy user, in the latest successful poll"}
 	ratioSnapshot := withEdge(p.latest, p.edge)
-	for _, trunk := range slices.Sorted(maps.Keys(ratioSnapshot)) {
+	trunks := slices.Sorted(maps.Keys(ratioSnapshot))
+	for _, trunk := range trunks {
 		ratio := ratioSnapshot[trunk]
 		gauge.Numbers = append(gauge.Numbers, otlp.NumberPoint{Time: now, Value: float64(ratio.effective) / float64(ratio.attempts), Attrs: map[string]any{"trunk_fqdn": trunk}})
 	}
-	if len(gauge.Numbers) != 0 {
-		emitter.Metric(gauge)
-	}
+	// Only the trunks summarised on this tick were freshly observed.
+	emit(gauge, directRoutingCollector, func(i int) bool { return summaries[trunks[i]].attempts > 0 })
+	clear(p.freshUsage)
+	clear(p.freshRouting)
 }
 
 // Typed routing rows always supply a source success flag, independently of SIP.

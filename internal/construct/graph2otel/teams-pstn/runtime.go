@@ -92,7 +92,12 @@ func (r *reportRuntime) project(ctx context.Context, tick *common.Tick, batch *c
 	// Standing snapshots can be exported between observations, never replayed as
 	// fresh summaries. The muted tick's emitter discards output.
 	tick.Source("")
-	r.projection.export(tick.Now, tick.Emitter, tick.FreshSource)
+	var bind func(string)
+	if tick.Handoffs != nil && count {
+		bind = tick.FreshSource
+	}
+	r.projection.export(tick.Now, tick.Emitter, bind, summaries)
+	tick.Source("")
 	return nil
 }
 
