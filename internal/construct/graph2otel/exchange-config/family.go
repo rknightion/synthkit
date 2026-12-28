@@ -27,7 +27,7 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		return common.Family{}, fmt.Errorf("a materialised tenant world is required")
 	}
 	const interval = time.Hour
-	const mailboxes = "m365.exchange_mailboxes"
+	const reportInterval = 6 * time.Hour
 	// The pinned Graph2otel default OTLP reader observes snapshots every minute,
 	// independently of the hourly Exchange collectors (internal/telemetry/provider.go).
 	const metricInterval = time.Minute
@@ -37,10 +37,20 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 		{Name: "m365.exchange_audit_config", Transport: common.TransportExchangeOnline, Interval: interval},
 		{Name: "m365.exchange_org_config", Transport: common.TransportExchangeOnline, Interval: interval},
 		{Name: "m365.exchange_connectors", Transport: common.TransportExchangeOnline, Interval: interval},
-		{Name: mailboxes, Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_mailboxes", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_transport_rules", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_audit_bypass", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_connection_filter", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_outbound_spam", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.exchange_remote_domains", Transport: common.TransportExchangeOnline, Interval: interval},
+		{Name: "m365.inbox_rules", Transport: common.TransportExchangeOnline, Interval: reportInterval},
+		{Name: "m365.mailbox_delegation", Transport: common.TransportExchangeOnline, Interval: reportInterval},
+		{Name: "m365.mailbox_usage", Transport: common.TransportGraph, Interval: reportInterval},
 	}
 	facts := fictionalInventory(world)
-	gauges := inventoryGauges(world)
+	covered := coveredMailboxes(world)
+	gauges := append(inventoryGauges(world), postureGauges(world, covered)...)
+	var reportAt, nextReport time.Time
 	var nextPoll, nextObservation, lastTick time.Time
 	return common.Family{
 		RuntimeObservable: true,
@@ -58,20 +68,28 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 				return nil
 			}
 			pollDue := !tick.Now.Before(nextPoll)
+			reportDue := !tick.Now.Before(nextReport)
 			if pollDue {
 				nextPoll = tick.Now.Add(interval)
-				// The snapshot reads immutable source facts even when muted.
-				// Only the mailbox census can be empty. Model one second per
-				// logical inventory read, independent of rendering and export.
-				for _, collector := range collectors {
-					result := common.PollSuccess
-					if collector.Name == mailboxes && len(world.Users) == 0 {
+			}
+			if reportDue {
+				reportAt, nextReport = tick.Now, tick.Now.Add(reportInterval)
+			}
+			for _, collector := range collectors {
+				if (collector.Interval == interval && !pollDue) || (collector.Interval == reportInterval && !reportDue) {
+					continue
+				}
+				result := common.PollSuccess
+				// Empty sources still expose measured coverage and setting gauges.
+				switch collector.Name {
+				case "m365.exchange_mailboxes", "m365.exchange_audit_bypass", "m365.inbox_rules", "m365.mailbox_delegation", "m365.mailbox_usage":
+					if len(world.Users) == 0 {
 						result = common.PollEmpty
 					}
-					tick.RecordCompletedPoll(common.CompletedPoll{
-						Collector: collector.Name, Finished: tick.Now, Duration: time.Second, Result: result,
-					})
 				}
+				tick.RecordCompletedPoll(common.CompletedPoll{
+					Collector: collector.Name, Finished: tick.Now, Duration: time.Second, Result: result,
+				})
 			}
 			observationDue := !tick.Now.Before(nextObservation)
 			if observationDue {
@@ -87,8 +105,13 @@ func (c Config) Build(world *common.World) (common.Family, error) {
 			for _, collector := range collectors {
 				tick.Emitter.CollectorInterval(collector)
 			}
+			s := snapshot{Tick: tick, facts: facts}
 			if pollDue || resumed {
 				projectInventoryLogs(tick, facts)
+				s.policyLogs()
+			}
+			if reportDue || resumed {
+				s.reportLogs(covered, reportAt)
 			}
 			if observationDue || resumed {
 				observeInventory(tick, gauges)
