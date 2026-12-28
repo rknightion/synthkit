@@ -182,10 +182,11 @@ Both are substrate-scoped. Sub-families are gated by `sub_signals: [...]` in the
 
 ## AI & LLM
 
-All AI/LLM constructs are **blueprint-scoped** and tech-generic. gen_ai metrics go via `sink/promrw` final names; spans via the hand-encoded OTLP seam. The OTel metrics SDK ban applies.
+The vLLM integration uses substrate scope. Other AI/LLM constructs use blueprint scope. gen_ai metrics go via `sink/promrw` final names; spans via the hand-encoded OTLP seam. The OTel metrics SDK ban applies.
 
 | Kind | Description | Signal area | Blueprint declaration |
 |---|---|---|---|
+| [`inference_serving`](ai-factory/inferenceserving.md) | vLLM v0.30.0 metrics for scheduled H100 HGX pods. | [inferenceserving](signal-areas.md) | `integrations: inference_serving` |
 | `bedrock` | Amazon Bedrock CloudWatch model invocation metrics (`aws_bedrock_*`). | [bedrock](signal-areas.md) | `integrations: bedrock` |
 | `agentcore` | AWS Bedrock AgentCore CloudWatch metrics and Loki logs. | [agentcore](signal-areas.md) | `integrations: agentcore` |
 | `portkey_gateway` | Portkey AI gateway: request/token/cost metrics scraped from the Portkey API. | [portkey](signal-areas.md) | `integrations: portkey_gateway` |

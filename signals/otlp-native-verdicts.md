@@ -86,6 +86,7 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 | `argocd` | `construct/argocd` | SCRAPE-ONLY | Argo CD controllers expose `controller_runtime_*`/`workqueue_*`/`rest_client_*` families. `sigs.k8s.io/controller-runtime` `pkg/metrics/server` serves one thing: a `/metrics` HTTP endpoint (`defaultMetricsEndpoint = "/metrics"`, `DefaultBindAddress = ":8080"`) backed by a Prometheus registry. There is no OTLP metric export in controller-runtime. Vendor docs via ctx7 `/kubernetes-sigs/controller-runtime`. | 2026-08-27 |
 | `cert_manager` | `construct/certmanager` | SCRAPE-ONLY | controller-runtime `/metrics` only — as `argocd`. `signals/k8s-addons.md` family `certmanager`. | 2026-08-27 |
 | `gpu_operator` | `construct/gpuoperator` | SCRAPE-ONLY | The [NVIDIA v26.7.3 controller registry](https://github.com/NVIDIA/gpu-operator/blob/v26.7.3/controllers/operator_metrics.go) registers both modelled gauges with the controller runtime Prometheus registry. The Kubernetes operand and resource series belong to the KSM scrape. | 2026-12-28 |
+| `inference_serving` | `construct/inferenceserving` | SCRAPE-ONLY | The [vLLM v0.30.0 logger](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/metrics/loggers.py#L434-L788) registers these series with the Prometheus client. | 2026-12-28 |
 | `cluster_autoscaler` | `construct/clusterautoscaler` | SCRAPE-ONLY | client_golang `/metrics` only — as `argocd`. `signals/k8s-addons.md` family `cluster_autoscaler`. | 2026-08-27 |
 | `karpenter` | `construct/karpenter` | SCRAPE-ONLY | `karpenter_*` + `controller_runtime_*` + `go_*`/`process_*` — controller-runtime `/metrics` only, as `argocd`. `signals/k8s-addons.md` family `karpenter`. | 2026-08-27 |
 | `load_balancer_controller` | `construct/lbc` | SCRAPE-ONLY | `awslbc_*`/`aws_api_*`/`controller_runtime_*`/`workqueue_*`/`rest_client_*` — controller-runtime `/metrics` only. `signals/k8s-addons.md` family `aws_load_balancer_controller`. | 2026-08-27 |
@@ -116,9 +117,9 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 | Verdict | Kinds |
 |---|---|
 | OTEL-NATIVE | 28 (19 have a different namespace: 17 CloudWatch kinds + `csp_azure` + `csp_gcp`; all six captured-service consumers remain RW-only) |
-| SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 27 (including `k8s_profiling`, which has no metrics class at all) |
+| SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 28 (including `k8s_profiling`, which has no metrics class at all) |
 | UNRESOLVED | 1 (`portkey_gateway`) |
-| **Total** | **56** |
+| **Total** | **57** |
 
 The original 2026-08-27 study found one built OTEL-NATIVE kind (`web_service`). That historical implementation count is not a current inventory; the receiver promotion adds one native kind to the verdict table.
 

@@ -68,6 +68,7 @@ var otlpNativeAllowed = map[string]bool{
 // core.OTLPMetrics.
 var otlpScrapeOnlyForbidden = map[string]bool{
 	"gpu_operator":       true,
+	"inference_serving":  true,
 	"dcgm":               true,
 	"alloy_health":       true,
 	"fleet_management":   true,
@@ -251,10 +252,10 @@ func TestOTLPVerdictCoverageIsComplete(t *testing.T) {
 	checkStale("otlpScrapeOnlyForbidden", otlpScrapeOnlyForbidden)
 	checkStale("otlpUnresolved", otlpUnresolved)
 
-	const wantTotal = 56
+	const wantTotal = 57
 	if got := len(allKinds); got != wantTotal {
 		t.Errorf("runner.Catalog() registers %d kinds, want %d (signals/otlp-native-verdicts.md "+
-			"includes the Datadog receiver, DCGM exporter, GPU Operator, Solace exporter and captured CloudWatch consumer additions to the 45-package baseline — if the catalog has genuinely "+
+			"includes the Datadog receiver, DCGM exporter, GPU Operator, vLLM, Solace exporter and captured CloudWatch consumer additions to the 45-package baseline — if the catalog has genuinely "+
 			"grown or shrunk, re-run the SKT-0007.01 study and update both files)", got, wantTotal)
 	}
 }

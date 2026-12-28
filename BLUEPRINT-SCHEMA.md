@@ -1261,6 +1261,16 @@ traditional non-k8s host (node/windows/macos exporter + optional docker cadvisor
 | `otel` | object | yes |  |
 | `otel.metrics` | bool |  |  |
 
+## inference_serving config
+
+**Location:** `integrations.inference_serving`  ·  **group:** integration
+
+vLLM v0.30.0 metrics on scheduled H100 HGX pods
+
+| key | type | optional | description |
+|---|---|---|---|
+| `served_model_name` | string |  | Required vLLM model alias shared by these replicas. |
+
 ## k8s_cluster config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -2319,5 +2329,6 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |
 | `trunk_sip_failure` | axis: trunk |  | Increase synthetic SIP failures on the selected Direct Routing trunk |
+| `vllm_kv_cache_exhaustion` | axis: gpu_workload |  | KV cache pressure on a serving pod |
 | `web_vitals_degraded` | axis: service |  | browser web-vitals degrade on the targeted frontend node — LCP/INP/TTFB/FCP and CLS spike |
 
