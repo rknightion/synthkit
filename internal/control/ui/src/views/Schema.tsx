@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Index, onMount, Show, type JSX } from "solid-js";
 import { getJSON, ApiError } from "../api/client";
+import { SortableHeader } from "../shell/SortableHeader";
 import { createTableSort, type SortDir } from "../utils/tableSort";
-import type { BpSchemaDoc, BpSchemaSection, BpSchemaField } from "../api/types";
+import type { BpSchemaDoc, BpSchemaField } from "../api/types";
 
 // Ports internal/control/ui.html renderBpSchema: per-section table of the authoring schema
 // (key / type / opt / description), with nested fields walked recursively into dotted keys
@@ -60,7 +61,7 @@ export function Schema(): JSX.Element {
   const [loading, setLoading] = createSignal(true);
 
   const [filter, setFilter] = createSignal("");
-  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("key");
+  const { sortKey, sortDir, toggleSort, columnSort } = createTableSort<SortKey>("key");
 
   onMount(() => {
     void getJSON<BpSchemaDoc>("blueprint-schema")
@@ -76,14 +77,14 @@ export function Schema(): JSX.Element {
   });
 
   // Per-section visible rows (filtered + sorted).
-  const visibleSections = createMemo((): { section: BpSchemaSection; rows: SchemaRow[] }[] => {
+  const visibleSections = createMemo(() => {
     const doc = schema();
     if (!doc) return [];
     const q = filter().trim();
     return (doc.sections ?? []).map((sec) => {
       const all = walkFields(sec.fields ?? [], "");
       const filtered = q ? all.filter((r) => rowMatches(r, q)) : all;
-      return { section: sec, rows: sortRows(filtered, sortKey(), sortDir()) };
+      return { ...sec, rows: sortRows(filtered, sortKey(), sortDir()) };
     });
   });
 
@@ -134,22 +135,23 @@ export function Schema(): JSX.Element {
               </Show>
             </div>
 
-            <For each={visibleSections()}>
-              {({ section: sec, rows }) => (
+            {/* Keep table headers mounted when sorting replaces the section's rows. */}
+            <Index each={visibleSections()}>
+              {(section) => (
                 <section class="sec">
                   <div class="sec-label">
-                    {sec.title}
-                    <Show when={sec.path}>
-                      <span class="sec-path">{sec.path}</span>
+                    {section().title}
+                    <Show when={section().path}>
+                      <span class="sec-path">{section().path}</span>
                     </Show>
-                    <span class="meta">{(sec.fields ?? []).length} fields</span>
+                    <span class="meta">{(section().fields ?? []).length} fields</span>
                   </div>
                   <div class="panel">
-                    <Show when={sec.doc}>
-                      <p class="sec-doc">{sec.doc}</p>
+                    <Show when={section().doc}>
+                      <p class="sec-doc">{section().doc}</p>
                     </Show>
                     <Show
-                      when={rows.length > 0}
+                      when={section().rows.length > 0}
                       fallback={
                         <div class="sc-no-match">
                           {filter() ? "No matching fields." : "(no configurable fields)"}
@@ -159,30 +161,25 @@ export function Schema(): JSX.Element {
                       <table class="sctable">
                         <thead>
                           <tr>
-                            <th
-                              class={`sc-th sortable${sortKey() === "key" ? " active" : ""}`}
-                              onClick={() => toggleSort("key")}
-                              data-testid="col-key"
+                            <SortableHeader
+                              class="sc-th"
+                              direction={columnSort("key")}
+                              onSort={() => toggleSort("key")}
+                              testid="col-key"
                             >
-                              key{sortIcon("key")}
-                            </th>
-                            <th
-                              class={`sc-th sortable${sortKey() === "type" ? " active" : ""}`}
-                              onClick={() => toggleSort("type")}
-                            >
-                              type{sortIcon("type")}
-                            </th>
+                              key
+                            </SortableHeader>
+                            <SortableHeader class="sc-th" direction={columnSort("type")} onSort={() => toggleSort("type")}>
+                              type
+                            </SortableHeader>
                             <th class="sc-th">opt</th>
-                            <th
-                              class={`sc-th sortable${sortKey() === "doc" ? " active" : ""}`}
-                              onClick={() => toggleSort("doc")}
-                            >
-                              description{sortIcon("doc")}
-                            </th>
+                            <SortableHeader class="sc-th" direction={columnSort("doc")} onSort={() => toggleSort("doc")}>
+                              description
+                            </SortableHeader>
                           </tr>
                         </thead>
                         <tbody>
-                          <For each={rows}>
+                          <For each={section().rows}>
                             {(r) => (
                               <tr class="sc-row" data-testid={`schema-row-${r.key}`}>
                                 <td class="sc-key">
@@ -204,7 +201,7 @@ export function Schema(): JSX.Element {
                   </div>
                 </section>
               )}
-            </For>
+            </Index>
         </Show>
       </Show>
     </section>
@@ -255,9 +252,6 @@ const VIEW_CSS = `
 .sc-th { text-align:left; font:600 11px system-ui; letter-spacing:.5px; text-transform:uppercase;
   color:var(--dim); padding:8px 14px; background:var(--panel2);
   border-bottom:1px solid var(--bd); user-select:none; white-space:nowrap; }
-.sc-th.sortable { cursor:pointer; transition:color .12s; }
-.sc-th.sortable:hover { color:var(--tx); }
-.sc-th.active { color:var(--acc); }
 .sc-row:not(:last-child) td { border-bottom:1px solid var(--bd2); }
 .sc-row:hover td { background:var(--hover); }
 .sc-key { padding:8px 14px; vertical-align:top; white-space:nowrap; }

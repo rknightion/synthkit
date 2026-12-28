@@ -1095,7 +1095,7 @@
       "http.rq_reset_after_downstream_response_started": [1, "2de870a9cd746769"],
       "http.rq_total": [1, "d83b4605cbd3a12c"],
       "http.server.active_requests": [4, "0993114c81fb41da"],
-      "http.server.request.duration": [9, "a5b23ad2fa128837"],
+      "http.server.request.duration": [16, "d2c208d6e30f3279"],
       "http.tracing.health_check": [1, "bfd3c3a2feb149f2"],
       "http.tracing.random_sampling": [1, "c4fbd4f012136460"],
       "http2.outbound_control_frames_active": [1, "7c1559a379cfb99c"],

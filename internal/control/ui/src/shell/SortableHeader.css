@@ -1,0 +1,20 @@
+th.sortable { padding:0; }
+th.sortable[aria-sort] { color:var(--acc); }
+
+.sort-button {
+  display:block;
+  width:100%;
+  min-height:0;
+  padding:var(--sort-header-padding, 8px 14px);
+  border:0;
+  background:none;
+  color:inherit;
+  font:inherit;
+  letter-spacing:inherit;
+  text-transform:inherit;
+  text-align:inherit;
+  transition:color .12s;
+}
+
+.sort-button:hover { color:var(--tx); }
+.sort-button:focus-visible { outline-offset:-2px !important; }

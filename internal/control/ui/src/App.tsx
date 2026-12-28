@@ -13,6 +13,7 @@ import { Blueprint } from "./views/Blueprint";
 import { Incidents } from "./views/Incidents";
 import { Schema } from "./views/Schema";
 import { BpManage } from "./views/BpManage";
+import { NotFound } from "./views/NotFound";
 // import the other views as they are ported (Phase 2)
 
 // Use the server-injected base, not Vite's relative build base or the current
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/schema" component={Schema} />
         <Route path="/blueprints" component={BpManage} />
         {/* Phase 2 routes added here */}
+        <Route path="*" component={NotFound} />
       </Router>
     </StoreProvider>
   );

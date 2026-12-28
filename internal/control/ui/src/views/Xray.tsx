@@ -14,21 +14,25 @@ function Drill(props: { label: string; items: string[]; copyId: string }): JSX.E
     void navigator.clipboard.writeText(props.items.join("\n"));
   }
   return (
-    <details class="xr-drill" data-testid={`drill-${props.copyId}`}>
-      <summary class="xr-drill-sum">
-        {props.label}
-        <span class="xr-drill-count">({props.items.length})</span>
-        <button
-          class="xr-copy-btn"
-          title={`Copy all ${props.label} to clipboard`}
-          onClick={(e) => { e.preventDefault(); copyAll(); }}
-          data-testid={`copy-${props.copyId}`}
-        >
-          copy
-        </button>
-      </summary>
-      <pre class="xr-drill-pre">{props.items.join("\n")}</pre>
-    </details>
+    <div class="xr-drill">
+      <details data-testid={`drill-${props.copyId}`}>
+        <summary class="xr-drill-sum">
+          {props.label}
+          <span class="xr-drill-count">({props.items.length})</span>
+        </summary>
+        <pre class="xr-drill-pre">{props.items.join("\n")}</pre>
+      </details>
+      <button
+        type="button"
+        class="xr-copy-btn"
+        aria-label={`Copy all ${props.label}`}
+        title={`Copy all ${props.label} to clipboard`}
+        onClick={copyAll}
+        data-testid={`copy-${props.copyId}`}
+      >
+        copy
+      </button>
+    </div>
   );
 }
 
@@ -235,16 +239,19 @@ const VIEW_CSS = `
 
 /* ── drills ───────────────────────────────────────────────────────────────── */
 .xr-drills { padding:6px 0; }
-.xr-drill { border-top:1px solid var(--bd2); }
+.xr-drill { position:relative; border-top:1px solid var(--bd2); }
 .xr-drill:first-child { border-top:none; }
-.xr-drill-sum { display:flex; align-items:center; gap:6px; padding:7px 14px;
+.xr-drill-sum { display:flex; align-items:center; gap:6px;
+  padding:7px 72px 7px 14px; min-height:calc(var(--sk-control-min-height, 18px) + 14px);
   cursor:pointer; font:600 12px system-ui; color:var(--tx); list-style:none;
   user-select:none; transition:background .1s; }
 .xr-drill-sum::-webkit-details-marker { display:none; }
-.xr-drill[open] .xr-drill-sum { background:color-mix(in srgb, var(--acc) 6%, transparent); }
+.xr-drill details[open] .xr-drill-sum { background:color-mix(in srgb, var(--acc) 6%, transparent); }
 .xr-drill-sum:hover { background:var(--hover); }
+.xr-drill-sum:focus-visible { outline-offset:-2px !important; }
 .xr-drill-count { font-weight:500; color:var(--dim); font-size:11.5px; }
-.xr-copy-btn { margin-left:auto; font:600 10px system-ui; text-transform:uppercase; letter-spacing:.3px;
+.xr-copy-btn { position:absolute; inset-block-start:7px; inset-inline-end:14px;
+  font:600 10px system-ui; text-transform:uppercase; letter-spacing:.3px;
   border:1px solid var(--bd); background:var(--panel2); color:var(--dim); border-radius:5px;
   padding:2px 8px; cursor:pointer; transition:border-color .12s, color .12s; }
 .xr-copy-btn:hover { border-color:var(--acc); color:var(--acc); }

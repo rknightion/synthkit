@@ -197,6 +197,21 @@ time — T7; fields incl. `digest`, `elapsed_time` & `elapsed_time_ms` **identic
 `op="explain_plan_output"` (⚠ uses `digest=` — T6); `op="query_data_locks"` (ONLY under lock-contention);
 `op="health_status"` (3 checks: AlloyVersion `value="v1.16.0"` — ⚠ MySQL gate ≥1.16, T16;
 RequiredGrantsPresent; PerformanceSchemaHasRows).
+
+Quote every MySQL logfmt value, including empty strings. A bare `=` in base64 padding
+breaks logfmt decoding, including the `users` table's DDL. Parse logfmt before decoding
+the three payload fields with standard base64.
+
+* Join `create_statement` to `table_detection` by `instance`, `server_id`, `schema` and `table`.
+  The [Alloy MySQL schema collector](https://github.com/grafana/alloy/blob/v1.16.0/internal/component/database_observability/mysql/collector/schema_details.go)
+  sends raw DDL and a separate JSON `table_spec`. Omit false optional column flags, empty
+  defaults and empty foreign keys. Keep index `unique` and `nullable` even when false.
+* Join `explain_plan_output` to statement metrics, samples and query associations by
+  `instance`, `server_id`, `schema` and `digest`. The [plan JSON](https://github.com/grafana/alloy/blob/v1.16.0/internal/component/database_observability/explain_plan_output.go)
+  carries the same digest in `metadata.queryIdentifier` and the tick time in RFC 3339
+  in `metadata.generatedAt`. The [MySQL plan collector](https://github.com/grafana/alloy/blob/v1.16.0/internal/component/database_observability/mysql/collector/explain_plans.go)
+  can emit a nested loop with one child. Synthkit uses a representative plan across digests.
+
 > ✅ **SK-14 LARGELY RESOLVED (live Percona Server 8.4.8 capture 2026-06-13, `instance=mysql-app1`):**
 > `create_statement` = raw `SHOW CREATE TABLE` DDL (base64), NOT PG structured JSON; `explain_plan_output`
 > leaf carries `accessType` ∈{const,index,…}, `keyUsed`, `alias`, **`condition`** (structural predicate),

@@ -1,4 +1,5 @@
 import { test, expect, vi, beforeEach } from "vitest";
+import { createSignal } from "solid-js";
 import { render, fireEvent } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { Incidents } from "./Incidents";
@@ -219,6 +220,44 @@ test("disabling an active failure posts failures {[mode]:{enabled:false,...}}", 
   expect(f.bodyFor("failures")).toEqual({
     latency: { enabled: false, intensity: 0.4, scope: "" },
   });
+});
+
+test.each([
+  { form: "global", scope: "" },
+  { form: "bp-alpha", scope: "worker" },
+])("keyboard: toggle an active failure from the $form form", async ({ form, scope }) => {
+  const user = userEvent.setup();
+  const f = stubFetchOK();
+  const store = fakeStore({
+    state: defaultState({ failures: { latency: { enabled: true, intensity: 0.4, scope } } }),
+    schema: schema({
+      blueprints: ["alpha"],
+      modes: [mode("latency")],
+      targets: [target({ blueprint: "alpha", name: "worker" })],
+    }),
+  });
+  const [snapshot, setSnapshot] = createSignal(store.state);
+  const { getByTestId, getByRole, findByRole } = renderIncidents({
+    ...store,
+    get state() { return snapshot(); },
+    refresh: async () => {
+      const failures = f.bodyFor("failures") as State["failures"];
+      setSnapshot({ ...snapshot(), state: defaultState({ failures }) });
+    },
+  });
+
+  getByTestId(`incidents-${form}-inject`).focus();
+  await user.tab();
+  const action = getByRole("button", { name: /^disable$/ });
+  expect(action).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(f.bodyFor("failures")).toEqual({ latency: { enabled: false, intensity: 0.4, scope } });
+  expect(await findByRole("button", { name: /^re-enable$/ })).toHaveFocus();
+
+  f.fn.mockClear();
+  await user.keyboard(" ");
+  expect(f.bodyFor("failures")).toEqual({ latency: { enabled: true, intensity: 0.4, scope } });
 });
 
 // ── on-demand: a scenario toggle posts an item mutation ──────────────────────

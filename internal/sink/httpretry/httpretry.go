@@ -171,10 +171,41 @@ func (e *retryAfterError) delay(now time.Time) time.Duration {
 // constructors explicitly install AlwaysLeader for compatibility.
 type Delivery struct {
 	Gate                         ha.LeaderGate
+	SendShards                   int
 	HTTPTimeout, RetryMaxElapsed time.Duration
 }
 
 func DefaultDelivery() Delivery { return Delivery{Gate: ha.AlwaysLeader{}} }
+
+// NewSinkClient gives a queue its own idle pool. A custom default RoundTripper
+// stays in control through the client's nil Transport.
+func NewSinkClient(timeout time.Duration, postsPerShard int) *http.Client {
+	hc := &http.Client{Timeout: timeout}
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		hc.Transport = tr.Clone()
+		DefaultDelivery().ConfigureSinkClient(hc, postsPerShard)
+	}
+	return hc
+}
+
+// ConfigureSinkClient sizes a NewSinkClient pool before its first request.
+// Fleet and other unsharded callers use ConfigureClient directly.
+func (d Delivery) ConfigureSinkClient(hc *http.Client, postsPerShard int) {
+	d.ConfigureClient(hc)
+	tr, ok := hc.Transport.(*http.Transport)
+	if !ok {
+		return
+	}
+	shards := d.SendShards
+	if shards <= 0 {
+		shards = 8 // queue.Options default for callers without explicit wiring
+	}
+	tr.MaxIdleConnsPerHost = shards * postsPerShard
+	if tr.MaxIdleConns > 0 {
+		tr.MaxIdleConns = max(tr.MaxIdleConns, tr.MaxIdleConnsPerHost)
+	}
+}
+
 func (d Delivery) ConfigureClient(hc *http.Client) {
 	if d.HTTPTimeout > 0 {
 		hc.Timeout = d.HTTPTimeout

@@ -16,8 +16,10 @@ import (
 
 // Inventory is a caller-supplied snapshot of synthetic Purview definitions and
 // case records. A nil event-type slice is unobserved; a non-nil empty slice
-// is an observed zero. No inventory is built in or sampled from the tenant.
+// is an observed zero. CaseHealth selects the separate case detail poll.
 type Inventory struct {
+	Policies            []Policy
+	CaseHealth          bool
 	Cases               []Case
 	RetentionLabels     []RetentionLabel
 	RetentionEventTypes []RetentionEventType
@@ -26,6 +28,9 @@ type Inventory struct {
 
 // Case is a passive eDiscovery inventory row. Dates are optional entity facts.
 type Case struct {
+	Holds                                     []Hold
+	Operations                                []Operation
+	Custodians, NoncustodialSources           *int
 	ID, Name, Description, ExternalID, Status string
 	Created, Closed                           time.Time
 }
@@ -49,14 +54,17 @@ type SensitivityLabel struct {
 }
 
 // ProjectInventory renders one snapshot at the caller's collection time.
-// The family stub does not call it.
 func ProjectInventory(tick *common.Tick, inventory Inventory) {
+	projectPolicies(tick, inventory.Policies)
+	if inventory.CaseHealth {
+		projectHealth(tick, inventory.Cases)
+	}
 	// Native shapes: graph2otel 752c2ae, internal/collectors/purview/{ediscoverycases,retentionlabels,sensitivitylabels}.
 	caseStates, schedules, targets := buckets{}, buckets{}, buckets{}
 	for _, c := range inventory.Cases {
 		status := enum(c.Status, "active", "closing", "closed")
 		caseStates.add(status)
-		logTwin(tick, "ediscovery_case", fmt.Sprintf("eDiscovery case: %s (%s)", c.Name, status), map[string]string{
+		emitTwin(tick, "ediscovery_case", fmt.Sprintf("eDiscovery case: %s (%s)", c.Name, status), false, map[string]any{
 			"id": c.ID, "display_name": c.Name, "description": c.Description, "external_id": c.ExternalID, "status": status,
 			"created_date_time": entityDate(c.Created), "closed_date_time": entityDate(c.Closed),
 		})
@@ -68,7 +76,7 @@ func ProjectInventory(tick *common.Tick, inventory Inventory) {
 		behavior := enum(l.Behavior, "do_not_retain", "retain", "retain_as_record", "retain_as_regulatory_record")
 		trigger := enum(l.Trigger, "date_labeled", "date_created", "date_modified", "date_of_event")
 		schedules.add(action, behavior, trigger)
-		logTwin(tick, "retention_label", "retention label: "+l.Name, map[string]string{
+		emitTwin(tick, "retention_label", "retention label: "+l.Name, false, map[string]any{
 			"id": l.ID, "name": l.Name, "description_for_admins": l.AdminDescription, "description_for_users": l.UserDescription,
 			"action_after_retention": action, "behavior_during_retention": behavior, "retention_trigger": trigger,
 		})
@@ -76,12 +84,12 @@ func ProjectInventory(tick *common.Tick, inventory Inventory) {
 	schedules.emit(tick, "retention.labels.count", "{label}", "action_after_retention", "behavior_during_retention", "retention_trigger")
 
 	for _, e := range inventory.RetentionEventTypes {
-		logTwin(tick, "retention_event_type", "retention event type: "+e.Name, map[string]string{
+		emitTwin(tick, "retention_event_type", "retention event type: "+e.Name, false, map[string]any{
 			"id": e.ID, "name": e.Name, "description": e.Description,
 		})
 	}
 	if inventory.RetentionEventTypes != nil {
-		gauge(tick, "retention.event_types.count", "{event_type}", []otlp.NumberPoint{{Time: tick.Now, Value: float64(len(inventory.RetentionEventTypes))}})
+		scalar(tick, "retention.event_types.count", "{event_type}", float64(len(inventory.RetentionEventTypes)))
 	}
 
 	for _, l := range inventory.SensitivityLabels {
@@ -97,7 +105,7 @@ func ProjectInventory(tick *common.Tick, inventory Inventory) {
 		for target := range seen {
 			targets.add(target)
 		}
-		logTwin(tick, "sensitivity_label", "sensitivity label: "+l.Name, map[string]string{
+		emitTwin(tick, "sensitivity_label", "sensitivity label: "+l.Name, false, map[string]any{
 			"id": l.ID, "name": l.Name, "description": l.Description, "applicable_to": l.ApplicableTo, "priority": strconv.Itoa(l.Priority),
 		})
 	}
@@ -119,19 +127,6 @@ func entityDate(t time.Time) string {
 		return ""
 	}
 	return t.Format(time.RFC3339)
-}
-
-func logTwin(tick *common.Tick, event, body string, fields map[string]string) {
-	attrs := make(map[string]any, len(fields))
-	for name, value := range fields {
-		if value != "" {
-			attrs[name] = value
-		}
-	}
-	// Pinned inventory rows have no source timestamp. The emitter owns observation time.
-	tick.Emitter.Log(common.TransportGraph, otlp.LogRecord{
-		EventName: "purview." + event, Body: body, Severity: otlp.SeverityInfo, Attrs: attrs,
-	})
 }
 
 func gauge(tick *common.Tick, name, unit string, points []otlp.NumberPoint) {
@@ -162,4 +157,21 @@ func (b buckets) emit(tick *common.Tick, name, unit string, dimensions ...string
 		points = append(points, otlp.NumberPoint{Time: tick.Now, Value: float64(b[key]), Attrs: attrs})
 	}
 	gauge(tick, name, unit, points)
+}
+
+func scalar(tick *common.Tick, name, unit string, value float64) {
+	gauge(tick, name, unit, []otlp.NumberPoint{{Time: tick.Now, Value: value}})
+}
+
+func emitTwin(tick *common.Tick, event, body string, warn bool, attrs map[string]any) {
+	for k, v := range attrs {
+		if v == "" {
+			delete(attrs, k)
+		}
+	}
+	severity := otlp.SeverityInfo
+	if warn {
+		severity = otlp.SeverityWarn
+	}
+	tick.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "purview." + event, Body: body, Severity: severity, Attrs: attrs})
 }

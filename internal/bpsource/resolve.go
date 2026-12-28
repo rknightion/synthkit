@@ -93,7 +93,7 @@ func declaredBlueprintName(data []byte) (string, error) {
 		Name string `yaml:"name"`
 	}
 	if err := yaml.Unmarshal(data, &header); err != nil {
-		return "", err
+		return "", blueprint.RedactYAMLDecodeError(err)
 	}
 	if header.Name == "" {
 		return "", fmt.Errorf("blueprint name is required")
