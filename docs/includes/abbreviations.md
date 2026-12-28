@@ -5,6 +5,7 @@
 *[RED]: Rate, Errors, Duration
 *[USE]: Utilization, Saturation, Errors
 *[RUM]: Real User Monitoring
+*[PSTN]: Public Switched Telephone Network
 *[CW]: Amazon CloudWatch
 *[KSM]: kube-state-metrics
 *[EKS]: Amazon Elastic Kubernetes Service
