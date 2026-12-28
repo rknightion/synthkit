@@ -82,10 +82,11 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	devices := captureDeviceInputs(t, catalogue)
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
-		return reportGapWitness(catalogue, reportGap, existing)
+		return deviceWitness(catalogue, devices, reportGapWitness(catalogue, reportGap, existing))
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -128,12 +129,17 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	for _, k := range slices.Sorted(maps.Keys(voice.shapes)) {
 		voiceShapes = append(voiceShapes, voice.shapes[k])
 	}
+	var deviceShapes []captureShape
+	for _, k := range slices.Sorted(maps.Keys(devices.shapes)) {
+		deviceShapes = append(deviceShapes, devices.shapes[k])
+	}
 	manifest, err := json.Marshal(struct {
-		Start, End  time.Time
-		Shapes      []captureShape
-		VoiceShapes []captureShape
-		Covered     []string
-	}{start, end, shapes, voiceShapes, covered})
+		Start, End   time.Time
+		Shapes       []captureShape
+		VoiceShapes  []captureShape
+		DeviceShapes []captureShape
+		Covered      []string
+	}{start, end, shapes, voiceShapes, deviceShapes, covered})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +150,7 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	checkDeviceInputs(t, catalogue, devices, inventory, pending, reqs, witness)
 	checkEntraActivityClocks(t, start, end, logFrames)
 	checkEntraActivityRemovals(t, catalogue, metricFrames, logFrames, inventory, pending, reqs, voiceWitness, healthWitnessFor)
 	checkCompletedSourceCapture(t, start, metricFrames, logFrames)
