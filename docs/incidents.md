@@ -46,7 +46,7 @@ The `target` field on an effect resolves to a specific declared instance:
 | `workload:*` | All workload instances |
 | `service:*` | All app service nodes across all app workloads |
 | `cloud:*` | All cloud-scoped constructs (Bedrock, AgentCore, Portkey, etc.) |
-| `network:*` | All network-topology instances |
+| `network:*` | All declared SNMP device targets |
 | `site:north` | One declared graph2otel tenant site (see [site and trunk axes](#site-and-trunk-axes)) |
 | `trunk:sbc-a.example.com` | One declared graph2otel Direct Routing trunk, named by its FQDN |
 | `site:*` or `trunk:*` | Every declared target on the selected graph2otel axis |
@@ -246,6 +246,9 @@ This declaration fence does not change the raw runtime shape-schedule escape hat
 
 | Mode | Effect |
 |---|---|
+| `snmp_unreachable` | A device poll times out. |
+| `snmp_v3_auth_failure` | A device rejects SNMPv3 authentication. |
+| `snmp_slow_walk` | A device takes longer to walk its modules. |
 | `nettopo_devices_unreachable` | SNMP polling fails for a fraction of devices (walk errors spike, device discovery drops). |
 | `nettopo_discovery_slow` | Discovery cycle duration inflates (cycle_duration_seconds and module walk times rise). |
 | `nettopo_walker_degraded` | Walker outcome errors climb; edge count under-reports (partial topology visibility). |
