@@ -28,6 +28,8 @@ export function Sparkline(props: { values?: number[]; class: string; as?: "span"
       {(data) => (
         <Dynamic component={props.as ?? "span"} class={props.class} title={data().title}>
           <svg
+            role="img"
+            aria-label={data().title}
             width={WIDTH}
             height={HEIGHT}
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}

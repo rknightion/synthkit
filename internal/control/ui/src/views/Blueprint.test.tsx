@@ -404,7 +404,7 @@ test("a scaling change posts {blueprint/target: clamped count} to scaling", asyn
 });
 
 // ── construct toggle: posts updated disabled_constructs ──────────────────────
-test("a construct toggle posts the updated disabled_constructs (blueprint/kind:name keys)", async () => {
+test("console contrast: a construct toggle exposes state and posts the updated disabled_constructs", async () => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
@@ -419,6 +419,8 @@ test("a construct toggle posts the updated disabled_constructs (blueprint/kind:n
     }),
   });
   const { getByTestId } = renderBlueprint(store, "alpha");
+  expect(getByTestId("bp-construct-alpha/ec2:web")).toHaveAttribute("aria-pressed", "true");
+  expect(getByTestId("bp-construct-alpha/rds:db")).toHaveAttribute("aria-pressed", "false");
   // ec2:web currently enabled → toggling disables it; rds:db already disabled stays.
   await userEvent.click(getByTestId("bp-construct-alpha/ec2:web"));
   await flush();

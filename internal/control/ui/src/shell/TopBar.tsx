@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-import { createSignal, type JSX } from "solid-js";
+import { createEffect, createSignal, type JSX } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { postJSON, ApiError } from "../api/client";
 import { useStore } from "../store/store";
@@ -19,11 +19,11 @@ function deviationCount(state: State | undefined): number {
 }
 
 function routeTitle(path: string): string {
-  if (path.startsWith("/bp/")) {
-    const raw = path.slice(4);
-    try { return decodeURIComponent(raw); } catch { return raw; }
+  const blueprint = /^\/bp\/([^/]+)$/.exec(path)?.[1];
+  if (blueprint) {
+    try { return decodeURIComponent(blueprint); } catch { return blueprint; }
   }
-  return ({ "/": "Overview", "/config": "Config", "/health": "Health", "/xray": "X-ray", "/global": "Global controls", "/incidents": "Incidents", "/schema": "Blueprint schema", "/blueprints": "Custom blueprints" } as Record<string, string>)[path] ?? "Control";
+  return ({ "/": "Overview", "/config": "Config", "/health": "Health", "/xray": "X-ray", "/global": "Global controls", "/incidents": "Incidents", "/schema": "Blueprint schema", "/blueprints": "Custom blueprints" } as Record<string, string>)[path] ?? "Page not found";
 }
 
 export function TopBar(props: { base?: string }): JSX.Element {
@@ -31,7 +31,8 @@ export function TopBar(props: { base?: string }): JSX.Element {
   const location = useLocation();
   const [resetErr, setResetErr] = createSignal<string>();
   const pagePath = () => location.pathname.slice(props.base?.length ?? 0) || "/";
-  const title = () => routeTitle(pagePath());
+  const title = () => routeTitle(pagePath().replace(/\/+$/, "") || "/");
+  createEffect(() => { document.title = `${title()} · synthkit`; });
   const resetMsg = () => {
     const count = deviationCount(store.state.state);
     return count ? `Reset ALL ${count} active deviation${count === 1 ? "" : "s"} back to defaults?` : "Everything is already at defaults. Reset anyway?";

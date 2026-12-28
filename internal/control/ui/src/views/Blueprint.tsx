@@ -3,6 +3,7 @@ import { useParams } from "@solidjs/router";
 import { useStore, type ControlStore } from "../store/store";
 import { postJSON, getText, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
+import { Icon } from "../shell/Icon";
 import { ActionError } from "../shell/ActionError";
 import { fmtNum } from "../utils/fmt";
 import type {
@@ -253,15 +254,15 @@ export function Blueprint(): JSX.Element {
               )}
             </Show>
 
-            <div class={isDisabled() ? "bp-dimmed" : ""}>
+            <div>
               {/* ── live service scaling ───────────────────────────────────── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Live service scaling
                   <Show when={scalables().length}>
                     <span class="meta">node count cascades automatically</span>
                   </Show>
-                </div>
+                </h2>
                 <div class="panel">
                   <Show
                     when={scalables().length > 0}
@@ -307,9 +308,9 @@ export function Blueprint(): JSX.Element {
 
               {/* ── constructs (per-instance enable/disable) ───────────────── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Constructs<span class="meta">{constructs().length} in this blueprint</span>
-                </div>
+                </h2>
                 <div class="panel">
                   <Show
                     when={constructs().length > 0}
@@ -328,18 +329,19 @@ export function Blueprint(): JSX.Element {
                     <div class="cstlist">
                       <For each={constructs()}>
                         {(x) => {
-                          const off = () => disabledConstructSet().has(cstKey(x));
                           const kindOff = () => disabledKindSet().has(x.kind);
+                          const enabled = () => !kindOff() && !disabledConstructSet().has(cstKey(x));
                           return (
                             <button
                               type="button"
-                              class={"bpchip" + (off() || kindOff() ? " off" : "")}
+                              class={enabled() ? "bpchip" : "bpchip off"}
+                              aria-pressed={enabled()}
                               disabled={kindOff()}
                               title={kindOff() ? "disabled globally via kind: " + x.kind : x.kind + " · " + x.name}
                               data-testid={`bp-construct-${cstKey(x)}`}
                               onClick={() => toggleConstruct(x)}
                             >
-                              <span class="st" />
+                              <Icon name={enabled() ? "check-circle" : "minus-circle"} />
                               {x.kind} · {x.name}
                             </button>
                           );
@@ -352,9 +354,9 @@ export function Blueprint(): JSX.Element {
 
               {/* ── blueprint source (resolved constructs + lazy raw YAML) ──── */}
               <section class="sec">
-                <div class="sec-label">
+                <h2 class="sec-label">
                   Blueprint<span class="meta">what it built · what was declared</span>
-                </div>
+                </h2>
                 <div class="panel">
                   <h3>Resolved constructs</h3>
                   <p class="gh">
@@ -433,7 +435,7 @@ function Graph2otelAreas(props: {
       <Show when={available().length > 0}>
         <section class="sec">
           <div class="panel">
-            <h3>Graph2otel area overrides</h3>
+            <h2 class="bp-area-heading">Graph2otel area overrides</h2>
             <p class="gh">
               Temporary, process-local overrides. They do not change the blueprint declaration.
               Restarting the process, changing leader or removing and re-adding the blueprint
@@ -640,15 +642,13 @@ const VIEW_CSS = `
 .bp-inv-stat .il { font:11px system-ui; color:var(--dim); }
 .bp-inv-drop { margin-top:8px; font-size:12.5px; font-weight:600; color:var(--warn); }
 
-.bp-dimmed { opacity:.55; }
-
 .sec { margin-bottom:26px; }
 .sec-label { display:flex; align-items:baseline; gap:8px; font:700 11px system-ui; letter-spacing:.8px;
   text-transform:uppercase; color:var(--dim); margin:0 0 10px; }
 .sec-label .meta { font-weight:500; text-transform:none; letter-spacing:0; font-size:11.5px; }
 
 .panel { background:var(--panel2); border:1px solid var(--bd); border-radius:12px; padding:16px 18px; }
-.panel h3 { font:700 14px system-ui; color:var(--tx); margin:0 0 6px; }
+.panel h3, .panel .bp-area-heading { font:700 14px system-ui; color:var(--tx); margin:0 0 6px; }
 .panel .gh { font-size:12.5px; color:var(--dim); margin:0 0 14px; line-height:1.5; }
 
 .empty { color:var(--dim); font-size:13px; padding:14px; text-align:center;
@@ -669,9 +669,7 @@ const VIEW_CSS = `
   color:var(--ok); cursor:pointer; transition:all .12s; }
 .bpchip:hover:not(:disabled) { filter:brightness(1.06); }
 .bpchip:disabled { cursor:default; opacity:.7; }
-.bpchip .st { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
 .bpchip.off { border-color:var(--bd); background:var(--panel); color:var(--dim); }
-.bpchip.off .st { background:var(--bd2); }
 
 .reslist { display:flex; flex-direction:column; gap:4px; margin-bottom:14px; }
 .reslist div { font:12.5px var(--mono); color:var(--tx); }

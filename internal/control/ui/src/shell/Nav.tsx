@@ -79,7 +79,7 @@ export function Nav(): JSX.Element {
                     <Icon name={item.icon} class="nav-icon" /> {item.label}
                   </span>
                   <Show when={item.path === "/incidents" && anyLive()}>
-                    <span aria-label="live incident"><StatusWord status="LIVE" /></span>
+                    <StatusWord status="LIVE" />
                   </Show>
                 </A>
               )}
