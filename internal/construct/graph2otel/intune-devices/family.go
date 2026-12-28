@@ -59,6 +59,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 	for _, v := range p {
 		collectors = append(collectors, v.collector)
 	}
+	snapshots := make([]common.GaugeSnapshot, len(p))
 	started := false
 	return common.Family{
 		Collectors: collectors,
@@ -81,10 +82,11 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 				t.Emitter.CollectorInterval(v.collector)
 				boundary := t.Now.Truncate(v.collector.Interval)
 				if !boundary.After(v.last) {
+					snapshots[i].Observe(t)
 					continue
 				}
 				v.last = boundary
-				v.project(t, v.collector.Transport, devices)
+				v.project(snapshots[i].Poll(t), v.collector.Transport, devices)
 			}
 			return nil
 		},

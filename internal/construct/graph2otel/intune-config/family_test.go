@@ -5,6 +5,7 @@ package intuneconfig
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -115,6 +116,7 @@ func TestIntuneConfigSnapshots(t *testing.T) {
 		users[u.UPN] = true
 	}
 	base := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	previous := map[string]otlp.Metric{}
 	poll := func(offset time.Duration) snapshot {
 		t.Helper()
 		now := base.Add(offset)
@@ -129,11 +131,16 @@ func TestIntuneConfigSnapshots(t *testing.T) {
 		for _, want := range wants {
 			m, present := s.metrics["intune."+want.name]
 			if offset%want.interval != 0 {
-				if present {
-					t.Errorf("unexpected %s at %v", want.name, offset)
+				cached := previous[m.Name]
+				cached.Numbers = slices.Clone(cached.Numbers)
+				for i := range cached.Numbers {
+					cached.Numbers[i].Time = now
 				}
-				continue
+				if !reflect.DeepEqual(cached, m) {
+					t.Errorf("%s changed between source polls at %v", want.name, offset)
+				}
 			}
+			previous[m.Name] = m
 			wantCount++
 			if !present || m.Unit != want.unit || m.Kind != otlp.MetricGauge || len(m.Numbers) == 0 {
 				t.Errorf("missing or wrong native gauge %s at %v", want.name, offset)
@@ -200,6 +207,9 @@ func TestIntuneConfigSnapshots(t *testing.T) {
 		return
 	}
 	poll(time.Minute)
+	if repeat := collectJoinSnapshot(t, f, w, base.Add(time.Minute)); len(repeat.metrics)+len(repeat.logs) != 0 {
+		t.Fatal("duplicate observation at the same tick")
+	}
 	half := poll(30 * time.Minute)
 	hour := poll(time.Hour)
 	six := poll(6 * time.Hour)

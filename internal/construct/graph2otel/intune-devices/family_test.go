@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,12 @@ func (c *capture) reset() {
 	*c = capture{map[string]otlp.Metric{}, map[string][]otlp.LogRecord{}, map[string]common.Transport{}, map[string]common.Collector{}}
 }
 
-func (c *capture) Metric(m otlp.Metric) { c.metrics[m.Name] = m }
+func (c *capture) Metric(m otlp.Metric) {
+	if _, exists := c.metrics[m.Name]; exists {
+		panic("duplicate instrument: " + m.Name)
+	}
+	c.metrics[m.Name] = m
+}
 func (c *capture) Log(transport common.Transport, row otlp.LogRecord) {
 	c.rows[row.EventName] = append(c.rows[row.EventName], row)
 	c.transports[row.EventName] = transport
@@ -394,20 +400,34 @@ func TestIntuneSnapshots(t *testing.T) {
 		}
 	}
 
+	first := got.metrics
 	poll(time.Minute)
-	if len(got.metrics) != 0 || len(got.rows) != 0 {
-		t.Fatal("repoll inside same interval")
+	if len(got.metrics) != len(want) || len(got.rows) != 0 {
+		t.Fatal("expected standing gauges without a new source poll")
+	}
+	for name, cached := range first {
+		cached.Numbers = slices.Clone(cached.Numbers)
+		for i := range cached.Numbers {
+			cached.Numbers[i].Time = at.Add(time.Minute)
+		}
+		if !reflect.DeepEqual(cached, got.metrics[name]) {
+			t.Errorf("%s changed between polls or has a stale timestamp", name)
+		}
+	}
+	poll(time.Minute)
+	if len(got.metrics)+len(got.rows) != 0 {
+		t.Fatal("duplicate observation at the same tick")
 	}
 	poll(15 * time.Minute)
-	if len(got.metrics) != 8 || len(got.rows["intune.managed_device"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.managed_device"]) != 0 {
 		t.Fatal("wrong 15-minute poll")
 	}
 	poll(30 * time.Minute)
-	if len(got.metrics) != 14 || len(got.rows["intune.device_malware_state"]) == 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.device_malware_state"]) == 0 {
 		t.Fatal("wrong 30-minute poll")
 	}
 	poll(time.Hour)
-	if len(got.metrics) != 26 || len(got.rows["intune.managed_device"]) != len(fleet) || len(got.rows["intune.device_hardware"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.managed_device"]) != len(fleet) || len(got.rows["intune.device_hardware"]) != 0 {
 		t.Fatal("wrong hourly poll")
 	}
 	for i, row := range got.rows["intune.managed_device"] {
@@ -416,7 +436,7 @@ func TestIntuneSnapshots(t *testing.T) {
 		}
 	}
 	poll(6 * time.Hour)
-	if len(got.metrics) != 33 || len(got.rows["intune.firewall_status"]) == 0 || len(got.rows["intune.device_hardware"]) != 0 {
+	if len(got.metrics) != len(want) || len(got.rows["intune.firewall_status"]) == 0 || len(got.rows["intune.device_hardware"]) != 0 {
 		t.Fatal("wrong six-hour poll")
 	}
 	poll(24 * time.Hour)
@@ -428,6 +448,23 @@ func TestIntuneSnapshots(t *testing.T) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("unexpected gauge %s", name)
 		}
+	}
+
+	inGrace := func() bool {
+		for _, p := range got.metrics["intune.devices.count"].Numbers {
+			if p.Attrs["compliance_state"] == "in_grace_period" {
+				return true
+			}
+		}
+		return false
+	}
+	if !inGrace() {
+		t.Fatal("fixture needs devices in grace before expiry")
+	}
+	poll(48 * time.Hour)
+	poll(48*time.Hour + time.Minute)
+	if inGrace() || total("intune.devices.count") != float64(len(fleet)) {
+		t.Fatal("replacement snapshot retained expired grace rows or lost devices")
 	}
 
 	disabled, err := (Config{}).Build()
