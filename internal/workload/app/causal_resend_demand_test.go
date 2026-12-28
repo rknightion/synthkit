@@ -312,3 +312,90 @@ services:
 		t.Fatalf("demand %.3f, %d visits, %d retries", state.Demand, visits, retried)
 	}
 }
+
+// Only front opts into additive timing. Mid must still wait for the whole
+// 1 ms lookup span on that timeline. Both synthetic means are 1 microsecond so the
+// work itself fits comfortably inside even the shorter deadline.
+func TestCausalNestedAttemptFloor(t *testing.T) {
+	const resources = `
+- {name: work, kind: dependency, latency_ms: 0.001}
+- {name: query, kind: dependency, latency_ms: 0.001}
+- {name: reads, kind: quota, limit_rps: 100, demand: {off_peak_rps: 1, peak_rps: 1}}
+`
+	for _, tc := range []struct {
+		name, optIn, deadline string
+		status, attempts      int
+	}{
+		{"mixed timeout", "add_call_time: true", "0.5", 504, 3},
+		{"mixed success", "add_call_time: true", "2", 200, 1},
+		{"default", "", "0.5", 200, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := `
+traffic: {off_peak_rps: 1, peak_rps: 1}
+services:
+  - name: front
+    entry: true
+    error_rate: 0
+    ` + tc.optIn + `
+    calls: [mid]
+    call_policies:
+      mid: {timeout_ms: ` + tc.deadline + `, retries: 2, backoff_ms: 3, retry_on: [timeout]}
+  - {name: mid, uses: [work], calls: [lookup]}
+  - {name: lookup, uses: [reads, query]}
+`
+			w := causalApps(t, resources, doc)[0]
+			reqs := mintAt(w, shape.New("UTC", nil), causalNow)
+			if len(reqs) != 60 {
+				t.Fatalf("got %d requests, want 60 at one per second", len(reqs))
+			}
+			reads := 0
+			for _, r := range reqs {
+				if r.StatusCode != tc.status || len(r.Calls) != 2*tc.attempts {
+					t.Fatalf("status %d, calls %d, want status %d and %d mid/lookup pairs", r.StatusCode, len(r.Calls), tc.status, tc.attempts)
+				}
+				for i := range tc.attempts {
+					mid, lookup := r.Calls[2*i], r.Calls[2*i+1]
+					timeout := tc.status == 504
+					if mid.Target != "mid" || mid.Attempt != i || mid.Failed != timeout || mid.TimedOut != timeout ||
+						lookup.Target != "lookup" || lookup.ParentHopIndex != 2*i || lookup.Failed || lookup.Duration != time.Millisecond {
+						t.Fatalf("attempt %d: mid %+v lookup %+v", i, mid, lookup)
+					}
+					reads++
+					if tc.optIn != "" {
+						server := mid.Duration
+						if timeout {
+							server = mid.ServerDuration
+							if mid.Duration != time.Millisecond {
+								t.Fatalf("timed out client lasted %v, want 1 ms", mid.Duration)
+							}
+						}
+						if lookup.Offset < mid.Offset || lookup.Offset+lookup.Duration != mid.Offset+server {
+							t.Fatalf("lookup must finish with mid: %+v %+v", mid, lookup)
+						}
+					}
+					if i > 0 {
+						prev := r.Calls[2*i-2]
+						if gap := mid.Offset - prev.Offset - prev.Duration; gap != time.Duration(3<<(i-1))*time.Millisecond {
+							t.Fatalf("retry %d backoff %v, want %d ms", i, gap, 3<<(i-1))
+						}
+					}
+				}
+				if tc.status == 504 {
+					last, lookup := r.Calls[4], r.Calls[5]
+					if elapsed := last.Offset + last.Duration - r.Calls[0].Offset; elapsed != 12*time.Millisecond {
+						t.Fatalf("client elapsed %v, want three 1 ms attempts plus 3 and 6 ms backoffs", elapsed)
+					}
+					// The request also encloses the server work after the client timeout.
+					if end := lookup.Offset + lookup.Duration; r.Duration != end {
+						t.Fatalf("request lasted %v, final lookup ended at %v", r.Duration, end)
+					}
+				}
+			}
+			win, ok := w.m.causal.model.Window("reads", causalNow.Add(-time.Minute), causalNow)
+			if !ok || win.Truncated || !(math.Abs(win.Arrivals-float64(reads)) < 1e-6) {
+				t.Fatalf("model projected %.6f reads, evaluator delivered %d", win.Arrivals, reads)
+			}
+		})
+	}
+}
