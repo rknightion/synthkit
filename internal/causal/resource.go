@@ -28,6 +28,9 @@ type Resource struct {
 	// Size is the connection count (pool), concurrency limit (concurrency) or consumer count
 	// (queue). Integer >= 1.
 	Size int `yaml:"size"`
+	// SharedConcurrency optionally limits the combined occupancy of concurrency resources
+	// in this environment. Each member keeps its own size and hold.
+	SharedConcurrency *SharedConcurrency `yaml:"shared_concurrency,omitempty"`
 	// HoldMS is the mean hold, execution or processing time per request at baseline, in ms,
 	// including the held-across dependency's baseline latency, so it is at least that latency_ms.
 	// Required for pool, concurrency and queue.
@@ -72,6 +75,14 @@ type Resource struct {
 	// Error optionally overrides the default failure status, error type, exception type and
 	// message. Values only, never names.
 	Error *ErrorTemplate `yaml:"error"`
+}
+
+// SharedConcurrency declares one member of an environment-local concurrency group.
+type SharedConcurrency struct {
+	// Group names the shared pool. Use the same name and limit on every member.
+	Group string `yaml:"group"`
+	// Limit is the positive number of simultaneous executions available to the group.
+	Limit int `yaml:"limit"`
 }
 
 // Demand is a resource's offered load.
@@ -159,7 +170,17 @@ func Validate(s Set) error {
 		}
 	}
 	for _, d := range s.Envs {
+		limits := map[string]int{}
 		for _, r := range d.Resources {
+			if g := r.SharedConcurrency; g != nil {
+				if r.Kind != KindConcurrency || !namePattern.MatchString(g.Group) || g.Limit < 1 {
+					return fmt.Errorf("env %q: resource %q: shared_concurrency requires kind concurrency, a valid group name and limit >= 1", d.Env, r.Name)
+				}
+				if prev := limits[g.Group]; prev != 0 && prev != g.Limit {
+					return fmt.Errorf("env %q: shared_concurrency group %q has conflicting limits %d and %d", d.Env, g.Group, prev, g.Limit)
+				}
+				limits[g.Group] = g.Limit
+			}
 			if err := validateResource(r, byName); err != nil {
 				return fmt.Errorf("env %q: resource %q: %w", d.Env, r.Name, err)
 			}

@@ -1124,6 +1124,9 @@ func resolve(d *Decl, reg *core.Registry) (*Resolved, error) {
 				c.UseResources(set)
 			}
 		}
+		if err := validateSharedConcurrency(set, r); err != nil {
+			return nil, fmt.Errorf("blueprint %q: %w", d.Name, err)
+		}
 		r.Resources = resolvedResources(set, r)
 	}
 

@@ -394,6 +394,22 @@ says: `aws_lambda_errors` is that share at baseline and the model's failures are
 incident, never exceeding `aws_lambda_invocations`. Each family drains back to the baseline once the
 incident ends.
 
+#### Share regional Lambda concurrency
+
+Give each unreserved function its own `concurrency` resource. Add the same
+`shared_concurrency: {group: regional, limit: 100}` to each of those resources.
+Set the limit to the capacity available after reservations. The group name is local
+to the environment. Each member must bind to one Lambda function there. The same
+name in another environment has its own limit. Omit the field for a dedicated limit.
+
+A function can use spare group capacity up to its own `size`. A surge or a slow
+dependency can make its neighbours throttle too. For example, if two functions
+would occupy 90 and 35 slots after their local limits, a group of 100 admits 80%
+of each function's locally admitted attempts. Retries add to the next demand
+estimate in the same model step. This proportional split is a modelling assumption.
+[AWS documents regional sharing](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html)
+without specifying that allocation policy.
+
 ### queue axis (Solace)
 
 Every queue declared under `integrations.solace` is a target named by its queue name. Queue

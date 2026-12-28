@@ -153,11 +153,13 @@ type functionState struct {
 	business, durationBusiness bool
 	// resource is the bound concurrency resource name ("" when unbound).
 	resource string
+	shared   bool
 }
 
 type construct struct {
 	// model is the compiled causal model; nil when no function is bound.
 	model           *causal.Model
+	shared          []string
 	functions       []functionState
 	account, region string
 	reserved        float64
@@ -270,7 +272,14 @@ func Build(raw any, fx *fixture.Set) (core.Construct, error) {
 				return nil, err
 			}
 			bound[res] = f.Name
-			c.functions = append(c.functions, functionState{cfg: f, resource: res})
+			r, owner, _ := cfg.set.Lookup(res)
+			if r.SharedConcurrency != nil {
+				if fx.Env == nil || owner.Env != fx.Env.Name {
+					return nil, fmt.Errorf("lambda: shared_concurrency resource %q must belong to the function environment", res)
+				}
+				c.shared = append(c.shared, res)
+			}
+			c.functions = append(c.functions, functionState{cfg: f, resource: res, shared: r.SharedConcurrency != nil})
 			continue
 		}
 		for _, v := range []struct {
@@ -432,6 +441,7 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	var streams []loki.Stream
 	logged := 0.0
 	active := 0.0
+	var sharedInvocations float64
 	for i := range c.functions {
 		f := &c.functions[i]
 		cfg := f.cfg
@@ -519,7 +529,11 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 			if f.resource == "" {
 				concurrent = math.Min(n, math.Ceil(n*duration/(seconds*1000)))
 			}
-			active += concurrent
+			if f.shared {
+				sharedInvocations += n
+			} else {
+				active += concurrent
+			}
 			cw.EmitStats(st, "aws_lambda_concurrent_executions", labels, cw.StatSet{Sum: concurrent, Average: concurrent, Minimum: concurrent, Maximum: concurrent, SampleCount: 1})
 		}
 		if cfg.ZeroValuedSamples {
@@ -553,6 +567,9 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		}
 	}
 	// One account-region snapshot per tick, including zero traffic; no function tags.
+	if sharedInvocations > 0 {
+		active += math.Min(sharedInvocations, math.Ceil(c.model.PeakConcurrency(c.shared, from, now)-1e-9))
+	}
 	claimed := c.reserved + active
 	cw.EmitStats(st, "aws_lambda_claimed_account_concurrency", c.labels(""), cw.StatSet{Sum: claimed, Average: claimed, Minimum: claimed, Maximum: claimed, SampleCount: 1})
 	cw.EmitStats(st, "aws_lambda_unreserved_concurrent_executions", c.labels(""), cw.StatSet{Sum: active, Average: active, Minimum: active, Maximum: active, SampleCount: 1})

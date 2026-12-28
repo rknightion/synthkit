@@ -153,6 +153,15 @@ metrics:
   - {root: unreserved_concurrent_executions, type: gauge, unit: count, profiles: [account], note: U9 only}
 ```
 
+For Lambda resources with `shared_concurrency`, the model applies each function's
+local cap, then scales the remaining concurrent work proportionally when the group
+exceeds its limit. This allocation is a modelling assumption. Function peaks round
+up separately. For `UnreservedConcurrentExecutions` the account counts grouped
+activity once, rounding up the peak of simultaneous usage across grouped functions.
+Other functions contribute their usual individual peaks. `ClaimedAccountConcurrency`
+adds the declared `reserved_concurrency` once. Group names stay off the wire.
+See [regional sharing](../docs/incidents.md#share-regional-lambda-concurrency).
+
 Withheld: `deleted_event_count`, `failed_invoke_event_count`, `invoked_event_count`,
 `polled_event_count` (ESM identity/unit barriers) and unsuffixed `aws_lambda_info` (no admitted
 metadata projection). Their positive source observations remain unchanged below.
