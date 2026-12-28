@@ -1,6 +1,6 @@
 import { test, expect, vi, beforeEach } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { Incidents } from "./Incidents";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
@@ -172,6 +172,23 @@ test("the persisted tab choice is the initial tab on mount", () => {
   expect(getByTestId("incidents-panel-scheduled")).toBeInTheDocument();
 });
 
+test("accessible names: simultaneously mounted failure forms label their own controls", () => {
+  const { getAllByRole } = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha", "bravo"], modes: [mode("latency")] }),
+  }));
+
+  const modes = getAllByRole("combobox", { name: "Failure mode" });
+  const scopes = getAllByRole("combobox", { name: "Target / scope" });
+  const intensities = getAllByRole("slider", { name: "Intensity" });
+  expect(modes).toHaveLength(3);
+  expect(scopes).toHaveLength(3);
+  expect(intensities).toHaveLength(3);
+  const ids = [...modes, ...scopes, ...intensities].map((control) => control.id);
+  expect(ids).not.toContain("");
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
 // ── on-demand: inject is ConfirmButton-gated and posts the right failures body ─
 test("global inject is ConfirmButton-gated; confirming posts failures {[mode]:{enabled,intensity,scope}}", async () => {
   const f = stubFetchOK();
@@ -302,32 +319,61 @@ test("an active scenario toggle deactivates only that scenario", async () => {
 });
 
 // ── scheduled: incident delete is ConfirmButton-gated and calls delJSON ───────
-test("a runtime incident delete is ConfirmButton-gated and calls DELETE incidents/<id>", async () => {
+test.each([
+  { type: "recurring", schedule: "latency@12:00/30m" },
+  { type: "dated", schedule: "latency@2028-01-01T12:00/30m" },
+])("accessible names: a $type runtime incident delete confirms before DELETE", async ({ schedule }) => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
     state: defaultState(),
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [
-      incident({ source: "runtime", id: "rt-abc", schedule_spec: "latency@12:00/30m" }),
+      incident({ source: "runtime", id: "rt-abc", schedule_spec: schedule }),
     ],
   });
-  const { getByText, getByTestId } = renderIncidents(store);
+  const { getByText, getByRole } = renderIncidents(store);
   await userEvent.click(getByText("Scheduled"));
+  const remove = getByRole("button", { name: "Delete runtime incident latency on alpha" });
 
   // open confirm, CANCEL — nothing deleted.
-  await userEvent.click(getByTestId("incidents-del-rt-abc"));
+  await userEvent.click(remove);
   await userEvent.click(getByText("Cancel"));
   await flush();
   expect(f.pathCalled("incidents/rt-abc")).toBe(false);
 
   // open again, CONFIRM — DELETE fires.
-  await userEvent.click(getByTestId("incidents-del-rt-abc"));
+  await userEvent.click(remove);
   await userEvent.click(getByText("Delete"));
   await flush();
   expect(f.pathCalled("incidents/rt-abc")).toBe(true);
   expect(f.methodFor("incidents/rt-abc")).toBe("DELETE");
   expect(store.refresh).toHaveBeenCalled();
+});
+
+test("accessible names: the schedule group labels its options and every schedule field", async () => {
+  const user = userEvent.setup();
+  const page = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
+    incidents: [],
+  }));
+  await user.click(page.getByRole("button", { name: "Scheduled" }));
+
+  for (const name of ["Blueprint", "Failure mode", "Target"]) {
+    expect(page.getByRole("combobox", { name })).toBeInTheDocument();
+  }
+  expect(page.getByRole("textbox", { name: "Duration" })).toBeInTheDocument();
+  expect(page.getByRole("slider", { name: "Intensity" })).toBeInTheDocument();
+
+  const schedule = within(page.getByRole("group", { name: "Schedule" }));
+  expect(schedule.getByRole("radio", { name: "Daily HH:MM", checked: true })).toBeInTheDocument();
+  expect(schedule.getByRole("radio", { name: "Absolute date/time" })).toBeInTheDocument();
+  expect(schedule.getByLabelText("Daily time")).toHaveValue("12:00");
+  expect(schedule.getByLabelText("Absolute date and time")).toHaveValue("");
+  expect(schedule.getByRole("textbox", { name: "Repeat interval" })).toHaveValue("30m");
+  await user.click(schedule.getByText("Interval (every…)"));
+  expect(schedule.getByRole("radio", { name: "Interval (every…)", checked: true })).toBeInTheDocument();
 });
 
 // ── scheduled: schedule form validates at + for before posting ────────────────

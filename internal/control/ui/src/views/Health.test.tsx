@@ -245,11 +245,11 @@ test("blueprint row with dropped_ticks > 0 carries the error class", () => {
 
 // ── filter narrows construct rows ────────────────────────────────────────────
 
-test("filter input narrows construct rows by blueprint substring", () => {
+test("accessible names: filter input narrows construct rows by blueprint substring", async () => {
   const store = fakeStore({ health: FAKE_HEALTH });
-  const { getByTestId, queryByTestId } = renderHealth(store);
+  const { getByRole, getByTestId, queryByTestId } = renderHealth(store);
 
-  const filterInput = getByTestId("health-filter") as HTMLInputElement;
+  const filterInput = getByRole("textbox", { name: "Filter constructs by blueprint, kind, or name" });
 
   // Before: all three construct rows present
   expect(getByTestId("cst-row-acme-ec2-web")).toBeInTheDocument();
@@ -261,6 +261,12 @@ test("filter input narrows construct rows by blueprint substring", () => {
   expect(queryByTestId("cst-row-acme-ec2-web")).not.toBeInTheDocument();
   expect(queryByTestId("cst-row-acme-rds-db")).not.toBeInTheDocument();
   expect(getByTestId("cst-row-beta-ec2-app")).toBeInTheDocument();
+
+  const clear = getByRole("button", { name: "Clear filter" });
+  expect(clear).toHaveAttribute("type", "button");
+  await userEvent.click(clear);
+  expect(filterInput).toHaveValue("");
+  expect(queryByTestId("cst-row-acme-ec2-web")).toBeInTheDocument();
 });
 
 test("filter input narrows construct rows by kind substring", () => {
