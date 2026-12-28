@@ -157,6 +157,15 @@ test("keyboard: copy is a separate tab stop from the inventory disclosure", asyn
   const summary = drill.querySelector("summary");
   const copy = within(getByTestId("cst-card-ec2-web")).getByRole("button", { name: "Copy all metric names" });
 
+  const search = within(container).getByRole("searchbox", { name: "Filter constructs" });
+  await user.tab();
+  expect(search).toHaveFocus();
+  await user.type(search, "aws_ec2_network_in");
+
+  for (const name of ["Capped only", "Sort by", "Clear filters", /acme.*2 constructs/]) {
+    await user.tab();
+    expect(document.activeElement).toHaveAccessibleName(name);
+  }
   await user.tab();
   expect(summary).toHaveFocus();
   await user.tab();
