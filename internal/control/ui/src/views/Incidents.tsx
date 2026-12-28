@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, delJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
@@ -507,6 +507,7 @@ function FailureForm(props: {
   scopeOptions: (axis: string) => ScopeOpt[];
   onInject: (mode: string, intensity: number, scope: string) => void;
 }): JSX.Element {
+  const id = createUniqueId();
   // group modes by axis for <optgroup>.
   const byAxis = createMemo((): [string, ModeInfo[]][] => {
     const m: Record<string, ModeInfo[]> = {};
@@ -528,8 +529,9 @@ function FailureForm(props: {
   return (
     <div class="fail">
       <div>
-        <label>Failure mode</label>
+        <label for={`${id}-mode`}>Failure mode</label>
         <select
+          id={`${id}-mode`}
           data-testid={"incidents-" + props.idPrefix + "-mode"}
           onChange={(e) => onModeChange(e.currentTarget.value)}
         >
@@ -543,8 +545,9 @@ function FailureForm(props: {
         </select>
       </div>
       <div>
-        <label>Target / scope</label>
+        <label for={`${id}-scope`}>Target / scope</label>
         <select
+          id={`${id}-scope`}
           data-testid={"incidents-" + props.idPrefix + "-scope"}
           value={scope()}
           onChange={(e) => setScope(e.currentTarget.value)}
@@ -553,9 +556,10 @@ function FailureForm(props: {
         </select>
       </div>
       <div>
-        <label>Intensity — {fmtInt(intensity())}</label>
+        <label for={`${id}-intensity`}>Intensity<span aria-hidden="true"> — {fmtInt(intensity())}</span></label>
         <div class="iwrap">
           <input
+            id={`${id}-intensity`}
             type="range"
             min="0"
             max="1"
@@ -719,6 +723,7 @@ function Scheduled(props: ScheduledProps): JSX.Element {
                           <ConfirmButton
                             class="inc-del"
                             label="✕"
+                            ariaLabel={`Delete runtime incident ${inc.mode} on ${bp}`}
                             confirmLabel="Delete"
                             testid={"incidents-del-" + inc.id}
                             message={`Delete runtime incident "${inc.mode}" on ${bp}?`}
@@ -745,6 +750,7 @@ function Scheduled(props: ScheduledProps): JSX.Element {
                               <ConfirmButton
                                 class="inc-del"
                                 label="✕"
+                                ariaLabel={`Delete runtime incident ${inc.mode} on ${bp}`}
                                 confirmLabel="Delete"
                                 testid={"incidents-del-" + inc.id}
                                 message={`Delete runtime incident "${inc.mode}" on ${bp}?`}
@@ -792,6 +798,7 @@ function ScheduleForm(props: {
     return Object.entries(m);
   });
 
+  const id = createUniqueId();
   type SchedType = "daily" | "absolute" | "interval";
   const [bp, setBp] = createSignal(props.blueprints[0]);
   const [mode, setMode] = createSignal(props.modes[0]?.name ?? "");
@@ -845,14 +852,15 @@ function ScheduleForm(props: {
     <div class="panel">
       <div class="sched-grid2">
         <div>
-          <label class="sched-lbl">Blueprint</label>
-          <select data-testid="incidents-sched-blueprint" onChange={(e) => setBp(e.currentTarget.value)}>
+          <label class="sched-lbl" for={`${id}-blueprint`}>Blueprint</label>
+          <select id={`${id}-blueprint`} data-testid="incidents-sched-blueprint" onChange={(e) => setBp(e.currentTarget.value)}>
             <For each={props.blueprints}>{(b) => <option value={b}>{b}</option>}</For>
           </select>
         </div>
         <div>
-          <label class="sched-lbl">Failure mode</label>
+          <label class="sched-lbl" for={`${id}-mode`}>Failure mode</label>
           <select
+            id={`${id}-mode`}
             data-testid="incidents-sched-mode"
             onChange={(e) => { setMode(e.currentTarget.value); setTarget(scopeOpts()[0]?.value ?? ""); }}
           >
@@ -868,8 +876,9 @@ function ScheduleForm(props: {
       </div>
 
       <div style="margin-bottom:12px">
-        <label class="sched-lbl">Target</label>
+        <label class="sched-lbl" for={`${id}-target`}>Target</label>
         <select
+          id={`${id}-target`}
           data-testid="incidents-sched-target"
           value={target()}
           onChange={(e) => setTarget(e.currentTarget.value)}
@@ -878,48 +887,70 @@ function ScheduleForm(props: {
         </select>
       </div>
 
-      <div style="margin-bottom:12px">
-        <label class="sched-lbl">Schedule</label>
+      <fieldset class="sched-options">
+        <legend class="sched-lbl">Schedule</legend>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "daily"} onChange={() => setSchedType("daily")} />
-          <span>Daily HH:MM</span>
+          <input
+            id={`${id}-daily`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "daily"}
+            onChange={() => setSchedType("daily")}
+          />
+          <label for={`${id}-daily`}>Daily HH:MM</label>
           <input
             type="time"
             class="sched-input"
             value={dailyAt()}
+            aria-label="Daily time"
             data-testid="incidents-sched-at"
             onChange={(e) => setDailyAt(e.currentTarget.value)}
           />
         </div>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "absolute"} onChange={() => setSchedType("absolute")} />
-          <span>Absolute date/time</span>
+          <input
+            id={`${id}-absolute`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "absolute"}
+            onChange={() => setSchedType("absolute")}
+          />
+          <label for={`${id}-absolute`}>Absolute date/time</label>
           <input
             type="datetime-local"
             class="sched-input"
             value={absAt()}
+            aria-label="Absolute date and time"
             data-testid="incidents-sched-abs"
             onChange={(e) => setAbsAt(e.currentTarget.value)}
           />
         </div>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "interval"} onChange={() => setSchedType("interval")} />
-          <span>Interval (every…)</span>
+          <input
+            id={`${id}-interval`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "interval"}
+            onChange={() => setSchedType("interval")}
+          />
+          <label for={`${id}-interval`}>Interval (every…)</label>
           <input
             type="text"
             class="sched-input"
             placeholder="e.g. 30m or 2h"
             value={intervalAt()}
+            aria-label="Repeat interval"
             data-testid="incidents-sched-interval"
             onChange={(e) => setIntervalAt(e.currentTarget.value)}
           />
         </div>
-      </div>
+      </fieldset>
 
       <div class="sched-durrow">
         <div>
-          <label class="sched-lbl">Duration</label>
+          <label class="sched-lbl" for={`${id}-duration`}>Duration</label>
           <input
+            id={`${id}-duration`}
             type="text"
             class="sched-input"
             placeholder="30m"
@@ -929,8 +960,9 @@ function ScheduleForm(props: {
           />
         </div>
         <div>
-          <label class="sched-lbl">Intensity — {fmtInt(intensity())}</label>
+          <label class="sched-lbl" for={`${id}-intensity`}>Intensity<span aria-hidden="true"> — {fmtInt(intensity())}</span></label>
           <input
+            id={`${id}-intensity`}
             type="range"
             min="0"
             max="1"
@@ -1052,6 +1084,8 @@ const VIEW_CSS = `
 
 .sched-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
 .sched-lbl { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:5px; }
+.sched-options { border:0; padding:0; margin:0 0 12px; min-inline-size:0; }
+.sched-options > legend { padding:0; margin-bottom:0; }
 .sched-row { display:flex; align-items:center; gap:8px; margin-top:6px; }
 .sched-input { border:1px solid var(--bd); border-radius:7px; padding:6px 8px; background:var(--panel);
   color:var(--tx); font:13px system-ui; }

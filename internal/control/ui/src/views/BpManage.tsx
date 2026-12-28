@@ -1,4 +1,4 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, delJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
@@ -331,6 +331,7 @@ export function BpManage(): JSX.Element {
 // Paste editor — namespace + name + YAML; Validate then Save.
 // ════════════════════════════════════════════════════════════════════════════
 function UploadEditor(props: { onSaved: () => void }): JSX.Element {
+  const fieldId = createUniqueId();
   const [namespace, setNamespace] = createSignal("");
   const [name, setName] = createSignal("");
   const [yaml, setYaml] = createSignal("");
@@ -401,8 +402,9 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
         <div class="bpm-form">
           <div class="bpm-row2">
             <div>
-              <label>Namespace (optional)</label>
+              <label for={`${fieldId}-namespace`}>Namespace (optional)</label>
               <input
+                id={`${fieldId}-namespace`}
                 type="text"
                 placeholder="e.g. team-a (optional)"
                 value={namespace()}
@@ -411,8 +413,9 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
               />
             </div>
             <div>
-              <label>Blueprint name (must match YAML name)</label>
+              <label for={`${fieldId}-name`}>Blueprint name (must match YAML name)</label>
               <input
+                id={`${fieldId}-name`}
                 type="text"
                 placeholder="e.g. myapp (required; no / or __ in name)"
                 value={name()}
@@ -422,8 +425,9 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
             </div>
           </div>
           <div>
-            <label>Blueprint YAML</label>
+            <label for={`${fieldId}-yaml`}>Blueprint YAML</label>
             <textarea
+              id={`${fieldId}-yaml`}
               placeholder={"# blueprint YAML\nname: myapp\nenvironments:\n  - name: prod\n    …"}
               value={yaml()}
               data-testid="bpm-yaml"
@@ -496,6 +500,7 @@ function UploadEditor(props: { onSaved: () => void }): JSX.Element {
 // SECURITY: token_env_var is the env-var NAME only; there is NO secret-token input here.
 // ════════════════════════════════════════════════════════════════════════════
 function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
+  const fieldId = createUniqueId();
   const [id, setID] = createSignal("");
   const [name, setName] = createSignal("");
   const [url, setUrl] = createSignal("");
@@ -548,8 +553,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
       <div class="bpm-form">
         <div class="bpm-row2">
           <div>
-            <label>Stable source ID</label>
+            <label for={`${fieldId}-source-id`}>Stable source ID</label>
             <input
+              id={`${fieldId}-source-id`}
               type="text"
               placeholder="e.g. my-org-blueprints (lowercase slug; required)"
               value={id()}
@@ -558,8 +564,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>Source name</label>
+            <label for={`${fieldId}-name`}>Source name</label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               placeholder="e.g. my-org-blueprints (required)"
               value={name()}
@@ -568,8 +575,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>URL</label>
+            <label for={`${fieldId}-url`}>URL</label>
             <input
+              id={`${fieldId}-url`}
               type="text"
               placeholder="https://github.com/…/blueprints.git (required)"
               value={url()}
@@ -580,8 +588,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
         </div>
         <div class="bpm-row2">
           <div>
-            <label>Ref (branch/tag; required)</label>
+            <label for={`${fieldId}-ref`}>Ref (branch/tag; required)</label>
             <input
+              id={`${fieldId}-ref`}
               type="text"
               placeholder="refs/heads/main"
               value={ref()}
@@ -590,8 +599,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
             />
           </div>
           <div>
-            <label>Subpath</label>
+            <label for={`${fieldId}-subpath`}>Subpath</label>
             <input
+              id={`${fieldId}-subpath`}
               type="text"
               placeholder="blueprints"
               value={subpath()}
@@ -602,8 +612,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
         </div>
         <div class="bpm-row2">
           <div>
-            <label>Namespace prefix (lowercase slug; required)</label>
+            <label for={`${fieldId}-namespace`}>Namespace prefix (lowercase slug; required)</label>
             <input
+              id={`${fieldId}-namespace`}
               type="text"
               placeholder="team-a (required namespace prefix)"
               value={namespace()}
@@ -613,8 +624,9 @@ function AddSourceForm(props: { onAdded: () => void }): JSX.Element {
           </div>
           <div>
             {/* SECURITY: env-var NAME only — never the token value. */}
-            <label>Token env var name (NOT the token)</label>
+            <label for={`${fieldId}-token-env`}>Token env var name (NOT the token)</label>
             <input
+              id={`${fieldId}-token-env`}
               type="text"
               placeholder="MY_GITHUB_TOKEN (env var NAME, not the token value)"
               value={tokenEnv()}

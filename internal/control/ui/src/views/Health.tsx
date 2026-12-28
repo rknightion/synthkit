@@ -216,13 +216,16 @@ export function Health(): JSX.Element {
                 <input
                   class="h-filter"
                   type="text"
+                  aria-label="Filter constructs by blueprint, kind, or name"
                   placeholder="Filter by blueprint / kind / name…"
                   value={filter()}
                   onInput={(e) => setFilter(e.currentTarget.value)}
                   data-testid="health-filter"
                 />
                 <Show when={filter()}>
-                  <button class="h-filter-clear" onClick={() => setFilter("")}>✕</button>
+                  <button type="button" class="h-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                    <span aria-hidden="true">✕</span>
+                  </button>
                 </Show>
               </div>
 

@@ -125,13 +125,16 @@ export function Schema(): JSX.Element {
               <input
                 class="sc-filter"
                 type="text"
+                aria-label="Filter schema by key, type, or description"
                 placeholder="Filter by key, type, or description…"
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
                 data-testid="schema-filter"
               />
               <Show when={filter()}>
-                <button class="sc-filter-clear" onClick={() => setFilter("")}>✕</button>
+                <button type="button" class="sc-filter-clear" aria-label="Clear filter" onClick={() => setFilter("")}>
+                  <span aria-hidden="true">✕</span>
+                </button>
               </Show>
             </div>
 
