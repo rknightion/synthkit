@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, delJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
@@ -24,7 +24,11 @@ import type {
 // node (NOT the fatal error), exactly as the legacy view degraded.
 
 const TAB_KEY = "synthkit-incidents-tab";
-type Tab = "ondemand" | "scheduled";
+const INCIDENT_TABS = [
+  { key: "ondemand", label: "On-demand" },
+  { key: "scheduled", label: "Scheduled" },
+] as const;
+type Tab = (typeof INCIDENT_TABS)[number]["key"];
 
 // ── client-side schedule_spec parser (timeline layout ONLY, not grammar authority) ──
 // spec form: "mode@at/dur[#intensity][@scope]". Returns the geometry the 24h track needs.
@@ -106,13 +110,31 @@ export function Incidents(): JSX.Element {
   // persist best-effort, matching the defensive pattern in shell/ThemeToggle.tsx.
   const initialTab = (): Tab => (globalThis.localStorage?.getItem(TAB_KEY) === "scheduled" ? "scheduled" : "ondemand");
   const [tab, setTabSig] = createSignal<Tab>(initialTab());
+  const tabsId = createUniqueId();
+  const tabId = (t: Tab) => `${tabsId}-tab-${t}`;
+  const panelId = (t: Tab) => `${tabsId}-panel-${t}`;
+  const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {};
   const setTab = (t: Tab) => {
+    if (tab() === t) return;
     try {
       globalThis.localStorage?.setItem(TAB_KEY, t);
     } catch {
       /* ignore */
     }
     setTabSig(t);
+  };
+  const moveTabFocus = (event: KeyboardEvent, index: number) => {
+    const count = INCIDENT_TABS.length;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index - 1 + count) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    tabButtons[INCIDENT_TABS[next].key]?.focus();
   };
 
   // ── action error (mutation failures surface here, not silently swallowed) ────
@@ -172,54 +194,75 @@ export function Incidents(): JSX.Element {
             onDismiss={() => setActionErr(undefined)}
           />
 
-          {/* tabbar */}
-          <div class="tabbar">
-            <button
-              class={tab() === "ondemand" ? "tab active" : "tab"}
-              data-testid="incidents-tab-ondemand"
-              onClick={() => setTab("ondemand")}
-            >
-              On-demand
-            </button>
-            <button
-              class={tab() === "scheduled" ? "tab active" : "tab"}
-              data-testid="incidents-tab-scheduled"
-              onClick={() => setTab("scheduled")}
-            >
-              Scheduled
-            </button>
+          <div class="tabbar" role="tablist" aria-label="Incident controls">
+            <For each={INCIDENT_TABS}>
+              {({ key, label }, index) => (
+                <button
+                  ref={(button) => { tabButtons[key] = button; }}
+                  id={tabId(key)}
+                  type="button"
+                  role="tab"
+                  class={tab() === key ? "tab active" : "tab"}
+                  aria-selected={tab() === key}
+                  aria-controls={panelId(key)}
+                  tabIndex={tab() === key ? 0 : -1}
+                  data-testid={`incidents-tab-${key}`}
+                  onClick={() => setTab(key)}
+                  onFocus={() => setTab(key)}
+                  onKeyDown={(event) => moveTabFocus(event, index())}
+                >
+                  {label}
+                </button>
+              )}
+            </For>
           </div>
 
-          <Show when={tab() === "ondemand"}>
-            <div class="tabbody" data-testid="incidents-panel-ondemand">
-              <OnDemand
-                blueprints={blueprints()}
-                disabledSet={disabledSet()}
-                modes={modes()}
-                targets={targets()}
-                failures={failures()}
-                scenariosFor={scenariosFor}
-                activeScnSet={activeScnSet()}
-                injectFailure={injectFailure}
-                setFailureEnabled={setFailureEnabled}
-                toggleScenario={toggleScenario}
-              />
-            </div>
-          </Show>
+          <div
+            id={panelId("ondemand")}
+            role="tabpanel"
+            aria-labelledby={tabId("ondemand")}
+            tabIndex={0}
+            hidden={tab() !== "ondemand"}
+          >
+            <Show when={tab() === "ondemand"}>
+              <div class="tabbody" data-testid="incidents-panel-ondemand">
+                <OnDemand
+                  blueprints={blueprints()}
+                  disabledSet={disabledSet()}
+                  modes={modes()}
+                  targets={targets()}
+                  failures={failures()}
+                  scenariosFor={scenariosFor}
+                  activeScnSet={activeScnSet()}
+                  injectFailure={injectFailure}
+                  setFailureEnabled={setFailureEnabled}
+                  toggleScenario={toggleScenario}
+                />
+              </div>
+            </Show>
+          </div>
 
-          <Show when={tab() === "scheduled"}>
-            <div class="tabbody" data-testid="incidents-panel-scheduled">
-              <Scheduled
-                blueprints={blueprints()}
-                modes={modes()}
-                targets={targets()}
-                incidents={incidents()}
-                unavailable={incidentsUnavailable()}
-                deleteIncident={deleteIncident}
-                onSchedule={(body) => runMutation(postJSON("incidents", body))}
-              />
-            </div>
-          </Show>
+          <div
+            id={panelId("scheduled")}
+            role="tabpanel"
+            aria-labelledby={tabId("scheduled")}
+            tabIndex={0}
+            hidden={tab() !== "scheduled"}
+          >
+            <Show when={tab() === "scheduled"}>
+              <div class="tabbody" data-testid="incidents-panel-scheduled">
+                <Scheduled
+                  blueprints={blueprints()}
+                  modes={modes()}
+                  targets={targets()}
+                  incidents={incidents()}
+                  unavailable={incidentsUnavailable()}
+                  deleteIncident={deleteIncident}
+                  onSchedule={(body) => runMutation(postJSON("incidents", body))}
+                />
+              </div>
+            </Show>
+          </div>
         </Show>
       </Show>
     </section>
@@ -253,6 +296,20 @@ interface OnDemandProps {
 function OnDemand(props: OnDemandProps): JSX.Element {
   const activeBps = (): string[] => props.blueprints.filter((b) => !props.disabledSet.has(b));
   const disabledBps = (): string[] => props.blueprints.filter((b) => props.disabledSet.has(b));
+  const blueprintByScope = createMemo(() => {
+    const loaded = new Set(props.blueprints);
+    const disabled = props.disabledSet;
+    const owners = new Map<string, string>();
+    for (const { name, blueprint } of props.targets) {
+      if (!name || name.endsWith(":*") || !loaded.has(blueprint)) continue;
+      const owner = owners.get(name);
+      // Bare target names can be shared. Show one control and favour an open group.
+      if (owner === undefined || (disabled.has(owner) && !disabled.has(blueprint))) {
+        owners.set(name, blueprint);
+      }
+    }
+    return owners;
+  });
 
   return (
     <>
@@ -278,9 +335,12 @@ function OnDemand(props: OnDemandProps): JSX.Element {
               ]}
               onInject={props.injectFailure}
             />
-            {/* active un-scoped failures (scope empty) */}
-            <UnscopedActiveFailures failures={props.failures} setFailureEnabled={props.setFailureEnabled} />
           </Show>
+          <GlobalFailureOverrides
+            failures={props.failures}
+            blueprintByScope={blueprintByScope()}
+            setFailureEnabled={props.setFailureEnabled}
+          />
         </div>
       </section>
 
@@ -297,6 +357,7 @@ function OnDemand(props: OnDemandProps): JSX.Element {
               modes={props.modes}
               targets={props.targets}
               failures={props.failures}
+              blueprintByScope={blueprintByScope()}
               scenarios={props.scenariosFor(bp)}
               activeScnSet={props.activeScnSet}
               injectFailure={props.injectFailure}
@@ -318,6 +379,7 @@ function OnDemand(props: OnDemandProps): JSX.Element {
                   modes={props.modes}
                   targets={props.targets}
                   failures={props.failures}
+                  blueprintByScope={blueprintByScope()}
                   scenarios={props.scenariosFor(bp)}
                   activeScnSet={props.activeScnSet}
                   injectFailure={props.injectFailure}
@@ -333,25 +395,23 @@ function OnDemand(props: OnDemandProps): JSX.Element {
   );
 }
 
-// active un-scoped failures (scope === "") with a disable/re-enable button each.
-function UnscopedActiveFailures(props: {
+function GlobalFailureOverrides(props: {
   failures: Record<string, FailureSetting>;
+  blueprintByScope: ReadonlyMap<string, string>;
   setFailureEnabled: (mode: string, f: FailureSetting, enabled: boolean) => void;
 }): JSX.Element {
-  const activeModes = () => Object.keys(props.failures).filter((mode) => {
-    const failure = props.failures[mode];
-    return failure && !failure.scope;
-  });
+  const globalModes = () => Object.keys(props.failures)
+    .filter((mode) => !props.blueprintByScope.has(props.failures[mode].scope));
   return (
-    <Show when={activeModes().length > 0}>
+    <Show when={globalModes().length > 0}>
       <div class="activef">
-        <div class="sec-label" style="margin-top:4px">Active / known un-scoped modes</div>
-        <For each={activeModes()}>
+        <div class="sec-label" style="margin-top:4px">Global failure overrides</div>
+        <For each={globalModes()}>
           {(mode) => {
             const failure = () => props.failures[mode];
             return (
               <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
-                <span>{mode + " · (all) · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
+                <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
                 <span class="sp">
                   <button
                     type="button"
@@ -378,6 +438,7 @@ interface BpGroupProps {
   modes: ModeInfo[];
   targets: TargetInfo[];
   failures: Record<string, FailureSetting>;
+  blueprintByScope: ReadonlyMap<string, string>;
   scenarios: ScenarioInfo[];
   activeScnSet: Set<string>;
   injectFailure: (mode: string, intensity: number, scope: string) => void;
@@ -386,16 +447,8 @@ interface BpGroupProps {
 }
 
 function BpGroup(props: BpGroupProps): JSX.Element {
-  const bpTargetNames = (): Set<string> =>
-    new Set(props.targets.filter((t) => t.blueprint === props.bp).map((t) => t.name));
-  // failures scoped to one of this blueprint's targets.
-  const scopedModes = () => {
-    const names = bpTargetNames();
-    return Object.keys(props.failures).filter((mode) => {
-      const failure = props.failures[mode];
-      return failure && names.has(failure.scope);
-    });
-  };
+  const scopedModes = () => Object.keys(props.failures)
+    .filter((mode) => props.blueprintByScope.get(props.failures[mode].scope) === props.bp);
 
   return (
     <section class="sec">
@@ -468,30 +521,30 @@ function BpGroup(props: BpGroupProps): JSX.Element {
             onInject={props.injectFailure}
           />
           <div class="i-hint">A failure mode can target one scope at a time; use a scenario for multi-target.</div>
-          <Show when={scopedModes().length > 0}>
-            <div class="activef">
-              <div class="sec-label" style="margin-top:4px">Active failures here</div>
-              <For each={scopedModes()}>
-                {(mode) => {
-                  const failure = () => props.failures[mode];
-                  return (
-                    <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
-                      <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
-                      <span class="sp">
-                        <button
-                          type="button"
-                          class="failure-toggle"
-                          onClick={() => props.setFailureEnabled(mode, failure(), !failure().enabled)}
-                        >
-                          {failure().enabled ? "disable" : "re-enable"}
-                        </button>
-                      </span>
-                    </div>
-                  );
-                }}
-              </For>
-            </div>
-          </Show>
+        </Show>
+        <Show when={scopedModes().length > 0}>
+          <div class="activef">
+            <div class="sec-label" style="margin-top:4px">Active failures here</div>
+            <For each={scopedModes()}>
+              {(mode) => {
+                const failure = () => props.failures[mode];
+                return (
+                  <div class={"fitem" + (failure().enabled ? "" : " disabled")}>
+                    <span>{mode + " · " + (failure().scope || "(all)") + " · " + fmtInt(failure().intensity) + (failure().enabled ? "" : " · disabled")}</span>
+                    <span class="sp">
+                      <button
+                        type="button"
+                        class="failure-toggle"
+                        onClick={() => props.setFailureEnabled(mode, failure(), !failure().enabled)}
+                      >
+                        {failure().enabled ? "disable" : "re-enable"}
+                      </button>
+                    </span>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
         </Show>
       </div>
     </section>
@@ -506,6 +559,7 @@ function FailureForm(props: {
   scopeOptions: (axis: string) => ScopeOpt[];
   onInject: (mode: string, intensity: number, scope: string) => void;
 }): JSX.Element {
+  const id = createUniqueId();
   // group modes by axis for <optgroup>.
   const byAxis = createMemo((): [string, ModeInfo[]][] => {
     const m: Record<string, ModeInfo[]> = {};
@@ -527,8 +581,9 @@ function FailureForm(props: {
   return (
     <div class="fail">
       <div>
-        <label>Failure mode</label>
+        <label for={`${id}-mode`}>Failure mode</label>
         <select
+          id={`${id}-mode`}
           data-testid={"incidents-" + props.idPrefix + "-mode"}
           onChange={(e) => onModeChange(e.currentTarget.value)}
         >
@@ -542,8 +597,9 @@ function FailureForm(props: {
         </select>
       </div>
       <div>
-        <label>Target / scope</label>
+        <label for={`${id}-scope`}>Target / scope</label>
         <select
+          id={`${id}-scope`}
           data-testid={"incidents-" + props.idPrefix + "-scope"}
           value={scope()}
           onChange={(e) => setScope(e.currentTarget.value)}
@@ -552,9 +608,10 @@ function FailureForm(props: {
         </select>
       </div>
       <div>
-        <label>Intensity — {fmtInt(intensity())}</label>
+        <label for={`${id}-intensity`}>Intensity<span aria-hidden="true"> — {fmtInt(intensity())}</span></label>
         <div class="iwrap">
           <input
+            id={`${id}-intensity`}
             type="range"
             min="0"
             max="1"
@@ -718,6 +775,7 @@ function Scheduled(props: ScheduledProps): JSX.Element {
                           <ConfirmButton
                             class="inc-del"
                             label="✕"
+                            ariaLabel={`Delete runtime incident ${inc.mode} on ${bp}`}
                             confirmLabel="Delete"
                             testid={"incidents-del-" + inc.id}
                             message={`Delete runtime incident "${inc.mode}" on ${bp}?`}
@@ -744,6 +802,7 @@ function Scheduled(props: ScheduledProps): JSX.Element {
                               <ConfirmButton
                                 class="inc-del"
                                 label="✕"
+                                ariaLabel={`Delete runtime incident ${inc.mode} on ${bp}`}
                                 confirmLabel="Delete"
                                 testid={"incidents-del-" + inc.id}
                                 message={`Delete runtime incident "${inc.mode}" on ${bp}?`}
@@ -791,6 +850,7 @@ function ScheduleForm(props: {
     return Object.entries(m);
   });
 
+  const id = createUniqueId();
   type SchedType = "daily" | "absolute" | "interval";
   const [bp, setBp] = createSignal(props.blueprints[0]);
   const [mode, setMode] = createSignal(props.modes[0]?.name ?? "");
@@ -844,14 +904,15 @@ function ScheduleForm(props: {
     <div class="panel">
       <div class="sched-grid2">
         <div>
-          <label class="sched-lbl">Blueprint</label>
-          <select data-testid="incidents-sched-blueprint" onChange={(e) => setBp(e.currentTarget.value)}>
+          <label class="sched-lbl" for={`${id}-blueprint`}>Blueprint</label>
+          <select id={`${id}-blueprint`} data-testid="incidents-sched-blueprint" onChange={(e) => setBp(e.currentTarget.value)}>
             <For each={props.blueprints}>{(b) => <option value={b}>{b}</option>}</For>
           </select>
         </div>
         <div>
-          <label class="sched-lbl">Failure mode</label>
+          <label class="sched-lbl" for={`${id}-mode`}>Failure mode</label>
           <select
+            id={`${id}-mode`}
             data-testid="incidents-sched-mode"
             onChange={(e) => { setMode(e.currentTarget.value); setTarget(scopeOpts()[0]?.value ?? ""); }}
           >
@@ -867,8 +928,9 @@ function ScheduleForm(props: {
       </div>
 
       <div style="margin-bottom:12px">
-        <label class="sched-lbl">Target</label>
+        <label class="sched-lbl" for={`${id}-target`}>Target</label>
         <select
+          id={`${id}-target`}
           data-testid="incidents-sched-target"
           value={target()}
           onChange={(e) => setTarget(e.currentTarget.value)}
@@ -877,48 +939,70 @@ function ScheduleForm(props: {
         </select>
       </div>
 
-      <div style="margin-bottom:12px">
-        <label class="sched-lbl">Schedule</label>
+      <fieldset class="sched-options">
+        <legend class="sched-lbl">Schedule</legend>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "daily"} onChange={() => setSchedType("daily")} />
-          <span>Daily HH:MM</span>
+          <input
+            id={`${id}-daily`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "daily"}
+            onChange={() => setSchedType("daily")}
+          />
+          <label for={`${id}-daily`}>Daily HH:MM</label>
           <input
             type="time"
             class="sched-input"
             value={dailyAt()}
+            aria-label="Daily time"
             data-testid="incidents-sched-at"
             onChange={(e) => setDailyAt(e.currentTarget.value)}
           />
         </div>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "absolute"} onChange={() => setSchedType("absolute")} />
-          <span>Absolute date/time</span>
+          <input
+            id={`${id}-absolute`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "absolute"}
+            onChange={() => setSchedType("absolute")}
+          />
+          <label for={`${id}-absolute`}>Absolute date/time</label>
           <input
             type="datetime-local"
             class="sched-input"
             value={absAt()}
+            aria-label="Absolute date and time"
             data-testid="incidents-sched-abs"
             onChange={(e) => setAbsAt(e.currentTarget.value)}
           />
         </div>
         <div class="sched-row">
-          <input type="radio" name="i-sched-type" checked={schedType() === "interval"} onChange={() => setSchedType("interval")} />
-          <span>Interval (every…)</span>
+          <input
+            id={`${id}-interval`}
+            type="radio"
+            name={`${id}-schedule-type`}
+            checked={schedType() === "interval"}
+            onChange={() => setSchedType("interval")}
+          />
+          <label for={`${id}-interval`}>Interval (every…)</label>
           <input
             type="text"
             class="sched-input"
             placeholder="e.g. 30m or 2h"
             value={intervalAt()}
+            aria-label="Repeat interval"
             data-testid="incidents-sched-interval"
             onChange={(e) => setIntervalAt(e.currentTarget.value)}
           />
         </div>
-      </div>
+      </fieldset>
 
       <div class="sched-durrow">
         <div>
-          <label class="sched-lbl">Duration</label>
+          <label class="sched-lbl" for={`${id}-duration`}>Duration</label>
           <input
+            id={`${id}-duration`}
             type="text"
             class="sched-input"
             placeholder="30m"
@@ -928,8 +1012,9 @@ function ScheduleForm(props: {
           />
         </div>
         <div>
-          <label class="sched-lbl">Intensity — {fmtInt(intensity())}</label>
+          <label class="sched-lbl" for={`${id}-intensity`}>Intensity<span aria-hidden="true"> — {fmtInt(intensity())}</span></label>
           <input
+            id={`${id}-intensity`}
             type="range"
             min="0"
             max="1"
@@ -941,9 +1026,11 @@ function ScheduleForm(props: {
         </div>
       </div>
 
-      <Show when={err()}>
-        <div class="field-err" data-testid="incidents-sched-err">{err()}</div>
-      </Show>
+      <div role="alert" aria-atomic="true">
+        <Show when={err()}>
+          <div class="field-err" data-testid="incidents-sched-err">{err()}</div>
+        </Show>
+      </div>
       <button class="go" data-testid="incidents-sched-submit" onClick={submit}>+ Schedule incident</button>
     </div>
   );
@@ -1005,7 +1092,8 @@ const VIEW_CSS = `
 .failure-toggle:hover { text-decoration:underline; }
 
 .pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:15px; }
-.pc { background:var(--panel); border:1px solid var(--bd); border-radius:14px; padding:16px; position:relative; }
+.pc { display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--bd);
+  border-radius:14px; padding:16px; position:relative; }
 .pc.on { border-color:var(--critbd); box-shadow:0 4px 18px rgba(224,36,36,.13); }
 .pc .hd { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
 .pc .ti { font-weight:700; font-size:14.5px; line-height:1.3; }
@@ -1016,10 +1104,11 @@ const VIEW_CSS = `
 .pc .fx { font-family:var(--mono); font-size:11px; line-height:1.5; margin-bottom:14px; display:flex;
   flex-direction:column; gap:3px; }
 .pc .fx .row { display:flex; gap:6px; align-items:center; }
-.pc .fx .m { color:var(--acc); font-weight:600; } .pc .fx .arr { color:var(--dim); }
+.pc .fx .m { color:var(--acc); font-weight:600; white-space:nowrap; flex-shrink:0; }
+.pc .fx .arr { color:var(--dim); }
 .pc .fx .t { color:var(--tx); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pc .fx .i { color:var(--dim); margin-left:auto; flex:none; }
-.pc .pc-btn { display:block; width:100%; text-align:center; font:600 13px system-ui; padding:9px;
+.pc .pc-btn { display:block; width:100%; margin-top:auto; text-align:center; font:600 13px system-ui; padding:9px;
   border:1px solid var(--bd); border-radius:9px; background:var(--panel2); color:var(--tx); cursor:pointer; }
 .pc .pc-btn:hover { border-color:var(--acc); }
 .pc.on .pc-btn { background:var(--err); border-color:var(--err); color:#fff; }
@@ -1051,6 +1140,8 @@ const VIEW_CSS = `
 
 .sched-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
 .sched-lbl { font:600 11px system-ui; color:var(--dim); display:block; margin-bottom:5px; }
+.sched-options { border:0; padding:0; margin:0 0 12px; min-inline-size:0; }
+.sched-options > legend { padding:0; margin-bottom:0; }
 .sched-row { display:flex; align-items:center; gap:8px; margin-top:6px; }
 .sched-input { border:1px solid var(--bd); border-radius:7px; padding:6px 8px; background:var(--panel);
   color:var(--tx); font:13px system-ui; }

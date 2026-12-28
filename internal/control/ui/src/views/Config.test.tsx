@@ -51,18 +51,20 @@ const FAKE_CONFIG: ConfigView = {
 
 // ── distinct state tests ────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   expect(getByTestId("config-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("config-loading"));
   expect(queryByTestId("config-empty")).not.toBeInTheDocument();
   expect(queryByTestId("config-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when config GET fails", () => {
+test("console accessibility: announces a failed config fetch", () => {
   const store = fakeStore({ loading: false, errors: { config: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   const errNode = getByTestId("config-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("config-loading")).not.toBeInTheDocument();
@@ -125,10 +127,10 @@ test("secret field with a hypothetical non-empty value does NOT render the value
 
 // ── filter tests ─────────────────────────────────────────────────────────────
 
-test("filter input narrows visible rows by key substring", () => {
+test("accessible names: filter input narrows visible rows by key substring", async () => {
   const store = fakeStore({ config: FAKE_CONFIG });
-  const { getByTestId, queryByTestId } = renderConfig(store);
-  const filterInput = getByTestId("config-filter") as HTMLInputElement;
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
+  const filterInput = getByRole("textbox", { name: "Filter config by key or value" });
 
   // Before filtering: all rows visible
   expect(getByTestId("cfg-row-GC_PROM_RW")).toBeInTheDocument();
@@ -142,6 +144,12 @@ test("filter input narrows visible rows by key substring", () => {
   expect(getByTestId("cfg-row-GC_PROM_RW")).toBeInTheDocument();
   expect(queryByTestId("cfg-row-GC_TOKEN")).not.toBeInTheDocument();
   expect(queryByTestId("cfg-row-GC_ORG_ID")).not.toBeInTheDocument();
+
+  const clear = getByRole("button", { name: "Clear filter" });
+  expect(clear).toHaveAttribute("type", "button");
+  await userEvent.click(clear);
+  expect(filterInput).toHaveValue("");
+  expect(queryByTestId("cfg-row-GC_ORG_ID")).toBeInTheDocument();
 });
 
 test("filter input narrows rows by value substring", () => {

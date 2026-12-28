@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
 import { render, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import App from "./App";
 
 const liveSnapshot = {
@@ -17,6 +18,7 @@ const liveSnapshot = {
 } as const;
 
 beforeEach(() => {
+  vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input), window.location.origin).pathname;
     const key = path.split("/").at(-1)!;
@@ -30,6 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  document.title = "";
   document.querySelector("base")?.remove();
   document.querySelector('meta[name="control-api-prefix"]')?.remove();
   window.history.replaceState({}, "", "/");
@@ -96,10 +99,70 @@ test.each([
   ["/incidents", /Incidents/],
   ["/schema", /Blueprint schema/],
   ["/blueprints", /Custom blueprints/],
-])("renders %s against one live control snapshot", async (path, heading) => {
+])("console accessibility: titles the direct %s route", async (path, heading) => {
   window.history.pushState({}, "", path);
   const page = render(() => <App />);
   expect(await page.findByRole("heading", { name: heading, level: 1 })).toBeInTheDocument();
+  expect(document.title).toMatch(heading);
   expect(fetch).toHaveBeenCalled();
   page.unmount();
+});
+
+test("console accessibility: skip navigation on a prefixed deep link", async () => {
+  const user = userEvent.setup();
+  const base = document.createElement("base");
+  base.href = "/x/y/control/ui/";
+  document.head.append(base);
+  const path = "/x/y/control/ui/config?source=fixture";
+  window.history.replaceState({}, "", path);
+  const page = render(() => <App />);
+  const main = page.getByRole("main");
+  await within(main).findByRole("textbox", { name: /filter/i });
+
+  await user.tab();
+  const skip = page.getByRole("link", { name: "Skip to main content" });
+  expect(skip).toHaveFocus();
+  expect(main).toHaveAttribute("id", "main-content");
+  const target = new URL((skip as HTMLAnchorElement).href);
+  expect(target.pathname + target.search + target.hash).toBe(path + "#main-content");
+  await user.keyboard("{Enter}");
+  expect(main).toHaveFocus();
+  expect(location.pathname + location.search).toBe(path);
+
+  await user.tab();
+  expect(within(main).getByRole("textbox", { name: /filter/i })).toHaveFocus();
+});
+
+test("console accessibility: updates the document title on shell navigation", async () => {
+  const user = userEvent.setup();
+  const page = render(() => <App />);
+  const nav = within(page.getByRole("navigation"));
+  await user.click(nav.getByRole("link", { name: "Health" }));
+  expect(document.title).toMatch(/Health/);
+
+  await user.click(await nav.findByRole("link", { name: "alpha" }));
+  expect(document.title).toMatch(/alpha/);
+});
+
+test("console accessibility: preserves the footer landmark and its live status", () => {
+  const page = render(() => <App />);
+  const footer = page.getByRole("contentinfo");
+  expect(within(footer).getByRole("status")).toHaveTextContent(/control token/);
+});
+
+test.each([
+  { path: "/global", sections: ["Master volume", /^Blueprints/, /^Span-metrics emission/, /^Construct kinds/] },
+  { path: "/bp/alpha", sections: ["Live service scaling", /^Constructs/, /^Blueprint/] },
+])("console accessibility: exposes section headings on $path", async ({ path, sections }) => {
+  window.history.replaceState({}, "", path);
+  const page = render(() => <App />);
+  const main = within(page.getByRole("main"));
+  for (const name of sections) {
+    expect(await main.findByRole("heading", { name, level: 2 })).toBeInTheDocument();
+  }
+  const headings = main.getAllByRole("heading");
+  expect(headings[0].tagName).toBe("H1");
+  for (const [i, heading] of headings.entries()) {
+    if (i > 0) expect(Number(heading.tagName[1])).toBeLessThanOrEqual(Number(headings[i - 1].tagName[1]) + 1);
+  }
 });
