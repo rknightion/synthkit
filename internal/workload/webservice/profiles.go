@@ -68,7 +68,7 @@ func (w *Workload) tickProfiles(ctx context.Context, now time.Time, world *core.
 
 	series := make([]psink.Series, 0, len(types))
 	for _, pt := range types {
-		sdkLabels, profile := builder.BuildSDK(pt, load, spanIDs, w.env, serviceVersion)
+		sdkLabels, profile := builder.BuildSDK(pt, load, spanIDs, w.env, w.version)
 		labels := make([]psink.LabelPair, len(sdkLabels))
 		for i, label := range sdkLabels {
 			labels[i] = psink.LabelPair(label)
