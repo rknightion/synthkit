@@ -316,6 +316,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
+	if entraSnapshot(record.EventName) {
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("Entra snapshot requires graph transport")
+		}
+		collectionClock = true
+	}
 	switch record.EventName {
 	case "purview.dlp_policy", "purview.dlp_rule", "purview.ediscovery_case",
 		"purview.ediscovery_case_operation", "purview.ediscovery_hold_source", "purview.ediscovery_legal_hold",

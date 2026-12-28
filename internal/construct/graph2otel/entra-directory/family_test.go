@@ -47,18 +47,14 @@ func collect(t *testing.T, f common.Family, w *common.World, now time.Time) *cap
 	return c
 }
 
-func TestBuildKeepsIntervalStub(t *testing.T) {
+func TestBuildProjectsDirectory(t *testing.T) {
 	f, err := (Config{Enabled: true}).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := common.Collector{Name: "entra.organization", Transport: common.TransportGraph, Interval: 15 * time.Minute}
-	if len(f.Collectors) != 1 || f.Collectors[0] != want {
-		t.Errorf("registered collectors = %+v, want only %+v", f.Collectors, want)
-	}
 	c := collect(t, f, sampleWorld(t, 25), time.Date(2026, 1, 1, 3, 2, 0, 0, time.UTC))
-	if len(c.intervals) != 1 || c.intervals[0] != want || len(c.metrics) != 0 || len(c.logs) != 0 {
-		t.Errorf("want only the interval stub: intervals=%+v, business metrics=%d, events=%d", c.intervals, len(c.metrics), len(c.logs))
+	if len(f.Collectors) != 12 || len(c.intervals) != 12 || len(c.metrics["entra.organization.info"]) != 1 || len(c.logs["entra.user_registration"]) != 25 {
+		t.Errorf("incomplete directory snapshot: collectors=%v intervals=%v registrations=%d", f.Collectors, c.intervals, len(c.logs["entra.user_registration"]))
 	}
 }
 

@@ -330,3 +330,46 @@ func nativeIdentityLogs(t *testing.T, records []otlp.LogRecord) []*logspb.LogRec
 	}
 	return result.ScopeLogs[0].LogRecords
 }
+
+func TestDirectoryActivityReport(t *testing.T) {
+	world := sampleWorld(t, 2000)
+	apps, err := directoryfacts.NewApplicationInventory(world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 3, 2, 0, 0, time.UTC)
+	for _, empty := range []bool{false, true} {
+		inventory := apps
+		if empty {
+			inventory.Applications = nil
+		}
+		f, err := (Config{Enabled: true}).BuildWithActivityReport(&inventory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := collect(t, f, world, now)
+		points := got.metrics["entra.app.credential.signin.stale.total"]
+		if len(points) != 2 || points[0].Attrs["threshold_days"] != 30 || points[1].Attrs["threshold_days"] != 90 {
+			t.Fatalf("missing stale buckets: %v", points)
+		}
+		var keys int
+		for _, row := range got.logs["entra.app_signin_activity"] {
+			if row.Attrs["key_id"] == nil {
+				continue
+			}
+			keys++
+			var joined bool
+			for i, pair := range inventory.Applications {
+				if row.Attrs["app_id"] == string(pair.App.AppID) && row.Attrs["app_object_id"] == string(pair.App.ObjectID) && i != 2 {
+					joined = true
+				}
+			}
+			if !joined || row.Attrs["resource_id"] != string(apps.Resource.AppID) {
+				t.Fatal("credential activity did not join the application and resource census")
+			}
+		}
+		if empty && (keys != 0 || points[0].Value != 0 || points[1].Value != 0) || !empty && (keys == 0 || points[1].Value == 0) {
+			t.Errorf("empty=%v: credential rows=%d buckets=%v", empty, keys, points)
+		}
+	}
+}

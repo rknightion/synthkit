@@ -4,9 +4,8 @@
 package entrarisk
 
 import (
-	"time"
-
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 )
 
 // Config gates the entra-risk family.
@@ -15,9 +14,16 @@ type Config struct {
 	Enabled bool `yaml:"enabled,omitempty"`
 }
 
-// Build returns the per-tenant entra-risk family.
+// Build projects users and cases for a standalone tenant.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "entra.risk", Transport: common.TransportGraph, Interval: 15 * time.Minute,
-	}), nil
+	return c.BuildWithInventory(nil)
+}
+
+// BuildWithInventory also projects principal and agent risk from the runner's
+// shared application census when supplied.
+func (c Config) BuildWithInventory(inventory *directoryfacts.ApplicationInventory) (common.Family, error) {
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	return NewProjection(inventory)
 }
