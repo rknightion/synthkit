@@ -680,12 +680,12 @@ const VIEW_CSS = `
 .empty { color:var(--dim); font-size:13px; padding:14px; text-align:center;
   border:1px dashed var(--bd2); border-radius:10px; background:var(--panel); }
 
-.scl { display:flex; align-items:center; gap:14px; padding:8px 0; }
+.scl { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:8px 0; }
 .scl:not(:last-child) { border-bottom:1px solid var(--bd2); }
-.scl .nm { display:flex; flex-direction:column; min-width:180px; }
+.scl .nm { display:flex; flex-direction:column; min-width:min(180px,100%); max-width:100%; }
 .scl .nm b { font:600 13px system-ui; color:var(--tx); }
 .scl .nm small { font:11.5px var(--mono); color:var(--dim); }
-.scl .vrange { flex:1; accent-color:var(--acc); cursor:pointer; }
+.scl .vrange { flex:1 1 120px; min-width:0; accent-color:var(--acc); cursor:pointer; }
 .scl .ct { font:700 16px system-ui; color:var(--tx); min-width:36px; text-align:right; }
 .scl .ct.chg { color:var(--acc); }
 
