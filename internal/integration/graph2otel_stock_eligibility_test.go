@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-func TestGraph2otelStockEntraAndExchangeEligibility(t *testing.T) {
+func TestGraph2otelStockEligibility(t *testing.T) {
 	for _, stock := range []struct {
-		name          string
-		mailboxes     int
-		processWriter bool
+		name                              string
+		mailboxes, apps, devices, windows int
+		processWriter                     bool
 	}{
-		{"graph2otel-small-tenant", 72, true},
-		{"graph2otel-midsize", 2000, false},
-		{"graph2otel-global-enterprise", 22000, false},
+		{"graph2otel-small-tenant", 72, 4, 72, 57, true},
+		{"graph2otel-midsize", 2000, 24, 2000, 1600, false},
+		{"graph2otel-global-enterprise", 22000, 224, 1100, 880, false},
 	} {
 		t.Run(stock.name, func(t *testing.T) {
 			capture := duRun(t, filepath.Join("..", "..", "blueprints", stock.name+".yaml"))
@@ -33,6 +33,20 @@ func TestGraph2otelStockEntraAndExchangeEligibility(t *testing.T) {
 			}
 			if got := logs[[2]string{"m365.exchange_mailbox", "exchange_online"}]; got != stock.mailboxes {
 				t.Errorf("stock native mailbox records = %d, want %d", got, stock.mailboxes)
+			}
+			// The global pilot limits the shared device roster. The directory and
+			// mailbox populations still cover the whole tenant. Only Windows
+			// workstations contribute to the Defender device tables.
+			for key, want := range map[[2]string]int{
+				{"entra.application", "graph"}:               stock.apps,
+				{"intune.managed_device", "blob"}:            stock.devices,
+				{"defender.device_info", "blob"}:             stock.windows,
+				{"defender.device_file_certificate", "blob"}: stock.windows,
+				{"defender.identity_info", "blob"}:           stock.mailboxes,
+			} {
+				if got := logs[key]; got != want {
+					t.Errorf("stock %s via %s = %d records, want %d", key[0], key[1], got, want)
+				}
 			}
 			metrics := map[string]int{}
 			for _, res := range capture.otlpMetrics.resources {
