@@ -71,7 +71,7 @@ type Sink struct {
 func New(url, user, token string, dryRun bool, capFn func() int) *Sink {
 	return &Sink{
 		url:      url,
-		hc:       &http.Client{Timeout: 15 * time.Second},
+		hc:       httpretry.NewSinkClient(15*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)),
 		dryRun:   dryRun,
@@ -79,8 +79,11 @@ func New(url, user, token string, dryRun bool, capFn func() int) *Sink {
 	}
 }
 
-// SetDelivery installs HA policy before any Write. Non-HA retains constructor defaults.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
+// SetDelivery installs the sender count and delivery policy before use.
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, 1)
+}
 
 // uuidClassLabels is the set of high-cardinality UUID-class label keys that must never
 // appear as Mimir labels. These keys are unique per request/session, which would create
