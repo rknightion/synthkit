@@ -23,6 +23,7 @@
 *[CAP]: Cloud Access Policy
 *[BoM]: Bill of Materials
 *[DSL]: Domain-Specific Language
+*[DLP]: Data Loss Prevention
 *[PII]: Personally Identifiable Information
 *[SDK]: Software Development Kit
 *[CLI]: Command-Line Interface

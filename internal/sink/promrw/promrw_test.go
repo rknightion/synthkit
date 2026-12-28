@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,10 +22,6 @@ import (
 	"github.com/golang/snappy"
 	"google.golang.org/protobuf/proto"
 )
-
-// ---------------------------------------------------------------------------
-// Distinct-series counter (ported from predecessor promrw_test.go)
-// ---------------------------------------------------------------------------
 
 func TestHAAttemptRedirectAndFenceIdentity(t *testing.T) {
 	var redirects atomic.Int32
@@ -46,17 +43,6 @@ func TestHAAttemptRedirectAndFenceIdentity(t *testing.T) {
 	g.Revoke()
 	if err := s.Write(context.Background(), batch); !errors.Is(err, ha.ErrNotLeader) {
 		t.Fatal("terminal fence identity lost", err)
-	}
-}
-
-func TestDistinctSeriesCountsAcrossWrites(t *testing.T) {
-	s := &Sink{} // zero-value sink; test the counter path directly (no HTTP push)
-	s.recordDistinct([]Series{{Name: "m1", Labels: map[string]string{"a": "1"}}})
-	s.recordDistinct([]Series{{Name: "m1", Labels: map[string]string{"a": "1"}}}) // dup → no growth
-	s.recordDistinct([]Series{{Name: "m1", Labels: map[string]string{"a": "2"}}}) // new label combo
-	s.recordDistinct([]Series{{Name: "m2", Labels: nil}})
-	if got := s.DistinctSeries(); got != 3 {
-		t.Fatalf("want 3 distinct, got %d", got)
 	}
 }
 
@@ -129,6 +115,26 @@ func TestObserveReportsCompressedBytes(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Dry-run path
 // ---------------------------------------------------------------------------
+
+func TestDryRunCapturesSeriesAcrossWrites(t *testing.T) {
+	s := New("http://unused", "u", "tok", true, nil)
+	s.Capture = true
+
+	want := []Series{
+		{Name: "m1", Labels: map[string]string{"a": "1"}, Value: 1},
+		{Name: "m1", Labels: map[string]string{"a": "1"}, Value: 2},
+		{Name: "m1", Labels: map[string]string{"a": "2"}, Value: 3},
+		{Name: "m2", Value: 4},
+	}
+	for _, batch := range [][]Series{want[:1], want[1:]} {
+		if err := s.Write(context.Background(), batch); err != nil {
+			t.Fatalf("dry-run Write: %v", err)
+		}
+	}
+	if got := s.Captured(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Captured() = %+v, want %+v", got, want)
+	}
+}
 
 func TestDryRunRecordsInventoryAndCapture(t *testing.T) {
 	s := New("http://unused", "u", "tok", true, nil)
@@ -218,9 +224,8 @@ func TestSeriesCapZeroMeansUnlimited(t *testing.T) {
 	if err := s.Write(context.Background(), batch); err != nil {
 		t.Fatalf("unlimited-cap write: %v", err)
 	}
-	// all 100 pushed (not truncated)
-	if n := s.DistinctSeries(); n == 0 {
-		t.Fatalf("expected >0 distinct series, got 0")
+	if n := len(s.Captured()); n != len(batch) {
+		t.Fatalf("Captured() len = %d, want %d", n, len(batch))
 	}
 }
 

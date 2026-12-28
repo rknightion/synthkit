@@ -37,7 +37,7 @@ func newEgress(endpoint, signalPath, user, token, sinkName string) egress {
 	return egress{
 		url:      strings.TrimRight(endpoint, "/") + signalPath,
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)),
-		hc:       &http.Client{Timeout: 30 * time.Second},
+		hc:       httpretry.NewSinkClient(30*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		sinkName: sinkName,
 	}
@@ -47,7 +47,10 @@ func newEgress(endpoint, signalPath, user, token, sinkName string) egress {
 func (s *Sink) SetDelivery(d httpretry.Delivery)        { s.eg.setDelivery(d) }
 func (s *MetricsSink) SetDelivery(d httpretry.Delivery) { s.eg.setDelivery(d) }
 func (s *LogsSink) SetDelivery(d httpretry.Delivery)    { s.eg.setDelivery(d) }
-func (e *egress) setDelivery(d httpretry.Delivery)      { e.delivery = d; d.ConfigureClient(e.hc) }
+func (e *egress) setDelivery(d httpretry.Delivery) {
+	e.delivery = d
+	d.ConfigureSinkClient(e.hc, 1)
+}
 
 // post gzips a pre-serialised ExportXServiceRequest body and ships it with the Alloy-aligned
 // OTLP retry policy, firing obs once (nil obs ⇒ no hook). items is the signal-item count
