@@ -29,7 +29,7 @@ jobs:
   changes:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/changes.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/changes.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
     with:
       vended-paths: |
         .agents/skills/**
@@ -57,11 +57,11 @@ jobs:
           just-version: '1.60.0'
       # The test jobs (this one and the go-race shards) are the only ones that save a Go build cache,
       # one scope each, at most once a day on main. Pull requests and every other job restore only.
-      - uses: rknightion/.github/.github/actions/setup-go@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-go@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
         with:
           scope: test
           save: 'true'
-      - uses: rknightion/.github/.github/actions/setup-uv@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-uv@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       - run: uv sync --locked
       - run: just fmt-check
       - run: just lint
@@ -110,11 +110,11 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-go@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-go@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
         with:
           scope: race-${{ matrix.shard }}
           save: 'true'
-      - uses: rknightion/.github/.github/actions/setup-uv@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-uv@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       - run: just race-cover ${{ matrix.shard }} ${{ env.SHARDS }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -137,7 +137,7 @@ jobs:
         with:
           pattern: coverage-*
           merge-multiple: true
-      - uses: rknightion/.github/.github/actions/setup-uv@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-uv@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       - name: Merge coverage profiles
         run: uv run --locked python scripts/covermerge.py -o coverage.out coverage-*.out
 
@@ -154,14 +154,14 @@ jobs:
       # Page kinds, links and headings in docs/. In this job because it also runs on a
       # documentation-only pull request. GitHub-only: the action is not mirrored to .forgejo.
       - name: Check the docs
-        uses: rknightion/.github/.github/actions/docs-check@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+        uses: rknightion/.github/.github/actions/docs-check@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
       - run: just hygiene
         env:
           FORBIDDEN_WORDS_PATTERN: ${{ secrets.FORBIDDEN_WORDS_PATTERN }}
-      - uses: rknightion/.github/.github/actions/setup-uv@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-uv@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       # GitHub-only, and also run by the go job: these read the root Markdown files (CHANGELOG.md,
       # AGENTS.md, CONTRIBUTING.md), the skills links and .vended.json, which a release or vend-sync
       # pull request changes while the go job is skipped for it.
@@ -175,7 +175,7 @@ jobs:
   secret-scan:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
     with:
       config_path: .betterleaks.toml
       trufflehog_exclude_detectors: URI
@@ -211,7 +211,7 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-uv@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-uv@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
       - run: just image
       - run: just compose-check
       - run: just skcapture-image linux/amd64
@@ -230,7 +230,7 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-go@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-go@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
         with:
           scope: test
       - run: just e2e
@@ -254,7 +254,7 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.60.0'
-      - uses: rknightion/.github/.github/actions/setup-go@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+      - uses: rknightion/.github/.github/actions/setup-go@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
         with:
           scope: test
       - run: just signal-fidelity
@@ -305,7 +305,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
     with:
       chart-path: charts/synthkit
       release-name: synthkit
@@ -323,7 +323,7 @@ jobs:
       || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/helm-validate.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/helm-validate.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
     with:
       chart-path: charts/synthkit
       release-name: synthkit
@@ -342,7 +342,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
 
   # The lines a pull request adds carry no identifier, email address, public address or credential
   # shape. Pull requests only, like ac-evidence. Check run: `privacy-sweep / Privacy sweep`.
@@ -350,7 +350,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
 
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
@@ -358,7 +358,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
+    uses: rknightion/.github/.github/workflows/zizmor.yml@471c35488af9ce2b07b3efff63f94a9fe3d5a84d # v1.69.10
     with:
       enforce: true
 
