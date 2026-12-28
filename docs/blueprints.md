@@ -485,14 +485,21 @@ use. No shipped blueprint compiles a node of that shape. Neither observation def
 a safe replacement deadline. Cache retention caps do not bound transient allocation or whole
 process memory. Generic fixture checks do not establish private-input or whole-runner admission.
 
-Work that fails
-at the dependency it is held across (unavailable, a failed handshake, a refused token) holds a pool
-connection or a concurrency slot only until it fails: a tenth of `hold_ms` of work before the call,
-then each attempt of that call (a tenth of the dependency's `latency_ms`, with the holder's
-`backoff_ms` between resends of a refused connection). Resends of a fast failure therefore do not
-saturate the limit they pass through. A queue keeps its full processing time for a failed message,
-and a quota has no hold: it counts every attempt. Without rejection, hop errors or timeout resends,
-the declared demand is unchanged.
+For a `pool` or `concurrency` resource, set `failed_hold_ms` to the holder's own work in
+milliseconds before a failed call. Use a finite number from zero through `hold_ms`, inclusive.
+Zero starts the call immediately after admission. Omit the field to keep the default of 10% of
+`hold_ms`. Successful work and acquisition timeouts keep their usual timing.
+
+Acquisition wait happens before the hold. Each failed attempt at the `held_across` dependency
+adds 10% of its current latency to the hold. A refused connection can trigger retries, with
+backoff between attempts. For example, with `failed_hold_ms: 225`, a 120 ms dependency and one
+retry after 50 ms, the mean failed execution takes 225 + 12 + 50 + 12 = 299 ms. The app uses the
+declared work time and the actual duration of each attempt. The model and bound Lambda use the
+mean attempt durations.
+
+Other resource kinds reject `failed_hold_ms`. A queue keeps its full processing time for a
+failed message. A quota counts every attempt and has no hold. Without rejection, hop errors or
+timeout resends, the declared demand is unchanged.
 
 Something has to meet a resource before a signal moves:
 
