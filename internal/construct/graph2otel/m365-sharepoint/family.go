@@ -4,9 +4,13 @@
 package m365sharepoint
 
 import (
+	"context"
+	"slices"
 	"time"
 
+	"github.com/rknightion/synthkit/internal/core"
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
+	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
 // Config gates the m365-sharepoint family.
@@ -17,7 +21,70 @@ type Config struct {
 
 // Build returns the per-tenant m365-sharepoint family.
 func (c Config) Build() (common.Family, error) {
-	return common.IntervalStub(c.Enabled, common.Collector{
-		Name: "m365.sharepoint_settings", Transport: common.TransportGraph, Interval: 1 * time.Hour,
-	}), nil
+	if !c.Enabled {
+		return common.Family{}, nil
+	}
+	collectors := []common.Collector{
+		{Name: "m365.sharepoint_settings", Transport: common.TransportGraph, Interval: time.Hour},
+		{Name: "m365.storage", Transport: common.TransportGraph, Interval: 6 * time.Hour},
+	}
+	var settings, storage snapshot
+	return common.Family{
+		Collectors: collectors,
+		Signals:    []core.SignalClass{core.OTLPLogs, core.OTLPMetrics},
+		Emit: func(ctx context.Context, tick *common.Tick) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			settings.export(tick, collectors[0], func(e common.Emitter) common.PollResult {
+				ProjectSettings(tick.Now, e, policy())
+				return common.PollSuccess
+			})
+			storage.export(tick, collectors[1], func(e common.Emitter) common.PollResult {
+				report := usage(tick.World, tick.Now)
+				ProjectStorage(tick.Now, e, report)
+				if len(report.SharePoint)+len(report.OneDrive) == 0 {
+					return common.PollEmpty
+				}
+				return common.PollSuccess
+			})
+			return nil
+		},
+	}, nil
+}
+
+type snapshot struct {
+	next   time.Time
+	gauges []otlp.Metric
+}
+
+// Keep only the observable gauges between polls. Forward log twins immediately.
+type pollEmitter struct {
+	common.Emitter
+	*snapshot
+}
+
+func (e pollEmitter) Metric(m otlp.Metric) {
+	e.gauges = append(e.gauges, m)
+}
+
+func (s *snapshot) export(t *common.Tick, c common.Collector, poll func(common.Emitter) common.PollResult) {
+	t.Emitter.CollectorInterval(c)
+	if s.next.IsZero() || !t.Now.Before(s.next) {
+		s.gauges = nil
+		result := poll(pollEmitter{t.Emitter, s})
+		t.RecordCompletedPoll(common.CompletedPoll{Collector: c.Name, Finished: t.Now, Result: result})
+		// Coalesce missed polls while keeping the first poll's cadence.
+		if s.next.IsZero() {
+			s.next = t.Now
+		}
+		s.next = t.Now.Add(c.Interval - t.Now.Sub(s.next)%c.Interval)
+	}
+	for _, m := range s.gauges {
+		m.Numbers = slices.Clone(m.Numbers)
+		for i := range m.Numbers {
+			m.Numbers[i].Time = t.Now
+		}
+		t.Emitter.Metric(m)
+	}
 }
