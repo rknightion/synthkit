@@ -18,7 +18,8 @@ import (
 
 // Config identifies one synthetic head node.
 type Config struct {
-	HeadNode string `yaml:"head_node"` // Required synthetic hostname for the exporter instance. No connection is made.
+	HeadNode      string `yaml:"head_node"`      // Required synthetic hostname for the exporter instance. No connection is made.
+	ForwardAlerts bool   `yaml:"forward_alerts"` // Emit synthetic Alertmanager webhook logs for selected NVL72 rack leaks and domain degradation.
 }
 
 var hostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
@@ -50,15 +51,16 @@ func (cfg *Config) ResolveIntegration(fx *fixture.Set) error {
 }
 
 type exporter struct {
-	instance  string
-	nodes     []*fixture.GPUNode
-	racks     []fixture.GPURack
-	cdus      map[string][]string
-	topology  *fixture.GPUTopology
-	equipment []fixture.GPUDevice
-	shelves   map[string]int
-	loops     map[string]int
-	domains   map[string]fixture.NVLinkDomain
+	instance      string
+	forwardAlerts bool
+	nodes         []*fixture.GPUNode
+	racks         []fixture.GPURack
+	cdus          map[string][]string
+	topology      *fixture.GPUTopology
+	equipment     []fixture.GPUDevice
+	shelves       map[string]int
+	loops         map[string]int
+	domains       map[string]fixture.NVLinkDomain
 }
 
 // New binds a single exporter to the selected nodes and their cooling devices.
@@ -69,6 +71,7 @@ func New(raw any, fx *fixture.Set) (core.Construct, error) {
 	}
 	e := &exporter{instance: cfg.HeadNode + ":8081", nodes: fx.GPU.Nodes(), racks: fx.GPU.Racks(), cdus: map[string][]string{}}
 	e.topology = fx.GPU.Topology
+	e.forwardAlerts = cfg.ForwardAlerts
 	e.shelves, e.loops = map[string]int{}, map[string]int{}
 	for _, d := range fx.GPU.FacilityDevices() {
 		switch d.Kind {
@@ -90,9 +93,14 @@ func New(raw any, fx *fixture.Set) (core.Construct, error) {
 	return e, nil
 }
 
-func (*exporter) Kind() string                { return "bcm" }
-func (*exporter) Signals() []core.SignalClass { return []core.SignalClass{core.Metrics} }
-func (*exporter) Interval() time.Duration     { return time.Minute }
+func (*exporter) Kind() string { return "bcm" }
+func (e *exporter) Signals() []core.SignalClass {
+	if e.forwardAlerts {
+		return []core.SignalClass{core.Metrics, core.Logs}
+	}
+	return []core.SignalClass{core.Metrics}
+}
+func (*exporter) Interval() time.Duration { return time.Minute }
 
 const expired = "bcm_certificate_expired"
 
@@ -104,7 +112,7 @@ func FailureModes() []failuremode.Mode {
 }
 
 func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error {
-	if w == nil || w.Metrics == nil {
+	if w == nil {
 		return nil
 	}
 	active := func(mode, key string) bool {
@@ -113,6 +121,14 @@ func (e *exporter) Tick(ctx context.Context, now time.Time, w *core.World) error
 		}
 		on, i := w.Shape.Eval(now, mode, key)
 		return on && i > 0
+	}
+	if e.forwardAlerts && w.Logs != nil {
+		if err := e.writeAlerts(ctx, now, w.Logs, active); err != nil {
+			return err
+		}
+	}
+	if w.Metrics == nil {
+		return nil
 	}
 	target := map[string]string{"job": "external-bcmexporter", "instance": e.instance}
 	rows := []promrw.Series{{Name: "up", Labels: target, T: now, Value: 1}}

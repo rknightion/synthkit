@@ -85,7 +85,7 @@ Cross-cutting rules that span ALL families (area files reference these by slug, 
 | [`signals/traces.md`](./signals/traces.md) | Traces (v1 span tree → OTLP → Tempo) | blueprint | otlp | `traces-span-tree`, `traces-resource-attrs`, `traces-correlation`, `traces-timing` |
 | [`signals/logs.md`](./signals/logs.md) | Logs, Faro/RUM, user-actions, browser spans, k8s-addon logs | blueprint + substrate | loki / faro / otlp | `logs-app`, `logs-sm`, `logs-dbo11y-csp`, `logs-faro-rum`, `logs-user-actions`, `logs-browser-spans`, `logs-derived-cloud`, `logs-k8s-addons`, `logs-syslog` |
 | [`signals/bcm.md`](./signals/bcm.md) | CMDaemon device, load, process, alert, liquid leak and scrape health gauges | substrate | promrw | `bcm` |
-| [`signals/nvlink.md`](./signals/nvlink.md) | BCM NetQ inventory and health counts for complete GB200 NVL72 racks | substrate | promrw | `nvlink` |
+| [`signals/nvlink.md`](./signals/nvlink.md) | BCM NetQ inventory and health counts for complete GB200 NVL72 racks and optional forwarded alerts | substrate | promrw + loki | `nvlink` |
 | [`signals/fabric.md`](./signals/fabric.md) | Spectrum-X Cumulus 5.16 gauges, NetQ 5.3 selection and switch syslog | substrate | otlp, loki | spectrumx |
 | [`signals/dcgm.md`](./signals/dcgm.md) | Pinned H100 HGX DCGM stock/DCP/fault profiles, clocks, event windows and health | substrate | promrw | dcgm-h100 |
 | [`signals/redfish.md`](./signals/redfish.md) | SAPCC exporter chassis health, power, firmware and iDRAC events | substrate | promrw / loki | `redfish` |

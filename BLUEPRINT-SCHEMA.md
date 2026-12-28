@@ -795,6 +795,7 @@ Base Command Manager CMDaemon exporter for selected GPU pools
 | key | type | optional | description |
 |---|---|---|---|
 | `head_node` | string |  | Required synthetic hostname for the exporter instance. No connection is made. |
+| `forward_alerts` | bool |  | Emit synthetic Alertmanager webhook logs for selected NVL72 rack leaks and domain degradation. |
 
 ## bedrock config
 

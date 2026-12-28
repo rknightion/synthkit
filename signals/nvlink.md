@@ -78,3 +78,43 @@ SK-126](../cantfind.md) for the evidence still needed.
 [exporter]: https://docs.nvidia.com/mission-control/docs/2.3.1/systems-administration-guide/nvlink-management-software.md
 [hardware]: https://docs.nvidia.com/base-command-manager/manuals/11/nvidia-mission-control-manual.pdf#page=64
 [example]: ../e2e/fixtures/nvlink.yaml
+
+## Forwarded alerts
+
+With `integrations.bcm.forward_alerts: true`, complete selected NVL72 racks
+also produce substrate Loki logs. The [offline fixture](../e2e/fixtures/forward-alerts.yaml)
+has the same healthy metric inventory as the two-rack example and no idle
+logs. Each active minute samples one firing notification per matching target.
+
+[NetQ 5.2 Manage Alerts](https://docs.nvidia.com/networking-ethernet-software/cumulus-netq-52/NVLink-Management/Manage-Alerts/)
+supplies the names, groups and severity choices. The fault mapping is a
+simulation. NetQ's historical anomaly calculation and leak escalation rules
+are outside the model.
+
+| Targeted cause | alertname | job (alert group) | severity |
+|---|---|---|---|
+| Liquid rack leak | RedfishEventNotification | webhook-gateway | critical |
+| Domain degradation modelled as link errors | PortDegradationLinkErrors | port_metrics_deviation | warning |
+
+[NetQ 5.2 Redfish Telemetry](https://docs.nvidia.com/networking-ethernet-software/cumulus-netq-52/NVLink-Management/Redfish-Telemetry/)
+shows `alertname`, the group as `job`, `sensor=LeakageDetectors`, and the
+`event_type=Alert` and `message` leak annotations. The domain alert uses the
+same group convention and empty annotations. The example omits severity.
+We project the published level into the Alertmanager
+[severity label](https://github.com/prometheus/alertmanager/blob/v0.28.1/template/template_test.go)
+and use Prometheus [instance](https://github.com/prometheus/common/blob/v0.61.0/model/labels.go)
+for the fixture rack or domain key. Only `job` and the [BCM instance](bcm.md)
+are indexed. No endpoint, UID, port, device, URI or event UUID is inferred.
+
+Alertmanager v0.28.1 defines the JSON body in
+[Message](https://github.com/prometheus/alertmanager/blob/v0.28.1/notify/webhook/webhook.go)
+and [Data and Alert](https://github.com/prometheus/alertmanager/blob/v0.28.1/template/template.go).
+Version is the string `4`, `truncatedAlerts` is zero and both statuses are
+`firing`. A synthetic root route groups by alert name and instance
+([groupKey](https://github.com/prometheus/alertmanager/blob/v0.28.1/dispatch/dispatch.go)).
+The receiver string uses the alert group. Both URL fields are empty.
+The sole alert supplies all common labels and annotations, the sample
+time as `startsAt`, a zero `endsAt` and the hexadecimal Prometheus
+[label fingerprint](https://github.com/prometheus/common/blob/v0.61.0/model/signature.go).
+These snapshots model neither repeat timers nor resolved notifications.
+[SK-147](../cantfind.md) tracks deployment mappings and autonomous recovery.
