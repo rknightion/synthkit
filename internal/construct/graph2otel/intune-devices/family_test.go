@@ -508,3 +508,60 @@ func TestIntuneEventWindows(t *testing.T) {
 		t.Fatalf("want sparse nonzero events over a month, got %d enrolment and %d compliance alerts", enrollment, alerts)
 	}
 }
+
+// The pinned malware collector counts every Windows device towards the sweep
+// limit, but only readable protection states contribute points or log twins.
+func TestIntuneProtectionSweepEligibility(t *testing.T) {
+	users := 3800
+	world, err := common.NewWorld("intune-sweep", common.TenantConfig{UserCount: &users})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roster := sharedRoster(t, world, users)
+	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		count int
+		sweep bool
+	}{
+		{"empty", 0, false},
+		// Each 100 laptops include 80 Windows, two still awaiting check-in.
+		// 3,750 includes exactly 3,000 Windows, with some unreadable.
+		{"at limit", 3750, true},
+		{"over limit", 3800, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			family, err := (Config{Enabled: true}).BuildWithRoster(world, roster[:tc.count])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got capture
+			got.reset()
+			if err := family.Emit(context.Background(), &common.Tick{World: world, Now: at, Emitter: &got}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := got.metrics["intune.malware.overview.total"]; !ok {
+				t.Fatal("tenant overview missing")
+			}
+			want := 0
+			if tc.sweep {
+				for _, row := range got.rows["intune.managed_device"] {
+					if row.Attrs["operating_system"] == "Windows" && row.Attrs["last_sync_date_time"] != nil {
+						want++
+					}
+				}
+				if want == 0 || want >= 3000 {
+					t.Fatalf("fixture needs a partially readable fleet, got %d", want)
+				}
+			}
+			if n := len(got.rows["intune.device_malware_state"]); n != want {
+				t.Errorf("protection twins = %d, want %d", n, want)
+			}
+			for _, name := range []string{"intune.defender.protection_state", "intune.defender.product_status"} {
+				if _, ok := got.metrics[name]; ok != (want > 0) {
+					t.Errorf("%s present=%t for %d readable sweep rows", name, ok, want)
+				}
+			}
+		})
+	}
+}
