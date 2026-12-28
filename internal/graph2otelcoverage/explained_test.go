@@ -23,7 +23,7 @@ type explanation struct {
 
 const teamsDashboardSource = "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json"
 
-var exporterSource = regexp.MustCompile(`^graph2otel@752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/([a-z0-9_]+/)+[a-z0-9_]+\.go$`)
+var exporterSource = regexp.MustCompile(`^graph2otel@(752c2aeca0c2d70e1e5f5db4b9557771e77f1df3|a9f64b76ca7e124edbde1d5953f50022d3fdd89d)/internal/([a-z0-9_]+/)+[a-z0-9_]+\.go$`)
 
 func explainRequirements(reqs []requirement, data []byte) error {
 	var entries []explanation
@@ -105,4 +105,35 @@ func TestExplainedRequiresEvidenceAndCannotHideErrors(t *testing.T) {
 			t.Fatalf("want %q, got %v", tc.want, problems)
 		}
 	}
+}
+
+// A source-conditional field explains only that field. Require the original
+// event and the exact complement of its absent optional keys. The device
+// capture performs the corresponding check in checkDeviceInputs.
+func checkPartialEvents(t *testing.T, c catalogue, office, risk capture) {
+	t.Helper()
+	check := func(in capture, name string, keys []string) {
+		t.Helper()
+		rows := in.catalogue.logs[name]
+		if len(rows) == 0 {
+			t.Fatalf("missing partial event %s", name)
+		}
+		for _, key := range c.logs[name].keys {
+			present := slices.ContainsFunc(rows, func(row logSample) bool { return slices.Contains(row.keys, key) })
+			if present == slices.Contains(keys, key) {
+				t.Errorf("%s: unexpected presence %t for %s", name, present, key)
+			}
+		}
+	}
+	for name, keys := range officeCatalogueGaps {
+		check(office, name, keys)
+	}
+	for name, keys := range entraCatalogueGaps {
+		in := office
+		if c.logs[name].family == "entra-risk" {
+			in = risk
+		}
+		check(in, name, keys)
+	}
+	check(office, "m365.service_health_post", []string{"description_original_length"})
 }

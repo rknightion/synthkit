@@ -10,25 +10,27 @@ import (
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 )
 
+const riskTenant = "eeeeeeee-eeee-8eee-aeee-eeeeeeeeeeee"
+
 // A separate eight-seat tenant has a finding for each subject type and a
 // linked case at 03:15 UTC on 3 November 2024. Observe the actual alert and
 // incident windows, then the next half-hour detection poll. Keep normal rates.
 func captureEntraRisk(t *testing.T, cat catalogue) capture {
 	t.Helper()
-	const tenant = "eeeeeeee-eeee-8eee-aeee-eeeeeeeeeeee"
 	first := time.Date(2024, 11, 3, 3, 40, 0, 0, time.UTC)
 	ms, ls := captureEntraFrames(t, []byte(`name: entra-observation
 environments:
   - name: prod
 integrations:
   graph2otel:
-    tenant: {id: `+tenant+`, user_count: 8}
+    selfobs_collectors: {enabled: true}
+    tenant: {id: `+riskTenant+`, user_count: 8}
     entra_directory: {enabled: true}
     entra_apps: {enabled: true}
     entra_governance: {enabled: true}
     entra_risk: {enabled: true}
 `), first, first.Add(20*time.Minute))
-	c, err := observed(cat, tenant, ms, ls)
+	c, err := observed(cat, riskTenant, ms, ls)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +114,8 @@ func checkRiskJoins(t *testing.T, c capture) {
 	}
 }
 
-// The separate window supplies catalogue evidence only. Dashboard selectors
-// keep their original time range and inputs.
+// Keep the catalogue override separate from the dashboard binding so that
+// removing a catalogue row leaves the dashboard observations intact.
 func withRiskCensus(risk capture, fallback inputWitness) inputWitness {
 	return func(r requirement) (bool, error) {
 		if r.signal.family == "entra-risk" && r.expr == nil {

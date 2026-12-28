@@ -10,7 +10,7 @@ import (
 )
 
 // These precise source columns are absent in the fictional tenant. Each
-// incomplete event remains pending, even when all of its other keys appear.
+// incomplete event remains uncovered, even when all of its other keys appear.
 var officeCatalogueGaps = map[string][]string{
 	"defender.allow_block_list":    {"created_date_time", "entry_value_hash", "id", "last_modified_date_time", "modified_by", "notes", "object_state", "remove_after_days", "submission_id"},
 	"defender.email":               {"authentication_details", "email_cluster_id", "email_direction", "email_language", "email_size", "is_first_contact", "recipient_domain", "recipient_email_address", "recipient_object_id", "sender_display_name", "sender_ipv4", "sender_mail_from_address", "sender_mail_from_domain", "subject", "to"},

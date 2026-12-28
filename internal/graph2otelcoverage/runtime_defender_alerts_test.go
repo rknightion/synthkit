@@ -22,6 +22,7 @@ environments:
   - name: prod
 integrations:
   graph2otel:
+    selfobs_collectors: {enabled: true}
     tenant:
       id: ` + tenant + `
       domain: office.example.org
@@ -56,8 +57,9 @@ integrations:
 		}
 	}
 	frames := logs.Captured()
+	checkStartup(t, tenant, start, frames)
 	counts := map[string]int{}
-	for _, frame := range frames {
+	for _, frame := range withoutEvent(frames, "graph2otel.startup") {
 		for _, row := range frame.Records {
 			if row.Attrs["ingest_transport"] != "blob" || row.Time.IsZero() || !row.Time.Before(row.ObservedTime) {
 				t.Fatalf("%s: wrong Defender route or event clock", row.EventName)
@@ -71,9 +73,12 @@ integrations:
 		t.Fatal(err)
 	}
 	return func(other inputWitness) inputWitness {
+		bound := obs.fixtureWitness(c, tenant)
 		return func(r requirement) (bool, error) {
 			if r.signal.family == "defender-alerts" {
-				return obs.witness(r)
+				if ok, err := bound(r); r.expr == nil || ok || err != nil {
+					return ok, err
+				}
 			}
 			return other(r)
 		}

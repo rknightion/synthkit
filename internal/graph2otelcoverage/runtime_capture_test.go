@@ -61,6 +61,8 @@ func distinctPoints(rows []map[string]string) []map[string]string {
 func (out capture) withoutInstrument(c catalogue, name string) capture {
 	out.catalogue.metrics = maps.Clone(out.catalogue.metrics)
 	delete(out.catalogue.metrics, name)
+	out.exponential = maps.Clone(out.exponential)
+	delete(out.exponential, name)
 	out.points = maps.Clone(out.points)
 	for series, spec := range c.prom {
 		if spec.name == name {
@@ -95,6 +97,7 @@ func (out capture) withoutEvents(names ...string) capture {
 // frames and use the unchanged observation of the other type from the same
 // fixture. These helpers share read-only witness rows, never another tenant.
 func (out *capture) reuseMetricWitness(original capture) {
+	out.exponential = original.exponential
 	out.catalogue.metrics, out.points, out.concealment = original.catalogue.metrics, original.points, original.concealment
 }
 
@@ -105,8 +108,9 @@ func (out *capture) reuseLogWitness(original capture) {
 func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []otlp.LogResource) (capture, error) {
 	out := capture{
 		observation: observation{
-			catalogue: inventory{metrics: map[string][]metricSample{}, logs: map[string][]logSample{}},
-			points:    map[string][]map[string]string{}, records: map[string][]logRow{},
+			catalogue:   inventory{metrics: map[string][]metricSample{}, logs: map[string][]logSample{}},
+			exponential: map[string][]map[string]string{},
+			points:      map[string][]map[string]string{}, records: map[string][]logRow{},
 		},
 		shapes: map[string]captureShape{},
 	}
@@ -206,6 +210,13 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 				for _, p := range metric.ExpHistograms {
 					if err := validateExponentialPoint(p); err != nil {
 						return capture{}, fmt.Errorf("%s: %w", metric.Name, err)
+					}
+					if spec, ok := c.metrics[metric.Name]; ok && metric.Unit == spec.unit && spec.kind == "histogram" && p.Count > 0 {
+						labels, err := projectLabels(p.Attrs)
+						if err != nil {
+							return capture{}, err
+						}
+						out.exponential[metric.Name] = append(out.exponential[metric.Name], labels)
 					}
 					if err := add(p.Attrs, p.Time, 0, nil); err != nil {
 						return capture{}, err

@@ -4,6 +4,7 @@ package graph2otelcoverage
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -31,9 +32,6 @@ func (i observation) withBindings(c catalogue, picker observation, tenant string
 				collector = collector || m.value == "$collector"
 				sites = sites || m.value == "$sites"
 			}
-		}
-		if board != "teams" && r.signal.family != "selfobs-collectors" && !collector && !strings.HasPrefix(r.signal.family, "teams-") && r.signal.family != "m365-teams" {
-			return fallback(r)
 		}
 		if r.expr.op == "label_values" {
 			options, err := picker.scopedLabelValues(c, r.context, tenant, variableTenantExact)
@@ -86,7 +84,28 @@ func (i observation) withBindings(c catalogue, picker observation, tenant string
 		}
 		ctx.literals = map[string]string{"tenant": tenant}
 		r.context = &ctx
-		if r.signal.kind == "log" && (r.signal.family == "teams-calls" || strings.Contains(text(obj(ctx.query["spec"])["expr"]), "$pivot_")) {
+		// Each main-dashboard pivot selects a specific field. An event can
+		// carry several identifiers for one variable (e.g. both message IDs).
+		// Bind the one used by the parsed filter, never a map iteration winner.
+		for _, sel := range r.selectors {
+			for _, stage := range sel.stages {
+				if stage.op != "filter" || stage.filter.op != "" {
+					continue
+				}
+				m := stage.filter.match
+				name := textFields[m.key]
+				if !strings.HasPrefix(name, "pivot_") || m.op != "=" || m.value != "$"+name || ctx.variables[name]["kind"] != "TextVariable" || ctx.literals[name] != "" {
+					continue
+				}
+				for _, row := range i.records[r.signal.name] {
+					if v := row.metadata[m.key]; row.metadata["tenant_id"] == tenant && v != "" && !strings.Contains(v, "`") {
+						ctx.literals[name] = v
+						break
+					}
+				}
+			}
+		}
+		if r.signal.kind == "log" && r.signal.family == "teams-calls" {
 			// Text inputs have no picker. Use an actual nonblank example from
 			// this event under the selected tenant, then require exact equality.
 			for _, row := range i.records[r.signal.name] {
@@ -107,6 +126,9 @@ func (i observation) withBindings(c catalogue, picker observation, tenant string
 		}
 		for _, value := range values {
 			ctx.literals[choice] = value
+			if graphActivityExponential(r.signal.name) {
+				return i.nativeQuantile(r, tenant), nil
+			}
 			if yes, err := i.witness(r); yes || err != nil {
 				return yes, err
 			}
@@ -116,7 +138,11 @@ func (i observation) withBindings(c catalogue, picker observation, tenant string
 }
 
 var textFields = map[string]string{
-	"device_id": "pivot_device", "app_id": "pivot_app", "user_principal_name": "pivot_account",
+	"device_id": "pivot_device", "device_name": "pivot_device",
+	"app_id": "pivot_app", "application_id": "pivot_app", "service_principal_id": "pivot_app",
+	"user_principal_name": "pivot_account", "upn": "pivot_account", "account_upn": "pivot_account",
+	"network_message_id": "pivot_message", "internet_message_id": "pivot_message",
+	"alert_id": "pivot_alert", "provider_alert_id": "pivot_alert", "incident_id": "pivot_incident",
 	"call_id": "call_id", "organizer_user_principal_name": "user", "caller_user_principal_name": "user",
 }
 
@@ -167,6 +193,62 @@ func checkBoundInputs(t *testing.T, c catalogue, reqs []requirement, health, voi
 				if err != nil || yes != arm.want {
 					t.Fatalf("selected input: got %t, %v, want %t", yes, err, arm.want)
 				}
+			}
+		})
+	}
+}
+
+// For each text picker and the native histogram selectors, keep the real
+// target while removing just the picker, then do the converse. A tenant
+// option from another registered office must not qualify either.
+func checkMainBindings(t *testing.T, c catalogue, reqs []requirement, office, devices, directory, risk, network, audit capture) {
+	t.Helper()
+	for _, tc := range []struct {
+		id            string
+		in            capture
+		tenant, pivot string
+	}{
+		{"556/A/log/defender.device_info", office, fixtureTenant, "pivot_device"},
+		{"558/A/log/entra.deleted_item", directory, directoryTenant, "pivot_app"},
+		{"560/A/log/entra.signin", office, fixtureTenant, "pivot_account"},
+		{"562/A/log/m365.audit", audit, fixtureTenant, "pivot_message"},
+		{"564/B/log/entra.security_alert", risk, riskTenant, "pivot_alert"},
+		{"566/A/log/entra.security_alert", risk, riskTenant, "pivot_incident"},
+		{"116/A/metric/entra.graph_activity.request.duration", office, fixtureTenant, ""},
+		{"117/A/metric/entra.graph_activity.response.size", office, fixtureTenant, ""},
+		{"123/A/log/entra.network_access_traffic", network, directoryTenant, ""},
+		{"221/A/metric/intune.uxa.app_health.mean_time_to_failure_minutes", devices, deviceTenant, ""},
+	} {
+		t.Run("main_binding/"+tc.id, func(t *testing.T) {
+			n := slices.IndexFunc(reqs, func(r requirement) bool { return r.id == "dashboard/main/panel-"+tc.id })
+			if n < 0 {
+				t.Fatal("missing pinned target")
+			}
+			r := reqs[n]
+			check := func(target, picker capture, tenant string, want bool) {
+				t.Helper()
+				if ok, err := target.withBindings(c, picker.observation, tenant, target.witness)(r); ok != want || err != nil {
+					t.Fatalf("got %v, %v, want %v", ok, err, want)
+				}
+			}
+			check(tc.in, tc.in, tc.tenant, true)
+			check(tc.in, tc.in.withoutInstrument(c, "graph2otel.collector.availability"), tc.tenant, false)
+			other, id := office, fixtureTenant
+			if tc.tenant == id {
+				other, id = risk, riskTenant
+			}
+			check(tc.in, other, id, false)
+			removed := tc.in.withoutInstrument(c, r.signal.name)
+			if r.signal.kind == "log" {
+				removed = tc.in.withoutEvents(r.signal.name)
+			}
+			check(removed, tc.in, tc.tenant, false)
+			if tc.pivot != "" {
+				ctx := *r.context
+				ctx.variables = maps.Clone(ctx.variables)
+				delete(ctx.variables, tc.pivot)
+				r.context = &ctx
+				check(tc.in, tc.in, tc.tenant, false)
 			}
 		})
 	}

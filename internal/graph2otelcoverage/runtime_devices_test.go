@@ -28,6 +28,7 @@ environments:
   - name: prod
 integrations:
   graph2otel:
+    selfobs_collectors: {enabled: true}
     tenant: {id: ` + deviceTenant + `, user_count: 200}
     intune_devices: {enabled: true}
     intune_config: {enabled: true}
