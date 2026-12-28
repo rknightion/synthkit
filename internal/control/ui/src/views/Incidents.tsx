@@ -50,14 +50,15 @@ function parseSpec(spec: string): Parsed {
   const atIdx = spec.indexOf("@");
   if (atIdx < 0) return { type: "unknown" };
   const rest = spec.slice(atIdx + 1);
-  const slashIdx = rest.lastIndexOf("/");
+  const scopeIdx = rest.lastIndexOf("@");
+  // The target can contain slashes, so only search the schedule itself.
+  const schedule = scopeIdx < 0 ? rest : rest.slice(0, scopeIdx);
+  const slashIdx = schedule.lastIndexOf("/");
   if (slashIdx < 0) return { type: "unknown" };
-  const at = rest.slice(0, slashIdx).trim();
-  let durPart = rest.slice(slashIdx + 1);
+  const at = schedule.slice(0, slashIdx).trim();
+  let durPart = schedule.slice(slashIdx + 1);
   const hashIdx = durPart.indexOf("#");
   if (hashIdx >= 0) durPart = durPart.slice(0, hashIdx);
-  const atScopeIdx = durPart.indexOf("@");
-  if (atScopeIdx >= 0) durPart = durPart.slice(0, atScopeIdx);
   durPart = durPart.trim();
 
   const evM = at.match(/^every(\d+)m$/i);

@@ -3,12 +3,22 @@
 package runner
 
 import (
+	"compress/gzip"
 	"context"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"testing"
+	"time"
 
+	"github.com/rknightion/synthkit/internal/semconv"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
 	pyroscope "github.com/rknightion/synthkit/internal/sink/pyroscope"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestStampedMetricsDerivesProducerFromSeriesJob(t *testing.T) {
@@ -103,6 +113,106 @@ func TestStampedProfiles(t *testing.T) {
 	}
 	if hasProfLabelKey(cap.last, BlueprintLabel) {
 		t.Fatal("substrate must NOT stamp blueprint label")
+	}
+}
+
+func TestStampedTracesPreserveInstrumentationScopeOnWire(t *testing.T) {
+	const service, spanName = "test-service", "GET /"
+	scope := otlp.Scope{Name: "test.instrumentation", Version: "1.2.3"}
+	resources := func() []otlp.Resource {
+		return []otlp.Resource{{
+			Attrs: map[string]any{semconv.AttrServiceName: service},
+			Scope: scope,
+			Spans: []otlp.Span{{
+				Name: spanName, TraceID: "0123456789abcdef0123456789abcdef", SpanID: "0123456789abcdef",
+				Kind: otlp.KindServer, Start: time.Unix(1, 0), End: time.Unix(2, 0),
+			}},
+		}}
+	}
+	for _, tc := range []struct {
+		name  string
+		label string
+	}{
+		{name: "blueprint", label: "test-blueprint"},
+		{name: "substrate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := make(chan []byte, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/traces" {
+					t.Errorf("unexpected trace export request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				reader, err := gzip.NewReader(r.Body)
+				if err != nil {
+					t.Errorf("open trace export gzip body: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				defer reader.Close()
+				body, err := io.ReadAll(reader)
+				if err != nil {
+					t.Errorf("read trace export gzip body: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				select {
+				case payload <- body:
+				default:
+					t.Error("received multiple trace exports")
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			writer := &stampedTraces{sink: otlp.New(srv.URL, "", "", false), label: tc.label}
+			input := resources()
+			if err := writer.Write(t.Context(), input); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(input, resources()) {
+				t.Errorf("trace writer mutated caller resources: %+v", input)
+			}
+
+			// TracesData and ExportTraceServiceRequest both carry ResourceSpans in field 1.
+			var exported tracepb.TracesData
+			select {
+			case body := <-payload:
+				if err := proto.Unmarshal(body, &exported); err != nil {
+					t.Fatalf("decode trace export: %v", err)
+				}
+			default:
+				t.Fatal("received no trace export")
+			}
+			blocks := exported.GetResourceSpans()
+			if len(blocks) != 1 {
+				t.Fatalf("wire resource blocks = %d, want 1", len(blocks))
+			}
+			attrs := map[string]string{}
+			for _, attr := range blocks[0].GetResource().GetAttributes() {
+				attrs[attr.GetKey()] = attr.GetValue().GetStringValue()
+			}
+			wantAttrs := map[string]string{semconv.AttrServiceName: service}
+			if tc.label != "" {
+				wantAttrs["blueprint"] = tc.label
+			}
+			if !maps.Equal(attrs, wantAttrs) {
+				t.Errorf("wire resource attributes = %v, want %v", attrs, wantAttrs)
+			}
+			scopes := blocks[0].GetScopeSpans()
+			if len(scopes) != 1 {
+				t.Fatalf("wire scope blocks = %d, want 1", len(scopes))
+			}
+			if spans := scopes[0].GetSpans(); len(spans) != 1 || spans[0].GetName() != spanName {
+				t.Errorf("wire spans = %v, want one span named %q", spans, spanName)
+			}
+			got := scopes[0].GetScope()
+			if got.GetName() != scope.Name || got.GetVersion() != scope.Version {
+				t.Errorf("wire instrumentation scope = %q version %q, want %q version %q",
+					got.GetName(), got.GetVersion(), scope.Name, scope.Version)
+			}
+		})
 	}
 }
 

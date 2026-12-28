@@ -15,7 +15,6 @@ import (
 	"maps"
 	"net/http"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -65,9 +64,6 @@ type Sink struct {
 	// (it would grow unbounded). Read back via Captured().
 	Capture  bool
 	captured []Series
-
-	liveMu   sync.Mutex
-	liveSeen map[string]struct{} // distinct series signatures seen since start (live cardinality aid)
 }
 
 // New creates a Sink for the given remote_write URL, credentials, and optional series-cap closure.
@@ -75,7 +71,7 @@ type Sink struct {
 func New(url, user, token string, dryRun bool, capFn func() int) *Sink {
 	return &Sink{
 		url:      url,
-		hc:       &http.Client{Timeout: 15 * time.Second},
+		hc:       httpretry.NewSinkClient(15*time.Second, 1),
 		delivery: httpretry.DefaultDelivery(),
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)),
 		dryRun:   dryRun,
@@ -83,8 +79,11 @@ func New(url, user, token string, dryRun bool, capFn func() int) *Sink {
 	}
 }
 
-// SetDelivery installs HA policy before any Write. Non-HA retains constructor defaults.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
+// SetDelivery installs the sender count and delivery policy before use.
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, 1)
+}
 
 // uuidClassLabels is the set of high-cardinality UUID-class label keys that must never
 // appear as Mimir labels. These keys are unique per request/session, which would create
@@ -98,52 +97,12 @@ func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureCl
 // Only keys that are truly request/session/correlation scoped belong (see internal/highcard).
 var uuidClassLabels = highcard.Set()
 
-// recordDistinct accumulates the distinct (name + sorted labels) signatures seen on a push.
-// Cheap approximate live cardinality (high-water; does not shrink when emitters disable).
-// Called from Write regardless of dry-run.
-func (s *Sink) recordDistinct(batch []Series) {
-	s.liveMu.Lock()
-	defer s.liveMu.Unlock()
-	if s.liveSeen == nil {
-		s.liveSeen = map[string]struct{}{}
-	}
-	for _, m := range batch {
-		s.liveSeen[seriesSig(m)] = struct{}{}
-	}
-}
-
-// DistinctSeries returns the count of distinct series signatures seen since start.
-func (s *Sink) DistinctSeries() int {
-	s.liveMu.Lock()
-	defer s.liveMu.Unlock()
-	return len(s.liveSeen)
-}
-
-// seriesSig is a stable signature: metric name + labels sorted by key. Deterministic per series.
-func seriesSig(m Series) string {
-	keys := make([]string, 0, len(m.Labels))
-	for k := range m.Labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	b.WriteString(m.Name)
-	for _, k := range keys {
-		b.WriteByte('|')
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(m.Labels[k])
-	}
-	return b.String()
-}
-
 // Write pushes a batch of series to remote_write. In dry-run it logs a summary instead of pushing.
 // When the series-cap is set and the batch exceeds it, the batch is truncated with a loud WARN log.
 func (s *Sink) Write(ctx context.Context, batch []Series) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	s.recordDistinct(batch)
 	if s.capFn != nil {
 		if c := s.capFn(); c > 0 && len(batch) > c {
 			log.Printf("[promrw] WARN series-cap hit: batch=%d > SERIES_CAP=%d — truncating (safety valve)", len(batch), c)

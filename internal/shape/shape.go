@@ -128,6 +128,55 @@ func (e *Engine) VolumeMultiplier() float64 {
 // floor their request rate above zero (off_peak_rps) use it to emit nothing instead.
 func (e *Engine) Paused() bool { return e.VolumeMultiplier() == 0 }
 
+type scheduleSpec struct {
+	mode      string
+	at        string
+	duration  string
+	scope     string
+	intensity float64
+}
+
+func parseScheduleSpec(raw string) (scheduleSpec, error) {
+	mode, window, found := strings.Cut(raw, "@")
+	spec := scheduleSpec{mode: strings.TrimSpace(mode), intensity: 1}
+	if !found {
+		return spec, fmt.Errorf("shape: skipping incident entry with no '@': %q", raw)
+	}
+
+	// Peel off the optional scope before looking for the duration or intensity
+	// delimiters. A target such as gpu:node/3 contains a slash of its own.
+	var scope string
+	if i := strings.LastIndex(window, "@"); i >= 0 {
+		scope = window[i+1:]
+		window = window[:i]
+	}
+	slashIdx := strings.LastIndex(window, "/")
+	if slashIdx < 0 {
+		return spec, fmt.Errorf("shape: skipping incident entry with no '/': %q", raw)
+	}
+	spec.scope = strings.TrimSpace(scope)
+	spec.at = strings.TrimSpace(window[:slashIdx])
+
+	duration, intensity, hasIntensity := strings.Cut(window[slashIdx+1:], "#")
+	spec.duration = strings.TrimSpace(duration)
+	if hasIntensity {
+		intensity = strings.TrimSpace(intensity)
+		f, err := strconv.ParseFloat(intensity, 64)
+		if err != nil {
+			return spec, fmt.Errorf("shape: skipping incident entry %q — cannot parse intensity %q: %w", raw, intensity, err)
+		}
+		spec.intensity = f
+	}
+	return spec, nil
+}
+
+// ScheduleMetadata returns the mode, scope and authored intensity (default 1)
+// for display. Use New to validate and evaluate the schedule.
+func ScheduleMetadata(raw string) (mode, scope string, intensity float64) {
+	spec, _ := parseScheduleSpec(raw)
+	return spec.mode, spec.scope, spec.intensity
+}
+
 // New creates an Engine in the given IANA timezone (the business-hours anchor; "" →
 // "Europe/Zurich", matching the proven plateau shape) and parses the incident schedule.
 // Each entry has the form  mode@<time>/<dur>[#<intensity>][@<scope>], e.g.
@@ -151,44 +200,13 @@ func New(tz string, incidents []string) *Engine {
 		if raw == "" {
 			continue
 		}
-		// Split on the FIRST '@' → kind + rest.
-		kindRaw, rest, found := strings.Cut(raw, "@")
-		if !found {
-			e.warn("shape: skipping incident entry with no '@': %q", raw)
+		spec, err := parseScheduleSpec(raw)
+		if err != nil {
+			e.warn("%v", err)
 			continue
 		}
-		kind := strings.TrimSpace(kindRaw)
-		rest = strings.TrimSpace(rest)
-
-		// Split on the LAST '/' → timeStr + durStr.
-		slashIdx := strings.LastIndex(rest, "/")
-		if slashIdx < 0 {
-			e.warn("shape: skipping incident entry with no '/': %q", raw)
-			continue
-		}
-		timeStr := strings.TrimSpace(rest[:slashIdx])
-		durStr := strings.TrimSpace(rest[slashIdx+1:])
-
-		// Peel optional [#intensity][@scope] off the dur token. Order matters: take
-		// @scope first (LAST '@'), then #intensity — so "20m@prod" (scope, no
-		// intensity) parses correctly. Times, durations and intensities contain none of
-		// '/','#','@', so the splits are unambiguous.
-		intensity := 1.0
-		scope := ""
-		if i := strings.LastIndex(durStr, "@"); i >= 0 {
-			scope = strings.TrimSpace(durStr[i+1:])
-			durStr = strings.TrimSpace(durStr[:i])
-		}
-		if i := strings.Index(durStr, "#"); i >= 0 {
-			intStr := strings.TrimSpace(durStr[i+1:])
-			durStr = strings.TrimSpace(durStr[:i])
-			f, ferr := strconv.ParseFloat(intStr, 64)
-			if ferr != nil {
-				e.warn("shape: skipping incident entry %q — cannot parse intensity %q: %v", raw, intStr, ferr)
-				continue
-			}
-			intensity = clamp01(f)
-		}
+		timeStr, durStr := spec.at, spec.duration
+		win := incidentWindow{kind: spec.mode, intensity: clamp01(spec.intensity), scope: spec.scope}
 
 		// Parse the time token. An "every<dur>" prefix (e.g. "every10m") makes the window
 		// INTERVAL-RECURRING — it fires for <dur> out of every <period>, anchored on the Unix
@@ -211,10 +229,8 @@ func New(tz string, incidents []string) *Engine {
 				e.warn("shape: skipping interval incident entry %q — active dur %q must be > 0 and < period %q", raw, durStr, rest)
 				continue
 			}
-			e.incidents = append(e.incidents, incidentWindow{
-				kind: kind, intensity: intensity, scope: scope,
-				interval: true, period: period, dur: dur,
-			})
+			win.interval, win.period, win.dur = true, period, dur
+			e.incidents = append(e.incidents, win)
 			continue
 		}
 
@@ -266,7 +282,6 @@ func New(tz string, incidents []string) *Engine {
 			continue
 		}
 
-		win := incidentWindow{kind: kind, intensity: intensity, scope: scope}
 		if daily {
 			win.daily, win.todStart, win.dur = true, tod, dur
 		} else {
