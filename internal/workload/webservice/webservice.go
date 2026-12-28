@@ -48,8 +48,7 @@ const (
 	kind     = "web_service"
 	interval = 60 * time.Second
 
-	// serviceVersion is the semver stamped on service.version / service_version across
-	// every signal (the predecessor pins a single ServiceVersion constant).
+	// serviceVersion is the default when the blueprint omits the service version.
 	serviceVersion = "1.0.0"
 
 	// backendSDKLanguage / browserSDKLanguage are the telemetry_sdk_language values for

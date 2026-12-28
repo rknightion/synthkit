@@ -85,10 +85,11 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defenderAlerts := captureDefenderAlerts(t, catalogue)
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
-		return reportGapWitness(catalogue, reportGap, existing)
+		return defenderAlerts(reportGapWitness(catalogue, reportGap, existing))
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.

@@ -101,10 +101,16 @@ The UI provides:
 - **Load** — master volume multiplier (scales the shape-driven synthetic volume across blueprints; the `ai_agent` workload is paused by `0` but not scaled by other values, see [Pausing volume with 0](#pausing-volume-with-0)).
 - **Blueprints** — enable/disable blueprints; manage custom and git-sourced blueprints.
 - **Constructs / Kinds** — toggle individual construct instances or all constructs of a kind.
-- **Diagnostics** — load-time problems (skipped blueprints, dropped config entries).
+- **Diagnostics** - load-time errors, warnings and informational entries in Overview.
 - **Config** — redacted runtime config view.
 
 The schema driving the UI (available modes, targets, scenarios, scalable workloads) is derived from the currently loaded blueprints at startup — it is never hardcoded.
+
+Overview shows **Dry-run preview** when disabled live delivery is the only readiness gap. Other
+readiness gaps show **Not ready** unless setup is required. Diagnostics appear below the blueprint
+cards, initially collapsed unless there is an error; expand them to see warnings and informational
+entries. Sortable table headers and incident failure actions can be operated with Enter or Space.
+In X-ray, the copy button is separate from the inventory disclosure.
 
 With no `BLUEPRINT_NAMES` selection, the UI remains available in a distinct **Setup required**
 state and states that no synthetic telemetry is emitted. The public readiness probe remains healthy
