@@ -118,3 +118,14 @@ func buildNodeLogStreams(now time.Time, cluster string, cl *fixture.Cluster) []l
 	}
 	return out
 }
+
+// DriverJournal uses the same node_logs gate and journal identity as systemd units.
+func (c *Construct) DriverJournal(hostname string, lines []loki.Line) loki.Stream {
+	if c.collectorProm || !c.clust.K8sMonitoring.Features["node_logs"] {
+		return loki.Stream{}
+	}
+	return loki.Stream{Labels: map[string]string{
+		"cluster": c.clust.Name, "k8s_cluster_name": c.clust.Name, "job": jobJournal, "instance": hostname,
+		"source": "journal", "unit": "kernel", "service_name": "kernel", "level": "ERROR", "detected_level": "error",
+	}, Lines: lines}
+}

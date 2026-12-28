@@ -4,6 +4,7 @@ import { useStore } from "../store/store";
 import { fmtNum, fmtBytes as fmtHeap, fmtDurMs as fmtMs } from "../utils/fmt";
 import { selfObsDashboardURL } from "../utils/config";
 import { Sparkline } from "../utils/Sparkline";
+import { SortableHeader } from "../shell/SortableHeader";
 import { createTableSort, type SortDir } from "../utils/tableSort";
 import type { ConstructHealth, BlueprintHealth } from "../api/types";
 
@@ -41,7 +42,7 @@ export function Health(): JSX.Element {
   const s = () => store.state;
 
   const [filter, setFilter] = createSignal("");
-  const { sortKey, sortDir, toggleSort, sortIcon } = createTableSort<SortKey>("blueprint");
+  const { sortKey, sortDir, toggleSort, columnSort } = createTableSort<SortKey>("blueprint");
 
   const health = () => s().health;
   const process_ = () => health()?.process;
@@ -229,49 +230,32 @@ export function Health(): JSX.Element {
                 <table class="htable">
                   <thead>
                     <tr>
-                      <th
-                        class={`h-th sortable${sortKey() === "blueprint" ? " active" : ""}`}
-                        onClick={() => toggleSort("blueprint")}
+                      <SortableHeader class="h-th" direction={columnSort("blueprint")} onSort={() => toggleSort("blueprint")}>
+                        blueprint
+                      </SortableHeader>
+                      <SortableHeader class="h-th" direction={columnSort("kind")} onSort={() => toggleSort("kind")}>
+                        kind
+                      </SortableHeader>
+                      <SortableHeader class="h-th" direction={columnSort("name")} onSort={() => toggleSort("name")}>
+                        name
+                      </SortableHeader>
+                      <SortableHeader class="h-th" direction={columnSort("ticks")} onSort={() => toggleSort("ticks")}>
+                        ticks
+                      </SortableHeader>
+                      <SortableHeader class="h-th" direction={columnSort("errors")} onSort={() => toggleSort("errors")}>
+                        errors
+                      </SortableHeader>
+                      <SortableHeader class="h-th" direction={columnSort("last_outcome")} onSort={() => toggleSort("last_outcome")}>
+                        last outcome
+                      </SortableHeader>
+                      <SortableHeader
+                        class="h-th"
+                        direction={columnSort("p95_dur_ms")}
+                        onSort={() => toggleSort("p95_dur_ms")}
+                        testid="col-p95"
                       >
-                        blueprint{sortIcon("blueprint")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "kind" ? " active" : ""}`}
-                        onClick={() => toggleSort("kind")}
-                      >
-                        kind{sortIcon("kind")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "name" ? " active" : ""}`}
-                        onClick={() => toggleSort("name")}
-                      >
-                        name{sortIcon("name")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "ticks" ? " active" : ""}`}
-                        onClick={() => toggleSort("ticks")}
-                      >
-                        ticks{sortIcon("ticks")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "errors" ? " active" : ""}`}
-                        onClick={() => toggleSort("errors")}
-                      >
-                        errors{sortIcon("errors")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "last_outcome" ? " active" : ""}`}
-                        onClick={() => toggleSort("last_outcome")}
-                      >
-                        last outcome{sortIcon("last_outcome")}
-                      </th>
-                      <th
-                        class={`h-th sortable${sortKey() === "p95_dur_ms" ? " active" : ""}`}
-                        onClick={() => toggleSort("p95_dur_ms")}
-                        data-testid="col-p95"
-                      >
-                        p95{sortIcon("p95_dur_ms")}
-                      </th>
+                        p95
+                      </SortableHeader>
                       <th class="h-th">trend</th>
                     </tr>
                   </thead>
@@ -373,13 +357,10 @@ const VIEW_CSS = `
 
 .panel { background:var(--panel2); border:1px solid var(--bd); border-radius:10px; overflow-x:auto; }
 
-.htable { width:100%; border-collapse:collapse; font-size:13px; }
+.htable { --sort-header-padding:8px 12px; width:100%; border-collapse:collapse; font-size:13px; }
 .h-th { text-align:left; font:600 11px system-ui; letter-spacing:.5px; text-transform:uppercase;
   color:var(--dim); padding:8px 12px; background:var(--panel2);
   border-bottom:1px solid var(--bd); user-select:none; white-space:nowrap; }
-.h-th.sortable { cursor:pointer; transition:color .12s; }
-.h-th.sortable:hover { color:var(--tx); }
-.h-th.active { color:var(--acc); }
 .h-row:not(:last-child) td { border-bottom:1px solid var(--bd2); }
 .h-row:hover td { background:var(--hover); }
 .h-row-err td { background:color-mix(in srgb, var(--crit) 40%, transparent); }

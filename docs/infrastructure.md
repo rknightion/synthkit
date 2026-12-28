@@ -226,6 +226,13 @@ databases:
 
 `cloudwatch` defaults to `true`, so both the `aws_rds_*` and `database_observability_*` lanes emit.
 
+The MySQL example sends table definitions and explain plans to Loki. To check a definition,
+filter by `op="create_statement"`, parse logfmt and base64-decode `create_statement` for the
+DDL and `table_spec` for the columns and indexes. For a plan, match `op="explain_plan_output"`
+to the query by instance, server ID, schema and digest, then base64-decode the
+`explain_plan_output` field. Plans are illustrative. The native Database Observability
+**Explain plan** and **Table definition** views are not browser-verified.
+
 ## Caches
 
 Each cache entry emits `aws_elasticache_*` when `observability.cloudwatch: true` (the default). The name must be globally unique.
