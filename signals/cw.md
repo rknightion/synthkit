@@ -1797,7 +1797,31 @@ CloudWatch outcome metric is false: current observability docs and the retained 
 established by the truncated catalogue. `aggregate.*` profiler metrics are delta values;
 JVM heap/CPU metrics are absolute, while S3 filesystem read/write metrics are deltas despite
 `Type=gauge`, per current AWS docs. This is distinct from the shared per-period Prometheus
-GAUGE instrument rule; no renderer behavior is changed here.
+GAUGE instrument rule.
+
+Set `cloud.glue.extended_metrics: true` to add 25 bases (125 series per job) on
+`remote_write`. Native OTLP rejects this option. Omit it to retain the 20 legacy
+bases and existing info series. The extension uses the non-Percentage rows outside
+the legacy set in [the captured catalogue](#glue-positive-series-key-observations-slug-cw-glue-captured).
+It adds no metadata or percentage families.
+
+The additional rows use `name=global` and `JobRunId=ALL`. P35 omits ObservabilityGroup.
+The executor gauges model one executor, and the aggregate `jvmGCTime` uses Type
+`count` by assumption. U12 establishes Count only. Following the
+[AWS dimension definitions](https://docs.aws.amazon.com/glue/latest/dg/monitor-observability.html),
+P34 uses `job_performance` for skewness, `error` for successful runs (Type `count`)
+and `resource_utilization` for memory and disk. P33 and P32 also use
+`resource_utilization` with Source or Sink set to `ALL`, respectively. All remaining
+rows use Type `gauge`.
+
+Values are operator assumptions. Each minute has one observation per new base, so
+sum, average and extrema equal the observation and sample count is one. The model
+allocates 40 GB disk (4 GB used), 8 GB heap and 0.5 GB non-heap per driver and
+executor. It assumes 100-byte records, 10 MB files, half the records retained,
+one GC count per 100 MB read, and job/stage skewness of 0.25/0.5. Standalone
+jobs model one successful batch per minute. Pipeline jobs use stage successes,
+scale resource and skewness gauges by occupancy and use stage activity for I/O.
+Idle windows retain the series with zero values and a sample count of one.
 
 ```yaml signals
 family: aws_glue
@@ -1838,6 +1862,47 @@ metrics:
   - {root: driver_system_cpu_system_load, type: gauge, unit: fraction, v: assumed}
   - {root: all_system_cpu_system_load, type: gauge, unit: fraction, v: assumed}
 info_series: aws_glue_info
+```
+
+```yaml signals opt-in
+family: aws_glue
+scope: blueprint
+sink: promrw
+opt_in: cloud.glue.extended_metrics
+source: "signals/cw.md [slug: cw-glue-captured], P32 to P35 and U12"
+stats: [_sum, _average, _maximum, _minimum, _sample_count]
+labels: {account_id: <account>, region: <region>, namespace: Glue, job: cloud/aws/glue, name: global}
+dimension_profiles:
+  P35: [dimension_JobName, dimension_JobRunId, dimension_Type]
+  P34: [dimension_JobName, dimension_JobRunId, dimension_Type, dimension_ObservabilityGroup]
+  P33: [dimension_JobName, dimension_JobRunId, dimension_Type, dimension_ObservabilityGroup, dimension_Source]
+  P32: [dimension_JobName, dimension_JobRunId, dimension_Type, dimension_ObservabilityGroup, dimension_Sink]
+metrics:
+  - {root: aws_glue_1_jvm_heap_used, type: gauge, unit: bytes, profiles: [P35], v: assumed}
+  - {root: aws_glue_1_s3_filesystem_read_bytes, type: gauge, unit: bytes, profiles: [P35], v: assumed}
+  - {root: aws_glue_1_s3_filesystem_write_bytes, type: gauge, unit: bytes, profiles: [P35], v: assumed}
+  - {root: aws_glue_all_disk_available_gb, type: gauge, unit: gigabytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_all_disk_used_gb, type: gauge, unit: gigabytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_all_memory_heap_available, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_all_memory_heap_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_all_memory_non_heap_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_all_memory_total_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_aggregate_jvm_gctime, type: gauge, unit: count, profiles: [P35], v: assumed}
+  - {root: aws_glue_driver_bytes_read, type: gauge, unit: bytes, profiles: [P33], v: assumed}
+  - {root: aws_glue_driver_bytes_written, type: gauge, unit: bytes, profiles: [P32], v: assumed}
+  - {root: aws_glue_driver_disk_available_gb, type: gauge, unit: gigabytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_disk_used_gb, type: gauge, unit: gigabytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_files_read, type: gauge, unit: count, profiles: [P33], v: assumed}
+  - {root: aws_glue_driver_files_written, type: gauge, unit: count, profiles: [P32], v: assumed}
+  - {root: aws_glue_driver_memory_heap_available, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_memory_heap_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_memory_non_heap_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_memory_total_used, type: gauge, unit: bytes, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_records_read, type: gauge, unit: count, profiles: [P33], v: assumed}
+  - {root: aws_glue_driver_records_written, type: gauge, unit: count, profiles: [P32], v: assumed}
+  - {root: aws_glue_driver_skewness_job, type: gauge, unit: count, profiles: [P34], v: assumed}
+  - {root: aws_glue_driver_skewness_stage, type: gauge, unit: count, profiles: [P34], v: assumed}
+  - {root: aws_glue_succeed_all, type: gauge, unit: count, profiles: [P34], v: assumed}
 ```
 
 ---
@@ -2033,6 +2098,8 @@ Dots and slashes normalized to underscores; case survived. Percent gained `_perc
 Provenance: AWS CloudWatch OpenTelemetry 1.0.0 format and translation documentation, retrieved through Context7 with the exact translation table checked at its official source; collector-contrib `awscloudwatchreceiver` README. Capture: [`cloudwatch-metric-stream-otlp-0462d7cda68525ea.md](../e2e/lab/captures/cloudwatch-metric-stream-otlp-0462d7cda68525ea.md). The wire spelling must never be replaced with the post-gateway spelling in emitters.
 
 ### Verified mappings and current skipped inventory
+
+This native inventory excludes the 25 remote-write-only Glue extension bases.
 
 The lookup now contains **287** exact AWS Metric Streams pairs. The original gateway
 read-back verified `aws_ec2_cpuutilization` and `aws_rds_database_connections`; the
