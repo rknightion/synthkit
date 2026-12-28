@@ -55,6 +55,8 @@ func TestQueryRejectsUncoveredGrammar(t *testing.T) {
 		{"prometheus", `teams_streams_total + (1 > 2)`},
 		{"prometheus", `teams_streams_total + on (tenant_id) group_left (tenant_id) teams_calls_total`},
 		{"loki", `count_over_time({service_name="graph2otel"} | event_name="teams.call" | unwrap x [1m])`},
+		{"loki", `first_over_time({service_name="graph2otel"} | event_name="teams.call" [1m])`},
+		{"prometheus", `first_over_time(teams_calls_total[1m])`},
 		{"loki", `max_over_time({service_name="graph2otel"} | event_name="teams.call" [1m])`},
 		{"prometheus", `teams_streams_total{site=~"["}`},
 		{"prometheus", `teams_streams_total[${unknown}]`},

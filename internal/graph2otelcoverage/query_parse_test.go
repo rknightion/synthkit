@@ -422,17 +422,18 @@ var aggregates = map[string]bool{"sum": true, "max": true, "min": true, "count":
 
 func (p *parser) call(name string) *queryExpr {
 	sig, ok := functions[name]
+	unwrapped := p.lang == "loki" && (name == "first_over_time" || name == "min_over_time" || name == "max_over_time")
+	if unwrapped {
+		sig, ok = "u", true
+	}
 	if !ok {
 		p.fail("unsupported query function " + name)
 	}
-	if p.lang == "loki" && !aggregates[name] && name != "count_over_time" && name != "min_over_time" && name != "max_over_time" && name != "label_replace" {
+	if p.lang == "loki" && !aggregates[name] && name != "count_over_time" && !unwrapped && name != "label_replace" {
 		p.fail("unsupported LogQL function " + name)
 	}
 	if p.lang == "prometheus" && name == "count_over_time" {
 		p.fail("unsupported PromQL function " + name)
-	}
-	if p.lang == "loki" && (name == "max_over_time" || name == "min_over_time") {
-		sig = "u"
 	}
 	x := &queryExpr{op: name, typ: vector}
 	if p.take("by") {
@@ -450,7 +451,7 @@ func (p *parser) call(name string) *queryExpr {
 	}
 	p.expect(")")
 	if p.take("by") {
-		if x.by != nil || (p.lang != "loki" || name != "max_over_time" && name != "min_over_time") {
+		if x.by != nil || !unwrapped {
 			p.fail("unsupported postfix grouping")
 		}
 		x.by = p.labels()
