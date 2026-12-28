@@ -2,6 +2,8 @@
 
 package causal
 
+import "fmt"
+
 // Binding is one declared resource a consumer is bound to, with the identity the consumer's own
 // telemetry carries. No emitted series carries a resource name, so a client that wants to observe
 // what a resource fault moved (the live scenario check) reads the consumer's identity from the
@@ -38,4 +40,20 @@ type BindContext struct {
 // read-only: it reports declarations and changes no state.
 type BindingDeclarer interface {
 	ResourceBindings(BindContext) []Binding
+}
+
+// ResolveDatabaseBinding resolves a database's resource in its environment.
+// Only a dependency or a connection pool can drive database observations.
+func (s Set) ResolveDatabaseBinding(kind, database, resource, env string) (Resource, error) {
+	if s.Empty() {
+		return Resource{}, fmt.Errorf("%s: database %q resource %q: the blueprint declares no environments[].resources", kind, database, resource)
+	}
+	r, _, ok := s.Resolve(resource, env)
+	if !ok {
+		return Resource{}, fmt.Errorf("%s: database %q resource %q is not a declared resource", kind, database, resource)
+	}
+	if r.Kind != KindDependency && r.Kind != KindPool {
+		return Resource{}, fmt.Errorf("%s: database %q resource %q is a %s resource; want kind dependency or pool", kind, database, resource, r.Kind)
+	}
+	return r, nil
 }

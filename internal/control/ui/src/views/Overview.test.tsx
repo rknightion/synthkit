@@ -1,9 +1,10 @@
 import { test, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { Overview } from "./Overview";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
-import type { State } from "../api/types";
+import type { Diagnostic, State } from "../api/types";
 
 beforeEach(() => { vi.restoreAllMocks(); });
 
@@ -89,24 +90,135 @@ test("renders a card per blueprint for a populated snapshot", () => {
   expect(getByText("bravo")).toBeInTheDocument();
 });
 
-test("surfaces a wired deployment-readiness failure in the overview verdict", () => {
+const previewReason = "live delivery is disabled";
+const warnings: Diagnostic[] = Array.from({ length: 10 }, (_, index) => ({
+  level: "warning",
+  source: "alpha",
+  category: "incident",
+  message: `Skipped invalid incident ${index + 1}`,
+  time: "2026-01-01T00:00:00Z",
+}));
+
+function previewSnapshot({ diagnostics, stateError }: {
+  diagnostics?: Diagnostic[];
+  stateError?: string;
+} = {}): ControlStore {
+  const readiness = {
+    running: true,
+    http_ready: true,
+    ready: false,
+    live_ready: false,
+    setup_required: false,
+    blueprints: { loaded: 3, skipped: 0, active: 3 },
+    persisted_state: { writable: !stateError, error: stateError ?? "" },
+    lanes: [],
+    reasons: stateError ? [`persisted control state is not writable: ${stateError}`, previewReason] : [previewReason],
+    reason_codes: stateError ? ["persisted_state_not_writable", "live_delivery_disabled"] : ["live_delivery_disabled"],
+  };
+  return fakeStore({
+    state: defaultState(),
+    inventory: {
+      blueprints: ["alpha", "bravo", "charlie"].map((blueprint) => ({
+        blueprint, distinct_series: 1, metric_names: 1, label_keys: 1, constructs: [],
+      })),
+      totals: { distinct_series: 3, constructs: 0, blueprints: 3 },
+    },
+    status: {
+      sinks: [],
+      persist: { last_ok_ms: 1, last_error_ms: 0, last_error: "" },
+      dry_run: true,
+      readiness,
+    },
+    diagnostics,
+  });
+}
+
+test("Overview diagnostics collapses warnings below blueprints and supports pointer and keyboard disclosure", async () => {
+  const user = userEvent.setup();
+  const { getByRole, getByText } = renderOverview(previewSnapshot({ diagnostics: warnings }));
+  for (const warning of warnings) expect(getByText(warning.message)).not.toBeVisible();
+
+  const toggle = getByRole("button", { name: /Diagnostics.*0 errors.*10 warnings/i, expanded: false });
+  const lastBlueprint = getByRole("link", { name: "charlie" });
+  expect(lastBlueprint.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  for (const warning of warnings) expect(getByText(warning.message)).toBeVisible();
+
+  expect(toggle).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(getByText(warnings[0].message)).not.toBeVisible();
+});
+
+test("Overview diagnostics opens for load errors and calls for attention in dry-run", () => {
+  const loadError = { ...warnings[0], level: "error", category: "load", message: "Blueprint could not be loaded" };
+  const { getByRole, getByText } = renderOverview(previewSnapshot({ diagnostics: [loadError, warnings[0]] }));
+  expect(getByText(loadError.message)).toBeVisible();
+  expect(getByText("Issues require attention")).toBeVisible();
+  expect(getByRole("button", { name: /Diagnostics.*1 error.*1 warning/i, expanded: true })).toBeVisible();
+  expect(getByText(warnings[0].message)).toBeVisible();
+});
+
+test("Overview diagnostics distinguishes informational rows from warnings", async () => {
+  const info = {
+    ...warnings[0],
+    level: "info",
+    category: "selection",
+    message: "deselected by runtime blueprint selection",
+  };
+  const { getAllByText, getByRole, getByText } = renderOverview(fakeStore({
+    state: defaultState(),
+    diagnostics: [warnings[0], info],
+  }));
+  expect(getByText(/^1 config warning\b/)).toBeVisible();
+  const toggle = getByRole("button", { name: /Diagnostics.*0 errors.*1 warning.*1 info/i, expanded: false });
+
+  await userEvent.click(toggle);
+  expect(getByText(info.message)).toBeVisible();
+  expect(getByText("INFO", { exact: true })).toBeVisible();
+  expect(getAllByText("WARN", { exact: true })).toHaveLength(1);
+});
+
+test("Overview readiness shows one informational dry-run notice when delivery is the only gap", () => {
+  const { getByTestId, getAllByText, queryByText } = renderOverview(previewSnapshot({ diagnostics: warnings }));
+  const readiness = getByTestId("overview-readiness");
+  expect(readiness).not.toHaveTextContent("Not ready");
+  expect(readiness).toHaveTextContent("Dry-run preview");
+  expect(getAllByText(previewReason)).toHaveLength(1);
+  expect(queryByText("Minor issues detected")).not.toBeInTheDocument();
+  expect(queryByText("Issues require attention")).not.toBeInTheDocument();
+});
+
+test("Overview readiness keeps a dry run with unwritable state not ready", () => {
+  const { getByTestId, getAllByText, queryByText } = renderOverview(previewSnapshot({ stateError: "read-only file system" }));
+  expect(getByTestId("overview-readiness")).toHaveTextContent("Not ready");
+  expect(getAllByText("persisted control state is not writable: read-only file system")).toHaveLength(1);
+  expect(getAllByText(previewReason)).toHaveLength(1);
+  expect(queryByText("Dry-run preview")).not.toBeInTheDocument();
+});
+
+test("Overview readiness shows a live delivery failure once and keeps the deployment not ready", () => {
+  const reason = 'delivery lane "promrw" is not_attempted';
   const store = fakeStore({
     state: defaultState(),
     inventory: { blueprints: [{ blueprint: "alpha", distinct_series: 1, metric_names: 1, label_keys: 1, constructs: [] }], totals: { distinct_series: 1, constructs: 0, blueprints: 1 } },
     status: {
       sinks: [], by_blueprint: {}, persist: { last_ok_ms: 1, last_error_ms: 0, last_error: "" }, dry_run: false,
       readiness: {
-        running: true, http_ready: true, ready: false, live_ready: false,
+        running: true, http_ready: true, ready: false, live_ready: false, setup_required: false,
         blueprints: { loaded: 1, skipped: 0, active: 1 },
         persisted_state: { writable: true, error: "" }, lanes: [],
-        reasons: ["delivery lane promrw is not_attempted"],
+        reasons: [reason],
       },
-    } as unknown as Snapshot["status"],
+    },
     diagnostics: [],
   });
-  const { getByTestId } = renderOverview(store);
+  const { getByTestId, getAllByText } = renderOverview(store);
   expect(getByTestId("overview-readiness").textContent).toContain("Not ready");
-  expect(getByTestId("overview-readiness").textContent).toContain("delivery lane promrw is not_attempted");
+  expect(getByTestId("overview-readiness").textContent).toContain(reason);
+  expect(getAllByText(reason)).toHaveLength(1);
 });
 
 test("labels an operational empty deployment as setup required", () => {
