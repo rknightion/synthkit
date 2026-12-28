@@ -533,3 +533,38 @@ func max1(n int) int {
 	}
 	return n
 }
+
+// DriverLines projects only the kernel records sourced in signals/host.md.
+// PCI addresses are canonical eight-digit domains in the fixture. NVRM
+// prints four digits and omits the function in the documented Xid example.
+func DriverLines(e fixture.GPUDriverEvent) []loki.Line {
+	var lines []loki.Line
+	add := func(body string) { lines = append(lines, loki.Line{T: e.At, Body: body}) }
+	if e.XidCount > 0 {
+		pci, _, _ := strings.Cut(e.GPU.PCIBusID[4:], ".")
+		add("NVRM: GPU at PCI:" + pci + ": " + e.GPU.UUID)
+		add("NVRM: GPU Board Serial Number: " + e.GPU.BoardSerial)
+		body := fmt.Sprintf("NVRM: Xid (PCI:%s): %d", pci, e.XidCode)
+		for range e.XidCount {
+			add(body)
+		}
+	}
+	if e.SwitchExample {
+		const prefix = "nvidia-nvswitch3: SXid (PCI:0000:c1:00.0): 28006, "
+		add(prefix + "Non-fatal, Link 46 MC TS crumbstore MCTO (First)")
+		add(prefix + "Severity 0 Engine instance 46 Sub-engine instance 00")
+		add(prefix + "Data {0x00140004, 0x00100000, 0x00140004, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000}")
+	}
+	return lines
+}
+
+// DriverJournal honours the standalone Linux host's existing log switch.
+func (c *Construct) DriverJournal(e fixture.GPUDriverEvent) loki.Stream {
+	if c.h != e.Node.Host || !c.h.Logs || c.h.OS != "linux" {
+		return loki.Stream{}
+	}
+	return loki.Stream{Labels: map[string]string{
+		"job": "integrations/node_exporter", "instance": c.h.Hostname, "unit": "kernel",
+		"level": "error", "boot_id": stableBootID(c.h.Hostname), "transport": "kernel",
+	}, Lines: DriverLines(e)}
+}

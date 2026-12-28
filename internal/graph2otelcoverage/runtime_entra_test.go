@@ -51,7 +51,7 @@ func checkEntraActivityClocks(t *testing.T, start, end time.Time, logs []otlp.Lo
 	}
 }
 
-func checkEntraActivityRemovals(t *testing.T, catalogue catalogue, metrics []otlp.MetricResource, logs []otlp.LogResource,
+func checkEntraActivityRemovals(t *testing.T, catalogue catalogue,
 	inventory capture, pending fs.FS, reqs []requirement, voiceWitness inputWitness, healthWitnessFor func(capture) inputWitness) {
 	t.Helper()
 	for _, tc := range []struct{ kind, name string }{
@@ -65,16 +65,10 @@ func checkEntraActivityRemovals(t *testing.T, catalogue catalogue, metrics []otl
 	} {
 		t.Run("actual_entra_removal/"+tc.kind+"/"+tc.name, func(t *testing.T) {
 			var without capture
-			var err error
 			if tc.kind == "log" {
-				without, err = observed(catalogue, fixtureTenant, nil, withoutEvent(logs, tc.name))
-				without.reuseMetricWitness(inventory)
+				without = inventory.withoutEvents(tc.name)
 			} else {
-				without, err = observed(catalogue, fixtureTenant, withoutMetric(metrics, tc.name), nil)
-				without.reuseLogWitness(inventory)
-			}
-			if err != nil {
-				t.Fatal(err)
+				without = inventory.withoutInstrument(catalogue, tc.name)
 			}
 			problems := checkPending(pending, reqs, jointWitness(healthWitnessFor(without), voiceWitness))
 			want := "catalogue/" + tc.kind + "/" + tc.name + ": uncovered and not pending in entra-signin.json"

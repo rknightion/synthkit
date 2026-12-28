@@ -60,6 +60,7 @@ Home = "index.md"
     { "GPU Clock Constraints" = "ai-factory/gpu-constraints.md" },
     { Syslog = "ai-factory/syslog.md" },
     { DCGM = "ai-factory/dcgm.md" },
+    { "GPU driver logs" = "ai-factory/driver.md" },
     { "Slurm Scheduler" = "ai-factory/slurm.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
     { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
