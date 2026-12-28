@@ -88,7 +88,7 @@ func (g *gate) frozen(rej rejectFn) (*gate, rejectFn) {
 		r := c.r
 		r.Demand = nil
 		r.Error = nil
-		copy := &compiled{r: r, key: c.key, transport: c.transport, last: rec{valid: true, st: State{WaitMS: c.waitMS()}}}
+		copy := &compiled{r: r, curveHold: c.curveHold, key: c.key, transport: c.transport, last: rec{valid: true, st: State{WaitMS: c.waitMS()}}}
 		resources[c] = copy
 		rejection[copy] = rej(c)
 		copy.ref = copyResource(c.ref)

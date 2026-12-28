@@ -32,12 +32,16 @@ type Resource struct {
 	// including the held-across dependency's baseline latency, so it is at least that latency_ms.
 	// Required for pool, concurrency and queue.
 	HoldMS float64 `yaml:"hold_ms"`
+	// HoldMSIdle sets the concurrency hold at zero environment load. The baseline
+	// rises linearly to hold_ms at factor 1, independently of demand.load.
+	// Must be positive, at most hold_ms and at least the held_across latency_ms.
+	HoldMSIdle *float64 `yaml:"hold_ms_idle,omitempty"`
 	// FailedHoldMS is optional for pool and concurrency only. It is the holder's own work
 	// before a failed call in milliseconds, excluding acquisition wait, attempts and backoff.
-	// Must be finite and in [0, hold_ms]. Omit for 10% of hold_ms.
+	// Must be finite and in [0, hold_ms]. Omit for 10% of the current baseline hold.
 	FailedHoldMS *float64 `yaml:"failed_hold_ms,omitempty"`
 	// HeldAcross names a dependency resource (pool, concurrency, queue; optional). The effective
-	// hold is hold_ms + latency_ms(dependency) x (latency factor - 1), and the dependency's
+	// hold is baseline hold + latency_ms(dependency) x (latency factor - 1), and the dependency's
 	// unavailability and its credentials' failures fail admitted work.
 	HeldAcross string `yaml:"held_across"`
 	// AcquireTimeoutMS bounds how long a request waits for a pool connection before the
@@ -50,7 +54,7 @@ type Resource struct {
 	MaxDepth float64 `yaml:"max_depth"`
 	// LatencyMS is a dependency's baseline latency in ms. It is the base duration of a node bound
 	// to the dependency, and the unit by which dependency_slow stretches every pool, concurrency
-	// or queue held across it: effective hold = hold_ms + latency_ms x (latency factor - 1).
+	// or queue held across it: effective hold = baseline hold + latency_ms x (latency factor - 1).
 	// Must be > 0 when any resource names the dependency in held_across.
 	LatencyMS float64 `yaml:"latency_ms"`
 	// SlowFactor is a dependency's latency multiplier under dependency_slow at intensity 1.
@@ -314,6 +318,18 @@ func validateResource(r Resource, byName map[string]Resource) error {
 		unused("size", r.Size != 0)
 		unused("hold_ms", r.HoldMS != 0)
 		unused("held_across", r.HeldAcross != "")
+	}
+
+	if ms := r.HoldMSIdle; ms != nil {
+		switch {
+		case r.Kind != KindConcurrency:
+			unused("hold_ms_idle", true)
+		case !finite("hold_ms_idle", *ms):
+		case *ms <= 0 || *ms > r.HoldMS:
+			bad("hold_ms_idle must be in (0, hold_ms]")
+		case r.HeldAcross != "" && *ms < byName[r.HeldAcross].LatencyMS:
+			bad("hold_ms_idle must be >= the held_across %q latency_ms", r.HeldAcross)
+		}
 	}
 
 	if ms := r.FailedHoldMS; ms != nil {

@@ -8,6 +8,36 @@ content-strip rules: see [`00-canon.md`](00-canon.md) `[slug: cardinality]`, `[s
 
 ---
 
+## Lambda invocation logs [slug: logs-lambda]
+
+The opt-in direct Loki path models the default CloudWatch input of
+[lambda-promtail](https://github.com/grafana/lambda-promtail/blob/main/docs/sources/lambda-promtail-reference.md).
+Its [CloudWatch parser](https://github.com/grafana/lambda-promtail/blob/main/pkg/cw.go)
+sets exactly these labels with `KEEP_STREAM=false`.
+
+| Stream label | Value |
+| --- | --- |
+| `__aws_log_type` | `cloudwatch` |
+| `__aws_cloudwatch_log_group` | `/aws/lambda/<function name>` |
+| `__aws_cloudwatch_owner` | The declared cloud account ID |
+
+The scoped writer adds `blueprint` before delivery. The stream has no structured metadata.
+This is a synthetic projection from published formats, with no live collector or index capture.
+
+Each execution contributes three [AWS runtime lines](https://docs.aws.amazon.com/lambda/latest/dg/python-logging.html)
+at the observation time. START includes `Version: $LATEST`. START, END and REPORT share
+one fresh `RequestId` in their bodies only. REPORT gives Duration in ms,
+[Billed Duration](https://aws.amazon.com/lambda/pricing/) rounded up to the next whole ms,
+and the declared [Memory Size](https://docs.aws.amazon.com/lambda/latest/dg/configuration-memory.html)
+and Max Memory Used in MB. The model assumes warm invocations without extensions, so it
+omits Init Duration, XRAY and application output.
+
+REPORT count equals the period's Invocations sum. Durations preserve all five Duration
+statistics, retaining extra decimal places when needed. For a synthetic spread, one execution
+takes each extreme and the rest share the remaining time equally. Bound functions keep the
+model's counts and holds for completed and failed executions. Background errors run to
+completion. These logs imply no pipeline or cross-service relationship.
+
 ## App logs — ScopeBlueprint `[slug: logs-app]`
 *Provenance: predecessor SIGNALS §4.1 row 'app'. The session correlation field comes from
 synthkit's [web service log projection](../internal/workload/webservice/logs.go). See

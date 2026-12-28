@@ -355,3 +355,35 @@ func TestValidateFlowWorkFields(t *testing.T) {
 		t.Fatalf("Validate = %v, want the entry's hop error rejected", err)
 	}
 }
+
+// The timeout tail changes between adjacent steps even with constant
+// demand and unchanged rejection inputs. The default failed pre-call work
+// follows the same curve when the dependency goes down.
+func TestIdleHoldRetryClocks(t *testing.T) {
+	s := timeoutSet(0)
+	idle := 300.0
+	s.Envs[0].Resources[0].HoldMSIdle = &idle
+	s.Envs[0].Weight = .5
+	clk := newClock().on(ModeDependencyUnavailable, "slow-dep", at(2), at(3), 1)
+	clk.factor = func(now time.Time) float64 {
+		if now.Equal(at(1)) {
+			return 3
+		}
+		return 1
+	}
+	m := mustCompile(t, s)
+	m.Advance(at(2), clk)
+	for i, hold := range []float64{350, 400, 350} {
+		st, ok := m.State("fn-conc", at(i))
+		p := tail(1500, hold)
+		want := 60 * (1 + p + p*p)
+		if !ok || st.HoldMS != hold || !near(st.Demand, want) {
+			t.Errorf("step %d: got %+v, want %g ms and %g rps including retries", i, st, hold, want)
+		}
+	}
+	o, ok := m.Occupancy("fn-conc", at(2))
+	st, _ := m.State("fn-conc", at(2))
+	if !ok || o.FailedHoldMS != 35+30 || !near(st.InUse, o.FailedRPS*.065) {
+		t.Fatalf("failed work %+v occupying %v slots, want 35 ms plus 30 ms per failure", o, st.InUse)
+	}
+}

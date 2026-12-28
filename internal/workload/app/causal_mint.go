@@ -654,8 +654,8 @@ func (ev *evaluator) baseMS(name, path string, legacyMS float64, fresh bool, li 
 			// service's own time is the rest, at least the work before its first call.
 			f := spread / math.Exp(causalDurationSigma*causalDurationSigma/2)
 			bd.covered, bd.dep = true, r.HeldAcross
-			bd.pre = r.HoldMS * f
-			bd.own = math.Max(r.HoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*r.HoldMS) * f
+			bd.pre = st.BaselineHoldMS * f
+			bd.own = math.Max(st.BaselineHoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*st.BaselineHoldMS) * f
 		}
 	}
 	for _, dep := range cn.extraDeps {
