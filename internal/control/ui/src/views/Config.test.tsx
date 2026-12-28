@@ -51,18 +51,20 @@ const FAKE_CONFIG: ConfigView = {
 
 // ── distinct state tests ────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   expect(getByTestId("config-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("config-loading"));
   expect(queryByTestId("config-empty")).not.toBeInTheDocument();
   expect(queryByTestId("config-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when config GET fails", () => {
+test("console accessibility: announces a failed config fetch", () => {
   const store = fakeStore({ loading: false, errors: { config: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderConfig(store);
+  const { getByRole, getByTestId, queryByTestId } = renderConfig(store);
   const errNode = getByTestId("config-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("config-loading")).not.toBeInTheDocument();

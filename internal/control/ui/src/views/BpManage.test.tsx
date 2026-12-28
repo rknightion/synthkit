@@ -180,7 +180,7 @@ test("the pending-changes banner renders added/removed/changed when present", ()
 });
 
 // ── validate posts {yaml} and renders diagnostics + cardinality ───────────────
-test("Validate posts {yaml} and renders the returned diagnostics + cardinality string", async () => {
+test("console accessibility: announces successful YAML validation", async () => {
   const vres: ValidationResult = {
     ok: true,
     name: "myapp",
@@ -190,9 +190,10 @@ test("Validate posts {yaml} and renders the returned diagnostics + cardinality s
   };
   const f = stubFetch(vres);
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
 
   fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "name: myapp\n" } });
+  const regions = getAllByRole("status");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
 
@@ -203,9 +204,11 @@ test("Validate posts {yaml} and renders the returned diagnostics + cardinality s
   expect(result.textContent).toContain("✓ Valid blueprint: myapp");
   expect(result.textContent).toContain("~1234 series");
   expect(result.textContent).toContain("WARN: cluster reused");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-vresult")));
+  expect(region).toHaveTextContent("✓ Valid blueprint: myapp");
 });
 
-test("Validate renders an estimated cardinality suffix and a failed verdict on ok:false", async () => {
+test("console accessibility: announces failed YAML validation", async () => {
   const vres: ValidationResult = {
     ok: false,
     name: "",
@@ -215,9 +218,10 @@ test("Validate renders an estimated cardinality suffix and a failed verdict on o
   };
   stubFetch(vres);
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
 
   fireEvent.input(getByTestId("bpm-yaml"), { target: { value: "bad: yaml" } });
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
 
@@ -226,6 +230,8 @@ test("Validate renders an estimated cardinality suffix and a failed verdict on o
   expect(result.textContent).toContain("ERROR: unknown construct kind 'frob'");
   // cardinality -1 ⇒ no "~ series" string.
   expect(result.textContent).not.toContain("series");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-vresult")));
+  expect(region).toHaveTextContent("✕ Validation failed");
 });
 
 test("editing YAML clears a prior validation result and requires a fresh preflight", async () => {
@@ -249,14 +255,17 @@ test("editing YAML clears a prior validation result and requires a fresh preflig
   expect(f.pathCalled("blueprints/validate")).toBe(true);
 });
 
-test("Validate blocks an empty-YAML submit with an inline field error (no POST)", async () => {
+test("console accessibility: announces an empty YAML submit", async () => {
   const f = stubFetch({});
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-validate"));
   await flush();
   expect(f.pathCalled("blueprints/validate")).toBe(false);
   expect(getByTestId("bpm-field-err").textContent).toContain("YAML is required");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-field-err")));
+  expect(region).toHaveTextContent("YAML is required");
 });
 
 // ── Save posts {namespace, name, yaml} and validates name client-side ─────────
@@ -343,14 +352,17 @@ test("accessible names: Add source validates required lifecycle identity and the
   expect(body).not.toHaveProperty("token");
 });
 
-test("the add-source form validates id, name, HTTPS URL, namespace, and ref before posting", async () => {
+test("console accessibility: announces missing source fields", async () => {
   const f = stubFetch({});
   const store = fakeStore({ loading: false, pending: pending(), staged: [], sources: [] });
-  const { getByTestId } = renderBpManage(store);
+  const { getAllByRole, getByTestId } = renderBpManage(store);
+  const regions = getAllByRole("alert");
   await userEvent.click(getByTestId("bpm-src-add"));
   await flush();
   expect(f.pathCalled("blueprints/sources")).toBe(false);
   expect(getByTestId("bpm-src-err").textContent).toContain("Source ID is required");
+  const region = regions.find((node) => node.contains(getByTestId("bpm-src-err")));
+  expect(region).toHaveTextContent("Source ID is required");
 });
 
 test("the sources panel separates fetched, loaded, pending, and skipped state", () => {

@@ -404,7 +404,7 @@ test("a scaling change posts {blueprint/target: clamped count} to scaling", asyn
 });
 
 // ── construct toggle: posts updated disabled_constructs ──────────────────────
-test("a construct toggle posts the updated disabled_constructs (blueprint/kind:name keys)", async () => {
+test("console contrast: a construct toggle exposes state and posts the updated disabled_constructs", async () => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
@@ -419,6 +419,8 @@ test("a construct toggle posts the updated disabled_constructs (blueprint/kind:n
     }),
   });
   const { getByTestId } = renderBlueprint(store, "alpha");
+  expect(getByTestId("bp-construct-alpha/ec2:web")).toHaveAttribute("aria-pressed", "true");
+  expect(getByTestId("bp-construct-alpha/rds:db")).toHaveAttribute("aria-pressed", "false");
   // ec2:web currently enabled → toggling disables it; rds:db already disabled stays.
   await userEvent.click(getByTestId("bp-construct-alpha/ec2:web"));
   await flush();
@@ -480,4 +482,54 @@ test("opening the YAML <details> fetches the source text and renders it", async 
   expect(fn.mock.calls.some((c) => String(c[0]) === "/control/blueprint?blueprint=alpha")).toBe(true);
   // …and the returned text rendered into the <pre>.
   expect(getByTestId("bp-yaml-pre").textContent).toContain("name: alpha");
+});
+
+test("control freshness: open YAML follows the blueprint route and drops a late response", async () => {
+  const bravo = Promise.withResolvers<Response>();
+  const fetchSource = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/control/blueprint?blueprint=bravo") return bravo.promise;
+    const blueprint = url === "/control/blueprint?blueprint=alpha" ? "alpha" : "charlie";
+    return new Response(`name: ${blueprint}\n`);
+  });
+  const store = fakeStore({ state: defaultState(), schema: schema({ blueprints: ["alpha", "bravo", "charlie"] }) });
+  const history = createMemoryHistory();
+  const { getByTestId, getByRole } = renderBlueprint(store, "alpha", history);
+  const details = getByTestId("bp-yaml") as HTMLDetailsElement;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  const source = () => getByTestId("bp-yaml-pre");
+  await waitFor(() => expect(source()).toHaveTextContent("name: alpha"));
+
+  history.set({ value: "/bp/bravo" });
+  await waitFor(() => expect(getByRole("heading", { name: "bravo" })).toBeInTheDocument());
+  expect(source()).not.toHaveTextContent("name: alpha");
+  expect(fetchSource).toHaveBeenCalledWith("/control/blueprint?blueprint=bravo", { credentials: "same-origin" });
+
+  history.set({ value: "/bp/charlie" });
+  await waitFor(() => expect(source()).toHaveTextContent("name: charlie"));
+  bravo.resolve(new Response("name: bravo\n"));
+  await flush();
+  expect(source()).toHaveTextContent("name: charlie");
+});
+
+test("control freshness: reopening YAML retries a failed fetch", async () => {
+  const fetchSource = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
+    .mockResolvedValueOnce(new Response("name: alpha\n"));
+  const store = fakeStore({ state: defaultState(), schema: schema({ blueprints: ["alpha"] }) });
+  const { getByTestId } = renderBlueprint(store, "alpha");
+  const details = getByTestId("bp-yaml") as HTMLDetailsElement;
+  const open = (value: boolean) => {
+    details.open = value;
+    fireEvent(details, new Event("toggle"));
+  };
+  const source = () => getByTestId("bp-yaml-pre");
+  open(true);
+  await waitFor(() => expect(source()).toHaveTextContent("Failed to load source: Unavailable"));
+
+  open(false);
+  open(true);
+  await flush();
+  expect(source()).toHaveTextContent("name: alpha");
+  expect(fetchSource).toHaveBeenCalledTimes(2);
 });

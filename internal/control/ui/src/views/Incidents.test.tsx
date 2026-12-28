@@ -160,7 +160,7 @@ test("tab switch persists the choice to localStorage and renders the other panel
   expect(localStorage.getItem("synthkit-incidents-tab")).toBe("scheduled");
 });
 
-test("the persisted tab choice is the initial tab on mount", () => {
+test("console accessibility: the persisted tab choice is the initial tab on mount", () => {
   localStorage.setItem("synthkit-incidents-tab", "scheduled");
   const store = fakeStore({
     loading: false,
@@ -168,8 +168,50 @@ test("the persisted tab choice is the initial tab on mount", () => {
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [],
   });
-  const { getByTestId } = renderIncidents(store);
+  const { getByTestId, getByRole } = renderIncidents(store);
   expect(getByTestId("incidents-panel-scheduled")).toBeInTheDocument();
+  expect(getByRole("tab", { name: "Scheduled", selected: true })).toHaveAttribute("tabindex", "0");
+});
+
+test("console accessibility: keyboard incident tabs keep focus, selection and panels aligned", async () => {
+  const user = userEvent.setup();
+  const page = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
+    incidents: [],
+  }));
+  const tablist = within(page.getByRole("tablist", { name: /incident/i }));
+  const onDemand = tablist.getByRole("tab", { name: "On-demand" });
+  const scheduled = tablist.getByRole("tab", { name: "Scheduled" });
+
+  await user.tab();
+  expect(onDemand).toHaveFocus();
+  expect(onDemand).toHaveAttribute("aria-selected", "true");
+  expect(page.getByRole("tabpanel", { name: "On-demand" })).toBeInTheDocument();
+
+  for (const [key, selected, other] of [
+    ["ArrowLeft", scheduled, onDemand],
+    ["ArrowRight", onDemand, scheduled],
+    ["End", scheduled, onDemand],
+    ["Home", onDemand, scheduled],
+    ["ArrowRight", scheduled, onDemand],
+    ["ArrowLeft", onDemand, scheduled],
+  ] as const) {
+    await user.keyboard(`{${key}}`);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+    expect(other).toHaveAttribute("tabindex", "-1");
+    expect(other).toHaveAttribute("aria-selected", "false");
+    const panel = page.getByRole("tabpanel", { name: selected.textContent!.trim() });
+    expect(panel).toHaveAttribute("aria-labelledby", selected.id);
+    expect(selected).toHaveAttribute("aria-controls", panel.id);
+    expect(page.queryByRole("tabpanel", { name: other.textContent!.trim() })).not.toBeInTheDocument();
+  }
+
+  await user.tab();
+  expect(page.getByRole("tabpanel", { name: "On-demand" })).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(onDemand).toHaveFocus();
 });
 
 test("accessible names: simultaneously mounted failure forms label their own controls", () => {
@@ -484,7 +526,7 @@ test("accessible names: the schedule group labels its options and every schedule
 });
 
 // ── scheduled: schedule form validates at + for before posting ────────────────
-test("the schedule form rejects a submit with an empty duration (no POST; inline message)", async () => {
+test("console accessibility: the schedule form announces an empty duration without posting", async () => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
@@ -492,15 +534,20 @@ test("the schedule form rejects a submit with an empty duration (no POST; inline
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [],
   });
-  const { getByText, getByTestId } = renderIncidents(store);
+  const { getByText, getByRole, getByTestId } = renderIncidents(store);
   await userEvent.click(getByText("Scheduled"));
+  const panel = within(getByRole("tabpanel", { name: "Scheduled" }));
+  const alert = panel.getByRole("alert");
 
   // clear the duration field so `for` is empty → validation must block the POST.
   fireEvent.change(getByTestId("incidents-sched-for"), { target: { value: "" } });
-  await userEvent.click(getByTestId("incidents-sched-submit"));
+  const submit = getByTestId("incidents-sched-submit");
+  await userEvent.click(submit);
   await flush();
   expect(f.pathCalled("incidents")).toBe(false);
-  expect(getByTestId("incidents-sched-err").textContent).toContain("required");
+  expect(panel.getByRole("alert")).toBe(alert);
+  expect(alert).toHaveTextContent("required");
+  expect(submit).toHaveFocus();
 });
 
 test("the schedule form posts {blueprint,mode,target,at,for,intensity} when at+for present", async () => {
