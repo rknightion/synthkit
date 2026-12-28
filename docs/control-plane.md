@@ -47,6 +47,11 @@ lists staged custom/git blueprints.
 
 Open `http://127.0.0.1:8088/control/ui` (or the host's address if exposed).
 
+Press Ctrl+K or Command+K to open quick search. Use the arrow keys and Enter to select a result.
+Tab stays within search and confirmation dialogs, and Escape closes the focused dialog. Closing
+a dialog returns focus to its invoking control when it is still available. Confirmations initially
+focus Cancel.
+
 ### Managed console features
 
 `CONTROL_MANAGED_FEATURES` optionally contains a JSON object such as
@@ -96,10 +101,16 @@ The UI provides:
 - **Load** — master volume multiplier (scales the shape-driven synthetic volume across blueprints; the `ai_agent` workload is paused by `0` but not scaled by other values, see [Pausing volume with 0](#pausing-volume-with-0)).
 - **Blueprints** — enable/disable blueprints; manage custom and git-sourced blueprints.
 - **Constructs / Kinds** — toggle individual construct instances or all constructs of a kind.
-- **Diagnostics** — load-time problems (skipped blueprints, dropped config entries).
+- **Diagnostics** - load-time errors, warnings and informational entries in Overview.
 - **Config** — redacted runtime config view.
 
 The schema driving the UI (available modes, targets, scenarios, scalable workloads) is derived from the currently loaded blueprints at startup — it is never hardcoded.
+
+Overview shows **Dry-run preview** when disabled live delivery is the only readiness gap. Other
+readiness gaps show **Not ready** unless setup is required. Diagnostics appear below the blueprint
+cards, initially collapsed unless there is an error; expand them to see warnings and informational
+entries. Sortable table headers and incident failure actions can be operated with Enter or Space.
+In X-ray, the copy button is separate from the inventory disclosure.
 
 With no `BLUEPRINT_NAMES` selection, the UI remains available in a distinct **Setup required**
 state and states that no synthetic telemetry is emitted. The public readiness probe remains healthy
@@ -476,8 +487,10 @@ For demos, switching on the Teams calls and voice area or the Entra sign-in area
 just-completed synthetic calls, voice activity, sign-ins or Graph activity. Their source event times
 fall within the five minutes before the model time of the exporter dispatch that applies the
 off-to-on change, not the time of the switch request. A call and its related streams, phone
-reports and voice legs keep consistent times and joins. New queue rows describe a separate observation, not activity replayed
-from the running queue. If no activity qualifies, there may be nothing new to show.
+reports and voice legs keep consistent times and joins. New queue rows describe a separate observation,
+not activity replayed from the running queue. Switch-on calls share agent reservations with ordinary
+calls, including calls that have not yet been published. If no activity qualifies, there may be
+nothing new to show.
 
 Only this new activity bypasses the usual publication lag and poll timing rules. It does not
 complete an ordinary poll or change ordinary rates, schedules or which sources feed each metric.

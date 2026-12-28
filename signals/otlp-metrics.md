@@ -234,13 +234,23 @@ modeled request across route and status splits without doing one draw per reques
 remain a sampled approximation, not an exact replay of individual trace durations. Native HTTP
 histograms carry no trace exemplars.
 
+For each active route, the histogram scales the request ledger's status proportions to the
+route's share of the tick volume. With an empty ledger, it uses the trace minter's endpoint
+error rate and scoped `error_burst` adjustment. Of those errors, 50% are server errors (500),
+30% are bad requests (400) and 20% are throttled requests (429), subject to rounding.
+The remaining requests succeed (200).
+
+The [OpenTelemetry HTTP metric conventions](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/#metric-httpserverrequestduration)
+specify an integer status code. Native OTLP filters that previously compared against a string
+must use an integer. Prometheus labels remain strings after gateway translation.
+
 **Datapoint attributes (per series):**
 
 | Attribute | Example values |
 |---|---|
 | `http.request.method` | `GET`, `POST` |
 | `http.route` | `/api/v1/health`, `/api/v1/process` |
-| `http.response.status_code` | `200`, `500` |
+| `http.response.status_code` | `200`, `400`, `429`, `500` |
 
 **Explicit bounds (seconds):** `[0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]`  
 plus implicit `+Inf` bucket.
@@ -254,7 +264,7 @@ sink: otlp
 labels:
   http_request_method: GET|POST|…
   http_route: /api/v1/…
-  http_response_status_code: '"200"|"500"'
+  http_response_status_code: '"200"|"400"|"429"|"500"'
   service_name: <workload-name>
   service_namespace: <k8s-namespace>
   service_version: "1.0.0"

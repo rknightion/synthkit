@@ -73,7 +73,7 @@ func New(endpoint, tenantID, token string, dryRun bool) (*Sink, error) {
 		endpoint:   endpoint,
 		auth:       auth,
 		tenantID:   tenantID,
-		hc:         &http.Client{Timeout: 15 * time.Second},
+		hc:         httpretry.NewSinkClient(15*time.Second, 1),
 		delivery:   httpretry.DefaultDelivery(),
 		policy:     httpretry.EmitOncePolicy(),
 		dryRun:     dryRun,
@@ -81,12 +81,15 @@ func New(endpoint, tenantID, token string, dryRun bool) (*Sink, error) {
 	}, nil
 }
 
+// SetDelivery installs the sender count and delivery policy before use.
+func (s *Sink) SetDelivery(d httpretry.Delivery) {
+	s.delivery = d
+	d.ConfigureSinkClient(s.hc, 1)
+}
+
 // Write implements core.SigilWriter. For each Export it POSTs non-empty
 // generation/workflow-step/score slices to the three ingest endpoints.
 // In DRY_RUN mode it skips the POST and increments Inventory instead.
-// SetDelivery installs HA policy before use.
-func (s *Sink) SetDelivery(d httpretry.Delivery) { s.delivery = d; d.ConfigureClient(s.hc) }
-
 func (s *Sink) Write(ctx context.Context, batches []nativesigil.Export) (terminalErr error) {
 	if err := ctx.Err(); err != nil {
 		return err

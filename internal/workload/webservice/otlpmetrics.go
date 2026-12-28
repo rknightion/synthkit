@@ -4,6 +4,7 @@ package webservice
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +22,8 @@ var otlpDurationBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 
 
 // tickOTLPMetrics emits the native OTLP application metrics (http.server.request.duration +
 // http.server.active_requests) for this workload, when the OTLP-metrics lane is wired. Volume
-// derives from the metric lane's configured per-tick totalCalls. Route/status allocation and
-// bounded duration sampling are independent of the ledger sample and legacy spanmetrics.
+// derives from the metric lane's configured per-tick totalCalls. Active routes and status proportions
+// come from the ledger. Bounded duration sampling is independent of legacy spanmetrics.
 // Cumulative; resource attrs naked or k8s_monitoring-enriched. No-op if the writer
 // is nil (lane not declared/wired) — keeps stOTLP empty when the lane is off.
 func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *core.World, totalCalls int, routes []routeStat) error {
@@ -61,9 +62,11 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 					break
 				}
 			}
-			errN := int(float64(calls) * rs.errorRate)
-			w.observeOTLPDuration(method, route, 200, calls-errN, p95ms, latencyFactor)
-			w.observeOTLPDuration(method, route, 500, errN, p95ms, latencyFactor)
+			server, client, throttled := rs.httpErrorCounts(calls, now, w.name, world.Shape)
+			w.observeOTLPDuration(method, route, 200, calls-server-client-throttled, p95ms, latencyFactor)
+			w.observeOTLPDuration(method, route, 500, server, p95ms, latencyFactor)
+			w.observeOTLPDuration(method, route, 400, client, p95ms, latencyFactor)
+			w.observeOTLPDuration(method, route, 429, throttled, p95ms, latencyFactor)
 		}
 	}
 	// Derive distinct HTTP methods from routes for per-method active_requests attribution.
@@ -77,6 +80,23 @@ func (w *Workload) tickOTLPMetrics(ctx context.Context, now time.Time, world *co
 		},
 	}
 	return world.OTLPMetrics.Write(ctx, []otlp.MetricResource{res})
+}
+
+// httpErrorCounts rounds cumulative boundaries so the cohorts partition
+// the route volume even when the metric and trace windows differ in size.
+func (rs routeStat) httpErrorCounts(calls int, now time.Time, name string, eng *shape.Engine) (server, client, throttled int) {
+	if rs.total > 0 {
+		scale := func(n int) int { return int(math.Round(float64(calls) * float64(n) / float64(rs.total))) }
+		server = scale(rs.errors)
+		unthrottled := scale(rs.errors + rs.clientErrors)
+		failures := scale(rs.errors + rs.clientErrors + rs.throttled)
+		return server, unthrottled - server, failures - unthrottled
+	}
+	rate := effectiveErrorRate(rs.errorRate, now, name, eng)
+	failures := math.Round(float64(calls) * min(1, max(0, rate)))
+	server = int(math.Round(failures * serverErrorCutoff))
+	unthrottled := int(math.Round(failures * clientErrorCutoff))
+	return server, unthrottled - server, int(failures) - unthrottled
 }
 
 // observeOTLPDuration represents every request in a route/status cohort with at most
@@ -111,7 +131,7 @@ func (w *Workload) otlpDurationMetric(now time.Time) otlp.Metric {
 	hps := make([]otlp.HistogramPoint, 0, len(pts))
 	for _, p := range pts {
 		hps = append(hps, otlp.HistogramPoint{
-			Attrs:        labelsToAny(p.Labels),
+			Attrs:        durationAttrs(p.Labels),
 			Start:        w.otlpColdStart,
 			Time:         now,
 			Count:        p.Count,
@@ -243,13 +263,15 @@ func pruneEmptyAny(m map[string]any) map[string]any {
 	return m
 }
 
-// labelsToAny converts a string label map to the map[string]any OTLP attribute form.
-func labelsToAny(m map[string]string) map[string]any {
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
+// durationAttrs restores the integer status after the string-only state key.
+// observeOTLPDuration always writes the status with strconv.Itoa.
+func durationAttrs(labels map[string]string) map[string]any {
+	status, _ := strconv.Atoi(labels["http.response.status_code"])
+	return map[string]any{
+		"http.request.method":       labels["http.request.method"],
+		"http.route":                labels["http.route"],
+		"http.response.status_code": status,
 	}
-	return out
 }
 
 // splitRoute splits an endpoint route "GET /v1/items" into ("GET", "/v1/items"). A route with

@@ -69,6 +69,7 @@ jobs:
       - run: just gen-check
       - run: just env-check
       - run: just docs-check
+      - run: just race-split-check
       # Coverage for the package the race tier leaves out, the !race tests, the packages go-race runs
       # under -race without coverage (scripts/race-nocover.txt), plus the helper suites. The race
       # tier and the rest of the coverage run sharded in go-race, and `coverage` merges the profiles.

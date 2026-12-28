@@ -28,7 +28,7 @@ const (
 	// preWorkFraction is the share of a service's base duration spent before its first
 	// downstream call, the same 10% the trace projection nests a child hop at. A request
 	// rejected before its work (a capacity rejection, a token refusal, a failed connect or
-	// handshake) also costs this share; the model holds a failed unit of work for the same share.
+	// handshake) also costs this share. Only admitted work can use failed_hold_ms.
 	preWorkFraction = causal.PreWorkFraction
 	// causalDurationSigma is drawDuration's lognormal spread, reused for durations drawn from a
 	// declared hold or latency (their mean).
@@ -713,6 +713,7 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 	// integer nanosecond timestamps (and shipped digests), so even a last-bit difference matters.
 	cursor := start + wait + float64(preWorkFraction*pre0)
 	childStart := cursor
+	firstChild := len(ev.out)
 	heldSpan := 0.0 // elapsed time of the calls that run the held dependency
 	for _, ci := range ev.children[li] {
 		target := ev.legacy[ci].Target
@@ -723,6 +724,17 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 		}
 		res.noteSlow(er.slow, er.slowBy)
 		if !er.ok {
+			if ms := ev.p.res[cn.durRes].FailedHoldMS; ms != nil {
+				// Only now do we know this path failed. Move the entire child
+				// sequence together, preserving attempt lengths, backoffs and
+				// the shared rounded endpoint of the last child and its caller.
+				offset := time.Duration(math.Round((start + wait + *ms) * float64(time.Millisecond)))
+				delta := offset - ev.out[firstChild].Offset
+				for i := firstChild; i < len(ev.out); i++ {
+					ev.out[i].Offset += delta
+				}
+				cursor += msOf(delta)
+			}
 			status, class := causal.CallerStatus(cn.policies[target], er.class, er.status, li < 0)
 			res.class, res.status, res.fault = class, status, er.fault
 			res.durMS = cursor - start
