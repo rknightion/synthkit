@@ -105,6 +105,7 @@ var otlpScrapeOnlyForbidden = map[string]bool{
 // until the verdict lands; NOT counted as an OTEL-NATIVE allowance.
 var otlpUnresolved = map[string]bool{
 	"portkey_gateway": true,
+	"runai":           true,
 }
 
 // sourceDirOfConstruct resolves the filesystem directory that implements a registered
@@ -253,7 +254,7 @@ func TestOTLPVerdictCoverageIsComplete(t *testing.T) {
 	checkStale("otlpScrapeOnlyForbidden", otlpScrapeOnlyForbidden)
 	checkStale("otlpUnresolved", otlpUnresolved)
 
-	const wantTotal = 58
+	const wantTotal = 59
 	if got := len(allKinds); got != wantTotal {
 		t.Errorf("runner.Catalog() registers %d kinds, want %d (signals/otlp-native-verdicts.md "+
 			"includes the Datadog receiver, DCGM, Solace and SNMP exporters and captured CloudWatch consumer additions to the 45-package baseline — if the catalog has genuinely "+
