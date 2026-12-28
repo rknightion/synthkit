@@ -25,10 +25,10 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			t.Fatalf("strict load accepted or misdiagnosed %q: %v", decl, err)
 		}
 	}
-	selected := loadGraph2otelCase(t, reg, "signin-selected", active, "    entra_signin: {enabled: true}\n    selfobs_collectors: {enabled: true}\n")
+	selected := loadGraph2otelCase(t, reg, "signin-selected", active, "    entra_signin: {enabled: true}\n    entra_directory: {enabled: true}\n    selfobs_collectors: {enabled: true}\n")
 	control := loadGraph2otelCase(t, reg, "signin-disabled", held, `    entra_signin: {enabled: false}
     entra_risk: {enabled: true}
-    entra_directory: {enabled: true}
+    entra_directory: {enabled: false}
     entra_apps: {enabled: true}
     entra_policy: {enabled: true}
     entra_governance: {enabled: true}
@@ -53,6 +53,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var censusPolls int
 	gotIntervals := map[string]map[string]float64{active: {}, held: {}}
 	for _, res := range metrics.Captured() {
 		for _, m := range res.Metrics {
@@ -72,6 +73,13 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 					t.Errorf("Entra metric resource attributes: %v", res.Attrs)
 				}
 				for _, p := range m.Numbers {
+					if m.Name == "entra.directory.objects.total" && p.Attrs["type"] == "service_principal" {
+						// Three ordinary pairs, the agent blueprint and a resource principal.
+						if p.Value != 5 {
+							t.Errorf("service principal census = %v, want 5", p.Value)
+						}
+						censusPolls++
+					}
 					if p.Attrs["tenant_id"] != active {
 						t.Errorf("Entra point outside selected tenant: %s %v", m.Name, p.Attrs)
 					}
@@ -87,13 +95,20 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			}
 		}
 	}
+	if censusPolls != 6 {
+		t.Errorf("directory snapshots = %d, want six distinct due ticks", censusPolls)
+	}
 	wantActive := map[string]float64{
+		"entra.deleted_items": 1800, "entra.devices": 900, "entra.directory_counts": 300,
+		"entra.domains": 900, "entra.groups": 300, "entra.licensing": 900,
+		"entra.mfa_registration": 3600, "entra.organization": 900, "entra.privileged_groups": 300,
+		"entra.signin_activity": 3600, "entra.syncerrors": 21600, "entra.users": 900,
 		"entra.signins.interactive": 300, "entra.signins.non_interactive.blob": 300,
 		"entra.signins.service_principal.blob": 300, "entra.signins.managed_identity.blob": 300,
 		"entra.signins.microsoft_service_principal": 300, "entra.graph_activity": 300,
 	}
 	wantHeld := map[string]float64{
-		"entra.risk": 900, "entra.organization": 900, "entra.app_ownership": 21600,
+		"entra.risk": 900, "entra.app_ownership": 21600,
 		"entra.conditional_access": 900, "entra.secure_score": 3600,
 	}
 	if !maps.Equal(gotIntervals[active], wantActive) || !maps.Equal(gotIntervals[held], wantHeld) {
@@ -111,7 +126,7 @@ func TestGraph2otelEntraSelection(t *testing.T) {
 			seen[record.EventName] = true
 		}
 	}
-	for _, want := range []string{"entra.signin", "entra.graph_activity"} {
+	for _, want := range []string{"entra.signin", "entra.graph_activity", "entra.user_registration", "entra.app_signin_activity"} {
 		if !seen[want] {
 			t.Errorf("registered selection did not emit %s", want)
 		}

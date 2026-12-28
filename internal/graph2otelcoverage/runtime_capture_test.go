@@ -316,6 +316,12 @@ func logObservationTime(record otlp.LogRecord) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("missing collection timestamp")
 	}
 	collectionClock := voiceCollectionSnapshot(record.EventName)
+	if directorySnapshot(record.EventName) {
+		if record.Attrs["ingest_transport"] != "graph" {
+			return time.Time{}, "", fmt.Errorf("directory snapshot requires graph transport")
+		}
+		collectionClock = true
+	}
 	switch record.EventName {
 	case "intune.app_health", "intune.app_registration", "intune.autopilot.sync",
 		"intune.cloud_pki_authority", "intune.cloud_pki_leaf_certificate", "intune.connector",
