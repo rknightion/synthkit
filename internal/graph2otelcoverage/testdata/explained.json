@@ -1,6 +1,6 @@
 [
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The open-issue queries derive milliseconds from the Loki entry timestamp. Native observations do not establish the result of this template or its later unwrap.",
     "ids": [
       "dashboard/teams/panel-122/A/log/m365.service_health_issue",
@@ -29,7 +29,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The installed-app query unwraps a derived timestamp. The offline projection does not evaluate the Loki timestamp template.",
     "ids": [
       "dashboard/teams/panel-1040/A/log/m365.teams_app"
@@ -43,7 +43,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The unknown branch uses unless. Availability plus a present concealment gauge cannot demonstrate an absent gauge.",
     "ids": [
       "dashboard/teams/panel-112/C/metric/m365.teams_usage.names_concealed"
@@ -73,21 +73,21 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The health capture has no completion timestamp for phone_numbers or user_configuration. A registered interval is insufficient.",
     "ids": [
       "dashboard/teams/panel-1011/A/metric/graph2otel.collection.last_timestamp"
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The unknown branch needs an absent concealment gauge. Positive collector availability alone cannot establish the unless condition.",
     "ids": [
       "dashboard/teams/panel-112/C/metric/graph2otel.collector.availability"
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The timestamp-tie branch rewrites state and reason. The projection cannot prove those derived grouping labels from an availability point.",
     "ids": [
       "dashboard/teams/panel-128/A/metric/graph2otel.collector.availability"
@@ -110,7 +110,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The outer label_join reads site after count by (tenant_id) has discarded it. A site on the input stream cannot witness the lost output label.",
     "ids": [
       "dashboard/teams/panel-1002/A/metric/teams.stream.jitter",
@@ -154,7 +154,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The call list gates on a blank site and several custom filters. The oracle has no positive evaluation of this combination of template predicates.",
     "ids": [
       "dashboard/teams/panel-2001/A/log/teams.call",
@@ -171,7 +171,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The site drill-down requires the singular site and optional user templates to pass on the same stream. The plural metric picker cannot establish these gates.",
     "ids": [
       "dashboard/teams/panel-1042/A/log/teams.call_stream",
@@ -179,7 +179,7 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The drill-down parses timestamps and computes interval or lane labels. The raw start and end times do not prove those template results.",
     "ids": [
       "dashboard/teams/panel-58/A/log/teams.call",
@@ -188,14 +188,14 @@
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "The units column is derived by a conditional template from the health metric. It is not a raw stream label.",
     "ids": [
       "dashboard/teams/panel-60/A/log/teams.call_stream"
     ]
   },
   {
-    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json",
+    "source": "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json",
     "reason": "Both identity scopes pass through default templates whose output is not evaluated by the offline projection.",
     "ids": [
       "dashboard/teams/panel-72/A/log/teams.call_stream"

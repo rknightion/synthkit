@@ -21,7 +21,7 @@ type explanation struct {
 	IDs    []string `json:"ids"`
 }
 
-const teamsDashboardSource = "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/dashboards/graph2otel-teams.json"
+const teamsDashboardSource = "graph2otel@c8a8f0b87a588133ae214df3b74a426fdb95fa74/dashboards/graph2otel-teams.json"
 
 var exporterSource = regexp.MustCompile(`^graph2otel@(752c2aeca0c2d70e1e5f5db4b9557771e77f1df3|a9f64b76ca7e124edbde1d5953f50022d3fdd89d)/internal/([a-z0-9_]+/)+[a-z0-9_]+\.go$`)
 
