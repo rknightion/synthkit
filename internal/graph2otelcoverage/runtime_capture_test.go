@@ -27,6 +27,18 @@ type captureShape struct {
 	First, Last                       time.Time
 }
 
+func sameAttributeKeys(keys []string, attrs map[string]any) bool {
+	if len(keys) != len(attrs) {
+		return false
+	}
+	for _, k := range keys {
+		if _, ok := attrs[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 type capture struct {
 	observation
 	shapes map[string]captureShape
@@ -96,12 +108,15 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 	// reusable projection belongs to this capture and only unique rows escape.
 	seen := make(map[string]map[string]bool)
 	var key []byte
+	var labelKeys []string
 	addPoint := func(name string, row map[string]string) {
 		if seen[name] == nil {
 			seen[name] = make(map[string]bool)
 		}
 		key = key[:0]
-		for _, k := range slices.Sorted(maps.Keys(row)) {
+		labelKeys = slices.AppendSeq(labelKeys[:0], maps.Keys(row))
+		slices.Sort(labelKeys)
+		for _, k := range labelKeys {
 			key = binary.AppendUvarint(key, uint64(len(k)))
 			key = append(key, k...)
 			key = binary.AppendUvarint(key, uint64(len(row[k])))
@@ -119,12 +134,22 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 		inst := c.prom[name].name
 		series[inst] = append(series[inst], name)
 	}
-	recordShape := func(name, kind, unit, domain, scope, clock string, resource, attrs map[string]any, ts time.Time) []string {
-		rkeys, keys := slices.Sorted(maps.Keys(resource)), slices.Sorted(maps.Keys(attrs))
-		key := strings.Join([]string{name, kind, unit, domain, scope, clock, strings.Join(rkeys, ","), strings.Join(keys, ",")}, "\x00")
+	// Most instruments repeat the same shape at every tick. Reuse the sorted
+	// keys only after checking the entire envelope and every attribute name.
+	lastShape := make(map[string]string)
+	recordShape := func(name, kind, unit, domain, scope, clock string, rkeys []string, attrs map[string]any, ts time.Time) []string {
+		key := lastShape[name]
 		shape := out.shapes[key]
-		if shape.N == 0 {
-			shape = captureShape{Signal: name, Kind: kind, Unit: unit, Domain: domain, Scope: scope, TimeBasis: clock, ResourceKeys: rkeys, AttributeKeys: keys, First: ts, Last: ts}
+		keys := shape.AttributeKeys
+		if shape.N == 0 || shape.Signal != name || shape.Kind != kind || shape.Unit != unit || shape.Domain != domain || shape.Scope != scope || shape.TimeBasis != clock ||
+			!slices.Equal(rkeys, shape.ResourceKeys) || !sameAttributeKeys(keys, attrs) {
+			keys = slices.Sorted(maps.Keys(attrs))
+			key = strings.Join([]string{name, kind, unit, domain, scope, clock, strings.Join(rkeys, ","), strings.Join(keys, ",")}, "\x00")
+			lastShape[name] = key
+			shape = out.shapes[key]
+			if shape.N == 0 {
+				shape = captureShape{Signal: name, Kind: kind, Unit: unit, Domain: domain, Scope: scope, TimeBasis: clock, ResourceKeys: rkeys, AttributeKeys: keys, First: ts, Last: ts}
+			}
 		}
 		shape.N++
 		if ts.Before(shape.First) {
@@ -140,6 +165,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 		if err := validEnvelope(res.Attrs, res.Scope.Name, false); err != nil {
 			return capture{}, err
 		}
+		rkeys := slices.Sorted(maps.Keys(res.Attrs))
 		for _, metric := range res.Metrics {
 			kind, err := metricKind(metric)
 			if err != nil {
@@ -161,7 +187,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 				if err := checkTenant(attrs, expectedTenant); err != nil {
 					return fmt.Errorf("metric %s: %w", metric.Name, err)
 				}
-				keys := recordShape(metric.Name, kind, metric.Unit, "", res.Scope.Name, "", res.Attrs, attrs, ts)
+				keys := recordShape(metric.Name, kind, metric.Unit, "", res.Scope.Name, "", rkeys, attrs, ts)
 				// Catalogue checks read only kind, unit and the union of keys.
 				// Keep changes in any of those, with all counts and clocks above.
 				rows := out.catalogue.metrics[metric.Name]
@@ -254,6 +280,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 		}
 		domain := res.Attrs["graph2otel.event_domain"].(string)
 		indexed := map[string]string{"service_name": "graph2otel", "graph2otel_event_domain": domain}
+		rkeys := slices.Sorted(maps.Keys(res.Attrs))
 		for _, record := range res.Records {
 			name := record.EventName
 			prefix, _, ok := strings.Cut(name, ".")
@@ -273,7 +300,7 @@ func observed(c catalogue, tenant string, metrics []otlp.MetricResource, logs []
 			if err := checkVoiceLogClock(record); err != nil {
 				return capture{}, fmt.Errorf("log %q: %w", name, err)
 			}
-			keys := recordShape(name, "log", "", domain, res.Scope.Name, clock, res.Attrs, record.Attrs, at)
+			keys := recordShape(name, "log", "", domain, res.Scope.Name, clock, rkeys, record.Attrs, at)
 			out.catalogue.logs[name] = append(out.catalogue.logs[name], logSample{domain: domain, keys: keys})
 			metadata := make(map[string]string, len(record.Attrs)+1)
 			if err := projector.project(record.Attrs, keys, metadata); err != nil {
