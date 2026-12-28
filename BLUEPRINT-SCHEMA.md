@@ -1498,6 +1498,16 @@ Provisioned AWS/Redshift snapshots and sparse I/O latency (remote-write only)
 | `clusters[].wlm_queues[].name` | string |  |  |
 | `clusters[].wlm_queues[].waiting` | float | yes |  |
 | `clusters[].wlm_queues[].running` | float | yes |  |
+| `clusters[].extended_metrics` | object | yes | ExtendedMetrics adds ten cluster gauges and an optional single-node projection. |
+| `clusters[].extended_metrics.node_id` | string | yes | NodeID also emits the captured NodeID profiles for a single-node cluster. |
+| `clusters[].extended_metrics.commit_queue_length` | float | yes |  |
+| `clusters[].extended_metrics.concurrency_scaling_active_clusters` | float | yes |  |
+| `clusters[].extended_metrics.max_configured_concurrency_scaling_clusters` | float | yes |  |
+| `clusters[].extended_metrics.num_exceeded_schema_quotas` | float | yes |  |
+| `clusters[].extended_metrics.network_receive_bytes_per_second` | float | yes |  |
+| `clusters[].extended_metrics.network_transmit_bytes_per_second` | float | yes |  |
+| `clusters[].extended_metrics.read_bytes_per_operation` | float | yes | ReadBytesPerOperation scales the configured read_io rate to the ReadThroughput observation. |
+| `clusters[].extended_metrics.write_bytes_per_operation` | float | yes | WriteBytesPerOperation scales the configured write_io rate to the WriteThroughput observation. |
 
 ## scheduler config
 
