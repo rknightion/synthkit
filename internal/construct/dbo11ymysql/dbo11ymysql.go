@@ -57,7 +57,11 @@ func Build(cfg any, fx *fixture.Set) (core.Construct, error) {
 	}
 	c := &construct{db: fx.DB, st: state.NewState()}
 	if rc, ok := cfg.(*Config); ok && rc != nil && rc.resource != "" {
-		r, err := resolveBinding(rc, fx)
+		env := ""
+		if fx.Env != nil {
+			env = fx.Env.Name
+		}
+		r, err := rc.set.ResolveDatabaseBinding("dbo11y_mysql", fx.DB.Name, rc.resource, env)
 		if err != nil {
 			return nil, err
 		}

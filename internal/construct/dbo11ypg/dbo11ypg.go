@@ -74,7 +74,11 @@ func build(cfg any, fx *fixture.Set) (core.Construct, error) {
 	}
 	c := &construct{db: db, st: state.NewState()}
 	if cfg, ok := cfg.(*Config); ok && cfg != nil && cfg.resource != "" {
-		r, err := resolveBinding(cfg, fx)
+		env := ""
+		if fx.Env != nil {
+			env = fx.Env.Name
+		}
+		r, err := cfg.set.ResolveDatabaseBinding(kind, fx.DB.Name, cfg.resource, env)
 		if err != nil {
 			return nil, err
 		}
