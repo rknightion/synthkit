@@ -117,8 +117,13 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		}
 		f := faults{active("redfish_psu_failure"), active("redfish_fan_failure"), active("redfish_drive_fault")}
 		// Remote syslog is independent of the exporter's ability to poll the API.
-		if err := t.events(ctx, w, now, f); err != nil {
-			return err
+		if w.Logs != nil {
+			if err := t.events(ctx, w, now, f); err != nil {
+				return err
+			}
+		}
+		if w.Metrics == nil {
+			continue
 		}
 		temp := t.node.Operating.AmbientTempC
 		for _, fault := range allocation.Faults {
@@ -131,6 +136,9 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 			}
 		}
 		out = append(out, c.cfg.poll(now, t.node, point.PowerW, temp, f, active("redfish_unreachable"))...)
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return w.Metrics.Write(ctx, out)
 }
