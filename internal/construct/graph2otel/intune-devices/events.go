@@ -14,6 +14,7 @@ import (
 
 const (
 	blobInterval       = 15 * time.Minute
+	enrollmentLag      = 15 * time.Minute
 	enrollmentInterval = 20 * time.Minute
 	// Synthetic publication allowance for the two blob sources. Graph
 	// enrolment below instead uses the pinned endpoint's 15-minute lag.
@@ -34,8 +35,7 @@ func inventoryProjector() func(*common.Tick, common.Transport, []device) {
 }
 
 func enrollmentEvents(t *common.Tick, transport common.Transport, devices []device) {
-	const lag = 15 * time.Minute
-	clock := common.Clock{Interval: enrollmentInterval, PublicationLag: lag}
+	clock := common.Clock{Interval: enrollmentInterval, PublicationLag: enrollmentLag}
 	from, _ := clock.EventWindow(t.Now.Truncate(clock.Interval))
 	// In a steady office fleet, one pre-enrolment authentication failure
 	// per three workstation-years represents occasional failed onboarding
@@ -45,10 +45,11 @@ func enrollmentEvents(t *common.Tick, transport common.Transport, devices []devi
 		if d.os != "Windows" || !eventInWindow(d.eventPhase, from, clock.Interval, period) {
 			continue
 		}
-		t.Rows(1)
+		at := withinWindow(d.eventPhase, from, clock.Interval)
+		t.EventRow(at)
 		t.Emitter.Log(transport, otlp.LogRecord{
 			EventName: "intune.enrollment_event", Severity: otlp.SeverityWarn,
-			Time: withinWindow(d.eventPhase, from, clock.Interval),
+			Time: at,
 			Body: "enrollment failure: authentication (windowsAzureADJoin, Windows)",
 			Attrs: map[string]any{
 				"id": ledger.NewEventGUID(), "correlation_id": ledger.NewEventGUID(), "user_id": d.user.ID,

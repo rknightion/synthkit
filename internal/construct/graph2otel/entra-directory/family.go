@@ -106,6 +106,7 @@ func (c Config) build(apps *directoryfacts.ApplicationInventory, credentialRepor
 						tick.Rows(5)
 					}
 					p.emit(s)
+					tick.CompleteSource(ctx, p.name, nil)
 					last[i] = boundary
 				}
 			}

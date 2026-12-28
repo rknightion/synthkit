@@ -72,6 +72,8 @@ func (m *model) emit(ctx context.Context, tick *common.Tick) error {
 				m.totals[row.status] = x
 			})
 		}
+		// Message trace checkpoints the drained boundary even on an empty read.
+		tick.CompleteSource(ctx, collector.Name, &to)
 	}
 	// Sample known cumulative series between source polls, without adding rows.
 	if len(m.totals) != 0 {

@@ -97,6 +97,7 @@ func (c Config) BuildWithInventory(shared *directoryfacts.ApplicationInventory) 
 				for _, r := range out.Logs {
 					tick.Emitter.Log(common.TransportGraph, r)
 				}
+				tick.CompleteSource(ctx, collector.Name, nil)
 			}
 			return nil
 		},

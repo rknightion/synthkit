@@ -3,6 +3,7 @@
 package common
 
 import (
+	"context"
 	"slices"
 	"time"
 )
@@ -36,9 +37,18 @@ type CompletedPoll struct {
 // PollBatch is the current tick's observations, in producer order. Families
 // report via Tick.RecordCompletedPoll, and only the after-poll phase reads it.
 type PollBatch struct {
-	polls  []CompletedPoll
-	source *Handoff
-	gauges map[string]*Handoff
+	polls   []CompletedPoll
+	current *sourceRead
+	reads   map[string]*sourceRead
+	source  *Handoff
+	gauges  map[string]*Handoff
+}
+
+// Logical input is observable even for a tenant without a process writer.
+// Device batches can interleave observations from multiple source tables.
+type sourceRead struct {
+	populated bool
+	newest    time.Time
 }
 
 // RecordCompletedPoll reports an actual completion if health is opted in.
@@ -68,4 +78,44 @@ type ExporterProcess struct {
 	Started          time.Time
 	CanonicalConfig  []byte
 	PublishBuildInfo bool
+}
+
+// CompleteSource reports a finished source read using the logical rows counted
+// by Rows, including interleaved reads of several sources. Call only on a due,
+// completed poll, never for a cached export or a switch-on sample.
+func (t *Tick) CompleteSource(ctx context.Context, name string, watermark *time.Time) {
+	if t.Polls == nil || ctx.Err() != nil {
+		return
+	}
+	read := t.Polls.reads[name]
+	if read == nil {
+		return
+	}
+	result := PollEmpty
+	if read.populated {
+		result = PollSuccess
+	}
+	// As for sign-ins, model one second per logical source read, even if empty.
+	t.RecordCompletedPoll(CompletedPoll{Collector: name, Finished: t.Now, Duration: time.Second, Result: result, Watermark: watermark})
+}
+
+// EventRow counts one row and tracks the newest event of the current Graph window.
+func (t *Tick) EventRow(at time.Time) {
+	t.Rows(1)
+	if b := t.Polls; b != nil && b.current != nil && at.After(b.current.newest) {
+		b.current.newest = at
+	}
+}
+
+// CompleteGraphWindow closes a Graph log scan. The pinned
+// logpipeline.Poll applies DefaultSafetyLag after the scheduler's lag.
+func (t *Tick) CompleteGraphWindow(ctx context.Context, name string, end time.Time) {
+	if t.Polls == nil {
+		return
+	}
+	if read := t.Polls.reads[name]; read != nil && !read.newest.IsZero() {
+		end = read.newest
+	}
+	cursor := end.Add(-15 * time.Minute)
+	t.CompleteSource(ctx, name, &cursor)
 }

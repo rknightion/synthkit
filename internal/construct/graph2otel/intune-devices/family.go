@@ -86,6 +86,11 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 				v.last = boundary
 				t.Source(v.collector.Name)
 				v.project(t, v.collector.Transport, devices)
+				if v.collector.Name == "intune.enrollment_events" {
+					t.CompleteGraphWindow(ctx, v.collector.Name, boundary.Add(-enrollmentLag))
+				} else {
+					t.CompleteSource(ctx, v.collector.Name, nil)
+				}
 			}
 			return nil
 		},

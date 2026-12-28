@@ -72,6 +72,12 @@ func NewProjection(inventory *directoryfacts.ApplicationInventory) (common.Famil
 						cases.emit(t, s, boundary, c)
 					}
 				}
+				switch c.Name {
+				case "entra.risk", "entra.risky_agents":
+					t.CompleteSource(ctx, c.Name, nil)
+				default:
+					t.CompleteGraphWindow(ctx, c.Name, boundary.Add(-publicationLag))
+				}
 			}
 			return nil
 		},

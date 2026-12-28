@@ -147,6 +147,9 @@ func (p *polls) emit(ctx context.Context, tick *common.Tick) error {
 			tick.Emitter.Log(common.TransportBlob, d.event(eventTime, reportID(slot, 3)))
 		}
 	}
+	for _, c := range p.collectors {
+		tick.CompleteSource(ctx, c.Name, nil)
+	}
 	p.last = source
 	return nil
 }

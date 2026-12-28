@@ -74,6 +74,7 @@ func rosterProjection(world *common.World, facts *estate) common.Family {
 				}
 				t.Source(p.collector.Name)
 				p.emit(t, facts, p.collector.Transport)
+				t.CompleteSource(ctx, p.collector.Name, nil)
 				p.last = slot
 			}
 			return nil

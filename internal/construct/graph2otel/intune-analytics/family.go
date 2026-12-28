@@ -68,6 +68,7 @@ func (c Config) BuildWithRoster(world *common.World, roster []devicefacts.Device
 			tick.Source(collector.Name)
 
 			render(tick, report, &histograms)
+			tick.CompleteSource(ctx, collector.Name, nil)
 			return nil
 		},
 	}, nil

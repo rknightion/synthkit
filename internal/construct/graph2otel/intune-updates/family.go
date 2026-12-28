@@ -93,21 +93,30 @@ func build(world *common.World, fleet []device, targets reportTargets) common.Fa
 				t.Source("intune.autopilot")
 				t.Rows(len(fleet))
 				autopilot(t, fleet)
+				t.CompleteSource(ctx, "intune.autopilot", nil)
 				t.Source("intune.updates")
 				t.Rows(6) // Two rings, one feature profile, two quality objects and a driver profile.
 				updates(t, fleet)
+				t.CompleteSource(ctx, "intune.updates", nil)
 			}
 			if due(time.Hour) {
 				t.Source("intune.windows_updates")
 				windowsUpdates(t)
+				t.CompleteSource(ctx, "intune.windows_updates", nil)
 			}
 			if due(6 * time.Hour) {
 				deploymentReports(t, fleet, targets)
 				updateReports(t, fleet, targets)
+				for _, c := range collectors {
+					if c.Transport == common.TransportReportExport {
+						t.CompleteSource(ctx, c.Name, nil)
+					}
+				}
 			}
 			if due(20 * time.Minute) {
 				t.Source("intune.autopilot_events")
 				autopilotEvents(t, fleet, targets)
+				t.CompleteGraphWindow(ctx, "intune.autopilot_events", t.Now.Truncate(20*time.Minute))
 			}
 			return nil
 		},

@@ -26,6 +26,18 @@ type Handoff struct {
 // Source binds subsequent offers to the poll that produced them. An empty
 // name ends the handoff before standing values are read from the cache.
 func (t *Tick) Source(name string) {
+	if b := t.Polls; b != nil {
+		b.current = nil
+		if name != "" {
+			if b.reads == nil {
+				b.reads = make(map[string]*sourceRead)
+			}
+			if b.reads[name] == nil {
+				b.reads[name] = &sourceRead{}
+			}
+			b.current = b.reads[name]
+		}
+	}
 	if t.Handoffs == nil || t.AreaMode == AreaMuted {
 		return
 	}
@@ -42,6 +54,9 @@ func (t *Tick) Source(name string) {
 // Rows records the logical input rows mapped by the current poll. Multiple
 // points (or no log twin) may be produced for a single row.
 func (t *Tick) Rows(n int) {
+	if b := t.Polls; b != nil && b.current != nil && n > 0 {
+		b.current.populated = true
+	}
 	if t.Polls != nil && t.Polls.source != nil {
 		t.Polls.source.Rows += n
 	}

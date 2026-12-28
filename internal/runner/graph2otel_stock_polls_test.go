@@ -108,3 +108,51 @@ func checkStockPolls(t *testing.T, frames []otlp.MetricResource, start, end time
 		}
 	}
 }
+
+func TestGraph2otelJointStockPolls(t *testing.T) {
+	reg := Catalog()
+	var set []*blueprint.Resolved
+	for _, name := range []string{"graph2otel-small-tenant", "graph2otel-midsize", "graph2otel-global-enterprise"} {
+		data, err := os.ReadFile("../../blueprints/" + name + ".yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bp, err := blueprint.Load(data, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set = append(set, bp)
+	}
+	if err := blueprint.ValidateSet(set); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 7, 12, 5, 0, 0, time.UTC)
+	tenants := map[string]bool{}
+	writers := 0
+	for _, res := range captureGraph2otelSet(t, reg, set...) {
+		var tenant string
+		for _, m := range res.Metrics {
+			if m.Name == "graph2otel.build_info" {
+				writers++
+			}
+			if m.Name != "graph2otel.collector.availability" {
+				continue
+			}
+			for _, p := range m.Numbers {
+				id, _ := p.Attrs["tenant_id"].(string)
+				if id == "" || (tenant != "" && id != tenant) {
+					t.Fatalf("mixed tenant collector resource: %v", p)
+				}
+				tenant = id
+			}
+		}
+		if tenant == "" || tenants[tenant] {
+			t.Fatal("missing or duplicate stock tenant")
+		}
+		tenants[tenant] = true
+		checkStockPolls(t, []otlp.MetricResource{res}, at, at)
+	}
+	if len(tenants) != 3 || writers != 1 {
+		t.Fatalf("got %d tenants and %d process writers", len(tenants), writers)
+	}
+}

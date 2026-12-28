@@ -37,7 +37,7 @@ func emitSubjects(t *common.Tick, inventory *directoryfacts.ApplicationInventory
 		} else {
 			for i, found := range subjectWindow(s, boundary, c.Interval) {
 				p := inventory.Applications[subjectSlot(i, n)].Principal
-				t.Rows(1)
+				t.EventRow(found)
 				t.Emitter.Log(c.Transport, principalDetection(p, found, i%2 == 0))
 			}
 		}
@@ -53,7 +53,7 @@ func emitSubjects(t *common.Tick, inventory *directoryfacts.ApplicationInventory
 				func(slot int, found time.Time) otlp.LogRecord { return agentTwin(inventory.Agents[slot], found) })
 		} else {
 			for i, found := range subjectWindow(s, boundary, c.Interval) {
-				t.Rows(1)
+				t.EventRow(found)
 				t.Emitter.Log(c.Transport, agentDetection(inventory.Agents[subjectSlot(i, n)], found))
 			}
 		}

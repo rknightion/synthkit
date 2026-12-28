@@ -233,7 +233,7 @@ func autopilotEvents(t *common.Tick, fleet []device, targets reportTargets) {
 		} else {
 			a["account_setup_duration_seconds"] = float64(duration) / 3
 		}
-		t.Rows(1)
+		t.EventRow(at)
 		t.Emitter.Log(common.TransportGraph, otlp.LogRecord{EventName: "intune.autopilot_event", Time: at, Severity: severity, Attrs: a,
 			Body: fmt.Sprintf("autopilot event for %s: deployment=%s device_setup=success account_setup=%s", cmp.Or(string(target.id), d.serial, "unknown device"), state, account)})
 	}
