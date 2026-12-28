@@ -86,16 +86,46 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defenderAlerts := captureDefenderAlerts(t, catalogue)
-	audit := captureAuditCatalogue(t, catalogue)
+	audit, queryAudit, activityAudit := captureAuditCatalogue(t, catalogue)
 	devices := captureDeviceInputs(t, catalogue)
 	directory, reducedDirectory := captureDirectory(t, catalogue, start)
 	risk := captureEntraRisk(t, catalogue)
+	network := captureBlockedTraffic(t, catalogue)
+	blockedInputs := network.fixtureWitness(catalogue, directoryTenant)
+	directoryInputs := directory.fixtureWitness(catalogue, directoryTenant)
+	riskInputs := risk.fixtureWitness(catalogue, riskTenant)
+	queryInputs := queryAudit.fixtureWitness(catalogue, fixtureTenant)
+	activityInputs := activityAudit.fixtureWitness(catalogue, fixtureTenant)
 	healthWitnessFor := func(c capture) inputWitness {
 		existing := census.witness(catalogue, fixtureTenant, census.hasTenantOption, c.fixtureWitness(catalogue, fixtureTenant))
 		existing = serviceHealth.witness(catalogue, fixtureTenant, serviceHealth.hasTenantOption, existing)
 		existing = deviceWitness(catalogue, devices, reportGapWitness(catalogue, reportGap, existing))
 		existing = withRiskCensus(risk, withDirectoryCensus(directory, defenderAlerts(existing)))
-		return auditCatalogueWitness(audit, existing)
+		primary := auditCatalogueWitness(audit, existing)
+		// Only try a second complete capture for a missing dashboard input.
+		// Each attempt binds its picker to its own tenant and poll window.
+		return func(r requirement) (bool, error) {
+			if ok, err := primary(r); r.expr == nil || ok || err != nil {
+				return ok, err
+			}
+			switch r.signal.family {
+			case "entra-signin":
+				if blockedTrafficRequirement(r) {
+					return blockedInputs(r)
+				}
+			case "entra-directory":
+				return directoryInputs(r)
+			case "entra-risk":
+				return riskInputs(r)
+			case "m365-audit":
+				return queryInputs(r)
+			case "selfobs-exporter":
+				if r.signal.name == "graph2otel.o365activity.http.client.request.duration" {
+					return activityInputs(r)
+				}
+			}
+			return false, nil
+		}
 	}
 	healthWitness := memoWitness(healthWitnessFor(inventory))
 	// Model an explicit Call ID text input from one captured original call.
@@ -159,13 +189,15 @@ func TestGraph2otelOfflineCoverage(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	checkMainBindings(t, catalogue, reqs, inventory, devices, directory, risk, network, queryAudit)
+	checkPartialEvents(t, catalogue, inventory, risk)
 	checkDeviceInputs(t, catalogue, devices, inventory, pending, reqs, witness)
 	checkDirectoryRemoval(t, pending, reqs, witness, reducedDirectory)
 	checkEntraCensusRemoval(t, pending, reqs, witness, risk, inventory, catalogue)
 	t.Run("office", func(t *testing.T) { checkOffice(t, catalogue, reqs, metricFrames, logFrames) })
 	checkMessageTrace(t, catalogue, reqs, metricFrames, logFrames, end)
 	checkEntraActivityClocks(t, start, end, logFrames)
-	checkEntraActivityRemovals(t, catalogue, inventory, pending, reqs, voiceWitness, healthWitnessFor)
+	checkEntraActivityRemovals(t, catalogue, inventory, pending, reqs, voiceWitness, healthWitnessFor, network)
 	checkCompletedSourceCapture(t, start, metricFrames, logFrames)
 	checkVoiceInputJoins(t, voiceStart, voiceInputClocks(t, voiceStart, voiceLogs))
 	checkVoiceInputValues(t, voiceStart, voiceMetrics)
@@ -358,6 +390,11 @@ func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.M
 		}
 		t.Logf("completed source %s: native counts 1/1/2 at start, +5m and +%s", source.collector, source.interval)
 	}
+	checkStartup(t, fixtureTenant, start, logs)
+}
+
+func checkStartup(t *testing.T, tenant string, start time.Time, logs []otlp.LogResource) {
+	t.Helper()
 	var startups int
 	for _, frame := range logs {
 		for _, record := range frame.Records {
@@ -365,7 +402,7 @@ func checkCompletedSourceCapture(t *testing.T, start time.Time, metrics []otlp.M
 				continue
 			}
 			startups++
-			if _, hasTransport := record.Attrs["ingest_transport"]; hasTransport ||
+			if _, hasTransport := record.Attrs["ingest_transport"]; hasTransport || record.Attrs["tenant_id"] != tenant ||
 				!record.Time.Equal(start) || !record.ObservedTime.Equal(start) || record.Severity != otlp.SeverityInfo {
 				t.Fatal("startup record did not retain the source process-start clock and undecorated INFO envelope")
 			}

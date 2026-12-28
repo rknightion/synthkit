@@ -44,6 +44,7 @@ timezone: UTC
 environments: [{name: prod}]
 integrations:
   graph2otel:
+    selfobs_collectors: {enabled: true}
     tenant:
       id: ` + fixtureTenant + `
       domain: tenant.example.com
@@ -77,13 +78,15 @@ integrations:
 			t.Fatal(err)
 		}
 	}
-	return logs.Captured(), metrics.Captured()
+	frames := logs.Captured()
+	checkStartup(t, fixtureTenant, polls[0], frames)
+	return withoutEvent(frames, "graph2otel.startup"), metrics.Captured()
 }
 
-func captureAuditCatalogue(t *testing.T, c catalogue) capture {
+func captureAuditCatalogue(t *testing.T, c catalogue) (capture, capture, capture) {
 	t.Helper()
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	query := registeredAudit(t, 64, "transport: audit_query", day.Add(90*time.Minute))
+	query, queryMetrics := auditExport(t, 64, "transport: audit_query", day.Add(90*time.Minute))
 	activity, metrics := auditExport(t, 64, "transport: o365_activity, activity_general: true, activity_directory: true",
 		day.Add(10*time.Minute), day.Add(5*time.Hour+10*time.Minute))
 	checkAuditFeed(t, query, "audit_query", 64)
@@ -121,7 +124,15 @@ func captureAuditCatalogue(t *testing.T, c catalogue) capture {
 		}
 	}
 	t.Logf("registered m365.audit witnessed %d catalogue keys with independent removals", len(req.signal.keys))
-	return out
+	queryInputs, err := observed(c, fixtureTenant, queryMetrics, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activityInputs, err := observed(c, fixtureTenant, metrics, activity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, queryInputs, activityInputs
 }
 
 func checkAuditFeed(t *testing.T, frames []otlp.LogResource, transport string, count int) {

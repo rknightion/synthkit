@@ -340,5 +340,480 @@
       "catalogue/log/teams.auto_attendant_call",
       "dashboard/teams/panel-94/A/log/teams.auto_attendant_call"
     ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/annotations/publisher.go",
+    "reason": "The publisher tracks writes, drops and the state of the last delivery to Grafana. The offline fixture has no annotation publisher or destination.",
+    "ids": [
+      "catalogue/metric/graph2otel.annotation.degraded",
+      "catalogue/metric/graph2otel.annotation.dropped",
+      "catalogue/metric/graph2otel.annotation.published",
+      "dashboard/main/panel-547/A/metric/graph2otel.annotation.degraded",
+      "dashboard/main/panel-548/A/metric/graph2otel.annotation.published",
+      "dashboard/main/panel-548/B/metric/graph2otel.annotation.dropped"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/wirecheck/wirecheck.go",
+    "reason": "Wire checks count unexpected API values. The synthetic collectors supply typed observations directly and never decode an unexpected Microsoft response.",
+    "ids": [
+      "catalogue/metric/graph2otel.api.unexpected",
+      "dashboard/main/panel-460/A/metric/graph2otel.api.unexpected",
+      "dashboard/main/panel-529/A/metric/graph2otel.api.unexpected"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collector/selfobs.go",
+    "reason": "The checkpoint counter records failed persistence attempts. The offline collectors have no failing checkpoint store.",
+    "ids": [
+      "catalogue/metric/graph2otel.checkpoint.persist.errors",
+      "dashboard/main/panel-457/A/metric/graph2otel.checkpoint.persist.errors",
+      "dashboard/main/panel-486/A/metric/graph2otel.checkpoint.persist.errors"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collector/selfobs.go",
+    "reason": "The mapper records a mismatch per unexpected optional field type in a source payload. The fixture starts from typed facts without malformed wire fields.",
+    "ids": [
+      "catalogue/metric/graph2otel.payload.type_mismatches",
+      "dashboard/main/panel-492/A/metric/graph2otel.payload.type_mismatches"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collector/selfobs.go",
+    "reason": "These two targets select only dropped or errored source records. The healthy fixture processes its rows without either outcome. The collector omits zero outcome counts.",
+    "ids": [
+      "dashboard/main/panel-455/A/metric/graph2otel.record.outcomes",
+      "dashboard/main/panel-490/A/metric/graph2otel.record.outcomes"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/attrbudget.go",
+    "reason": "The attribute budget wrapper counts oversized events only when it clips their attributes. The selected export models no clipping budget.",
+    "ids": [
+      "catalogue/metric/graph2otel.event.attrs_truncated",
+      "dashboard/main/panel-533/A/metric/graph2otel.event.attrs_truncated"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/horizon.go",
+    "reason": "The event age wrapper counts dated events rejected beyond its configured horizon. The fixture has no horizon rejection stage.",
+    "ids": [
+      "catalogue/metric/graph2otel.event.over_horizon",
+      "dashboard/main/panel-531/A/metric/graph2otel.event.over_horizon"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/selfobs/blobcategories/blobcategories.go",
+    "reason": "The category census reads Azure Resource Manager diagnostic settings for storage sinks. The fixture supplies synthetic events without an ARM configuration inventory.",
+    "ids": [
+      "catalogue/log/graph2otel.blob_category",
+      "catalogue/metric/graph2otel.blob.categories",
+      "dashboard/main/panel-535/A/metric/graph2otel.blob.categories",
+      "dashboard/main/panel-550/A/log/graph2otel.blob_category"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/blobpipeline/blobpipeline.go",
+    "reason": "The blob reader drops records with unparseable source time. The fixture supplies dated blob events and validates their original event clocks.",
+    "ids": [
+      "catalogue/metric/graph2otel.blob.records_dropped",
+      "dashboard/main/panel-538/A/metric/graph2otel.blob.records_dropped"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/blobpipeline/blobpipeline.go",
+    "reason": "Self exclusion requires the poller’s own authenticated application ID. The synthetic feed has no authenticated poller or self requests.",
+    "ids": [
+      "catalogue/metric/graph2otel.blob.self_excluded",
+      "dashboard/main/panel-539/A/metric/graph2otel.blob.self_excluded"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/blobpipeline/blobpipeline.go",
+    "reason": "EmitEventHubRecord counts undated and self-excluded Event Hub records. This fixture uses Graph and blob sources for these events and has no Event Hub input.",
+    "ids": [
+      "catalogue/metric/graph2otel.eventhub.records_dropped",
+      "catalogue/metric/graph2otel.eventhub.self_excluded",
+      "dashboard/main/panel-543/A/metric/graph2otel.eventhub.records_dropped",
+      "dashboard/main/panel-544/A/metric/graph2otel.eventhub.self_excluded"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/eventhubpipeline/poll.go",
+    "reason": "The Event Hub consumer counts messages it cannot route to a selected category. No Event Hub consumer runs in the selected fixture.",
+    "ids": [
+      "catalogue/metric/graph2otel.eventhub.unrouted",
+      "dashboard/main/panel-545/A/metric/graph2otel.eventhub.unrouted"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/logpipeline/logpipeline.go",
+    "reason": "The Graph log pipeline counts excluded requests from its own application. Synthetic requests use the tenant identities and have no authenticated collector application.",
+    "ids": [
+      "catalogue/metric/graph2otel.logpipeline.self_excluded",
+      "dashboard/main/panel-541/A/metric/graph2otel.logpipeline.self_excluded"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/graphclient/transport.go",
+    "reason": "The transport counts client and server error status codes. The healthy Graph request model supplies successful responses only.",
+    "ids": [
+      "catalogue/metric/graph2otel.graphclient.http_4xx",
+      "catalogue/metric/graph2otel.graphclient.http_5xx",
+      "dashboard/main/panel-516/A/metric/graph2otel.graphclient.http_4xx",
+      "dashboard/main/panel-516/B/metric/graph2otel.graphclient.http_5xx"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/graphclient/ratelimit_transport.go",
+    "reason": "The Graph transport needs a throttle response and reads the limit percentage from its headers. The successful fixture requests carry no throttle response.",
+    "ids": [
+      "catalogue/metric/graph2otel.throttle.count",
+      "catalogue/metric/graph2otel.throttle.limit_percentage",
+      "dashboard/main/panel-461/A/metric/graph2otel.throttle.limit_percentage",
+      "dashboard/main/panel-512/A/metric/graph2otel.throttle.count",
+      "dashboard/main/panel-514/A/metric/graph2otel.throttle.limit_percentage"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/graphclient/ratelimit_transport.go",
+    "reason": "Only an adaptive Graph workload limiter publishes its effective rate. Synthetic request timings use no adaptive limiter.",
+    "ids": [
+      "catalogue/metric/graph2otel.throttle.effective_rate_per_minute",
+      "dashboard/main/panel-513/A/metric/graph2otel.throttle.effective_rate_per_minute"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/adminhttp/adminhttp.go",
+    "reason": "The exo, teams_admin, hunt transport counts HTTP errors and 429 responses. The selected request model produces successful calls without throttling.",
+    "ids": [
+      "catalogue/metric/graph2otel.exo.http_4xx",
+      "catalogue/metric/graph2otel.exo.http_5xx",
+      "catalogue/metric/graph2otel.exo.throttle.count",
+      "catalogue/metric/graph2otel.hunt.http_4xx",
+      "catalogue/metric/graph2otel.hunt.http_5xx",
+      "catalogue/metric/graph2otel.hunt.throttle.count",
+      "catalogue/metric/graph2otel.teams_admin.http_4xx",
+      "catalogue/metric/graph2otel.teams_admin.http_5xx",
+      "catalogue/metric/graph2otel.teams_admin.throttle.count",
+      "dashboard/main/panel-519/A/metric/graph2otel.exo.http_4xx",
+      "dashboard/main/panel-519/B/metric/graph2otel.exo.http_5xx",
+      "dashboard/main/panel-519/C/metric/graph2otel.exo.throttle.count",
+      "dashboard/main/panel-521/A/metric/graph2otel.teams_admin.http_4xx",
+      "dashboard/main/panel-521/B/metric/graph2otel.teams_admin.http_5xx",
+      "dashboard/main/panel-521/C/metric/graph2otel.teams_admin.throttle.count",
+      "dashboard/main/panel-523/A/metric/graph2otel.hunt.http_4xx",
+      "dashboard/main/panel-523/B/metric/graph2otel.hunt.http_5xx",
+      "dashboard/main/panel-523/C/metric/graph2otel.hunt.throttle.count"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/mdcaclient/transport.go",
+    "reason": "The mdca transport counts HTTP errors and 429 responses. The selected request model produces successful calls without throttling.",
+    "ids": [
+      "catalogue/metric/graph2otel.mdca.http_4xx",
+      "catalogue/metric/graph2otel.mdca.http_5xx",
+      "catalogue/metric/graph2otel.mdca.throttle.count",
+      "dashboard/main/panel-525/A/metric/graph2otel.mdca.http_4xx",
+      "dashboard/main/panel-525/B/metric/graph2otel.mdca.http_5xx",
+      "dashboard/main/panel-525/C/metric/graph2otel.mdca.throttle.count"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/o365activityclient/transport.go",
+    "reason": "The o365activity transport counts HTTP errors and 429 responses. The selected request model produces successful calls without throttling.",
+    "ids": [
+      "catalogue/metric/graph2otel.o365activity.http_4xx",
+      "catalogue/metric/graph2otel.o365activity.http_5xx",
+      "catalogue/metric/graph2otel.o365activity.throttle.count",
+      "dashboard/main/panel-527/A/metric/graph2otel.o365activity.http_4xx",
+      "dashboard/main/panel-527/B/metric/graph2otel.o365activity.http_5xx",
+      "dashboard/main/panel-527/C/metric/graph2otel.o365activity.throttle.count"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/capacity.go",
+    "reason": "The cost projection requires enabled pricing and a positive pricing period. The offline fixture has no price schedule.",
+    "ids": [
+      "catalogue/metric/graph2otel.ingest.cost.projected",
+      "dashboard/main/panel-496/A/metric/graph2otel.ingest.cost.projected"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/capacity.go",
+    "reason": "Only positive client transport deltas count. Native dry-run sinks capture the batch before compression, transmission or retries.",
+    "ids": [
+      "catalogue/metric/graph2otel.otlp.retry_attempts",
+      "catalogue/metric/graph2otel.otlp.transmitted_payload.bytes",
+      "dashboard/main/panel-467/A/metric/graph2otel.otlp.transmitted_payload.bytes",
+      "dashboard/main/panel-468/A/metric/graph2otel.otlp.retry_attempts"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/limit.go",
+    "reason": "The limiter reports only actual folds and drops. The fixture does not cap the series in its exports.",
+    "ids": [
+      "catalogue/metric/graph2otel.series.clipped",
+      "dashboard/main/panel-459/A/metric/graph2otel.series.clipped",
+      "dashboard/main/panel-508/A/metric/graph2otel.series.clipped"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/cardinality.go",
+    "reason": "The tracker publishes the configured limit only when it is positive. The fixture counts series without a configured cap.",
+    "ids": [
+      "catalogue/metric/graph2otel.series.limit",
+      "dashboard/main/panel-510/A/metric/graph2otel.series.limit"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/users/users.go",
+    "reason": "The user census emits separate counts for account_enabled, user_type and on_premises_sync_enabled. The three grouping fields never coexist on one point.",
+    "ids": [
+      "dashboard/main/panel-6/A/metric/entra.users.total"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/groups/groups.go",
+    "reason": "The group census counts group_type, membership_type, security_enabled and mail_enabled independently. No individual point supplies the four grouping fields together.",
+    "ids": [
+      "dashboard/main/panel-14/A/metric/entra.groups.total"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/allowblocklist/allowblocklist.go",
+    "reason": "The list mapper reads EntryValueHash and optional administrative details from the Exchange row. The fixture supplies the entry classification without value hashes or change history.",
+    "ids": [
+      "catalogue/log/defender.allow_block_list"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/deviceinfo/deviceinfo.go",
+    "reason": "The device mapper copies ClientVersion and join and distribution fields from the source. The office inventory contains the operating system and device identity without those optional details.",
+    "ids": [
+      "catalogue/log/defender.device_info"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/devicelogon/devicelogon.go",
+    "reason": "The mapper copies AdditionalFields only from the source logon payload. This office supplies the structured logon columns without that extra JSON.",
+    "ids": [
+      "catalogue/log/defender.device_logon"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/devicenetwork/devicenetwork.go",
+    "reason": "The network mapper preserves AdditionalFields when supplied. These connection records have no supplemental JSON.",
+    "ids": [
+      "catalogue/log/defender.device_network"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/devicenetworkinfo/devicenetworkinfo.go",
+    "reason": "The adapter mapper copies NetworkAdapterName and NetworkAdapterType. The fixture models network addresses without adapter inventory.",
+    "ids": [
+      "catalogue/log/defender.device_network_info"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/email/email.go",
+    "reason": "The mapper copies optional envelope and message content such as Subject and RecipientEmailAddress. The fixture models delivery and message identifiers without those mail contents.",
+    "ids": [
+      "catalogue/log/defender.email"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/emailattachment/emailattachment.go",
+    "reason": "FileName, FileExtension and SHA256 come from the attachment row. The fixture models message links without attachment contents or file digests.",
+    "ids": [
+      "catalogue/log/defender.email_attachment"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/emailpostdelivery/emailpostdelivery.go",
+    "reason": "The post-delivery mapper copies RecipientEmailAddress from the action record. The fixture joins actions by network message ID without a recipient address.",
+    "ids": [
+      "catalogue/log/defender.email_post_delivery"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/exposuregraph/twins.go",
+    "reason": "The mapper extracts permissions and logon details from specific edge properties. The fixture models only can-authenticate-as links between OAuth apps and service principals.",
+    "ids": [
+      "catalogue/log/defender.exposure_graph_edge"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/exposuregraph/twins.go",
+    "reason": "The mapper reads accountUpn from node properties. The fixture has device, OAuth application and service principal nodes without user accounts. The account pivots require a nonblank account_upn.",
+    "ids": [
+      "catalogue/log/defender.exposure_graph_node",
+      "dashboard/main/panel-560/C/log/defender.exposure_graph_node",
+      "dashboard/main/panel-561/C/log/defender.exposure_graph_node"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/mdorules/mdorules.go",
+    "reason": "The rule mapper only projects supplied recipient scopes and exceptions. The fixture uses a domain scope without explicit SentTo recipients or exceptions.",
+    "ids": [
+      "catalogue/log/defender.mdo_rule"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/oauthapps/oauthapps.go",
+    "reason": "The mapper reads the ID and name from VerifiedPublisher. The synthetic apps have unverified publishers.",
+    "ids": [
+      "catalogue/log/defender.oauth_app"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/quarantine/quarantine.go",
+    "reason": "The quarantine mapper projects permission flags when Exchange supplies their values. The held-message fixture models delivery and quarantine state without recipient permissions.",
+    "ids": [
+      "catalogue/log/defender.quarantine"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/messageevents/messageevents.go",
+    "reason": "RecipientDetails is copied from a supplied JSON array. The fixture carries chat and message links without a recipient list or subject.",
+    "ids": [
+      "catalogue/log/defender.teams_message"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/defender/vulnerabilities/vulnerabilities.go",
+    "reason": "CvssVector and RecommendedSecurityUpdate are optional knowledge-base details. The fixture supplies scores and vulnerability identifiers without the vector or update text.",
+    "ids": [
+      "catalogue/log/defender.vulnerability"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/accessreviews/accessreviews.go",
+    "reason": "Only a capped source array sets arrays_truncated. The small review instances stay below the mapper cap.",
+    "ids": [
+      "catalogue/log/entra.access_review_instance"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/agentriskdetections/agentriskdetections.go",
+    "reason": "The agent mapper reads riskEvidence and MITRE techniques from additional source details. The selected finding has neither.",
+    "ids": [
+      "catalogue/log/entra.agent_risk_detection"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/authmethodspolicy/authmethodspolicy.go",
+    "reason": "setTargetIDs returns without populating the count, IDs or truncation flag for an empty target list. The fixture defines no exclusions.",
+    "ids": [
+      "catalogue/log/entra.auth_method_configuration"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/conditionalaccess/conditionalaccess.go",
+    "reason": "The policy mapper copies nonempty assignments and the optional template ID. The fixture uses custom policies without a template, role assignments or exclusion lists.",
+    "ids": [
+      "catalogue/log/entra.conditional_access_policy"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/riskdetections/riskdetections.go",
+    "reason": "The mapper extracts optional location, request correlation and MITRE details. The selected user finding has no request context, geolocation or technique list.",
+    "ids": [
+      "catalogue/log/entra.risk_detection"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/securityalerts/securityalerts.go",
+    "reason": "The alert mapper counts evidence only for a supplied evidence array. The linked case carries the alert and incident IDs without the evidence or classification details.",
+    "ids": [
+      "catalogue/log/entra.security_alert"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/securityincidents/securityincidents.go",
+    "reason": "The incident mapper copies optional assignment, tags and priority score. The selected incident is unassigned and has no system tags or priority score.",
+    "ids": [
+      "catalogue/log/entra.security_incident"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/spriskdetections/spriskdetections.go",
+    "reason": "The mapper derives MITRE techniques from additional information. The selected application finding supplies no technique list.",
+    "ids": [
+      "catalogue/log/entra.service_principal_risk_detection"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/entra/tenantpolicy/tenantpolicy.go",
+    "reason": "The mapper sets guest_user_role_id only from a nonempty GuestUserRoleID. The fixture supplies no explicit guest role override.",
+    "ids": [
+      "catalogue/log/entra.tenant_policy"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/compliancealerts/compliancealerts.go",
+    "reason": "DeviceNetBiosName, ScaleUnit and ScenarioName are optional source strings. This compliance alert carries the managed device identity without those details.",
+    "ids": [
+      "catalogue/log/intune.compliance_alert"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/deviceattestation/deviceattestation.go",
+    "reason": "The report mapper reads AttestationStatusDetail and TpmManufacturer from populated report cells. The workstation report supplies the status without those optional cells.",
+    "ids": [
+      "catalogue/log/intune.device_attestation"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/deviceencryption/deviceencryption.go",
+    "reason": "The mapper sets file_vault_states only from a reported FileVault flag list. The selected workstation reports supply no FileVault state.",
+    "ids": [
+      "catalogue/log/intune.device_encryption"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/hardwareinventory/hardwareinventory.go",
+    "reason": "The hardware mapper omits absent hardware inventory fields. The fixture supplies workstation inventory without cellular, battery or detailed firmware reports.",
+    "ids": [
+      "catalogue/log/intune.device_hardware"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/endpointanalytics/endpointanalytics.go",
+    "reason": "The analytics mapper sets check failure flags only for failed checks. The fixture has no failed processor family, secure boot or TPM checks.",
+    "ids": [
+      "catalogue/log/intune.device_work_from_anywhere"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/enrollmentevents/enrollmentevents.go",
+    "reason": "The mapper omits empty deviceId and osVersion fields. The fixture records authentication failure before device registration, so the two device_id pivots have no assigned ID.",
+    "ids": [
+      "catalogue/log/intune.enrollment_event",
+      "dashboard/main/panel-556/A/log/intune.enrollment_event",
+      "dashboard/main/panel-557/A/log/intune.enrollment_event"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/manageddevices/manageddevices.go",
+    "reason": "The managed device mapper omits empty partner threat state and Wi-Fi address values. This inventory supplies neither optional field.",
+    "ids": [
+      "catalogue/log/intune.managed_device"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/intune/noncompliantsettings/noncompliantsettings.go",
+    "reason": "The report mapper copies a nonempty ErrorCode. The selected device fails a compliance rule without a reporting error.",
+    "ids": [
+      "catalogue/log/intune.noncompliant_setting"
+    ]
+  },
+  {
+    "source": "graph2otel@a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/collectors/m365/servicehealth/servicehealth.go",
+    "reason": "addPostContent emits description_original_length only when truncating the body. All fixture posts fit under the body cap.",
+    "ids": [
+      "catalogue/log/m365.service_health_post"
+    ]
   }
 ]

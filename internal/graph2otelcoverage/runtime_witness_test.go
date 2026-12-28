@@ -16,6 +16,7 @@ import (
 
 type observation struct {
 	catalogue   inventory
+	exponential map[string][]map[string]string
 	points      map[string][]map[string]string
 	records     map[string][]logRow
 	concealment [2][]map[string]string // actual 0 and 1 gauge points, not just the series name
