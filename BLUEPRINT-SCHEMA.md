@@ -1148,6 +1148,7 @@ Graph2otel exporter with a shared fictional tenant and explicitly enabled signal
 | `tenant.trunks[].name` | string |  | Name is the unique synthetic trunk name. |
 | `tenant.trunks[].site` | string |  | Site names the site attached to the trunk. |
 | `tenant.trunks[].fqdn` | string |  | FQDN optionally overrides the generated hostname. It must be a subdomain of the tenant domain. |
+| `device_count` | int | yes |  |
 | `voice` | object | yes |  |
 | `voice.numbers[]` | object |  |  |
 | `voice.numbers[].site` | string |  |  |
