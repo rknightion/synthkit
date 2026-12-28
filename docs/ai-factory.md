@@ -22,6 +22,8 @@ hardware does not establish a collection adapter or vendor telemetry profile.
 - [GPU clock constraints](ai-factory/gpu-constraints.md): shared requested/achieved clocks and
   active synthetic thermal/power causes for the exact H100 SXM/595.91.07 profile. Unsupported
   profiles retain absent achieved clocks; this is not a vendor telemetry adapter.
+- [Base Command Manager](ai-factory/bcm.md) models a CMDaemon scrape, node outages,
+  cooling alerts, liquid rack leaks and client certificate expiry.
 - [H100 HGX DCGM](ai-factory/dcgm.md): pinned stock/DCP/fault profiles, shared clock constraints,
   allocation-safe pod labels and source-supported collection events. Other products remain unsupported.
 - [Gateway pools](ai-factory/alloyhealth.md): an optional declared Alloy process pool
