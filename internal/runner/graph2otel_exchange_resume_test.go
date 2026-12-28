@@ -130,6 +130,12 @@ func TestGraph2otelExchangeResumeLogHandoffs(t *testing.T) {
 				case "graph2otel.record.outcomes":
 					key += p.Attrs["outcome"].(string)
 				case "graph2otel.ingest.emitted_points":
+					// Exchange gauges are read from the standing snapshot on
+					// resume. Only a scheduled refresh offers new gauge points.
+					if p.Attrs["signal"] == "metric" {
+						poll[key+"metric"] += p.Value
+						continue
+					}
 					if p.Attrs["signal"] != "log" {
 						continue
 					}
@@ -147,8 +153,9 @@ func TestGraph2otelExchangeResumeLogHandoffs(t *testing.T) {
 		switch minute {
 		case 0:
 			firstPoll = poll
-			if poll["graph2otel.http.client.request.duration"] == 0 || poll["graph2otel.exo.http.client.request.duration"] == 0 || poll["m365.mailbox_usage/fetched"] == 0 {
-				t.Fatalf("missing initial requests or rows: %v", poll)
+			if poll["graph2otel.http.client.request.duration"] == 0 || poll["graph2otel.exo.http.client.request.duration"] == 0 ||
+				poll["m365.mailbox_usage/fetched"] == 0 || poll["m365.mailbox_usage/metric"] == 0 || poll["m365.exchange_mailboxes/metric"] == 0 {
+				t.Fatalf("missing initial requests, rows or points: %v", poll)
 			}
 			for _, c := range collectors {
 				if _, ok := poll[c+"/rows"]; !ok || poll[c+"/success"] != 1 || poll[c+"/last"] != float64(start.Unix()) {
@@ -162,6 +169,9 @@ func TestGraph2otelExchangeResumeLogHandoffs(t *testing.T) {
 			continue
 		case 360:
 			for _, c := range collectors {
+				if poll[c+"/metric"] != 2*firstPoll[c+"/metric"] {
+					t.Errorf("scheduled gauge refresh missing for %s", c)
+				}
 				if poll[c+"/success"] != 2 || poll[c+"/last"] != float64(now.Unix()) {
 					t.Errorf("scheduled poll missing for %s", c)
 				}
