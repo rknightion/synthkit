@@ -7,6 +7,15 @@ export function StatusBar(): JSX.Element {
   const store = useStore();
   const status = () => store.state.status;
   const readiness = () => status()?.readiness;
+  const tokenStatus = () => {
+    if (store.state.errors.config !== undefined) return "unknown";
+    const configured = store.state.config?.groups
+      ?.flatMap((group) => group.fields ?? [])
+      .find((field) => field.key === "CONTROL_TOKEN")?.configured;
+    if (configured === true) return "configured";
+    if (configured === false) return "not set";
+    return "unknown";
+  };
 	const summary = (): "OK" | "WARN" | "FAIL" | "IDLE" => {
 		const current = status();
 		if (!current) return "IDLE";
@@ -23,7 +32,7 @@ export function StatusBar(): JSX.Element {
         style={{ display: "flex", flex: "1", "flex-wrap": "wrap", "align-items": "center", gap: "inherit", "min-width": "0" }}
       >
         <StatusWord status={summary()} /> <span>{status()?.dry_run ? "dry run, nothing pushed" : "live push"}</span>
-        <span>·</span><span>control token: {store.state.config ? "configured" : "unknown"}</span>
+        <span>·</span><span>control token: {tokenStatus()}</span>
         <span>·</span><span>state: {readiness()?.persisted_state.writable === false ? "not writable" : "writable"}</span>
         <span class="search-hint">⌘K search</span>
       </div>

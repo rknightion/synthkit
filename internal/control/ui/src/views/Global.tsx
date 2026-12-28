@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
 import { useStore } from "../store/store";
 import { postJSON, ApiError } from "../api/client";
 import { ConfirmButton } from "../shell/ConfirmDialog";
@@ -62,20 +62,25 @@ export function Global(): JSX.Element {
   // ── action error (mutation failures surface here, not silently swallowed) ────
   const [actionErr, setActionErr] = createSignal<string>();
   const runMutation = (p: Promise<unknown>) =>
-    void p
+    p
       .then(() => { setActionErr(undefined); return store.refresh(); })
       .catch((e: unknown) => setActionErr(e instanceof ApiError ? e.message : String(e)));
 
   // Local volume slider/input state (commit-on-change; mirrors legacy range↔num sync).
-  const [volDraft, setVolDraft] = createSignal<number | undefined>();
-  const volShown = (): number => volDraft() ?? volume();
+  const [volDraft, setVolDraft] = createSignal<{ value: number }>();
+  const volShown = (): number => volDraft()?.value ?? volume();
+  createEffect(on(volume, () => { setVolDraft(undefined); }, { defer: true }));
 
   // ── mutations ─────────────────────────────────────────────────────────────
   function commitVolume(v: number) {
     const d = volDesc();
     const cv = d ? clamp(v, d.min, d.max) : v;
-    setVolDraft(cv);
-    runMutation(postJSON("load", { volume_multiplier: cv }));
+    const draft = { value: cv };
+    setVolDraft(draft);
+    void runMutation(postJSON("load", { volume_multiplier: cv })).finally(() => {
+      // An older completion must leave a newer drag or edit in place.
+      setVolDraft((current) => current === draft ? undefined : current);
+    });
   }
   function toggleBlueprint(bp: string) {
     const disabled = !disabledSet().has(bp);
@@ -167,7 +172,7 @@ export function Global(): JSX.Element {
                       step="0.1"
                       value={volShown()}
                       data-testid="global-vol-range"
-                      onInput={(e) => setVolDraft(Number(e.currentTarget.value))}
+                      onInput={(e) => setVolDraft({ value: Number(e.currentTarget.value) })}
                       onChange={(e) => commitVolume(Number(e.currentTarget.value))}
                     />
                     <input

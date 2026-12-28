@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { useParams } from "@solidjs/router";
 import { useStore, type ControlStore } from "../store/store";
 import { postJSON, getText, ApiError } from "../api/client";
@@ -123,19 +123,6 @@ export function Blueprint(): JSX.Element {
     const key = cstKey(x);
     dis.has(key) ? dis.delete(key) : dis.add(key);
     runMutation(postJSON("constructs", { disabled_constructs: [...dis] }));
-  }
-
-  // ── lazy YAML source (text/plain, NOT JSON) — fetched on first <details> open ──
-  const [src, setSrc] = createSignal<string>("loading…");
-  let srcLoaded = false;
-  function onYamlToggle(e: Event) {
-    const d = e.currentTarget as HTMLDetailsElement;
-    if (!d.open || srcLoaded) return;
-    srcLoaded = true;
-    getText("blueprint?blueprint=" + encodeURIComponent(name()))
-      .then((t) => setSrc(t))
-      .catch((err: unknown) =>
-        setSrc("Failed to load source: " + (err instanceof ApiError ? err.message : String(err))));
   }
 
   const loading = () => s().loading;
@@ -376,10 +363,7 @@ export function Blueprint(): JSX.Element {
                       </For>
                     </div>
                   </Show>
-                  <details class="srcwrap" data-testid="bp-yaml" onToggle={onYamlToggle}>
-                    <summary>View blueprint YAML source</summary>
-                    <pre class="srcpre" data-testid="bp-yaml-pre">{src()}</pre>
-                  </details>
+                  <BlueprintYaml name={name()} />
                 </div>
               </section>
             </div>
@@ -387,6 +371,48 @@ export function Blueprint(): JSX.Element {
         </Show>
       </Show>
     </section>
+  );
+}
+
+function BlueprintYaml(props: { name: string }): JSX.Element {
+  type Source = { name: string; phase: "loading" | "ready" | "failed"; text: string };
+  const [source, setSource] = createSignal<Source>();
+  let details!: HTMLDetailsElement;
+  let sequence = 0;
+
+  async function loadSource(name: string) {
+    const current = source();
+    if (current?.name === name && current.phase !== "failed") return;
+    const request = ++sequence;
+    setSource({ name, phase: "loading", text: "loading…" });
+
+    let result: Source;
+    try {
+      const text = await getText("blueprint?blueprint=" + encodeURIComponent(name));
+      result = { name, phase: "ready", text };
+    } catch (err: unknown) {
+      result = { name, phase: "failed", text: "Failed to load source: " + (err instanceof ApiError ? err.message : String(err)) };
+    }
+    if (request === sequence && name === props.name) setSource(result);
+  }
+
+  createEffect(on(() => props.name, (name) => {
+    sequence++;
+    setSource(undefined);
+    if (details.open) void loadSource(name);
+  }, { defer: true }));
+  onCleanup(() => { sequence++; });
+
+  const text = () => {
+    const current = source();
+    return current?.name === props.name ? current.text : "loading…";
+  };
+  return (
+    <details class="srcwrap" data-testid="bp-yaml" ref={details}
+      onToggle={() => { if (details.open) void loadSource(props.name); }}>
+      <summary>View blueprint YAML source</summary>
+      <pre class="srcpre" data-testid="bp-yaml-pre">{text()}</pre>
+    </details>
   );
 }
 
