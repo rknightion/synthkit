@@ -23,6 +23,22 @@ physical snapshots with explicit synthetic clock requests and caps. Its only sou
 profile is H100 SXM with driver 595.91.07; unsupported profiles remain absent. It
 does not enable any telemetry consumer or change the existing physical snapshot.
 
+## GPU Operator
+
+Set `addons: [gpu_operator]` on a bare metal cluster with a bound eight-GPU HGX H100
+pool and driver 595.91.07 in `operating.constraints`. The add-on uses the cluster binding
+directly. It emits nothing without a bound pool.
+
+In `e2e/fixtures/gpu-operator.yaml`, one server supplies eight GPUs. The training worker
+requests four. The CPU node has no GPU resources or operator DaemonSets. The
+`driver-outage` scenario targets `node:hgx-node-0000` with `gpu_operand_unavailable`.
+During the outage, allocatable GPUs fall to zero and the driver pod reports
+`CrashLoopBackOff`. Capacity stays at eight. The declared request stays at four.
+
+This profile covers controller gauges and kube-state-metrics. Configure
+[DCGM](dcgm.md) separately for device telemetry. Operand logs, Network Operator
+metrics and MIG resources are outside the profile.
+
 ## Inventory and identity
 
 PCIe pools accept four to eight H100 PCIe GPUs per server. The NVL72 shape has
