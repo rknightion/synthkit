@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,7 +85,7 @@ var appParityGoldens = map[string]appParityGolden{
 		Traces: "772c075029860afb7898bf13960943ddbe4f7180e6b8cd438a45e535667b293c",
 		Counts: appParityCounts{MetricSeries: 21703, LogStreams: 1, LogLines: 1, TraceBlocks: 1, Spans: 2},
 	},
-	// 3d6e63e34731/workload-0, 30c71ab79cac/workload-0, 30c71ab79cac/workload-1 and
+	// 3d6e63e34731/workload-0 and
 	// span-metrics-fixture: a nested hop that outlasts its caller now widens the caller's CLIENT and
 	// SERVER span ends to cover it. Audited base/candidate payloads differ only in those span End
 	// times; span sets, starts, metrics, logs and counts are identical.
@@ -92,20 +93,23 @@ var appParityGoldens = map[string]appParityGolden{
 		Traces: "2c05e7aede7ade3c6da3dd247a787434ab7294ca4bf17a5d32e23bee48b097af",
 		Counts: appParityCounts{MetricSeries: 44557, LogStreams: 4, LogLines: 4, TraceBlocks: 6, Spans: 15},
 	},
+	// The four fan-out cases use the declared production environment and
+	// causal timing. Authoring visits the shared document store on both
+	// paths. Editing and live assistance each add an application log.
 	"30c71ab79cac/workload-0": {
-		Traces: "ede848b8b750107ba9109f7e3f58308b56e80b2fdff77e4aac01f39644776ece",
-		Counts: appParityCounts{MetricSeries: 23018, LogStreams: 3, LogLines: 3, TraceBlocks: 4, Spans: 14},
+		Traces: "5d64b69aa0e9e7529ca703245b36d669cfd55d8e21505f66adbb16a9b3dd298c",
+		Counts: appParityCounts{MetricSeries: 23018, LogStreams: 4, LogLines: 4, TraceBlocks: 4, Spans: 15},
 	},
 	"30c71ab79cac/workload-1": {
-		Traces: "12d8133b029ff8315a0e3e0365cceed9860818b27bf11b50b477a846da73ce28",
-		Counts: appParityCounts{MetricSeries: 22203, LogStreams: 1, LogLines: 1, TraceBlocks: 2, Spans: 9},
+		Traces: "412109d3139fa7a6dabcd03a6be966f5b075ca8326ddbb72e56f13ced77806c4",
+		Counts: appParityCounts{MetricSeries: 22203, LogStreams: 2, LogLines: 2, TraceBlocks: 2, Spans: 9},
 	},
 	"30c71ab79cac/workload-2": {
-		Traces: "a0bc3e9cd006a96af49a3eb780c950f40723b8c1aa056bbd0aab2f137e1023b5",
+		Traces: "43136edc49479fc20436401ee0257b1f6ae0576e6c8e9676dc4f89e32fd7b95f",
 		Counts: appParityCounts{MetricSeries: 22119, LogStreams: 2, LogLines: 2, TraceBlocks: 1, Spans: 7},
 	},
 	"30c71ab79cac/workload-3": {
-		Traces: "82fcd96b37780fc4c107176415db4030a39f3abb151a9405635e76a66ecd0a84",
+		Traces: "f1382a386c7b9d69cb025c802c783367b48c62ce3c5c1b8f4d0a658867882c79",
 		Counts: appParityCounts{MetricSeries: 22119, LogStreams: 2, LogLines: 2, TraceBlocks: 1, Spans: 7},
 	},
 	"4292cbaa24fb/workload-2": {
@@ -139,12 +143,12 @@ func TestAppDefaultWireParity(t *testing.T) {
 	got := make(map[string]appParityGolden, len(cases))
 	for _, tc := range cases {
 		t.Run(tc.key, func(t *testing.T) {
-			base, baseWire := runAppParityCase(t, paritySignalsConfig(t, tc.cfg, "omitted"), now, tc.key)
+			base, baseWire := runAppParityCase(t, paritySignalsConfig(t, tc.cfg, "omitted"), now, tc)
 			got[tc.key] = base
 			compareAppParityFixture(t, tc.key, baseWire)
 			for _, variant := range []string{"empty", "explicit_true", "null"} {
 				t.Run(variant, func(t *testing.T) {
-					got, wire := runAppParityCase(t, paritySignalsConfig(t, tc.cfg, variant), now, tc.key)
+					got, wire := runAppParityCase(t, paritySignalsConfig(t, tc.cfg, variant), now, tc)
 					if got != base || !bytes.Equal(wire.Metrics, baseWire.Metrics) || !bytes.Equal(wire.Logs, baseWire.Logs) {
 						t.Fatalf("signals %s changed default wire output:\n got: %+v\nwant: %+v", variant, got, base)
 					}
@@ -165,8 +169,10 @@ func TestAppDefaultWireParity(t *testing.T) {
 }
 
 type appParityCase struct {
-	key string
-	cfg *Config
+	key       string
+	cfg       *Config
+	env       *fixture.Env
+	databases []*fixture.DB
 }
 
 func paritySignalsConfig(t *testing.T, cfg *Config, mode string) *Config {
@@ -264,8 +270,10 @@ func appParityDeclarations(t *testing.T) []appParityCase {
 			}
 			for declIndex, workload := range root.Content[i+1].Content {
 				var kind struct {
-					Type   string `yaml:"type"`
-					RunsOn string `yaml:"runs_on"`
+					Type       string   `yaml:"type"`
+					RunsOn     string   `yaml:"runs_on"`
+					ForEachEnv bool     `yaml:"for_each_env"`
+					Envs       []string `yaml:"envs"`
 				}
 				if err := workload.Decode(&kind); err != nil {
 					t.Fatalf("decode workload kind in %s: %v", path, err)
@@ -293,21 +301,54 @@ func appParityDeclarations(t *testing.T) []appParityCase {
 				if err := dec.Decode(&cfg); err != nil {
 					t.Fatalf("strict decode app config in catalog file: %v", err)
 				}
-				// Mirror the selected cluster's resources in the fixed parity environment.
+				// The fixed parity case represents one production placement per
+				// declaration. Fan-out has no runs_on cluster. Keep the selected
+				// environment name so uses and db_instance resolve their suffixes.
+				tc := appParityCase{cfg: &cfg}
 				var estate struct {
 					Environments []struct {
-						Cluster   struct{ Name string }
-						Resources []causal.Resource
+						Name       string
+						Weight     *float64
+						Production *bool
+						Databases  []struct{ Name, Engine string }
+						Cluster    struct{ Name string }
+						Resources  []causal.Resource
 					}
 				}
 				if err := root.Decode(&estate); err != nil {
 					t.Fatal(err)
 				}
 				for _, env := range estate.Environments {
-					if len(env.Resources) == 0 || env.Cluster.Name != kind.RunsOn {
+					if len(env.Resources) == 0 {
 						continue
 					}
 					fixed := coretest.Env()
+					if kind.ForEachEnv || len(kind.Envs) > 0 {
+						if len(kind.Envs) > 0 && !slices.Contains(kind.Envs, env.Name) {
+							continue
+						}
+						production := env.Name == "prod"
+						if env.Production != nil {
+							production = *env.Production
+						}
+						if !production {
+							continue
+						}
+						fixed.Name = env.Name
+						if env.Weight != nil {
+							fixed.Weight = *env.Weight
+						}
+						tc.env = fixed
+						for _, db := range env.Databases {
+							key := "postgresql://db.internal:5432/app"
+							if db.Engine == "docdb" {
+								key = "mongodb://documents.internal:27017/app"
+							}
+							tc.databases = append(tc.databases, &fixture.DB{Name: db.Name, Engine: db.Engine, Databases: []string{"app"}, Env: fixed, Cloud: coretest.Cloud(), InstanceKey: key})
+						}
+					} else if env.Cluster.Name != kind.RunsOn {
+						continue
+					}
 					set := causal.Set{Envs: []causal.Declaration{{Env: fixed.Name, Weight: fixed.Weight, Resources: env.Resources}}}
 					loads, err := cfg.CausalLoads(set, fixed.Name)
 					if err != nil {
@@ -318,11 +359,11 @@ func appParityDeclarations(t *testing.T) []appParityCase {
 						t.Fatal(err)
 					}
 					cfg.UseResources(set)
+					break
 				}
 				fileKey := sha256.Sum256([]byte(filepath.Base(path)))
-				cases = append(cases, appParityCase{
-					key: fmt.Sprintf("%x/workload-%d", fileKey[:6], declIndex), cfg: &cfg,
-				})
+				tc.key = fmt.Sprintf("%x/workload-%d", fileKey[:6], declIndex)
+				cases = append(cases, tc)
 			}
 		}
 	}
@@ -343,15 +384,15 @@ func parityFixtureConfig() *Config {
 	}
 }
 
-func runAppParityCase(t *testing.T, cfg *Config, now time.Time, seed string) (appParityGolden, appParityWire) {
-	t.Helper()
-	previousReader := cryptorand.Reader
-	cryptorand.Reader = newParityRandomReader(seed)
-	defer func() { cryptorand.Reader = previousReader }()
-
+func (tc appParityCase) binding(name string) core.Binding {
+	b := core.Binding{Name: name, Seed: tc.key, Env: coretest.Env(), Cluster: coretest.Cluster()}
+	if tc.env != nil {
+		b.Env, b.Cluster.Env, b.Databases = tc.env, tc.env, tc.databases
+		return b
+	}
 	decs := make([]*fixture.DB, 0)
 	seen := map[string]bool{}
-	for _, svc := range cfg.Services {
+	for _, svc := range tc.cfg.Services {
 		if svc.DBInstance == "" {
 			continue
 		}
@@ -363,9 +404,18 @@ func runAppParityCase(t *testing.T, cfg *Config, now time.Time, seed string) (ap
 			decs = append(decs, &fixture.DB{Engine: "postgres", Name: name, InstanceKey: "postgresql://db.internal:5432/app", Env: coretest.Env(), Cloud: coretest.Cloud()})
 		}
 	}
-	w, err := build(cfg, core.Binding{
-		Name: "app-parity", Seed: seed, Env: coretest.Env(), Cluster: coretest.Cluster(), Databases: decs,
-	})
+	b.Databases = decs
+	return b
+}
+
+func runAppParityCase(t *testing.T, cfg *Config, now time.Time, tc appParityCase) (appParityGolden, appParityWire) {
+	t.Helper()
+	seed := tc.key
+	previousReader := cryptorand.Reader
+	cryptorand.Reader = newParityRandomReader(seed)
+	defer func() { cryptorand.Reader = previousReader }()
+
+	w, err := build(cfg, tc.binding("app-parity"))
 	if err != nil {
 		t.Fatalf("build app declaration: %v", err)
 	}
