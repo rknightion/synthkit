@@ -50,4 +50,9 @@ func TestEmitterEventHorizon(t *testing.T) {
 			t.Errorf("row %d: source %v observed %v", i, row.Time, row.ObservedTime)
 		}
 	}
+	e.scheduleKey = "required"
+	e.ScheduledLog("required", "graph", otlp.LogRecord{EventName: "teams.ip_phone_policy", Time: at.Add(-168 * time.Hour)})
+	if e.err != nil || e.marked {
+		t.Fatal("an expired witness must not mark another record as a scheduled write")
+	}
 }

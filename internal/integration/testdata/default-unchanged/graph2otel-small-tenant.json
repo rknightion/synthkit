@@ -144,10 +144,11 @@
       "graph2otel.collector.expected_interval": [177, "65b31a1f72f0b3e1"],
       "graph2otel.collector.watermark_timestamp": [18, "be70471ca074e7cb"],
       "graph2otel.event.lag": [30, "705f3fba372785ab"],
+      "graph2otel.event.over_horizon": [1, "00452ff938876353"],
       "graph2otel.exo.http.client.request.duration": [36, "de9efe46d897892f"],
       "graph2otel.http.client.request.duration": [2, "e13665a42c9aad68"],
       "graph2otel.hunt.http.client.request.duration": [15, "634c0a35cad176b2"],
-      "graph2otel.ingest.emitted_points": [245, "040ad8b66c5fd05b"],
+      "graph2otel.ingest.emitted_points": [245, "540e740b14522a2e"],
       "graph2otel.ingest.source_records": [177, "286ee21fb1561859"],
       "graph2otel.mdca.http.client.request.duration": [1, "5d945513e1e6a419"],
       "graph2otel.otlp.delivery.degraded": [2, "c463ffd50bf2a368"],
@@ -163,8 +164,8 @@
       "graph2otel.report_job.jobs": [23, "2be8577fcca18afd"],
       "graph2otel.report_job.poll_count": [23, "3ce7a0fc9f61f352"],
       "graph2otel.report_job.throttle_exhausted": [23, "77b1fac00aa07071"],
-      "graph2otel.series.active": [379, "e7e0259e9b99dc20"],
-      "graph2otel.series.total": [1, "27c04b821bacc341"],
+      "graph2otel.series.active": [380, "2d336e537adc7321"],
+      "graph2otel.series.total": [1, "bba85f3fcdb92dca"],
       "graph2otel.teams_admin.http.client.request.duration": [8, "759cbbaaf1753312"],
       "graph2otel.tenant.license_tier": [1, "30deaece645e6242"],
       "intune.app_install_status.installations": [10, "fb4177afde50cd1c"],
@@ -386,7 +387,7 @@
       "teams.pstn_gateway.count": [1, "2cf2227156bdbeb8"]
     },
     "otlp_logs": {
-      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [3533, "6f524d49db29c6ef"]
+      "scope=github.com/rknightion/graph2otel service.name=graph2otel": [3499, "c201f86d79096c1c"]
     }
   }
 }

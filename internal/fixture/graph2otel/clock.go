@@ -8,6 +8,13 @@ import (
 	"github.com/rknightion/synthkit/internal/shape"
 )
 
+// OverEventHorizon follows graph2otel a9f64b76 internal/telemetry/horizon.go.
+// The three-hour margin inside seven days covers queuing and clock skew.
+// Undated inventory has no event clock to check.
+func OverEventHorizon(event, collection time.Time) bool {
+	return !event.IsZero() && collection.Sub(event) > 165*time.Hour
+}
+
 // Clock describes a periodic collector's poll grid and its source publication lag.
 // Supply a positive interval and non-negative lag for a periodic source.
 type Clock struct {

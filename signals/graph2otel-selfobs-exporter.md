@@ -21,6 +21,7 @@ metrics:
   - {root: graph2otel.blob.metric_emitted, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.blob.metric_gated, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.event.lag, type: histogram, unit: s, v: ok}
+  - {root: graph2otel.event.over_horizon, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.ingest.source_records, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.ingest.emitted_points, type: counter, unit: '{point}', v: ok}
   - {root: graph2otel.record.outcomes, type: counter, unit: '{record}', v: ok}
@@ -54,6 +55,7 @@ metrics:
 | `blob.metric_emitted`, `blob.metric_gated`, `blob.event_age` | Fresh and log-only records by tenant and collector. The gauge gives the youngest fresh event age in seconds for the current poll. | `blobpipeline/blobpipeline.go`, `blobpipeline/derive.go`, `collectors/entra/signins/blob.go` |
 | `blob.endpoint_paths` | Distinct normalised paths seen by the Graph activity collector, independent of request method and status class. The path cap excludes the overflow bucket. | `collectors/entra/graphactivity/endpoints.go` |
 | `event.lag` | Seconds from source event time to offer. Undated inventory and the startup marker produce no samples. | `telemetry/eventlag.go` |
+| `event.over_horizon` | Dated records withheld because their source time is more than 165 hours before collection. | `telemetry/horizon.go` |
 | `series.active`, `series.total` | Distinct attribute sets per `metric.name` in this export and their total. Both exclude `graph2otel.series.*`. | `telemetry/cardinality.go`, `telemetry/limit.go` |
 | `otlp.delivery.degraded`, `otlp.delivery.export_attempts`, `otlp.delivery.export_successes` | Process state per `signal` (`logs`, `metrics`). Attempts and successes start at zero. Each successful writer callback counts once on the next export, even when the batch contains several log domains. | `telemetry/delivery.go` |
 | `otlp.delivery.export_failures`, `otlp.delivery.force_flush_failures`, `otlp.delivery.shutdown_failures` | Healthy reports include zero for each signal, including before the first callback. | `telemetry/delivery.go` |
@@ -64,7 +66,14 @@ metrics:
 | `http.client.request.duration`, `exo.http.client.request.duration`, `teams_admin.http.client.request.duration`, `hunt.http.client.request.duration`, `mdca.http.client.request.duration`, `o365activity.http.client.request.duration` | Successful synthetic requests by method, response status and server address. Client-specific keys are `exo.cmdlet`, `teams_admin.resource`, `hunt.query`, `mdca.operation` and `o365.operation`. Activity requires the `o365_activity` feed. | `{graph,exo,teamsadmin,hunt,mdca,o365activity}client/transport.go`, `adminhttp/adminhttp.go` |
 | `report_job.jobs`, `report_job.poll_count`, `report_job.duration` | Intune exports by `report_name`. Each small report completes on its first status check. The jobs counter adds `result=completed`. | `exportjob/exportjob.go`, `collectors/intune/` |
 
-Volume, outcomes and lag share `tenant_id`, `io.m7kni.exporter.collector.name` and
+Every Graph tenant applies the [165-hour event horizon](https://github.com/rknightion/graph2otel/blob/a9f64b76ca7e124edbde1d5953f50022d3fdd89d/internal/telemetry/horizon.go).
+It leaves three hours for delivery inside a seven-day receiver window. Events exactly at the
+cutoff keep their original time. Undated inventory keeps its absent event time. Older events
+still count towards source rows, outcomes and lag. They add to `event.over_horizon` and never
+reach the log writer or its `ingest.emitted_points` log count. As with lag, only a declaration
+with `selfobs_exporter` enabled reports this counter.
+
+Volume, outcomes, lag and the age counter share `tenant_id`, `io.m7kni.exporter.collector.name` and
 `ingest_transport`. The first window poll uses `cold_start_backfill`. Later windows and
 snapshots use `steady_state` (`internal/collector/scheduler.go`). A completed poll while
 muted still consumes that window. It adds no visible requests, rows or handoffs. A first
@@ -157,7 +166,7 @@ The following names omit the common `graph2otel.` prefix.
 | --- | --- | --- |
 | `annotation.degraded`, `annotation.dropped`, `annotation.published` | No annotation publisher. | `annotations/publisher.go` |
 | `api.unexpected`, `payload.type_mismatches`, `checkpoint.persist.errors` | No unexpected wire shapes, type failures or failed checkpoint writes. | `wirecheck/`, `collector/selfobs.go` |
-| `event.attrs_truncated`, `event.over_horizon` | No rejected age or attribute budget. | `telemetry/attrbudget.go`, `telemetry/horizon.go` |
+| `event.attrs_truncated` | The fixture applies no attribute clipping budget. | `telemetry/attrbudget.go` |
 | `blob_category` (log), `blob.categories`, `blob.records_dropped`, `blob.self_excluded` | No category discovery, missing event clocks or excluded self-traffic. | `collectors/selfobs/blobcategories/`, `collectors/entra/graphactivity/`, `blobpipeline/` |
 | `eventhub.records_dropped`, `eventhub.self_excluded`, `eventhub.unrouted`, `logpipeline.self_excluded` | No Event Hub consumer, rejected routes or self-traffic. | `eventhubpipeline/`, `blobpipeline/`, `logpipeline/` |
 | `graphclient.http_4xx`, `graphclient.http_5xx`, `throttle.count`, `throttle.effective_rate_per_minute`, `throttle.limit_percentage` | No failed requests, adaptive limiter or throttle headers. | `graphclient/transport.go`, `graphclient/ratelimit_transport.go` |

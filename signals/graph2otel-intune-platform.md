@@ -84,8 +84,9 @@ modified property names. RBAC lists use comma-separated text, and `members_count
 
 Endpoint Privilege Management (EPM) reports group the same 30 days of weekday maintenance
 by application, publisher and user. Two to eight elevations per weekday represent occasional
-staff activity across the estate. The event stream starts with those 30 days, then counts only
-new activity. The application and event share `file_hash`. `UnmanagedElevation` records warn,
+staff activity across the estate. The event counter starts with those 30 days, then counts only
+new activity. The [event horizon](graph2otel-selfobs-exporter.md) limits the individual
+elevation logs to the last 165 hours. The application and event share `file_hash`. `UnmanagedElevation` records warn,
 as do user reports with unmanaged activity. One blocked attempt each Tuesday uses a separate
 `hash`. The denial gauge counts report rows, while `month_elevation_count` is the number of
 attempts in each row. EPM log counts are decimal strings.

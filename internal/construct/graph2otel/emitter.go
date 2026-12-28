@@ -59,11 +59,15 @@ func newEmitter(tenantID string, now time.Time, startupOffered *bool) *emitter {
 // collection tick. A zero source timestamp stays absent for inventory that never
 // reported an event time. The supplied transport and tenant identity win over attrs.
 func (e *emitter) Log(transport common.Transport, record otlp.LogRecord) {
+	e.collectorLog(transport, record)
+}
+
+func (e *emitter) collectorLog(transport common.Transport, record otlp.LogRecord) bool {
 	if !transport.Valid() || record.EventName == "graph2otel.startup" {
 		e.err = errors.Join(e.err, fmt.Errorf("graph2otel: invalid collector transport %q for %q", transport, record.EventName))
-		return
+		return false
 	}
-	e.log(transport, record)
+	return e.log(transport, record)
 }
 
 // ScheduledLog stages the witness with the ordinary log shape and marks only
@@ -73,8 +77,7 @@ func (e *emitter) ScheduledLog(key string, transport common.Transport, record ot
 		e.err = errors.Join(e.err, errors.New("graph2otel: invalid native log schedule mark"))
 		return
 	}
-	e.Log(transport, record)
-	e.marked = true
+	e.marked = e.collectorLog(transport, record)
 }
 
 // StartupLog carries the only tenant-stamped log which does not come from a collector.
@@ -84,15 +87,14 @@ func (e *emitter) StartupLog(record otlp.LogRecord) {
 		return
 	}
 	if !*e.startupOffered && !e.stagedStartup {
-		e.log("", record)
-		e.stagedStartup = true
+		e.stagedStartup = e.log("", record)
 	}
 }
 
-func (e *emitter) log(transport common.Transport, record otlp.LogRecord) {
+func (e *emitter) log(transport common.Transport, record otlp.LogRecord) bool {
 	if record.EventName == "" || record.Time.After(e.now) {
 		e.err = errors.Join(e.err, fmt.Errorf("graph2otel: invalid event %q or event time %v at collection %v", record.EventName, record.Time, e.now))
-		return
+		return false
 	}
 	record.Attrs = e.stamp(record.Attrs, true)
 	if transport != "" {
@@ -102,10 +104,15 @@ func (e *emitter) log(transport common.Transport, record otlp.LogRecord) {
 	}
 	record.ObservedTime = e.now
 	if h := e.polls.Offered(); h != nil {
+		// The observer measures lag even for events that cannot be sent.
 		h.Logs = append(h.Logs, record)
+	}
+	if common.OverEventHorizon(record.Time, e.now) {
+		return false
 	}
 	domain := eventDomain(record.EventName)
 	e.logs[domain] = append(e.logs[domain], record)
+	return true
 }
 
 // eventDomain matches the explicit first-segment routing in graph2otel's
