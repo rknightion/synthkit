@@ -922,8 +922,13 @@ func (cf *cflow) computeTimed(n int, rej rejectFn, bins int, materialize bool, l
 		}
 	}
 	for _, failure := range children.failures {
-		out = emit(out, failure.key, failure.p,
-			[]durationTerm{{PreWorkFraction * pre, float64(PreWorkFraction*preShift) + failure.ms}},
+		term := durationTerm{PreWorkFraction * pre, float64(PreWorkFraction*preShift) + failure.ms}
+		if fn.dur != nil && fn.dur.r.FailedHoldMS != nil {
+			// Absolute own work has no lognormal spread. The child path already
+			// includes its attempts and backoff, and emit adds admission waits.
+			term = durationTerm{b: *fn.dur.r.FailedHoldMS + failure.ms}
+		}
+		out = emit(out, failure.key, failure.p, []durationTerm{term},
 			fn.policy.TimeoutMS, false, materialize, bins)
 	}
 	for _, path := range children.paths {

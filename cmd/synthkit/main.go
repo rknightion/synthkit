@@ -50,6 +50,7 @@ import (
 	"github.com/rknightion/synthkit/internal/runner"
 	"github.com/rknightion/synthkit/internal/selfobs"
 	"github.com/rknightion/synthkit/internal/sink/faro"
+	"github.com/rknightion/synthkit/internal/sink/httpretry"
 	"github.com/rknightion/synthkit/internal/sink/loki"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
@@ -523,6 +524,13 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	otlpSink := otlp.New(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	otlpMetricsSink := otlp.NewMetrics(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
 	otlpLogsSink := otlp.NewLogs(cfg.OTLPEndpoint, cfg.OTLPUser, cfg.Token, cfg.DryRun)
+	delivery := httpretry.DefaultDelivery()
+	delivery.SendShards = cfg.SendShards
+	prom.SetDelivery(delivery)
+	lokiSink.SetDelivery(delivery)
+	otlpSink.SetDelivery(delivery)
+	otlpMetricsSink.SetDelivery(delivery)
+	otlpLogsSink.SetDelivery(delivery)
 	sinks := runner.Sinks{Metrics: prom, Logs: lokiSink, Traces: otlpSink, OTLPMetrics: otlpMetricsSink, OTLPLogs: otlpLogsSink}
 	setup := configuredDemoSetup(cfg)
 	if setup != nil {
@@ -535,11 +543,13 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 	var faroSink *faro.Sink
 	if cfg.RUMEnabled() {
 		faroSink = faro.New(cfg.FaroCollector, cfg.FaroAppKey, cfg.DryRun)
+		faroSink.SetDelivery(delivery)
 		sinks.RUM = faroSink
 	}
 	var profSink *pyroscope.Sink
 	if cfg.SynthProfilesEnabled() || cfg.DryRun {
 		profSink = pyroscope.New(cfg.ProfilesURL, cfg.ProfilesUser, cfg.Token, cfg.DryRun)
+		profSink.SetDelivery(delivery)
 		sinks.Profiles = profSink
 	}
 	var sigilSink *sigilsink.Sink
@@ -549,6 +559,7 @@ func runTransport(once, dump, inventoryJSON bool, envPath string, agentOTLP bool
 			return fmt.Errorf("sigil sink: %w", serr)
 		}
 		sigilSink = s
+		s.SetDelivery(delivery)
 		sinks.Sigil = s
 	}
 	if inventoryJSON || dump {

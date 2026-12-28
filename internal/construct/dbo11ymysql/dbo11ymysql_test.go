@@ -6,10 +6,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-logfmt/logfmt"
 
 	"github.com/rknightion/synthkit/internal/construct/dbo11ymysql"
 	"github.com/rknightion/synthkit/internal/core"
@@ -49,31 +53,128 @@ func findStream(lc *coretest.LogCapture, op string) []string {
 	return out
 }
 
-func parseLogfmtField(line, key string) string {
-	// Simple logfmt parser for testing: find key= and return unquoted or quoted value.
-	prefix := key + "="
-	idx := strings.Index(line, prefix)
-	if idx < 0 {
-		return ""
+func decodeLine(t *testing.T, op, line string) map[string]string {
+	t.Helper()
+	d := logfmt.NewDecoder(strings.NewReader(line))
+	fields := map[string]string{}
+	var quoted []string
+	if !d.ScanRecord() {
+		t.Fatalf("%s: missing logfmt record: %v", op, d.Err())
 	}
-	rest := line[idx+len(prefix):]
-	if len(rest) == 0 {
-		return ""
+	for d.ScanKeyval() {
+		key, value := string(d.Key()), string(d.Value())
+		fields[key] = value
+		quoted = append(quoted, key+"="+strconv.Quote(value))
 	}
-	if rest[0] == '"' {
-		// quoted
-		end := strings.Index(rest[1:], `"`)
-		if end < 0 {
-			return ""
+	if err := d.Err(); err != nil {
+		t.Fatalf("%s table=%s: %v", op, fields["table"], err)
+	}
+	if strings.Join(quoted, " ") != line {
+		t.Errorf("%s: expected every logfmt value to be quoted", op)
+	}
+	return fields
+}
+
+func decodePayload(t *testing.T, fields map[string]string, key string) []byte {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString(fields[key])
+	if err != nil || len(b) == 0 {
+		t.Fatalf("%s: missing or invalid base64: %v", key, err)
+	}
+	return b
+}
+
+func TestMySQLDrilldownLogs(t *testing.T) {
+	_, mc, lc := buildMySQL(t)
+	db := coretest.DB("mysql")
+	digests := map[string]bool{}
+	for _, series := range mc.Find("mysql_perf_schema_events_statements_total") {
+		l := series.Labels
+		if l["instance"] != db.InstanceKey || l["server_id"] != db.ServerID || l["schema"] != "app" || l["digest"] == "" {
+			t.Fatalf("unexpected statement identity: %v", l)
 		}
-		return rest[1 : end+1]
+		digests[l["digest"]] = true
 	}
-	// unquoted — ends at next space or end
-	end := strings.IndexByte(rest, ' ')
-	if end < 0 {
-		return rest
+	if len(digests) != len(db.Queries) {
+		t.Fatalf("got %d statement digests for %d queries", len(digests), len(db.Queries))
 	}
-	return rest[:end]
+	tables := map[string]bool{"users": true, "orders": true, "inventory": true, "events": true, "audit_log": true}
+	seen := map[string]map[string]bool{}
+	for _, stream := range lc.Streams {
+		op := stream.Labels["op"]
+		if stream.Labels["instance"] != db.InstanceKey || stream.Labels["server_id"] != db.ServerID {
+			t.Fatalf("%s: wrong server identity", op)
+		}
+		if seen[op] == nil {
+			seen[op] = map[string]bool{}
+		}
+		for _, line := range stream.Lines {
+			f := decodeLine(t, op, line.Body)
+			switch op {
+			case "create_statement", "table_detection":
+				seen[op][f["table"]] = true
+			case "query_association", "query_parsed_table_name", "query_sample", "explain_plan_output":
+				seen[op][f["digest"]] = true
+			default:
+				continue
+			}
+			if f["schema"] != "app" {
+				t.Fatalf("%s: unexpected schema %q", op, f["schema"])
+			}
+			switch op {
+			case "query_parsed_table_name":
+				if f["table"] != "users" {
+					t.Fatalf("unexpected parsed table %q", f["table"])
+				}
+			case "query_association":
+				if f["digest_text"] != "SELECT * FROM users WHERE id = ?" {
+					t.Fatalf("unexpected digest text %q", f["digest_text"])
+				}
+			case "create_statement":
+				ddl := string(decodePayload(t, f, "create_statement"))
+				if !strings.HasPrefix(ddl, "CREATE TABLE `"+f["table"]+"` (") || !strings.Contains(ddl, "PRIMARY KEY (`id`)") {
+					t.Fatalf("wrong DDL for %s: %s", f["table"], ddl)
+				}
+				var got, want any
+				if err := json.Unmarshal(decodePayload(t, f, "table_spec"), &got); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal([]byte(`{
+					"columns":[{"name":"id","type":"int","not_null":true,"auto_increment":true,"primary_key":true},{"name":"name","type":"varchar(255)"}],
+					"indexes":[{"name":"PRIMARY","type":"BTREE","columns":["id"],"unique":true,"nullable":false}]
+				}`), &want); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("unexpected table_spec for %s: %v", f["table"], got)
+				}
+			case "explain_plan_output":
+				var output struct {
+					Metadata map[string]string          `json:"metadata"`
+					Plan     struct{ Operation string } `json:"plan"`
+				}
+				if err := json.Unmarshal(decodePayload(t, f, "explain_plan_output"), &output); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]string{
+					"databaseEngine": "MySQL", "databaseVersion": db.EngineVersion,
+					"queryIdentifier": f["digest"], "generatedAt": line.T.Format(time.RFC3339),
+					"processingResult": "success", "processingResultReason": "",
+				}
+				if !reflect.DeepEqual(output.Metadata, want) || output.Plan.Operation == "" {
+					t.Fatalf("unexpected plan for %s: %+v", f["digest"], output)
+				}
+			}
+		}
+	}
+	for op, want := range map[string]map[string]bool{
+		"create_statement": tables, "table_detection": tables, "query_parsed_table_name": digests,
+		"query_association": digests, "query_sample": digests, "explain_plan_output": digests,
+	} {
+		if !reflect.DeepEqual(seen[op], want) {
+			t.Errorf("%s: got %v, want %v", op, seen[op], want)
+		}
+	}
 }
 
 // ── Build validation ──────────────────────────────────────────────────────────
@@ -369,8 +470,9 @@ func TestQuerySampleTimestampInPast(t *testing.T) {
 func TestElapsedTimeMsIdentical(t *testing.T) {
 	_, _, lc := buildMySQL(t)
 	for _, line := range findStream(lc, "query_sample") {
-		et := parseLogfmtField(line, "elapsed_time")
-		etms := parseLogfmtField(line, "elapsed_time_ms")
+		fields := decodeLine(t, "query_sample", line)
+		et := fields["elapsed_time"]
+		etms := fields["elapsed_time_ms"]
 		if et == "" {
 			t.Error("query_sample line missing elapsed_time")
 		}
@@ -402,7 +504,7 @@ func TestQuerySampleDigestMatchesFixture(t *testing.T) {
 		ids[q.ID] = true
 	}
 	for _, line := range findStream(lc, "query_sample") {
-		d := parseLogfmtField(line, "digest")
+		d := decodeLine(t, "query_sample", line)["digest"]
 		if d == "" {
 			t.Error("query_sample line missing digest field")
 		} else if !ids[d] {
@@ -439,7 +541,7 @@ func TestWaitEventV2HasWaitEventType(t *testing.T) {
 		t.Fatal("no wait_event_v2 lines found")
 	}
 	for _, line := range lines {
-		wt := parseLogfmtField(line, "wait_event_type")
+		wt := decodeLine(t, "wait_event_v2", line)["wait_event_type"]
 		if wt == "" {
 			t.Error("wait_event_v2 line missing wait_event_type")
 		} else if !validTypes[wt] {
@@ -457,9 +559,10 @@ func TestHealthAlloyVersion(t *testing.T) {
 	}
 	found := false
 	for _, line := range lines {
-		if parseLogfmtField(line, "check") == "AlloyVersion" {
+		fields := decodeLine(t, "health_status", line)
+		if fields["check"] == "AlloyVersion" {
 			found = true
-			v := parseLogfmtField(line, "value")
+			v := fields["value"]
 			if v != "v1.16.0" {
 				t.Errorf("AlloyVersion value=%q want v1.16.0 (T16)", v)
 			}
@@ -475,7 +578,7 @@ func TestHealthThreeChecks(t *testing.T) {
 	_, _, lc := buildMySQL(t)
 	checks := map[string]bool{}
 	for _, line := range findStream(lc, "health_status") {
-		c := parseLogfmtField(line, "check")
+		c := decodeLine(t, "health_status", line)["check"]
 		checks[c] = true
 	}
 	for _, want := range []string{"AlloyVersion", "RequiredGrantsPresent", "PerformanceSchemaHasRows"} {
@@ -682,8 +785,9 @@ func TestQueryDataLocksGated(t *testing.T) {
 		"blocking_timer_wait", "blocking_lock_time",
 	}
 	for _, line := range lockLines {
+		fields := decodeLine(t, "query_data_locks", line)
 		for _, field := range requiredFields {
-			if parseLogfmtField(line, field) == "" {
+			if fields[field] == "" {
 				t.Errorf("query_data_locks line missing field %q: %s", field, line)
 			}
 		}
@@ -733,7 +837,7 @@ func TestExplainPlanLeafCondition(t *testing.T) {
 	}
 
 	for _, line := range lines {
-		encoded := parseLogfmtField(line, "explain_plan_output")
+		encoded := decodeLine(t, "explain_plan_output", line)["explain_plan_output"]
 		if encoded == "" {
 			t.Fatal("explain_plan_output field missing or empty")
 		}

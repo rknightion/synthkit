@@ -62,6 +62,7 @@ Home = "index.md"
     { "Base Command Manager" = "ai-factory/bcm.md" },
     { DCGM = "ai-factory/dcgm.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
+    { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]
 
 [[site.nav]]
