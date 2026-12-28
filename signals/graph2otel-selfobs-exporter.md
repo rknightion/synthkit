@@ -16,6 +16,10 @@ sink: otlp
 metrics:
   - {root: graph2otel.series.total, type: gauge, unit: '{series}', v: ok}
   - {root: graph2otel.series.active, type: gauge, unit: '{series}', v: ok}
+  - {root: graph2otel.blob.endpoint_paths, type: gauge, unit: '{path}', v: ok}
+  - {root: graph2otel.blob.event_age, type: gauge, unit: s, v: ok}
+  - {root: graph2otel.blob.metric_emitted, type: counter, unit: '{record}', v: ok}
+  - {root: graph2otel.blob.metric_gated, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.event.lag, type: histogram, unit: s, v: ok}
   - {root: graph2otel.ingest.source_records, type: counter, unit: '{record}', v: ok}
   - {root: graph2otel.ingest.emitted_points, type: counter, unit: '{point}', v: ok}
@@ -46,6 +50,8 @@ metrics:
 | --- | --- | --- |
 | `ingest.source_records`, `record.outcomes` | Logical source rows per poll. The former adds `traffic_class`. The latter adds `outcome` and omits empty outcomes. | `collector/selfobs.go`, `outcomehelper/` |
 | `ingest.emitted_points` | Tenant-stamped handoffs by `traffic_class` and `signal` (`metric` or `log`). One histogram point counts once regardless of bucket or sample count. | `telemetry/volume.go`, `telemetry/capacity.go` |
+| `blob.metric_emitted`, `blob.metric_gated`, `blob.event_age` | Fresh and log-only records by tenant and collector. The gauge gives the youngest fresh event age in seconds for the current poll. | `blobpipeline/blobpipeline.go`, `blobpipeline/derive.go`, `collectors/entra/signins/blob.go` |
+| `blob.endpoint_paths` | Distinct normalised paths seen by the Graph activity collector, independent of request method and status class. The path cap excludes the overflow bucket. | `collectors/entra/graphactivity/endpoints.go` |
 | `event.lag` | Seconds from source event time to offer. Undated inventory and the startup marker produce no samples. | `telemetry/eventlag.go` |
 | `series.active`, `series.total` | Distinct attribute sets per `metric.name` in this export and their total. Both exclude `graph2otel.series.*`. | `telemetry/cardinality.go`, `telemetry/limit.go` |
 | `otlp.delivery.degraded`, `otlp.delivery.export_attempts`, `otlp.delivery.export_successes` | Process state per `signal` (`logs`, `metrics`). Attempts and successes start at zero. Each successful writer callback counts once on the next export, even when the batch contains several log domains. | `telemetry/delivery.go` |
@@ -64,6 +70,13 @@ assumptions. The model includes logical requests, without pagination or retries.
 The simulated healthy delivery boundary ends at the batch writer. Backend persistence and
 network traffic remain unobserved.
 
+The [Entra blob readers](graph2otel-entra-signin.md) derive metrics from sign-ins and Graph
+activity at ages from zero through 20 minutes inclusive. Older sign-ins still appear in logs.
+The gate counters first appear on a positive observation. Fresh records produce the age gauge
+and fresh Graph activity also reports the lifetime path count. These collector points carry
+`tenant_id` and `io.m7kni.exporter.collector.name`. They enter handoff volume only on a fresh
+offer (`internal/telemetry/volume.go`).
+
 ## Pending instruments
 
 The following names omit the common `graph2otel.` prefix.
@@ -73,13 +86,13 @@ The following names omit the common `graph2otel.` prefix.
 | `annotation.degraded`, `annotation.dropped`, `annotation.published` | No annotation publisher. | `annotations/publisher.go` |
 | `api.unexpected`, `payload.type_mismatches`, `checkpoint.persist.errors` | No unexpected wire shapes, type failures or failed checkpoint writes. | `wirecheck/`, `collector/selfobs.go` |
 | `event.attrs_truncated`, `event.over_horizon` | No rejected age or attribute budget. | `telemetry/attrbudget.go`, `telemetry/horizon.go` |
-| `blob_category` (log), `blob.categories`, `blob.endpoint_paths`, `blob.event_age`, `blob.metric_emitted`, `blob.metric_gated`, `blob.records_dropped`, `blob.self_excluded` | Synthetic blob-derived records carry source transport. No storage reader, category discovery or pipeline diagnostic feed runs. | `collectors/selfobs/blobcategories/`, `collectors/entra/graphactivity/`, `blobpipeline/` |
+| `blob_category` (log), `blob.categories`, `blob.records_dropped`, `blob.self_excluded` | No category discovery, missing event clocks or excluded self-traffic. | `collectors/selfobs/blobcategories/`, `collectors/entra/graphactivity/`, `blobpipeline/` |
 | `eventhub.records_dropped`, `eventhub.self_excluded`, `eventhub.unrouted`, `logpipeline.self_excluded` | No Event Hub consumer, rejected routes or self-traffic. | `eventhubpipeline/`, `blobpipeline/`, `logpipeline/` |
 | `graphclient.http_4xx`, `graphclient.http_5xx`, `throttle.count`, `throttle.effective_rate_per_minute`, `throttle.limit_percentage` | No failed requests, adaptive limiter or throttle headers. | `graphclient/transport.go`, `graphclient/ratelimit_transport.go` |
 | `exo.http_4xx`, `exo.http_5xx`, `exo.throttle.count`, `teams_admin.http_4xx`, `teams_admin.http_5xx`, `teams_admin.throttle.count`, `hunt.http_4xx`, `hunt.http_5xx`, `hunt.throttle.count` | No admin client errors or throttling. | `adminhttp/adminhttp.go`, `{exo,teamsadmin,hunt}client/transport.go` |
 | `mdca.http_4xx`, `mdca.http_5xx`, `mdca.throttle.count`, `o365activity.http_4xx`, `o365activity.http_5xx`, `o365activity.throttle.count` | No failed or throttled requests. | `mdcaclient/transport.go`, `o365activityclient/transport.go` |
 | `ingest.cost.projected`, `otlp.transmitted_payload.bytes`, `otlp.retry_attempts` | No configured price schedule or exporter transport recording accepted compressed payloads and retries. | `telemetry/capacity.go`, `telemetry/otlptransport.go` |
-| `report_job.bytes` | The model supplies report rows directly. It has no downloaded ZIP length. | `exportjob/exportjob.go` |
+| `report_job.bytes` | The model supplies report rows directly. The exporter measures the downloaded archive with `len(zipBytes)`, which requires a ZIP payload. | `exportjob/exportjob.go` |
 | `series.limit`, `series.clipped` | No positive per-metric limit or clipped series. | `telemetry/cardinality.go`, `telemetry/limit.go` |
 
 ## Shared wire contract

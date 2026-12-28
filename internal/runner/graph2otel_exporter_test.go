@@ -76,7 +76,9 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 				var points, lagCount, active, total int
 				var lagSum float64
 				for _, m := range frames[i].Metrics {
-					if !strings.HasPrefix(m.Name, "graph2otel.") && !strings.HasPrefix(m.Name, "io.m7kni.exporter.") {
+					// The blob collector issues its own gate diagnostics through
+					// the counted emitter (blobpipeline.reportGate, telemetry/volume.go).
+					if strings.HasPrefix(m.Name, "graph2otel.blob.") || (!strings.HasPrefix(m.Name, "graph2otel.") && !strings.HasPrefix(m.Name, "io.m7kni.exporter.")) {
 						points += len(m.Numbers) + len(m.Histograms) + len(m.ExpHistograms)
 					}
 					for _, h := range m.Histograms {
@@ -161,7 +163,7 @@ func TestGraph2otelExporterAccounting(t *testing.T) {
 					t.Fatalf("tick %d: handoff %v, %d business logs, lag %d/%g want %d/%g", i, handoff, rows, lagCount, lagSum, dated, age)
 				}
 				if i == 0 && handoff["metric"] != float64(points) {
-					t.Fatalf("initial metric handoff %v, captured %d business points", handoff, points)
+					t.Fatalf("initial metric handoff %v, captured %d collector points", handoff, points)
 				}
 				if i == 1 && !maps.Equal(handoff, previous) {
 					t.Fatalf("standing reader changed volumes: %v -> %v", previous, handoff)

@@ -30,6 +30,8 @@ func (c Config) Build() (common.Family, error) {
 	jobs := make(map[string]uint64)
 	started := map[string]bool{}
 	var premium bool
+	gates := map[string]blobTotals{}
+	var blobMetrics []otlp.Metric
 	return common.Family{
 		Signals:  []core.SignalClass{core.OTLPMetrics},
 		Observer: &common.ExportObserver{Series: SeriesMetrics, Delivered: func(signal string) { delivered[signal]++ }},
@@ -37,6 +39,7 @@ func (c Config) Build() (common.Family, error) {
 			if p == nil {
 				p = NewProjection(t.Process.Started)
 			}
+			blobMetrics = nil
 			completed := map[string]common.CompletedPoll{}
 			for _, poll := range t.Polls.Completed() {
 				completed[poll.Collector] = poll
@@ -46,7 +49,22 @@ func (c Config) Build() (common.Family, error) {
 			}
 			for _, c := range t.Collectors {
 				h := t.Handoffs[c.Name]
-				if h == nil || !t.CollectorActive(c.Name) {
+				if !t.CollectorActive(c.Name) {
+					continue
+				}
+				if c.Transport == common.TransportBlob {
+					gate := gates[c.Name]
+					offered, cached := gate.report(t, c, h)
+					if len(offered) > 0 {
+						// CollectorEmitter counts fresh gate points, never periodic
+						// re-exports of the cumulative counters (telemetry/volume.go).
+						h.Metrics = append(h.Metrics, offered...)
+						gates[c.Name] = gate
+					}
+					blobMetrics = append(blobMetrics, offered...)
+					blobMetrics = append(blobMetrics, cached...)
+				}
+				if h == nil {
 					continue
 				}
 				a := Attribution{CollectorSource{t.World.TenantID, c.Name, c.Transport}, SteadyState}
@@ -91,6 +109,9 @@ func (c Config) Build() (common.Family, error) {
 			return nil
 		},
 		AfterPolls: func(_ context.Context, t *common.Tick) error {
+			for _, m := range blobMetrics {
+				t.Emitter.Metric(m)
+			}
 			for _, m := range p.TenantMetrics(t.Now) {
 				// Collection health owns the run count, including muted and rejected polls.
 				if m.Name == collectionOutcomes {
