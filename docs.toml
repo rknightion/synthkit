@@ -65,6 +65,7 @@ Home = "index.md"
     { "Rack Power and Liquid Cooling" = "ai-factory/rackfacility.md" },
     { DCGM = "ai-factory/dcgm.md" },
     { "GPU driver logs" = "ai-factory/driver.md" },
+    { Redfish = "ai-factory/redfish.md" },
     { "Gateway Health" = "ai-factory/alloyhealth.md" },
     { "Facility Cooling Telemetry" = "ai-factory/bms-spike.md" },
 ]
