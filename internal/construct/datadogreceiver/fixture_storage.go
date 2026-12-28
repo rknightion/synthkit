@@ -19,6 +19,10 @@ const (
 	storageFixtureDiskBytes  = float64(100 * 1024 * 1024 * 1024)
 
 	storageFixtureSectorBytes = 512.0
+
+	// The standalone fixture models Linux queue/nomerges=2 from startup. The
+	// sysfs-block ABI disables all merge attempts, so neither counter advances.
+	storageFixtureMergeRate = 0.0
 )
 
 // storageFixtureModel holds the per-tick values derived from the Linux nodeexp
@@ -75,10 +79,8 @@ func (c *Construct) storageFixtureResources(now time.Time, w *core.World) []otlp
 	}
 	fsPointAttrs := map[string]any{"device_name": "nvme0n1p1"}
 
-	resources := make([]otlp.MetricResource, 0, 29)
-	// system.io's operation rates are represented by the observed receiver gauge
-	// envelope. nodeexp does not expose merged-operation counters, so rrqm_s and
-	// wrqm_s remain explicitly unimplemented until an admissible source is found.
+	resources := make([]otlp.MetricResource, 0, 31)
+	// The receiver's observed envelope represents system.io operation rates as gauges.
 	for _, metric := range []struct {
 		name  string
 		value float64
@@ -89,11 +91,13 @@ func (c *Construct) storageFixtureResources(now time.Time, w *core.World) []otlp
 		{"system.io.r_await", model.readAwait},
 		{"system.io.r_s", model.readOps},
 		{"system.io.rkb_s", model.readKB},
+		{"system.io.rrqm_s", storageFixtureMergeRate},
 		{"system.io.svctm", model.serviceTime},
 		{"system.io.util", model.utilized},
 		{"system.io.w_await", model.writeAwait},
 		{"system.io.w_s", model.writeOps},
 		{"system.io.wkb_s", model.writeKB},
+		{"system.io.wrqm_s", storageFixtureMergeRate},
 	} {
 		resources = append(resources, c.gaugeResource(metric.name, ioAttrs, ioPointAttrs, metric.value, now))
 	}

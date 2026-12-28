@@ -10,7 +10,7 @@ import (
 	"github.com/rknightion/synthkit/internal/capture"
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/runner"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func sampleInventory() *capture.Inventory {
