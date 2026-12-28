@@ -245,6 +245,9 @@ func (c *construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 		_, err := cw.WriteMetricStreams(ctx, w.OTLPMetrics, fx.Cloud, batch)
 		return err
 	}
+	if w.Metrics == nil {
+		return nil
+	}
 	return w.Metrics.Write(ctx, batch)
 }
 

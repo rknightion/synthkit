@@ -10,19 +10,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/rknightion/synthkit/internal/ha"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/rknightion/synthkit/internal/config"
-	"time"
-
 	"github.com/rknightion/synthkit/internal/fleetstatus"
+	"github.com/rknightion/synthkit/internal/ha"
 	"github.com/rknightion/synthkit/internal/optionallane"
+	"github.com/rknightion/synthkit/internal/preflight"
 	"github.com/rknightion/synthkit/internal/pushstatus"
 )
 
@@ -42,6 +43,7 @@ type Handler struct {
 	status         StatusSources
 	bpSchema       []byte // pre-marshalled blueprint authoring schema (GET /control/blueprint-schema)
 	cfg            *ConfigView
+	preflight      func(context.Context) ([]preflight.Result, error)
 	inv            InventorySource
 	health         func() any
 	startup        func() bool // boot completion only; never delivery or mutation admission
@@ -171,6 +173,80 @@ func (h *Handler) SetStatus(s StatusSources) *Handler { h.status = s; return h }
 // Chained; returns h. Absent ⇒ the route returns 404.
 func (h *Handler) SetBlueprintSchema(b []byte) *Handler { h.bpSchema = b; return h }
 
+const preflightPath = "/control/preflight"
+
+// SetPreflight enables explicit checks of the running mandatory destinations.
+func (h *Handler) SetPreflight(cfg *config.Config, opts preflight.Options) *Handler {
+	if cfg == nil {
+		h.preflight = nil
+		return h
+	}
+	h.preflight = func(ctx context.Context) ([]preflight.Result, error) {
+		// Three sequential probes must fit the server's 15s write timeout
+		// and, in HA, the remaining leader admission deadline.
+		timeout := 4 * time.Second
+		if opts.Timeout > 0 {
+			timeout = min(timeout, opts.Timeout)
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = min(timeout, max(time.Nanosecond, time.Until(deadline)/4))
+		}
+		options := opts
+		options.Timeout = timeout
+		return preflight.Check(ctx, cfg, options)
+	}
+	return h
+}
+
+// Take the slot before the backend or HA serialisation queue so a second
+// operator cannot inadvertently start another check after the first finishes.
+func preflightAdmission(token string, next http.Handler) http.Handler {
+	var slot sync.Mutex
+	check := requireToken(token, func(w http.ResponseWriter, r *http.Request) {
+		if token == "" {
+			http.Error(w, "control token required", http.StatusUnauthorized)
+			return
+		}
+		if !slot.TryLock() {
+			http.Error(w, "check in progress", http.StatusConflict)
+			return
+		}
+		defer slot.Unlock()
+		next.ServeHTTP(w, r)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == preflightPath {
+			check(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) checkConnections(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		http.Error(w, "expected an empty request", http.StatusBadRequest)
+		return
+	}
+	if h.preflight != nil {
+		results, err := h.preflight(r.Context())
+		if err == nil {
+			report := make(map[string]string, len(results))
+			for _, result := range results {
+				if result.State == preflight.StateReady {
+					report[result.Lane] = string(preflight.StateReady)
+				} else {
+					report[result.Lane] = string(result.Reason)
+				}
+			}
+			writeJSON(w, report)
+			return
+		}
+	}
+	writeJSON(w, map[string]string{"code": "not-configured"})
+}
+
 // SetConfig attaches the redacted runtime config view served at GET /control/config.
 // Built at the composition root from config.Redacted() and mapped field-for-field.
 // Chained; returns h. Absent ⇒ the route returns 404.
@@ -255,7 +331,8 @@ type StatusSources struct {
 // GET /control/blueprint · POST /control/load · POST /control/failures ·
 // POST /control/blueprints · POST /control/blueprints/{disable,enable} ·
 // POST /control/scenarios · POST /control/scenarios/{activate,deactivate} · POST /control/scaling ·
-// POST /control/constructs · POST /control/kinds · POST /control/chat-capture · POST /control/reset.
+// POST /control/constructs · POST /control/kinds · POST /control/chat-capture ·
+// POST /control/faults/halt · POST /control/reset.
 // GETs are strictly side-effect-free (I26).
 func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSource) *Handler {
 	h := &Handler{store: store, gate: ha.AlwaysLeader{}, serial: make(chan struct{}, 1)}
@@ -415,6 +492,8 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 			constructs, schemaSrc != nil, h.gate.Role() == ha.RoleLeader)
 		_ = json.NewEncoder(w).Encode(ReadinessProbeBlueprints{ReadinessProbe: report.Probe(), BlueprintEmitting: flags})
 	})
+
+	mux.HandleFunc("POST "+preflightPath, guard(h.checkConnections))
 
 	// GET /control/config — redacted runtime config (protected when configured, side-effect-free, I26).
 	// cfg is read at request time so it can be attached after construction via SetConfig.
@@ -609,6 +688,23 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 	}
 	mux.HandleFunc("POST /control/scenarios/activate", scenarioMutation(true))
 	mux.HandleFunc("POST /control/scenarios/deactivate", scenarioMutation(false))
+
+	// POST /control/faults/halt clears live faults, preserving disabled failure settings.
+	mux.HandleFunc("POST /control/faults/halt", guard(func(w http.ResponseWriter, r *http.Request) {
+		out, ok := update(w, r, func(s *State) {
+			for mode, failure := range s.Failures {
+				if failure.Enabled {
+					delete(s.Failures, mode)
+				}
+			}
+			s.ActiveScenarios = []string{}
+		})
+		if !ok {
+			return
+		}
+		apply(out)
+		writeJSON(w, out)
+	}))
 
 	// GET /control/incidents — declared + runtime incidents with authoritative active_now.
 	// Side-effect-free (I26); unavailable (404) when no IncidentSource is wired.
@@ -1128,7 +1224,7 @@ func NewHandler(store *Store, onApply func(State), token string, src ...SchemaSo
 		})).ServeHTTP(w, r)
 	})
 	// ServeHTTP already strips h.basePath before h.mux runs.
-	h.mux = h.withDemoSetup(token, browserTrust(func() []string { return h.allowedOrigins }, "", protectControlReads(token, admission)))
+	h.mux = h.withDemoSetup(token, browserTrust(func() []string { return h.allowedOrigins }, "", protectControlReads(token, preflightAdmission(token, admission))))
 	return h
 }
 

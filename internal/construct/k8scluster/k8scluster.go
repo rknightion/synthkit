@@ -292,8 +292,10 @@ func (c *Construct) Tick(ctx context.Context, now time.Time, w *core.World) erro
 	c.retireScaledAway(&lc)
 
 	// ── metrics flush ────────────────────────────────────────────────────────
-	if err := w.Metrics.Write(ctx, c.projectMetrics(w.Metrics, c.st.Collect(now))); err != nil {
-		return err
+	if w.Metrics != nil {
+		if err := w.Metrics.Write(ctx, c.projectMetrics(w.Metrics, c.st.Collect(now))); err != nil {
+			return err
+		}
 	}
 	if err := c.tickOTLPMetrics(ctx, now, cl, nodes, replicas, factor, tickSec, w); err != nil {
 		return err
