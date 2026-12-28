@@ -624,8 +624,8 @@ type teamsExporterCounts struct {
 
 func (c *teamsExporterCounts) check(t *testing.T, f *areaTenantFrame, start time.Time) {
 	t.Helper()
-	// Each visible Graph poll makes one GET. A Teams resume between
-	// polls re-offers the inventory without making another request.
+	// Start with one list per completed poll. An off-grid Teams census
+	// re-offers the inventory without making another request.
 	reads := map[string]bool{}
 	for _, p := range f.metrics["graph2otel.collection.last_timestamp"].GetGauge().GetDataPoints() {
 		if p.GetAsDouble() == float64(f.now.Unix()) {
@@ -637,6 +637,16 @@ func (c *teamsExporterCounts) check(t *testing.T, f *areaTenantFrame, start time
 		}
 	}
 	c.reads += uint64(len(reads))
+	if reads["m365.teams"] {
+		// teams.go reads the summary, installed apps and channels for each team.
+		c.reads += 3 * uint64(len(f.logs["m365.team"]))
+	}
+	if reads["m365.teams_usage"] {
+		c.reads += 2 // Three reports in teamsusage.go, including the first GET.
+	}
+	if reads["teams.sip_devices"] {
+		c.reads += uint64(len(f.logs["m365.teams.sip_device"])) // Per-device health.
+	}
 	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
 	hist := f.metrics["graph2otel.http.client.request.duration"].GetHistogram()
 	if len(hist.GetDataPoints()) != 1 || hist.GetAggregationTemporality() != cumulative {
