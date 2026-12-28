@@ -244,7 +244,7 @@ export function Status(): JSX.Element {
 const STATUS_CSS = `
 .status-panel { margin-top: 14px; }
 .status-panel .ph .badge { display:inline-block; font:700 9.5px system-ui; letter-spacing:.5px;
-  text-transform:uppercase; padding:1px 6px; border-radius:6px; background:var(--acc); color:#fff;
+  text-transform:uppercase; padding:1px 6px; border-radius:6px; background:var(--acc); color:var(--acc-ink);
   vertical-align:middle; }
 .status-panel .dot { display:inline-block; width:7px; height:7px; border-radius:50%; flex:none; }
 .status-panel .dot.ok { background:var(--ok); }
@@ -255,6 +255,7 @@ const STATUS_CSS = `
 .status-panel .emit { margin:6px 0; }
 .status-panel .emit .ehead { display:flex; align-items:center; gap:6px; font-size:11.5px;
   font-weight:600; line-height:1.3; }
+.status-panel .emit .ehead .status-word { flex:none; }
 .status-panel .emit .ehead .name { font-weight:700; }
 .status-panel .emit .ehead .ago { margin-left:auto; color:var(--dim); font-weight:500;
   font-size:10.5px; white-space:nowrap; }

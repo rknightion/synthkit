@@ -1,4 +1,4 @@
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { render, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route } from "@solidjs/router";
@@ -88,18 +88,20 @@ const FAKE_INVENTORY: InventoryReport = {
 
 // ── distinct state tests ─────────────────────────────────────────────────────
 
-test("shows loading state while data has not arrived", () => {
+test("console accessibility: exposes loading as a status", () => {
   const store = fakeStore({ loading: true });
-  const { getByTestId, queryByTestId } = renderXray(store);
+  const { getByRole, getByTestId, queryByTestId } = renderXray(store);
   expect(getByTestId("xray-loading")).toBeInTheDocument();
+  expect(getByRole("status")).toContainElement(getByTestId("xray-loading"));
   expect(queryByTestId("xray-empty")).not.toBeInTheDocument();
   expect(queryByTestId("xray-error")).not.toBeInTheDocument();
 });
 
-test("shows error state when inventory GET fails", () => {
+test("console accessibility: announces a failed inventory fetch", () => {
   const store = fakeStore({ loading: false, errors: { inventory: "connection refused" } });
-  const { getByTestId, queryByTestId } = renderXray(store);
+  const { getByRole, getByTestId, queryByTestId } = renderXray(store);
   const errNode = getByTestId("xray-error");
+  expect(getByRole("alert")).toContainElement(errNode);
   expect(errNode).toBeInTheDocument();
   expect(errNode.textContent).toContain("connection refused");
   expect(queryByTestId("xray-loading")).not.toBeInTheDocument();
@@ -157,6 +159,15 @@ test("keyboard: copy is a separate tab stop from the inventory disclosure", asyn
   const summary = drill.querySelector("summary");
   const copy = within(getByTestId("cst-card-ec2-web")).getByRole("button", { name: "Copy all metric names" });
 
+  const search = within(container).getByRole("searchbox", { name: "Filter constructs" });
+  await user.tab();
+  expect(search).toHaveFocus();
+  await user.type(search, "aws_ec2_network_in");
+
+  for (const name of ["Capped only", "Sort by", "Clear filters", /acme.*2 constructs/]) {
+    await user.tab();
+    expect(document.activeElement).toHaveAccessibleName(name);
+  }
   await user.tab();
   expect(summary).toHaveFocus();
   await user.tab();
@@ -203,4 +214,209 @@ test("totals panel is absent when no blueprints loaded", () => {
   });
   const { queryByTestId } = renderXray(store);
   expect(queryByTestId("xray-totals")).not.toBeInTheDocument();
+});
+
+test("puts fleet totals above the first blueprint section", () => {
+  const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+  const position = getByTestId("xray-totals").compareDocumentPosition(getByTestId("bp-section-acme"));
+  expect(
+    Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING),
+    "Fleet totals should precede the first blueprint section",
+  ).toBe(true);
+});
+
+test.each([
+  [" BETA ", "k8s_cluster-prod"],
+  ["RDS", "rds-db"],
+  ["web", "ec2-web"],
+  ["cluster=acme-prod", "k8s_cluster-prod"],
+  ["aws_ec2_network_in", "ec2-web"],
+  ["db_instance_id", "rds-db"],
+  ["syslog", "ec2-web"],
+  ["level", "ec2-web"],
+  ["web-service", "ec2-web"],
+  ["GET /api", "ec2-web"],
+  ["http.status_code", "ec2-web"],
+])(
+  "finds a construct by %s",
+  async (query, construct) => {
+    const user = userEvent.setup();
+    const { getByRole, getAllByTestId, getByText } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+
+    await user.type(getByRole("searchbox", { name: "Filter constructs" }), query);
+
+    expect(getAllByTestId(/^cst-card-/).map((card) => card.dataset.testid)).toEqual([
+      `cst-card-${construct}`,
+    ]);
+    expect(getAllByTestId(/^bp-section-/)).toHaveLength(1);
+    expect(getByText("1 matching construct")).toBeVisible();
+  },
+);
+
+test("combines text and capped-only filters without changing fleet totals", async () => {
+  const user = userEvent.setup();
+  const { getByRole, getByTestId, queryByTestId, getByText } = renderXray(
+    fakeStore({ inventory: FAKE_INVENTORY }),
+  );
+  const search = getByRole("searchbox", { name: "Filter constructs" });
+  const capped = getByRole("checkbox", { name: "Capped only" });
+
+  await user.type(search, "cpu_utilization");
+  expect(getByText("2 matching constructs")).toBeVisible();
+  expect(getByTestId("cst-card-ec2-web")).toBeVisible();
+  expect(getByTestId("cst-card-rds-db")).toBeVisible();
+  expect(queryByTestId("bp-section-beta")).not.toBeInTheDocument();
+
+  await user.click(capped);
+  expect(getByText("1 matching construct")).toBeVisible();
+  expect(queryByTestId("cst-card-ec2-web")).not.toBeInTheDocument();
+  expect(getByTestId("cst-card-rds-db")).toBeVisible();
+  expect(getByTestId("xray-totals")).toHaveTextContent("1.5k");
+
+  await user.click(getByRole("button", { name: "Clear filters" }));
+  expect(search).toHaveValue("");
+  expect(capped).not.toBeChecked();
+  expect(getByTestId("bp-section-beta")).toBeVisible();
+  expect(getByTestId("cst-card-ec2-web")).toBeVisible();
+});
+
+test("sorts each blueprint by name, series, or kind, keeping partial inventory", async () => {
+  const user = userEvent.setup();
+  const acme = FAKE_INVENTORY.blueprints[0];
+  const inventory = {
+    ...FAKE_INVENTORY,
+    blueprints: [
+      { ...acme, constructs: [...acme.constructs, { kind: "cache", name: "queue" }] },
+      FAKE_INVENTORY.blueprints[1],
+    ],
+  };
+  const { getByRole, getByTestId } = renderXray(fakeStore({ inventory }));
+  const section = getByTestId("bp-section-acme");
+  const sort = getByRole("combobox", { name: "Sort by" });
+  const cardOrder = () => within(section).getAllByTestId(/^cst-card-/).map((card) => card.dataset.testid);
+  const db = "cst-card-rds-db";
+  const queue = "cst-card-cache-queue";
+  const web = "cst-card-ec2-web";
+
+  expect(cardOrder()).toEqual([db, queue, web]);
+
+  await user.selectOptions(sort, "Series (highest first)");
+  expect(cardOrder()).toEqual([web, db, queue]);
+  expect(getByTestId(queue)).toHaveTextContent("0 series");
+  expect(within(getByTestId(queue)).queryByRole("button")).not.toBeInTheDocument();
+
+  await user.selectOptions(sort, "Kind");
+  expect(cardOrder()).toEqual([queue, web, db]);
+
+  await user.click(getByRole("button", { name: "Clear filters" }));
+  expect(cardOrder()).toEqual([db, queue, web]);
+});
+
+test("offers a reset when filters match no constructs", async () => {
+  const user = userEvent.setup();
+  const { getByRole, getByTestId, queryByTestId, getByText } = renderXray(
+    fakeStore({ inventory: FAKE_INVENTORY }),
+  );
+  const search = getByRole("searchbox", { name: "Filter constructs" });
+
+  await user.type(search, "no such signal");
+
+  expect(getByText("0 matching constructs")).toBeVisible();
+  expect(getByText("No constructs match these filters.")).toBeVisible();
+  expect(queryByTestId("xray-empty")).not.toBeInTheDocument();
+  expect(queryByTestId("bp-section-acme")).not.toBeInTheDocument();
+  expect(getByTestId("xray-totals")).toBeVisible();
+
+  await user.click(getByRole("button", { name: "Reset filters" }));
+
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(getByTestId("bp-section-acme")).toBeVisible();
+  expect(getByTestId("bp-section-beta")).toBeVisible();
+});
+
+test("collapses a blueprint with the keyboard while preserving filters and header totals", async () => {
+  const user = userEvent.setup();
+  const { getByRole, getByTestId, queryByTestId, getByText } = renderXray(
+    fakeStore({ inventory: FAKE_INVENTORY }),
+  );
+  const search = getByRole("searchbox", { name: "Filter constructs" });
+  await user.type(search, "cpu_utilization");
+
+  const header = getByRole("button", { name: /acme.*1.2k series.*2 constructs.*18 metrics/ });
+  expect(header).toHaveAttribute("aria-expanded", "true");
+  header.focus();
+  await user.keyboard("{Enter}");
+
+  expect(header).toHaveAttribute("aria-expanded", "false");
+  expect(header).toHaveFocus();
+  expect(queryByTestId("cst-card-ec2-web")).not.toBeInTheDocument();
+  expect(getByText("2 matching constructs")).toBeVisible();
+  expect(search).toHaveValue("cpu_utilization");
+
+  await user.clear(search);
+  await user.type(search, "kube_pod");
+  expect(queryByTestId("bp-section-acme")).not.toBeInTheDocument();
+  expect(getByTestId("cst-card-k8s_cluster-prod")).toBeVisible();
+  await user.clear(search);
+  await user.type(search, "cpu_utilization");
+
+  const restored = getByRole("button", { name: /acme.*2 constructs/ });
+  expect(restored).toHaveAttribute("aria-expanded", "false");
+  restored.focus();
+  await user.keyboard(" ");
+  expect(restored).toHaveAttribute("aria-expanded", "true");
+  expect(getByTestId("cst-card-ec2-web")).toBeVisible();
+  expect(queryByTestId("bp-section-beta")).not.toBeInTheDocument();
+});
+
+test("reports copy success on the activated button and then clears it", async ({ onTestFinished }) => {
+  userEvent.setup(); // Install the clipboard stub before faking the feedback timer.
+  const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+  const card = within(getByTestId("cst-card-ec2-web"));
+  const copy = card.getByRole("button", { name: "Copy all metric names" });
+  const otherCopy = card.getByRole("button", { name: "Copy all metric label keys" });
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  copy.click();
+
+  expect(await navigator.clipboard.readText()).toBe("aws_ec2_cpu_utilization\naws_ec2_network_in");
+  expect(copy).toHaveTextContent("Copied");
+  expect(otherCopy).toHaveTextContent(/^Copy$/);
+  expect(getByTestId("drill-acme:ec2:web:metric-names")).not.toHaveAttribute("open");
+
+  await vi.runOnlyPendingTimersAsync();
+
+  expect(copy).toHaveTextContent(/^Copy$/);
+});
+
+test("reports copy failure when the clipboard rejects the write", async () => {
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("blocked"));
+  try {
+    const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+    const copy = within(getByTestId("cst-card-ec2-web")).getByRole("button", { name: "Copy all metric names" });
+
+    await user.click(copy);
+
+    expect(copy).toHaveTextContent("Copy failed");
+  } finally {
+    writeText.mockRestore();
+  }
+});
+
+test("reports copy failure when the clipboard API is unavailable", async () => {
+  const user = userEvent.setup();
+  const clipboard = vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as unknown as Clipboard);
+  try {
+    const { getByTestId } = renderXray(fakeStore({ inventory: FAKE_INVENTORY }));
+    const copy = within(getByTestId("cst-card-ec2-web")).getByRole("button", { name: "Copy all metric names" });
+
+    await user.click(copy);
+
+    expect(copy).toHaveTextContent("Copy failed");
+  } finally {
+    clipboard.mockRestore();
+  }
 });

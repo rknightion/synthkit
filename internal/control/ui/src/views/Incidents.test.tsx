@@ -1,6 +1,6 @@
 import { test, expect, vi, beforeEach } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { Incidents } from "./Incidents";
 import { StoreProvider, type ControlStore, type Snapshot } from "../store/store";
@@ -160,7 +160,7 @@ test("tab switch persists the choice to localStorage and renders the other panel
   expect(localStorage.getItem("synthkit-incidents-tab")).toBe("scheduled");
 });
 
-test("the persisted tab choice is the initial tab on mount", () => {
+test("console accessibility: the persisted tab choice is the initial tab on mount", () => {
   localStorage.setItem("synthkit-incidents-tab", "scheduled");
   const store = fakeStore({
     loading: false,
@@ -168,8 +168,67 @@ test("the persisted tab choice is the initial tab on mount", () => {
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [],
   });
-  const { getByTestId } = renderIncidents(store);
+  const { getByTestId, getByRole } = renderIncidents(store);
   expect(getByTestId("incidents-panel-scheduled")).toBeInTheDocument();
+  expect(getByRole("tab", { name: "Scheduled", selected: true })).toHaveAttribute("tabindex", "0");
+});
+
+test("console accessibility: keyboard incident tabs keep focus, selection and panels aligned", async () => {
+  const user = userEvent.setup();
+  const page = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
+    incidents: [],
+  }));
+  const tablist = within(page.getByRole("tablist", { name: /incident/i }));
+  const onDemand = tablist.getByRole("tab", { name: "On-demand" });
+  const scheduled = tablist.getByRole("tab", { name: "Scheduled" });
+
+  await user.tab();
+  expect(onDemand).toHaveFocus();
+  expect(onDemand).toHaveAttribute("aria-selected", "true");
+  expect(page.getByRole("tabpanel", { name: "On-demand" })).toBeInTheDocument();
+
+  for (const [key, selected, other] of [
+    ["ArrowLeft", scheduled, onDemand],
+    ["ArrowRight", onDemand, scheduled],
+    ["End", scheduled, onDemand],
+    ["Home", onDemand, scheduled],
+    ["ArrowRight", scheduled, onDemand],
+    ["ArrowLeft", onDemand, scheduled],
+  ] as const) {
+    await user.keyboard(`{${key}}`);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+    expect(other).toHaveAttribute("tabindex", "-1");
+    expect(other).toHaveAttribute("aria-selected", "false");
+    const panel = page.getByRole("tabpanel", { name: selected.textContent!.trim() });
+    expect(panel).toHaveAttribute("aria-labelledby", selected.id);
+    expect(selected).toHaveAttribute("aria-controls", panel.id);
+    expect(page.queryByRole("tabpanel", { name: other.textContent!.trim() })).not.toBeInTheDocument();
+  }
+
+  await user.tab();
+  expect(page.getByRole("tabpanel", { name: "On-demand" })).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(onDemand).toHaveFocus();
+});
+
+test("accessible names: simultaneously mounted failure forms label their own controls", () => {
+  const { getAllByRole } = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha", "bravo"], modes: [mode("latency")] }),
+  }));
+
+  const modes = getAllByRole("combobox", { name: "Failure mode" });
+  const scopes = getAllByRole("combobox", { name: "Target / scope" });
+  const intensities = getAllByRole("slider", { name: "Intensity" });
+  expect(modes).toHaveLength(3);
+  expect(scopes).toHaveLength(3);
+  expect(intensities).toHaveLength(3);
+  const ids = [...modes, ...scopes, ...intensities].map((control) => control.id);
+  expect(ids).not.toContain("");
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 // ── on-demand: inject is ConfirmButton-gated and posts the right failures body ─
@@ -220,6 +279,87 @@ test("disabling an active failure posts failures {[mode]:{enabled:false,...}}", 
   expect(f.bodyFor("failures")).toEqual({
     latency: { enabled: false, intensity: 0.4, scope: "" },
   });
+});
+
+test("partitions failure scopes and preserves them through toggles", async () => {
+  const user = userEvent.setup();
+  const f = stubFetchOK();
+  const disabledBlueprints = ["beta"];
+  const otherFailures: State["failures"] = {
+    unscoped: { enabled: true, intensity: 0.4, scope: "" },
+    unmatched: { enabled: true, intensity: 0.6, scope: "external:worker" },
+    scoped: { enabled: true, intensity: 0.7, scope: "worker" },
+    disabledTarget: { enabled: true, intensity: 0.8, scope: "archived" },
+  };
+  const store = fakeStore({
+    state: defaultState({ disabled_blueprints: disabledBlueprints, failures: otherFailures }),
+    schema: schema({
+      blueprints: ["alpha", "beta"],
+      modes: [mode("latency")],
+      targets: [
+        target({ blueprint: "beta", name: "worker" }),
+        target({ blueprint: "alpha", name: "worker" }),
+        target({ blueprint: "beta", name: "archived" }),
+      ],
+    }),
+  });
+  const [snapshot, setSnapshot] = createSignal(store.state);
+  const { getByRole, getAllByRole, getByTestId, getByText } = renderIncidents({
+    ...store,
+    get state() { return snapshot(); },
+    refresh: async () => {
+      const patch = f.bodyFor("failures") as State["failures"];
+      setSnapshot((current) => ({
+        ...current,
+        state: defaultState({
+          ...current.state,
+          failures: { ...current.state?.failures, ...patch },
+        }),
+      }));
+    },
+  });
+
+  expect(getByTestId("incidents-global-scope")).toHaveValue("app:*");
+  await user.click(getByTestId("incidents-global-inject"));
+  await user.click(getByRole("button", { name: "Inject failure" }));
+  await flush();
+  const wildcard = { enabled: true, intensity: 0.5, scope: "app:*" };
+  expect(f.bodyFor("failures")).toEqual({ latency: wildcard });
+  expect(getByTestId("incidents-fdisable-latency")).toBeInTheDocument();
+
+  const global = within(getByText("Global failure injection").closest("section")!);
+  const alpha = within(getByText("alpha").closest("section")!);
+  await user.click(getByText("Show 1 disabled blueprint"));
+  const beta = within(getByText("beta").closest("section")!);
+  expect(global.getByText(/^latency · app:\*/)).toBeInTheDocument();
+  expect(global.getByText(/^unscoped · \(all\)/)).toBeInTheDocument();
+  expect(global.getByText(/^unmatched · external:worker/)).toBeInTheDocument();
+  expect(alpha.getByText(/^scoped · worker/)).toBeInTheDocument();
+  expect(beta.getByText(/^disabledTarget · archived/)).toBeInTheDocument();
+  expect(getAllByRole("button", { name: "disable" })).toHaveLength(Object.keys(otherFailures).length + 1);
+
+  for (const [name, setting] of Object.entries({
+    latency: wildcard,
+    unscoped: otherFailures.unscoped,
+    unmatched: otherFailures.unmatched,
+  })) {
+    const toggle = global.getByTestId("incidents-fdisable-" + name);
+    f.fn.mockClear();
+    await user.click(toggle);
+    await flush();
+    expect(f.bodyFor("failures")).toEqual({ [name]: { ...setting, enabled: false } });
+    expect(toggle).toHaveTextContent("re-enable");
+    f.fn.mockClear();
+    await user.click(toggle);
+    await flush();
+    expect(f.bodyFor("failures")).toEqual({ [name]: setting });
+    expect(toggle).toHaveTextContent("disable");
+  }
+
+  f.fn.mockClear();
+  await user.click(alpha.getByRole("button", { name: "disable" }));
+  await flush();
+  expect(f.bodyFor("failures")).toEqual({ scoped: { ...otherFailures.scoped, enabled: false } });
 });
 
 test.each([
@@ -328,27 +468,31 @@ test("renders declared daily and dated schedules with slash-separated targets", 
 });
 
 // ── scheduled: incident delete is ConfirmButton-gated and calls delJSON ───────
-test("a runtime incident delete is ConfirmButton-gated and calls DELETE incidents/<id>", async () => {
+test.each([
+  { type: "recurring", schedule: "latency@12:00/30m" },
+  { type: "dated", schedule: "latency@2028-01-01T12:00/30m" },
+])("accessible names: a $type runtime incident delete confirms before DELETE", async ({ schedule }) => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
     state: defaultState(),
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [
-      incident({ source: "runtime", id: "rt-abc", schedule_spec: "latency@12:00/30m" }),
+      incident({ source: "runtime", id: "rt-abc", schedule_spec: schedule }),
     ],
   });
-  const { getByText, getByTestId } = renderIncidents(store);
+  const { getByText, getByRole } = renderIncidents(store);
   await userEvent.click(getByText("Scheduled"));
+  const remove = getByRole("button", { name: "Delete runtime incident latency on alpha" });
 
   // open confirm, CANCEL — nothing deleted.
-  await userEvent.click(getByTestId("incidents-del-rt-abc"));
+  await userEvent.click(remove);
   await userEvent.click(getByText("Cancel"));
   await flush();
   expect(f.pathCalled("incidents/rt-abc")).toBe(false);
 
   // open again, CONFIRM — DELETE fires.
-  await userEvent.click(getByTestId("incidents-del-rt-abc"));
+  await userEvent.click(remove);
   await userEvent.click(getByText("Delete"));
   await flush();
   expect(f.pathCalled("incidents/rt-abc")).toBe(true);
@@ -356,8 +500,33 @@ test("a runtime incident delete is ConfirmButton-gated and calls DELETE incident
   expect(store.refresh).toHaveBeenCalled();
 });
 
+test("accessible names: the schedule group labels its options and every schedule field", async () => {
+  const user = userEvent.setup();
+  const page = renderIncidents(fakeStore({
+    state: defaultState(),
+    schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
+    incidents: [],
+  }));
+  await user.click(page.getByRole("tab", { name: "Scheduled" }));
+
+  for (const name of ["Blueprint", "Failure mode", "Target"]) {
+    expect(page.getByRole("combobox", { name })).toBeInTheDocument();
+  }
+  expect(page.getByRole("textbox", { name: "Duration" })).toBeInTheDocument();
+  expect(page.getByRole("slider", { name: "Intensity" })).toBeInTheDocument();
+
+  const schedule = within(page.getByRole("group", { name: "Schedule" }));
+  expect(schedule.getByRole("radio", { name: "Daily HH:MM", checked: true })).toBeInTheDocument();
+  expect(schedule.getByRole("radio", { name: "Absolute date/time" })).toBeInTheDocument();
+  expect(schedule.getByLabelText("Daily time")).toHaveValue("12:00");
+  expect(schedule.getByLabelText("Absolute date and time")).toHaveValue("");
+  expect(schedule.getByRole("textbox", { name: "Repeat interval" })).toHaveValue("30m");
+  await user.click(schedule.getByText("Interval (every…)"));
+  expect(schedule.getByRole("radio", { name: "Interval (every…)", checked: true })).toBeInTheDocument();
+});
+
 // ── scheduled: schedule form validates at + for before posting ────────────────
-test("the schedule form rejects a submit with an empty duration (no POST; inline message)", async () => {
+test("console accessibility: the schedule form announces an empty duration without posting", async () => {
   const f = stubFetchOK();
   const store = fakeStore({
     loading: false,
@@ -365,15 +534,20 @@ test("the schedule form rejects a submit with an empty duration (no POST; inline
     schema: schema({ blueprints: ["alpha"], modes: [mode("latency")] }),
     incidents: [],
   });
-  const { getByText, getByTestId } = renderIncidents(store);
+  const { getByText, getByRole, getByTestId } = renderIncidents(store);
   await userEvent.click(getByText("Scheduled"));
+  const panel = within(getByRole("tabpanel", { name: "Scheduled" }));
+  const alert = panel.getByRole("alert");
 
   // clear the duration field so `for` is empty → validation must block the POST.
   fireEvent.change(getByTestId("incidents-sched-for"), { target: { value: "" } });
-  await userEvent.click(getByTestId("incidents-sched-submit"));
+  const submit = getByTestId("incidents-sched-submit");
+  await userEvent.click(submit);
   await flush();
   expect(f.pathCalled("incidents")).toBe(false);
-  expect(getByTestId("incidents-sched-err").textContent).toContain("required");
+  expect(panel.getByRole("alert")).toBe(alert);
+  expect(alert).toHaveTextContent("required");
+  expect(submit).toHaveFocus();
 });
 
 test("the schedule form posts {blueprint,mode,target,at,for,intensity} when at+for present", async () => {
