@@ -172,6 +172,17 @@ test("renders a construct row from the health snapshot", () => {
   expect(p95.textContent).toBe("1.0 ms");
 });
 
+test("console contrast: Health shows visible outcome words alongside error details", () => {
+  const health = {
+    ...FAKE_HEALTH,
+    constructs: FAKE_HEALTH.constructs.map((row) => row.name === "app" ? { ...row, last_outcome: "" } : row),
+  };
+  const { getByRole } = renderHealth(fakeStore({ health }));
+  expect(getByRole("cell", { name: "OK" })).toBeVisible();
+  expect(getByRole("cell", { name: "FAIL connection refused" })).toBeVisible();
+  expect(getByRole("cell", { name: "IDLE" })).toBeVisible();
+});
+
 // ── p95 numeric sort test ────────────────────────────────────────────────────
 
 test("p95 column sorts numerically (1ms < 20ms < 100ms), not lexically", () => {
