@@ -1366,15 +1366,15 @@
       "job=qualification-pipeline": [32, "79756157b4bedda9"]
     },
     "traces": {
-      "service.name=portkey span=POST /v1/chat/completions": [812, "bca53ab222171003"],
-      "service.name=portkey span=chat claude-3.5-sonnet": [64, "054aa1d08cbaba12"],
-      "service.name=portkey span=chat claude-sonnet-4-6": [113, "66eea809ce548415"],
-      "service.name=portkey span=chat gemini-2.5-pro": [65, "e095611a82cd4533"],
-      "service.name=portkey span=chat gpt-4.1": [90, "f190c8979663cbd7"],
-      "service.name=portkey span=chat gpt-4.1-mini": [193, "31c3942f3437ab69"],
-      "service.name=portkey span=chat gpt-4o": [151, "fa89b222b7d6cb06"],
-      "service.name=portkey span=chat o3": [50, "7597517cf645361f"],
-      "service.name=portkey span=chat o4-mini": [86, "18f78d9428299d45"]
+      "service.name=portkey span=POST /v1/chat/completions": [812, "b91413db6715cd94"],
+      "service.name=portkey span=chat claude-3.5-sonnet": [64, "42022aa10fc3d338"],
+      "service.name=portkey span=chat claude-sonnet-4-6": [113, "47665a4e59ecbdce"],
+      "service.name=portkey span=chat gemini-2.5-pro": [65, "95725ad5a3ba3feb"],
+      "service.name=portkey span=chat gpt-4.1": [90, "11ac7e8cee0f256b"],
+      "service.name=portkey span=chat gpt-4.1-mini": [193, "655fc777b08d57c5"],
+      "service.name=portkey span=chat gpt-4o": [151, "fac4d42701b56fbf"],
+      "service.name=portkey span=chat o3": [50, "53ff2c4d78020de7"],
+      "service.name=portkey span=chat o4-mini": [86, "2be47377328f076d"]
     }
   }
 }
