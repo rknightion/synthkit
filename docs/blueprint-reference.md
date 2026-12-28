@@ -1,16 +1,15 @@
 ---
 title: Blueprint Schema Reference
-description: Complete key-by-key reference for every field a synthkit blueprint may contain, generated from the Go structs.
+description: Look up common blueprint fields and find the complete schema generated from the Go types.
 kind: reference
 reader: user
 ---
 
 # Blueprint Schema Reference
 
-This reference is generated from the live Go types via `just gen` and reflects the schema enforced at load time. Decoding is strict: any key not listed here causes a loud load error. If you hit an unexpected load failure, check that your key spellings match exactly.
-
-!!! info "Regenerating the schema"
-    Run `just gen` to regenerate [BLUEPRINT-SCHEMA.md](https://github.com/rknightion/synthkit/blob/main/BLUEPRINT-SCHEMA.md) from the source types. The `TestSchemaCurrent` gate fails if the committed file drifts from the live types.
+This page describes common blueprint fields. For the complete schema, see the
+[generated reference](https://github.com/rknightion/synthkit/blob/main/BLUEPRINT-SCHEMA.md).
+Decoding is strict: a key outside that schema causes a load error.
 
 ---
 
@@ -99,7 +98,7 @@ list is in [BLUEPRINT-SCHEMA.md](https://github.com/rknightion/synthkit/blob/mai
 | `cloud.glue` | object | no | AWS Glue ETL config. Absent ⇒ not emitted. See [glue config](#glue-config). |
 | `cloud.bedrock` | object | no | AWS Bedrock CloudWatch config. Absent ⇒ not emitted. See [bedrock config](#bedrock-config). |
 | `cloud.agentcore` | object | no | AWS Bedrock AgentCore CloudWatch config. Absent ⇒ not emitted. See [agentcore config](#agentcore-config). |
-| `cloud.lambda` | object | no | Function list and account concurrency; [captured config](#captured-cloudwatch-config), remote-write only. |
+| `cloud.lambda` | object | no | Function list and account concurrency; [captured config](#captured-cloudwatch-config). Metrics use remote-write; optional [invocation logs](constructs.md#lambda-invocation-logs) use Loki. |
 | `cloud.sqs` | object | no | Ordinary queue list; [captured config](#captured-cloudwatch-config), remote-write only. |
 | `cloud.dynamodb` | object | no | Provisioned table list and account quotas; [captured config](#captured-cloudwatch-config), remote-write only. |
 | `cloud.redshift` | object | no | Provisioned cluster snapshots, named queues and optional I/O latency; [captured config](#captured-cloudwatch-config), remote-write only. |
@@ -285,6 +284,8 @@ The `app` workload declares a multi-service graph. See [workloads.md](workloads.
 | `services[].signals.logs` | bool | no | Emit this node's profile and inline app log streams. |
 | `services[].signals.metrics` | bool | no | Emit this node's profile and inline app metrics and `target_info`; false also removes this node's native OTLP inline metrics when `otel.metrics: true`, but not trace-derived APM or its pods' infrastructure metrics. |
 | `services[].calls[]` | string | no | Downstream node names (graph edges). |
+| `services[].add_call_time` | bool | no | Add sequential calls, retries and backoff to own work; requires causal resources. See [service nodes](workloads.md#service-nodes). |
+| `services[].rule_after_calls` | string | no | Rule in `uses` to evaluate after successful calls. See [service nodes](workloads.md#service-nodes). |
 | `services[].db_instance` | string | no | Base database name to resolve per-env (e.g. `"orders-pg"` → `"orders-pg-<env>"`). |
 | `services[].external` | bool | no | Remote/managed service: appears as a trace hop but is NOT placed as a k8s pod. |
 | `services[].pages[]` | object | no | RUM navigation inventory (frontend entry nodes only). |
@@ -319,6 +320,7 @@ The `app` workload declares a multi-service graph. See [workloads.md](workloads.
 | `traffic.off_peak_rps` | float | — | Trough rate. Default `5`. |
 | `traffic.peak_rps` | float | — | Plateau rate. Default `50`. |
 | `traffic.request_latency_p95_ms` | float | — | Base end-to-end latency p95. Default `0` ⇒ `200ms`. LLM/agentic apps should set this to seconds (e.g. `9000`). |
+| `traffic.calls_per_path` | bool | no | Visit a shared service once per caller path in a causal request. See [causal requests](workloads.md#causal-requests). |
 | `traffic.client_retry` | object | no | Entry-client re-send of a failed request as a new request of the same logical request (the logical request's per-request draws repeat). Graph apps only: rejected with `automation`, `agent_pipeline` and `traffic.from_resource`. Omitted re-sends nothing. See [entry-client retry](workloads.md#entry-client-retry). |
 | `traffic.client_retry.retries` | int | — | Re-sends after the first attempt, `1` to `3`. |
 | `traffic.client_retry.backoff_seconds` | float | — | Delay before the first re-send, in `(0, 600]`; doubled for each further re-send. |

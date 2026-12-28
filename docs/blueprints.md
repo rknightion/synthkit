@@ -47,14 +47,15 @@ Use `GET /control/blueprints/staged` to see staged custom/git blueprints and
 Optional environment blocks `cloud.lambda`, `cloud.sqs`, `cloud.dynamodb`, `cloud.redshift` and
 `cloud.cloudwatch_logs` each build an
 independent blueprint-scoped metrics construct. Omit the block to emit nothing for that kind.
-They are **remote-write only**: `cloudwatch_export: otlp` fails Build, without fallback or aliases.
+Their metrics are **remote-write only**: `cloudwatch_export: otlp` fails Build, without fallback or aliases.
+Lambda can also emit [invocation logs](constructs.md#lambda-invocation-logs) to Loki.
 AWS does have a native Metric Streams form, but these consumers do not yet implement it. The
 [canonical emitted contract](https://github.com/rknightion/synthkit/blob/main/signals/cw.md#initial-captured-service-emitters-slug-cw-captured-emitted)
 lists 51 bases (35 original plus ten Redshift, two Logs intake and four optional Lambda
 delivery observations). Separate opt-in blocks add three DynamoDB throttle bases and ten
 Redshift bases. The contract gives the exact dimensions for each.
-ESM/fair-queue/info families remain withheld. There are no pipeline adapters, failure modes or
-cross-service request joins in this subset.
+ESM/fair-queue/info families remain withheld. There are no pipeline adapters for these consumers.
+Lambda and SQS can bind to [causal resources](incidents.md#bound-constructs).
 
 Declare **at most one block per blueprint/account/region/kind**, putting all resources in its
 `functions`, `queues`, `tables`, `clusters` or `log_groups` list. A second environment in the same account/region rejects
@@ -231,7 +232,7 @@ In blueprint and environment metadata, the console makes HTTP, HTTPS, `mailto:` 
 
 Within an environment:
 
-- `cloud` — AWS account, region, VPC, and the `cloudwatch` sub-family toggles (ALBs, EBS, NAT Gateway, S3, Firehose, EKS control-plane, PrivateLink). Also the home for cloud-service configs: `aoss`, `mwaa`, `glue`, `bedrock`, `agentcore`, and the remote-write-only `lambda`, `sqs`, `dynamodb` consumers.
+- `cloud` - AWS account, region, VPC, and the `cloudwatch` sub-family toggles (ALBs, EBS, NAT Gateway, S3, Firehose, EKS control-plane, PrivateLink). Also the home for cloud-service configs: `aoss`, `mwaa`, `glue`, `bedrock`, `agentcore`, and the `lambda`, `sqs`, `dynamodb` consumers.
 - `cluster` — EKS cluster name, node groups, k8s-monitoring config (Alloy, OpenCost, Kepler, Fleet Management, feature gates, control-plane), add-ons, and cluster-level `observability` switches.
 - `databases` — one entry per RDS/DocumentDB/Neptune instance: engine, version, name, instance class, and the `observability` block that gates the CloudWatch lane and/or the Database Observability lane.
 - `caches` — ElastiCache clusters with engine, version, name, and CloudWatch gate.

@@ -29,7 +29,8 @@ These kinds may coexist in one blueprint: model the core correlated flow as an `
 For a `web_service`, `version` defaults to `1.0.0` when omitted or empty. The resolved value
 appears in trace resources, Beyla trace and metric labels, Faro app metadata and the `version`
 label on Go SDK-push profiles. For an `app`, each service's `version` has the same default and
-appears in its trace resources and Go SDK-push profile `version` label. Python and JVM SDK-push
+appears in its trace resources and Go SDK-push profile `version` label. The entry service's version
+also appears in Faro app metadata for request and navigation beacons. Python and JVM SDK-push
 profiles do not carry that label.
 
 ## Native coding client signals
@@ -330,6 +331,7 @@ Each node in `services:` is a `ServiceNode`:
 | `worker` | `true` on the entry only: it consumes `traffic.from_resource`, its root span is CONSUMER, and each request records the queue's backlog wait. |
 | `replicas` | Pod count for the k8s substrate cascade (default 2). |
 | `calls` | Downstream node names (graph edges). |
+| `add_call_time` | Add sequential downstream calls, retries and backoff to the node's own work. Requires causal resources. A hold already covering a called dependency cannot also add its duration. |
 | `uses` | Declared `environments[].resources` a request meets on arrival at this node, in order; a name resolves as `<name>-<lower(env)>` first, then exactly. Needs `environments[].resources`. See [Causal requests](#causal-requests). |
 | `rule_after_calls` | One rule name from this service’s `uses`. Evaluate it only after all downstream calls succeed. Omit it to check every rule on arrival. |
 | `routes` | Request routes drawn per-request. On the entry node these populate `r.Route`; on a callee they name its SERVER span. |
@@ -502,9 +504,10 @@ workloads:
 ```
 
 `db_instance` is optional. When present, it must resolve to a database in the environment whose
-engine is `postgres`, `mysql` or `redis`. An unresolved instance or unsupported/empty engine fails
-the app build; there is no PostgreSQL identity fallback. The outgoing database CLIENT span uses
-the resolved identity. A causal resource binding alone does not supply that trace identity.
+engine is `postgres`, `mysql`, `redis` or `docdb`. DocumentDB uses `mongodb` on the outgoing
+database CLIENT span. The environment-suffixed name is resolved first, then the exact name. An
+unresolved instance or unsupported/empty engine fails the app build; there is no PostgreSQL
+identity fallback. A causal resource binding alone does not supply that trace identity.
 
 The resulting trace shape:
 
@@ -553,6 +556,9 @@ timing then derive from resource state and active faults (the
 every signal projects the same request facts. The field reference is the generated
 `BLUEPRINT-SCHEMA.md` (`services[].uses`, `services[].worker`, `traffic.from_resource`,
 `traffic.success_status`, `traffic.error_mix`).
+
+Set `traffic.calls_per_path: true` to visit a shared service once for each caller path in a causal
+request. Back edges are skipped. If omitted, only the first caller visits the shared service.
 
 - **Traces.** An execution failure's origin span is ERROR and carries the cause as its status
   description, `error.type`, and the mapped HTTP status where one applies. A causal rule-origin

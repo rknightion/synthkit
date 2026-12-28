@@ -37,6 +37,23 @@ Each source retains its own dimensions. For example, the switch resource carries
 `net.host.name` and BCM reports a partition, so a filter on a Kubernetes cluster
 will miss both.
 
+## Operational dashboards
+
+The source dashboard generator includes nine linked views for this blueprint. Generate them
+offline from the checkout with the target Grafana datasource UIDs:
+
+```sh
+go run ./cmd/synthkit-dash -blueprint blueprints/ai-factory.yaml -out ./generated-ai-factory \
+  -datasource prometheus='<Prometheus datasource UID>' -datasource loki='<Loki datasource UID>' </dev/null
+```
+
+See [dashboard generation](tools.md#synthkit-dash-grafana-dashboard-generator) for importing the output.
+Start at `ai-factory-overview` with **All** clusters selected. The dashboard menu preserves the
+time range and selections. Run:ai project and job filters do not filter Slurm scheduler totals.
+The GPU view covers HGX only; use the NVL72 rack view for BCM NVLink health. Switch and support
+logs can be quiet until a transition or fault occurs. Allow two samples a minute apart for
+five-minute rates. Generation does not verify delivery or live panel results.
+
 ## Measure the estate
 
 Run from the checkout with the default one-minute metric floor. Use an isolated

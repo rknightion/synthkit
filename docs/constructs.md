@@ -367,9 +367,48 @@ output only, not delivery or dashboard coverage.
 
 Set `integrations.graph2otel.entra_signin.enabled: true` for a fictional tenant to emit a passive
 synthetic model of sign-ins and Graph activity. Omit the switch or set it to `false` to leave the
-family off. This does not connect to Graph or Blob storage. The other Entra families remain
-interval-only stubs when selected. See the [sign-in and Graph activity signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-signin.md)
+family off. This does not connect to Graph or Blob storage. See the [sign-in and Graph activity signal contract](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-signin.md)
 for supported routes, clock and wire types, and coverage limits.
+
+### graph2otel directory, devices and security
+
+Each family under `integrations.graph2otel` is independently enabled with `enabled: true`.
+These are synthetic projections of a shared fictional tenant, not connections to Microsoft
+services. They emit native OTLP metrics and logs; individual records depend on the family and
+its collection schedule. The signal contracts list the emitted names, attributes and limits.
+
+| Setting | Coverage and signal contract |
+| --- | --- |
+| `entra_risk` | [Risk detections and alerts](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-risk.md) |
+| `entra_directory` | [Directory inventory](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-directory.md) |
+| `entra_apps` | [Applications and credentials](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-apps.md) |
+| `entra_policy` | [Access and authentication policies](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-policy.md) |
+| `entra_governance` | [Roles and governance](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-entra-governance.md) |
+| `intune_devices` | [Devices and compliance](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-intune-devices.md) |
+| `intune_config` | [Configuration and apps](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-intune-config.md) |
+| `intune_updates` | [Updates and Autopilot](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-intune-updates.md) |
+| `intune_analytics` | [Endpoint analytics](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-intune-analytics.md) |
+| `intune_platform` | [Intune platform](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-intune-platform.md) |
+| `m365_audit` | [Unified audit](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-m365-audit.md) |
+| `exchange_config` | [Exchange configuration and mailbox posture](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-exchange-config.md) |
+| `exchange_trace` | [Exchange message trace](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-exchange-trace.md) |
+| `defender_device_activity` | [Defender device activity](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-defender-device-activity.md) |
+| `defender_device_state` | [Defender device state](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-defender-device-state.md) |
+| `defender_office` | [Defender for Office](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-defender-office.md) |
+| `defender_tvm` | [Defender vulnerability management](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-defender-tvm.md) |
+| `mdca` | [Defender for Cloud Apps](https://github.com/rknightion/synthkit/blob/main/signals/graph2otel-mdca.md) |
+
+`device_count` selects one fictional endpoint for each of the first users in census order. It must
+be between zero and the smaller of the user count and 50000. When omitted with an Intune or
+Defender device family enabled, it defaults to one endpoint per user; zero selects none. Intune and Defender use the same roster but
+retain their product-specific device identifiers. Exchange message trace and Defender for Office
+also share synthetic mail episodes when both are enabled.
+
+For `m365_audit`, `transport` selects `audit_query` (the default) or `o365_activity`. Audit Query
+polls every `30m` with a `1h` publication lag; Office 365 Activity polls every `10m`
+with a `5m` lag. `activity_general: true` adds Teams records and `activity_directory: true`
+adds directory audit records. Both options require `transport: o365_activity`; otherwise loading
+fails. Audit and Exchange configuration are independently enabled.
 
 ### graph2otel Purview
 
