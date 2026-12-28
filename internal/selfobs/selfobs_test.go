@@ -318,6 +318,7 @@ func TestClassify(t *testing.T) {
 		{pushhook.Event{Status: 200}, "ok"},
 		{pushhook.Event{Status: 429, ErrorCode: operationalerr.CodeRateLimited}, "rate_limited"},
 		{pushhook.Event{Status: 400, ErrorCode: operationalerr.CodeRejected}, "client_error"},
+		{pushhook.Event{Status: 400, ErrorCode: operationalerr.CodeGreaterThanMaxSampleAge}, "client_error"},
 		{pushhook.Event{Status: 503, ErrorCode: operationalerr.CodeRejected}, "server_error"},
 		{pushhook.Event{Status: 0, ErrorCode: operationalerr.CodeInternal}, "error"},
 	}

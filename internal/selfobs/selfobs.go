@@ -872,7 +872,8 @@ func classify(ev pushhook.Event) string {
 		return "rate_limited"
 	case ev.Status >= 500 && ev.Status < 600:
 		return "server_error"
-	case ev.ErrorCode == operationalerr.CodeAuthentication || ev.ErrorCode == operationalerr.CodePermission || ev.ErrorCode == operationalerr.CodeRejected:
+	case ev.ErrorCode == operationalerr.CodeAuthentication || ev.ErrorCode == operationalerr.CodePermission ||
+		ev.ErrorCode == operationalerr.CodeRejected || ev.ErrorCode == operationalerr.CodeGreaterThanMaxSampleAge:
 		return "client_error"
 	default:
 		return "error"
