@@ -1,0 +1,57 @@
+name: forward-alerts-proof
+shape: business_hours_plateau
+timezone: UTC
+
+gpu_compute:
+  racks:
+    # Two GB200 NVL72 racks let one domain stay healthy during a fault.
+    # Water and thermal settings are illustrative operator assumptions.
+    - name: east
+      site: lab
+      shape: nvl72
+      cooling: liquid
+      physics: {liquid_heat_fraction: 0.9, supply_temp_c: 25, flow_lpm: 180, fluid_density_kg_per_l: 1, fluid_specific_heat_j_per_kg_c: 4180}
+    - name: west
+      site: lab
+      shape: nvl72
+      cooling: liquid
+      physics: {liquid_heat_fraction: 0.9, supply_temp_c: 25, flow_lpm: 180, fluid_density_kg_per_l: 1, fluid_specific_heat_j_per_kg_c: 4180}
+  pools:
+    - name: compute
+      shape: nvl72
+      gpu_model: gb200_186gb
+      # BCM 11 Mission Control section 7.2 specifies 18 trays of four GPUs per rack.
+      node_count: 36
+      gpus_per_node: 4
+      hostname_prefix: compute
+      node_ips: {cidr: 10.50.0.0/24, start_offset: 10}
+      bmc:
+        management_ips: {cidr: 10.51.0.0/24, start_offset: 10}
+      placements:
+        - {rack: "rack:lab/east", node_start: 0, node_count: 18, slot_start: 0}
+        - {rack: "rack:lab/west", node_start: 18, node_count: 18, slot_start: 0}
+      hardware: {cpus: 144, memory_gib: 960, arch: arm64}
+      operating:
+        idle_power_fraction: 0.12
+        ambient_temp_c: 25
+        full_power_rise_c: 40
+        cooling_fault_rise_c: 15
+        cooling_perf_loss: 0.3
+        congestion_perf_loss: 0.6
+        storage_perf_loss: 0.5
+        node_base_power_w: 250
+        node_dynamic_per_core_w: 2
+        node_dynamic_per_nic_w: 10
+        nvlink_errors_per_second: 0
+
+integrations:
+  bcm:
+    gpu_pools: [compute]
+    head_node: head-a
+    forward_alerts: true
+
+scenarios:
+  - name: forward
+    effects:
+      - {mode: gpu_leak_detected, target: "rack:lab/east", intensity: 1}
+      - {mode: gpu_nvlink_degraded, target: "domain:lab/west/default", intensity: 1}

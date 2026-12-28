@@ -786,6 +786,17 @@ Argo CD application-controller / server / repo-server / applicationset metrics
 
 _(no configurable fields)_
 
+## bcm config
+
+**Location:** `integrations.bcm`  ·  **group:** integration
+
+Base Command Manager CMDaemon exporter for selected GPU pools
+
+| key | type | optional | description |
+|---|---|---|---|
+| `head_node` | string |  | Required synthetic hostname for the exporter instance. No connection is made. |
+| `forward_alerts` | bool |  | Emit synthetic Alertmanager webhook logs for selected NVL72 rack leaks and domain degradation. |
+
 ## bedrock config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -1124,6 +1135,14 @@ aws_glue_* CloudWatch metrics for AWS Glue ETL jobs (namespace: Glue, no AWS/ pr
 | `jobs[]` | string |  | Jobs is the list of AWS Glue job names to emit. If empty, one synthetic job derived from fx.Seed is used. |
 | `extended_metrics` | bool |  | ExtendedMetrics adds 25 captured Glue families, including executor, resource, throughput and successful-run metrics. Requires CloudWatch remote_write. |
 
+## gpu_operator config
+
+**Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
+
+NVIDIA GPU Operator controller and GPU-bound Kubernetes operands
+
+_(no configurable fields)_
+
 ## graph2otel config
 
 **Location:** `integrations.graph2otel`  ·  **group:** integration
@@ -1252,6 +1271,16 @@ traditional non-k8s host (node/windows/macos exporter + optional docker cadvisor
 |---|---|---|---|
 | `otel` | object | yes |  |
 | `otel.metrics` | bool |  |  |
+
+## inference_serving config
+
+**Location:** `integrations.inference_serving`  ·  **group:** integration
+
+vLLM v0.30.0 metrics on scheduled H100 HGX pods
+
+| key | type | optional | description |
+|---|---|---|---|
+| `served_model_name` | string |  | Required vLLM model alias shared by these replicas. |
 
 ## k8s_cluster config
 
@@ -1471,6 +1500,18 @@ aws_rds_* CloudWatch metrics for one database instance
 
 _(no configurable fields)_
 
+## redfish config
+
+**Location:** `integrations.redfish`  ·  **group:** integration
+
+SAPCC Redfish exporter metrics and iDRAC syslog for H100 HGX nodes
+
+| key | type | optional | description |
+|---|---|---|---|
+| `profile` | string |  | idrac (default), Dell iDRAC on H100 HGX nodes. |
+| `server_model` | string |  | Required synthetic server model. |
+| `firmware_version` | string |  | Required installed iDRAC version. |
+
 ## redshift config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -1510,6 +1551,19 @@ Provisioned AWS/Redshift snapshots and sparse I/O latency (remote-write only)
 | `clusters[].extended_metrics.read_bytes_per_operation` | float | yes | ReadBytesPerOperation scales the configured read_io rate to the ReadThroughput observation. |
 | `clusters[].extended_metrics.write_bytes_per_operation` | float | yes | WriteBytesPerOperation scales the configured write_io rate to the WriteThroughput observation. |
 
+## runai config
+
+**Location:** `integrations.runai`  ·  **group:** integration
+
+Run:ai v2.17 scheduler allocation and project queues on Kubernetes
+
+| key | type | optional | description |
+|---|---|---|---|
+| `queues[]` | object |  | One entry per project in the selected single-pool scheduler. |
+| `queues[].project` | string |  | Existing project name, also used as queue_name. |
+| `queues[].cpu_quota` | string |  | CPU limit as displayed by the exporter. |
+| `queues[].memory_quota` | string |  | Memory limit as displayed by the exporter. |
+
 ## scheduler config
 
 **Location:** `(config-gated by env/cloud/cluster/database declarations)`  ·  **group:** topology
@@ -1523,6 +1577,29 @@ EventBridge Scheduler fixed-rate schedule CloudWatch metrics (remote-write only)
 | `schedules[].group` | string |  | Group is the schedule group and the ScheduleGroup dimension value. Omitted means "default", the group EventBridge Scheduler uses for a schedule created without one. |
 | `schedules[].rate` | string |  | Rate is an EventBridge Scheduler rate expression, rate(<value> <unit>) with a whole positive value and unit minute(s), hour(s) or day(s), for example "rate(5 minutes)". Cron and one-time at() expressions are rejected. |
 | `schedules[].target_error_fraction` | float |  | TargetErrorFraction is the opt-in failure mode: the fraction of runs, in [0,1], whose target API call returns an error. Each failed run adds one TargetErrorCount and, with no retries modelled, one InvocationDroppedCount. Failed runs are evenly spaced with fractional carry. Zero (the default) emits neither metric. |
+
+## slurm config
+
+**Location:** `integrations.slurm`  ·  **group:** integration
+
+Slurm 25.11 OpenMetrics gauges and controller completion logs for one GPU scheduler
+
+_(no configurable fields)_
+
+## snmp_exporter config
+
+**Location:** `integrations.snmp_exporter`  ·  **group:** integration
+
+SNMP exporter target health, interface counters and InfraPower rack metering
+
+| key | type | optional | description |
+|---|---|---|---|
+| `job` | string |  | Job defaults to snmp. |
+| `devices[]` | object |  | Devices lists distinct targets. Environment fan-out would duplicate their series. |
+| `devices[].id` | string |  | ID is the instance label and network incident target. Reuse the topology device ID. |
+| `devices[].modules[]` | string |  | Modules selects if_mib, infrapower_pdu or both. |
+| `devices[].interfaces` | int |  | Interfaces sets the if_mib port count (default 1, maximum 128). |
+| `devices[].location` | string |  | Location supplies the required pduLocation lookup for infrapower_pdu. |
 
 ## snowflake config
 
@@ -1644,6 +1721,17 @@ fake Synthetic Monitoring checks (metrics + logs)
 | `checks[].latitude` | float | yes | Latitude declares the private probe latitude in degrees [-90,90]. Supply with longitude; omitted coordinates retain Frankfurt. Explicit zero is valid. |
 | `checks[].longitude` | float | yes | Longitude declares the private probe longitude in degrees [-180,180]. Supply with latitude; omitted coordinates retain Frankfurt. Explicit zero is valid. |
 | `checks[].labels` | map[string]string |  | Labels is an optional map of user-defined labels. Each entry is emitted as label_<k>=<v> on every probe_* metric series, on sm_check_info, and on the Loki stream labels. Keys are sorted for deterministic output. An absent or empty map produces no label_ keys (byte-identical to a check with no labels). |
+
+## vast config
+
+**Location:** `integrations.vast`  ·  **group:** integration
+
+VAST 4.2 to 4.4 external exporter. Select storage with gpu_storage_clusters.
+
+| key | type | optional | description |
+|---|---|---|---|
+| `version` | string |  | External exporter profile, one of "4.2", "4.3" or "4.4". |
+| `view_path` | string |  | Reserved synthetic view and quota path, exactly /tenant-01/view-01. |
 
 ## vpc_cni config
 
@@ -2231,6 +2319,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | key | type | optional | description |
 |---|---|---|---|
 | `agentcore_throttle` | axis: cloud |  | AgentCore request throttles + system_errors spike (region-scoped capacity constraint) |
+| `bcm_certificate_expired` | axis: gpu_rack |  | A selected rack identifies the exporter whose client certificate expired |
+| `bcm_node_down` | axis: gpu_node |  | CMDaemon reports the selected node down |
 | `bedrock_throttle` | axis: cloud |  | Bedrock invocation throttling climbs |
 | `concurrency_reduced` | axis: resource |  | concurrency: effective limit shrinks to size x (1 - intensity) |
 | `connection_saturation` | axis: database |  | active connections climb toward max |
@@ -2267,6 +2357,8 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `gpu_fallen_off_bus` | axis: gpu |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_node |  | unavailable |
 | `gpu_fallen_off_bus` | axis: gpu_tray |  | unavailable |
+| `gpu_leak_detected` | axis: gpu_device |  | health event |
+| `gpu_leak_detected` | axis: gpu_rack |  | health event |
 | `gpu_node_drain` | axis: gpu_node |  | unavailable |
 | `gpu_node_drain` | axis: gpu_rack |  | unavailable |
 | `gpu_node_drain` | axis: gpu_tray |  | unavailable |
@@ -2304,6 +2396,7 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `nettopo_walker_degraded` | axis: network |  | walker outcome errors climb; edge count under-reports (partial topology visibility) |
 | `node_not_ready` | axis: cluster |  | a node flips NotReady; its pods go Pending |
 | `oom_kill` | axis: cluster |  | containers OOM-killed; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restart count climbs, status reason OOMKilled |
+| `pdu_near_limit` | axis: pdu |  | Shift rack load towards one of two metered feeds |
 | `pod_crashloop` | axis: cluster |  | pods crash-looping; intensity selects fraction of pods affected (low intensity ⇒ a few pods); restarts climb, phase Pending not Running |
 | `pool_exhausted` | axis: resource |  | pool: effective size shrinks to size x (1 - intensity) (connections leaked or held elsewhere) |
 | `portkey_scrape_degraded` | axis: cloud |  | Portkey Analytics scrape degrades — API error_rate and 4xx/5xx share climb, latency rises, and the poller falls behind (poller errors + window lag grow) |
@@ -2311,12 +2404,19 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `queue_consumer_stall` | axis: queue |  | the queue's consumers stop draining (rate x (1-intensity)): depth and spool usage grow until the spool quota discards |
 | `queue_publish_drop` | axis: queue |  | publishes into the queue stop (rate x (1-intensity)): spooled messages flatten and the backlog drains |
 | `quota_reduced` | axis: resource |  | quota: admitted rate shrinks to limit_rps x (1 - intensity) |
+| `redfish_drive_fault` | axis: gpu_node |  | Fault detected on the first drive |
+| `redfish_fan_failure` | axis: gpu_node |  | Critical cooling fan health |
+| `redfish_psu_failure` | axis: gpu_node |  | Loss of input power on the first supply |
+| `redfish_unreachable` | axis: gpu_node |  | BMC poll failed |
 | `replication_lag` | axis: database |  | replica falls behind primary |
 | `retry_storm` | axis: service |  | elevated gateway retry rate on the targeted service node |
 | `rule_regression` | axis: resource |  | rule: share intensity x reject_share of arrivals fail validation |
 | `run_failure` | axis: pipeline_stage |  | runs completing the stage fail (fraction = intensity) and end with a FAILED outcome |
 | `site_network_degraded` | axis: site |  | Degrade synthetic call network quality at the selected tenant site |
 | `slow_query_storm` | axis: database |  | query latency right-tail spikes |
+| `snmp_slow_walk` | axis: network |  | SNMP walks slow down but succeed |
+| `snmp_unreachable` | axis: network |  | SNMP target times out |
+| `snmp_v3_auth_failure` | axis: network |  | SNMPv3 target rejects authentication |
 | `spectrumx_fan_failure` | axis: gpu_switch |  | Fan tray failure |
 | `spectrumx_link_flap` | axis: gpu_port |  | Carrier loss and recovery |
 | `spectrumx_netq_outage` | axis: gpu_fabric |  | NetQ forwarding gap, switch continues sampling |
@@ -2326,5 +2426,9 @@ The valid `mode:` values an incident or scenario effect may reference (union acr
 | `table_throttle_storm` | axis: table |  | table GetItem and PutItem requests are throttled on top of admitted requests (extra ThrottledRequests, ReadThrottleEvents and WriteThrottleEvents = intensity x requests) |
 | `throughput_drop` | axis: service |  | reduced throughput on the targeted service node |
 | `trunk_sip_failure` | axis: trunk |  | Increase synthetic SIP failures on the selected Direct Routing trunk |
+| `vast_capacity_near_full` | axis: gpu_storage |  | Raise storage utilisation towards 98 percent |
+| `vast_dnode_failure` | axis: gpu_storage |  | Fail the first DNode in canonical order |
+| `vast_quota_limit` | axis: gpu_storage |  | Fill the synthetic view to its hard quota |
+| `vllm_kv_cache_exhaustion` | axis: gpu_workload |  | KV cache pressure on a serving pod |
 | `web_vitals_degraded` | axis: service |  | browser web-vitals degrade on the targeted frontend node — LCP/INP/TTFB/FCP and CLS spike |
 
