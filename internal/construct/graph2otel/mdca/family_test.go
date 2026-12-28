@@ -56,8 +56,10 @@ func TestDiscoveryPolls(t *testing.T) {
 	}
 
 	start := time.Date(2026, 1, 5, 8, 0, 0, 0, time.UTC)
-	var lastSuccess time.Time
+	var lastSuccess, lastParsePoll time.Time
 	var lastTransactions, lastApps float64
+	var lastCategories, lastRisks map[string]float64
+	var lastFiles float64
 	var streamID string
 	queued := map[string]time.Time{}
 	completed := map[string]bool{}
@@ -76,8 +78,8 @@ func TestDiscoveryPolls(t *testing.T) {
 		if err := on.Emit(t.Context(), tick); err != nil {
 			t.Fatal(err)
 		}
-		if minute%10 != 0 && (len(out.logs) != 0 || len(out.metrics) != 0) {
-			t.Fatalf("off-grid duplicate at %v", at)
+		if minute%10 != 0 && len(out.logs) != 0 {
+			t.Fatalf("off-grid log at %v", at)
 		}
 		categories, risks := map[string]float64{}, map[string]float64{}
 		var graphIDs []string
@@ -208,6 +210,7 @@ func TestDiscoveryPolls(t *testing.T) {
 			})
 		}
 		if minute%10 == 0 {
+			lastParsePoll = at
 			result := common.PollSuccess
 			if parseRows == 0 {
 				result = common.PollEmpty
@@ -225,17 +228,18 @@ func TestDiscoveryPolls(t *testing.T) {
 				t.Fatalf("missing or unstable Graph twins: %v, %v", graphIDs, streamAttrs)
 			}
 			previousIDs = graphIDs
+			lastCategories, lastRisks = categories, risks
+			lastFiles = streamAttrs["log_file_count"].(float64)
 		}
-		want := map[string]map[string]float64{}
-		if minute%60 == 0 {
-			want["mdca.cloud_discovery.apps"] = categories
-			want["mdca.cloud_discovery.apps.by_risk"] = risks
-			want["mdca.cloud_discovery.streams"] = map[string]float64{"false": 1}
-			want["mdca.cloud_discovery.log_files.total"] = map[string]float64{"": streamAttrs["log_file_count"].(float64)}
-			want["mdca.cloud_discovery.apps_truncated"] = map[string]float64{"": 0}
+		want := map[string]map[string]float64{
+			"mdca.cloud_discovery.apps":            lastCategories,
+			"mdca.cloud_discovery.apps.by_risk":    lastRisks,
+			"mdca.cloud_discovery.streams":         {"false": 1},
+			"mdca.cloud_discovery.log_files.total": {"": lastFiles},
+			"mdca.cloud_discovery.apps_truncated":  {"": 0},
 		}
-		if minute%10 == 0 && !lastSuccess.IsZero() {
-			want["mdca.discovery.parse.last_success.age"] = map[string]float64{streamID: at.Sub(lastSuccess).Seconds()}
+		if !lastSuccess.IsZero() {
+			want["mdca.discovery.parse.last_success.age"] = map[string]float64{streamID: lastParsePoll.Sub(lastSuccess).Seconds()}
 			want["mdca.discovery.parse.transactions"] = map[string]float64{streamID: lastTransactions}
 			want["mdca.discovery.parse.cloud_services"] = map[string]float64{streamID: lastApps}
 		}
@@ -281,6 +285,18 @@ func TestDiscoveryPolls(t *testing.T) {
 		}
 		if len(want) != 0 {
 			t.Fatalf("at %v missing metrics %v", at, want)
+		}
+		if minute == 1 {
+			for _, replay := range []time.Time{at, start} {
+				var out capture
+				tick := &common.Tick{World: world, Now: replay, Emitter: &out, Polls: &common.PollBatch{}}
+				if err := on.Emit(t.Context(), tick); err != nil {
+					t.Fatal(err)
+				}
+				if len(out.logs)+len(out.metrics)+len(tick.Polls.Completed()) != 0 {
+					t.Fatalf("duplicate or backdated observations at %v: %+v, polls %+v", replay, out, tick.Polls.Completed())
+				}
+			}
 		}
 	}
 	if !sawEmptyParsePoll {
