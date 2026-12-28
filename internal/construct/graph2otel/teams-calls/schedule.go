@@ -51,7 +51,7 @@ type scheduler struct {
 	p                       population
 	rng                     *rand.Rand
 	employeeRNG, inboundRNG *rand.Rand
-	revisionRNG             *rand.Rand
+	revisionRNG             *rand.PCG
 	mint                    func() string
 	assess                  Assessor
 	origin, lastMinute      time.Time
@@ -105,7 +105,7 @@ func newScheduler(p population, mint func() string) *scheduler {
 		s.employeeRNG = rand.New(rand.NewPCG(p.seed, 0x454d504c4f59))
 	}
 	s.inboundRNG = rand.New(rand.NewPCG(p.seed, 0x494e424f554e44))
-	s.revisionRNG = rand.New(rand.NewPCG(p.seed, 0x524556495345))
+	s.revisionRNG = rand.NewPCG(p.seed, 0x524556495345)
 	return s
 }
 
@@ -212,7 +212,9 @@ func (s *scheduler) enqueue(c *callfacts.Call) {
 	s.nextOrder++
 	// Assume one in ten revised calls receives its audio packet counts
 	// together in the second response. Keep this draw off the call clock.
-	late := count > 1 && s.revisionRNG.Float64() < .10
+	// Match rand/v2.Rand.Float64 by scaling the low 53 bits of each PCG draw.
+	const scale = 1 << 53
+	late := count > 1 && float64(s.revisionRNG.Uint64()%scale)/scale < .10
 	heap.Push(&s.queue, &pendingCall{call: c, at: poll, order: s.nextOrder, count: count, version: 1, revise: count > 1, latePackets: late})
 }
 
