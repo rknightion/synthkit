@@ -139,18 +139,17 @@ do not claim correlation until that exact trace opens with the expected service'
 <!-- troubleshooting-symptom: TS-05 -->
 ## Series cap / kill switch
 
-!!! warning "SERIES_CAP truncates pushes globally"
-    When `SERIES_CAP` is set to a positive integer, synthkit truncates each metric push to that many
-    series. It is a per-push series backstop, not the DPM limiter. `MAX_DPM_PER_SERIES` is the separate
-    per-series cadence ceiling for an explicit `high_dpm.metric_interval`; changing `SERIES_CAP` does
-    not make a series arrive more or less often.
+!!! warning "SERIES_CAP limits each remote-write batch"
+    Look for `[promrw] WARN series-cap hit`. The sender drops series beyond the cap in that
+    batch. Each shard sends batches of at most `SEND_BATCH_MAX` series, so even a large
+    blueprint can stay below the cap on every request. OTLP metrics bypass this cap.
 
-**Symptom:** Some constructs have data, others do not — especially lower-priority or substrate constructs.
+If you see the warning, raise or unset `SERIES_CAP` in `.env` or reduce the number of series sent.
 
-**Fix:** Increase or unset `SERIES_CAP` in `.env`. If the cap is intentional, reduce the blueprint's
-declared constructs. For a high-DPM blueprint, also check its fixed-minute `series_budget`: it must
-cover the projected series count multiplied by DPM per series. Startup and `/control/schema` expose
-that projection; `high-dpm-churn` is 115 projected series × 6 DPM = 690 data points per minute.
+If remote-write or OTLP points are missing, check for `over series budget`. Both paths spend
+the same blueprint’s `series_budget` each minute. For high DPM, multiply projected series by
+samples per minute. For example, `high-dpm-churn` needs 115 × 6 = 690 points per minute.
+`MAX_DPM_PER_SERIES` controls the allowed sampling cadence.
 
 ---
 
@@ -283,7 +282,7 @@ parts in a clean temporary environment and never supplies real credentials.
 | TS-02 | local startup and live delivery | `DRY_RUN=false` has an empty, malformed, or unauthorized mandatory sink setting. | Start once, then inspect redacted sink outcomes. | Startup names missing mandatory variables; an affected sink reports `last_error_code=authentication` without token or response text. | Fill the mandatory token, endpoint/user pairs, positive-decimal users, and required write scopes. | Local shape validation passes; live proof requires every configured sink's `last_success_ms` to advance without a current authentication error. | live-delivery-required |
 | TS-03 | local startup | An unquoted env value contains an inline `#`, or a quoted value intentionally contains `#`. | Load both forms from a temporary env file without printing values. | The unquoted comment becomes part of the value; a quoted hash remains data. | Put comments on their own lines, or quote a hash that is data, then restart. | The unquoted value ends before the space preceding `#`, and the quoted value retains its hash; this proves parsing only. | local-startup-only |
 | TS-04 | live delivery | One independent metric, trace, or log endpoint/user pair is absent or rejected while the process runs. | Inspect each sink independently in `GET /control/status`. | Only the affected sink reports authentication or transport failure; other sinks retain their own success timestamps. | Correct the affected pair or scope and restart. | Local status accounting proves independence; live proof requires metrics, traces, and logs to be queryable at their respective destinations. | live-delivery-required |
-| TS-05 | local configuration and live delivery | Positive `SERIES_CAP` is below the selected blueprint's projected series count. | Exercise the bounded-series path and distinguish the per-push cap from `MAX_DPM_PER_SERIES`. | The promrw sink reports a cap hit and truncates the push, so lower-priority constructs can be absent. | Increase or unset `SERIES_CAP`, or reduce declared constructs; size high-DPM `series_budget` for projected series multiplied by DPM. | Local cap tests show the bound is raised or removed; only live read-back proves every intended family arrives. | live-delivery-required |
+| TS-05 | local configuration and live delivery | A remote-write batch exceeds a positive `SERIES_CAP`. | Send three series in one batch with a cap of two. | The promrw sink logs `series-cap hit` and keeps two series. | Raise or unset `SERIES_CAP`. | Check the local cap setting and verify intended families by live read-back. | live-delivery-required |
 | TS-06 | local startup | A custom app declaration puts `trace_id`, `request_id`, or another high-cardinality reference in a metric or Loki stream label. | Load it through capability and sink validation. | Validation rejects the high-cardinality label and names the offending field class. | Move it to the log body, structured metadata, or span attributes; keep stream labels bounded. | Local validation accepts the corrected placement and the stream has no forbidden label; no remote stack is needed. | local-startup-only |
 | TS-07 | local startup and operator access | A loopback bind is used for remote access, or a non-loopback bind lacks both safeguards. | Validate bind, token, and acknowledgement combinations before using the UI or API. | Unsafe non-loopback startup fails closed and names `CONTROL_TOKEN`, `CONTROL_EXPOSURE_ACK`, or `SYNTHKIT_BIND`. | Use an SSH tunnel or private PDC/Tailscale path; deliberate exposure needs a token, `trusted-network` or `tls-proxy`, and trusted HTTPS. | Local validation accepts the safe bind; remote reachability remains unproven without the named network path. | local-startup-only |
 | TS-08 | local filesystem and container restart | The snapshot is a single-file mount or a directory the runtime uid cannot write. | Perform an atomic temp-file-to-snapshot rename and inspect persisted-state health after a mutation. | The mount cannot be atomically replaced, or `persist.last_error` reports permission denied. | Use a real `/data` directory, reject symlinks and non-directories, and make the host directory owned by uid 65532 before restart. | A local atomic-write probe succeeds; only a Docker restart with the production uid proves mounted persistence. | local-startup-only |

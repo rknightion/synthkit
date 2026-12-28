@@ -897,7 +897,7 @@ func (r *Runner) buildWorld(bp *bpRuntime, kind, name string, signals []core.Sig
 		w.Pyroscope = &stampedProfiles{sink: r.queues.Profiles, label: label}
 	}
 	if slices.Contains(signals, core.OTLPMetrics) && r.sinks.OTLPMetrics != nil {
-		w.OTLPMetrics = &stampedOTLPMetrics{sink: r.queues.OTLPMetrics, label: label, producer: producers.otlp, inv: inv}
+		w.OTLPMetrics = &stampedOTLPMetrics{sink: r.queues.OTLPMetrics, label: label, bp: bp.name, budget: bp.budget, producer: producers.otlp, inv: inv}
 	}
 	if slices.Contains(signals, core.OTLPLogs) && r.sinks.OTLPLogs != nil {
 		w.OTLPLogs = &stampedOTLPLogs{sink: r.queues.OTLPLogs, label: label, dryRun: r.opts.DryRun, legacy: r.legacyNativeLogs.record}
