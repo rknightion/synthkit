@@ -624,19 +624,17 @@ type teamsExporterCounts struct {
 
 func (c *teamsExporterCounts) check(t *testing.T, f *areaTenantFrame, start time.Time) {
 	t.Helper()
-	// Each visible Graph poll makes one GET. A fresh census or usage
-	// observation on resume also reads the source without advancing its poll.
+	// Each visible Graph poll makes one GET. A Teams resume between
+	// polls re-offers the inventory without making another request.
 	reads := map[string]bool{}
 	for _, p := range f.metrics["graph2otel.collection.last_timestamp"].GetGauge().GetDataPoints() {
 		if p.GetAsDouble() == float64(f.now.Unix()) {
-			reads[areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue()] = true
+			name := areaAttr(p.GetAttributes(), "io.m7kni.exporter.collector.name").GetStringValue()
+			if name == "" || reads[name] {
+				t.Fatalf("missing or duplicate Graph poll identity %q at %s", name, f.now)
+			}
+			reads[name] = true
 		}
-	}
-	if len(f.logs["m365.team"]) > 0 {
-		reads["m365.teams"] = true
-	}
-	if len(f.logs["m365.team_activity"]) > 0 {
-		reads["m365.teams_usage"] = true
 	}
 	c.reads += uint64(len(reads))
 	const cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
