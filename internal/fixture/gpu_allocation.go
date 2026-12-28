@@ -143,15 +143,28 @@ func gpuWorkloadKeys(w GPUWorkloadPlan) []string {
 	return gpuUnique(out)
 }
 
+// Resolved cycles and inclusive duration ranges contain at least one minute.
+// Preserve all hash bits until the remainder fits the signed minute count.
+func gpuMinuteOffset(hash uint64, span int64) int64 {
+	if span <= 0 {
+		panic("resolved GPU workload requires a positive minute range")
+	}
+	offset := hash % uint64(span)
+	if offset > math.MaxInt64 {
+		panic("GPU workload offset exceeds its signed range")
+	}
+	return int64(offset)
+}
+
 // GPUWorkloadWindow returns cycle ordinal, elapsed time and the completion offset
 // for a resolved workload in the allocation snapshot's minute bucket.
 func GPUWorkloadWindow(seed string, w GPUWorkloadPlan, bucket int64) (int64, time.Duration, time.Duration) {
 	c := int64(w.Cycle / time.Minute)
-	phase := int64(gpuHash(seed, "allocation_phase", w.Key) % uint64(c))
+	phase := gpuMinuteOffset(gpuHash(seed, "allocation_phase", w.Key), c)
 	ordinal := gpuFloorDiv(bucket+phase, c)
 	pos := bucket + phase - ordinal*c
 	lo, hi := int64(w.RunningMin/time.Minute), int64(w.RunningMax/time.Minute)
-	running := lo + int64(gpuHash(seed, "allocation_duration", w.Key, strconv.FormatInt(ordinal, 10))%uint64(hi-lo+1))
+	running := lo + gpuMinuteOffset(gpuHash(seed, "allocation_duration", w.Key, strconv.FormatInt(ordinal, 10)), hi-lo+1)
 	pending := int64(w.PendingFor / time.Minute)
 
 	return ordinal, time.Duration(pos) * time.Minute, time.Duration(pending+running) * time.Minute
