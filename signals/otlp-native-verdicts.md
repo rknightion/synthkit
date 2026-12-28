@@ -52,6 +52,7 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 
 | Kind | Package | Verdict | Evidence | Date |
 |---|---|---|---|---|
+| `bcm` | `construct/bcm` | SCRAPE-ONLY | The [Mission Control 2.3.1 configuration](https://docs.nvidia.com/mission-control/docs/2.3.1/nmc-software-installation-guide/nmc-observability-stack-configuration.md) defines a Prometheus scrape of CMDaemon on `/exporter`. The [selected series](bcm.md) retain the exporter's names. | 2026-12-28 |
 | `dcgm` | `construct/dcgm` | SCRAPE-ONLY | The modeled producer is NVIDIA dcgm-exporter 4.8.4, whose [pinned project contract](https://github.com/NVIDIA/dcgm-exporter/blob/fafd151148052628061a80450b4ee037a5fa0c3c/AGENTS.md) specifies Prometheus text output and whose selected CSV fields are verified by the H100 capture. Scrape-to-OTLP conversion is transport, not a native form for this exporter profile. This verdict makes no claim about other GPU metric producers. | 2026-10-15 |
 | `graph2otel` | `construct/graph2otel` | OTEL-NATIVE | The pinned [graph2otel provider](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/internal/telemetry/provider.go) sends native OTLP metrics and the [signal catalogue](https://github.com/rknightion/graph2otel/blob/752c2aeca0c2d70e1e5f5db4b9557771e77f1df3/spec/signal-catalog.json) distinguishes native names from their Prometheus projections. | 2026-12-03 |
 | `datadog_receiver` | `construct/datadogreceiver` | OTEL-NATIVE | The committed 2026-09-08 Datadog Agent to Alloy native egress capture establishes receiver OTLP envelopes. The selectable Kubernetes subset and boundaries are in `signals/otlp-metrics.md`. | 2026-09-08 |
@@ -115,9 +116,9 @@ target only, must NOT gain an OTLP metrics lane · **UNRESOLVED** = evidence not
 | Verdict | Kinds |
 |---|---|
 | OTEL-NATIVE | 28 (19 have a different namespace: 17 CloudWatch kinds + `csp_azure` + `csp_gcp`; all six captured-service consumers remain RW-only) |
-| SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 26 (including `k8s_profiling`, which has no metrics class at all) |
+| SCRAPE-ONLY — must NOT gain an OTLP metrics lane | 27 (including `k8s_profiling`, which has no metrics class at all) |
 | UNRESOLVED | 1 (`portkey_gateway`) |
-| **Total** | **55** |
+| **Total** | **56** |
 
 The original 2026-08-27 study found one built OTEL-NATIVE kind (`web_service`). That historical implementation count is not a current inventory; the receiver promotion adds one native kind to the verdict table.
 
