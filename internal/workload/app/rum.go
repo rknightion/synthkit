@@ -341,14 +341,7 @@ func (w *Workload) appWebVitals(r *ledger.Request, ts time.Time, act, actionID s
 // required by the Faro collector (X-Faro-Session-Id) — it is the ledger SessionID,
 // never minted here (I9).
 func (w *Workload) appFaroMeta(r *ledger.Request) faro.Meta {
-	// Use the entry node's name as the browser service name (mirrors webservice's
-	// browserServiceName which returns the workload name + "-browser").
-	svcName := w.b.Name
-	if w.graph.entry != nil {
-		svcName = w.graph.entry.decl.Name
-	}
-	ns := svcName
-	env := w.env
+	id := w.identity(w.graph.entry)
 	// Page.ID = route path; Page.URL = a plausible browser URL for the page.
 	// signals/logs.md [slug: logs-faro-rum]: page_id / page_url body fields.
 	routePath := appRoutePath(r.Route)
@@ -356,10 +349,10 @@ func (w *Workload) appFaroMeta(r *ledger.Request) faro.Meta {
 	return faro.Meta{
 		SDK: faro.SDK{Name: appFaroSDKName, Version: appFaroSDKVersion},
 		App: faro.App{
-			Name:        svcName,
-			Namespace:   ns,
-			Version:     serviceVersion,
-			Environment: env,
+			Name:        id.service,
+			Namespace:   id.namespace,
+			Version:     id.version,
+			Environment: id.env,
 		},
 		Browser: faro.Browser{Name: "Chrome", Version: "126.0", OS: "Windows", Language: "en-US"},
 		Page:    faro.Page{ID: routePath, URL: pageURL},

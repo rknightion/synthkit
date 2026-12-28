@@ -42,8 +42,9 @@ activates the fault. Check `redfish_health == 1` for the affected component.
 | `redfish_drive_fault` | Disk and system turn critical. Loki receives PDR1001. |
 | `redfish_unreachable` | `redfish_up` falls to zero. Only poll status and response duration remain. |
 
-A sustained fault sends one [syslog](syslog.md) event at onset. Recovery clears
-the health state and allows a new onset. A failed API poll leaves remote syslog
+A sustained power supply or drive fault sends one [syslog](syslog.md) event at onset.
+Fan faults emit health metrics without an event. Recovery clears the health state
+and allows a new onset. A failed API poll leaves remote syslog
 independent. Shared cooling faults raise inlet temperature. See the
 [signal contract](https://github.com/rknightion/synthkit/blob/main/signals/redfish.md)
 for the modelled inventory subset and event provenance.

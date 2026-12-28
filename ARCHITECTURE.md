@@ -745,7 +745,7 @@ EBS↔node is the natural next assertion as that fixture link is exercised.
 
 | Sink | Carries | Key contracts |
 |---|---|---|
-| `sink/promrw` | Prometheus-shaped metrics (final pre-mangled names) | Prometheus **Remote-Write v2** wire format (`io.prometheus.write.v2.Request`); proto types vendored under `internal/sink/promrw/writev2` (provenance-tracked, regenerated via `just proto`); marshalled with `google.golang.org/protobuf` + snappy block compression; raw `http.Client`; symbols-table string interning (egress reduction); per-series `Metadata` stamped from `Series.Kind`; optional `Exemplars` field on the `Series` seam; per-push series budget + kill switch; per-blueprint budget in the scoped writer; dry-run inventory |
+| `sink/promrw` | Prometheus-shaped metrics (final pre-mangled names) | Prometheus **Remote-Write v2** wire format (`io.prometheus.write.v2.Request`); proto types vendored under `internal/sink/promrw/writev2` (provenance-tracked, regenerated via `just proto`); marshalled with `google.golang.org/protobuf` + snappy block compression; raw `http.Client`; symbols-table string interning (egress reduction); per-series `Metadata` stamped from `Series.Kind`; optional `Exemplars` field on the `Series` seam; per-batch `SERIES_CAP` after sharding; shared blueprint budget in the scoped writer; dry-run inventory |
 | `sink/otlp` | traces and explicit native metrics/logs | hand-encoded ResourceSpans, ResourceMetrics and ResourceLogs protobufs (multi-Resource per export, explicit timestamps); never the OTel SDK; never the collector/trace/v1 import |
 | `sink/loki` | logs | 3-tuple `[ts, line, {meta}]`; ASSERTS no high-card key in Stream.Labels (per-sink forbidden sets — `model` legal in Mimir, forbidden as Loki stream label) |
 | `sink/sigil` | AI generation, workflow-step and evaluation exports | Optional separate `GC_SIGIL_*` credential triplet; stage writes share the enclosing delivery deadline. |
@@ -991,7 +991,7 @@ Metric mechanics
 - **I5** CloudWatch `_sum` series are PER-PERIOD GAUGES — never `rate()`; constructs document it.
 - **I6** CloudWatch naming convention is law (`aws_<ns>_<metric snake, consecutive-caps kept>_<stat>`;
   `dimension_<Name>` preserving CW casing; traps: `cpuutilization`, `5_xx`, `un_healthy`, `ebsread_bytes`).
-- **I7** Per-push series budget + kill switch, global AND per-blueprint.
+- **I7** Each blueprint shares one fixed-minute `series_budget` across remote-write samples and OTLP metric data points. The global `SERIES_CAP` limits each remote-write batch after sharding.
 - **I8** RNG is goroutine-safe (`math/rand/v2`) — no shared `*rand.Rand`.
 
 Correlation & identity

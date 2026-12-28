@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -37,11 +38,11 @@ const (
 
 // causalOpted reports whether the config names any causal field.
 func (c *Config) causalOpted() bool {
-	if c.Traffic.FromResource != "" || c.Traffic.Synchronous {
+	if c.Traffic.CallsPerPath || c.Traffic.FromResource != "" || c.Traffic.Synchronous {
 		return true
 	}
 	for _, s := range c.Services {
-		if len(s.Uses) > 0 || len(s.CallPolicies) > 0 || s.Worker {
+		if s.AddCallTime || len(s.Uses) > 0 || s.RuleAfterCalls != "" || len(s.CallPolicies) > 0 || s.Worker {
 			return true
 		}
 	}
@@ -72,13 +73,15 @@ func (c *Config) CausalLoads(s causal.Set, env string) ([]causal.Load, error) {
 
 // causalPlan is a workload's compiled causal derivation.
 type causalPlan struct {
-	model     *causal.Model
-	res       map[string]causal.Resource
-	entry     string
-	fromQueue string // resolved traffic.from_resource queue; "" = declared traffic
-	worker    bool
-	nodes     map[string]*causalNode
-	loads     []causal.Load
+	model            *causal.Model
+	res              map[string]causal.Resource
+	entry            string
+	fromQueue        string // resolved traffic.from_resource queue; "" = declared traffic
+	worker           bool
+	nodes            map[string]*causalNode
+	loads            []causal.Load
+	tree             []invocation
+	additiveTimeline bool
 
 	served servedEvents
 
@@ -94,12 +97,14 @@ type causalPlan struct {
 
 // causalNode is one service's resolved resources and client policies.
 type causalNode struct {
-	uses      []string // resolved names in application order; a dependency's credentials follow it
-	durRes    string   // resource whose hold or latency is the base duration; "" = the legacy draw
-	extraDeps []string // used dependencies that are neither durRes nor its held_across
-	leaf      bool
-	server    bool
-	policies  map[string]causal.CallPolicy
+	addCallTime bool
+	afterRule   string
+	uses        []string // resolved names in application order; a dependency's credentials follow it
+	durRes      string   // resource whose hold or latency is the base duration; "" = the legacy draw
+	extraDeps   []string // used dependencies that are neither durRes nor its held_across
+	leaf        bool
+	server      bool
+	policies    map[string]causal.CallPolicy
 }
 
 // maxPolicyMS bounds a call policy's timeout_ms and backoff_ms (ten minutes), so the durations
@@ -155,26 +160,50 @@ func validateCausalValues(g *graph, plan *causalPlan, env string, s causal.Set) 
 	return nil
 }
 
-// spanTree is the request's spanning tree (the minter's DFS order: each node reached once, from
-// its first caller): parent by node, and nodes in visit order starting with the entry.
-func spanTree(g *graph) (map[string]string, []string) {
-	parent := map[string]string{}
-	order := []string{g.entry.decl.Name}
-	visited := map[string]bool{g.entry.decl.Name: true}
-	var walk func(n *node)
-	walk = func(n *node) {
-		for _, c := range n.decl.Calls {
-			if visited[c] {
+// invocation identifies a visit, separately from the shared service declaration.
+// Index zero is the entry. Every other index is one greater than its ledger hop.
+type invocation struct {
+	name     string
+	parent   int
+	repeated bool
+}
+
+// requestTree compiles the same ordered calls for minting, healthy references
+// and resource demand. Stop during expansion, before a deep diamond or retry
+// product can grow beyond the request budget. A zero budget means legacy DFS.
+func requestTree(g *graph, perPath bool, budget int) ([]invocation, error) {
+	tree := []invocation{{name: g.entry.decl.Name, parent: -1}}
+	seen := map[string]bool{tree[0].name: true}
+	active := map[string]bool{tree[0].name: true}
+	total := 0
+	var visit func(int, int) error
+	visit = func(parent, multiplier int) error {
+		caller := g.byName[tree[parent].name].decl
+		for i, name := range caller.Calls {
+			if active[name] || (seen[name] && (!perPath || slices.Contains(caller.Calls[:i], name))) {
 				continue
 			}
-			visited[c] = true
-			parent[c] = n.decl.Name
-			order = append(order, c)
-			walk(g.byName[c])
+			attempts := multiplier
+			if budget > 0 {
+				attempts *= caller.CallPolicies[name].Retries + 1
+				total += attempts
+				if total > budget {
+					return fmt.Errorf("app: call_policies retries expand a request to more than %d calls in the worst case", budget)
+				}
+			}
+			tree = append(tree, invocation{name: name, parent: parent, repeated: seen[name]})
+			active[name], seen[name] = true, true
+			if err := visit(len(tree)-1, attempts); err != nil {
+				return err
+			}
+			delete(active, name)
 		}
+		return nil
 	}
-	walk(g.entry)
-	return parent, order
+	if err := visit(0, 1); err != nil {
+		return nil, err
+	}
+	return tree, nil
 }
 
 // bindCausal resolves and validates every causal field against s for environment env.
@@ -212,11 +241,6 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			return nil, fmt.Errorf("app: traffic.from_resource: %w", err)
 		}
 	}
-	parent, order := spanTree(g)
-	reach := map[string]bool{}
-	for _, n := range order {
-		reach[n] = true
-	}
 	for _, sn := range cfg.Services {
 		if sn.Worker && sn.Name != p.entry {
 			return nil, fmt.Errorf("app service %q: worker applies to the entry service only", sn.Name)
@@ -243,34 +267,42 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 				return nil, fmt.Errorf("app service %q: call_policies %q: backoff_ms %s must be at most %d (ten minutes)", sn.Name, callee, strconv.FormatFloat(pol.BackoffMS, 'g', -1, 64), maxPolicyMS)
 			}
 		}
-		if len(sn.Uses) > 0 && !reach[sn.Name] {
+		if (len(sn.Uses) > 0 || sn.RuleAfterCalls != "") && !g.reachable[g.byName[sn.Name]] {
 			return nil, fmt.Errorf("app service %q: uses needs a service the entry can reach", sn.Name)
 		}
 	}
+	tree, err := requestTree(g, cfg.Traffic.CallsPerPath, maxCausalCalls)
+	if err != nil {
+		return nil, err
+	}
+	p.tree = tree
 	peakSum, offSum := map[string]float64{}, map[string]float64{}
 	usesCapacity := false
-	// flow is the request tree the model derives each used resource's arrivals from (design §3.3,
-	// SKT-0168.09.33): the spanning tree in the minter's DFS order, each node's resolved uses and
-	// the policy of the call into it, so a fault upstream on the path lowers what reaches a
-	// resource downstream exactly as the evaluator stops requests.
+	// Each visit gets its own incoming policy and demand share. An upstream
+	// failure cuts off later visits in the same order as the evaluator.
 	flow := &causal.Flow{
-		Nodes: make([]causal.FlowNode, len(order)),
+		Nodes: make([]causal.FlowNode, len(tree)),
 		Legacy: &causal.LegacyTiming{P95MS: cfg.Traffic.RequestLatencyP95Ms,
 			EntryStretch: causal.FaultScale{Mode: "latency_storm", Scope: p.entry, AtFull: latencyStormAtFull}},
 	}
-	index := map[string]int{}
-	for i, name := range order {
-		index[name] = i
-	}
-	for i, name := range order {
+	for i, call := range tree {
+		name := call.name
 		n := g.byName[name]
 		fn := &flow.Nodes[i]
-		fn.Parent = -1
+		fn.Parent = call.parent
 		if i > 0 {
-			fn.Parent = index[parent[name]]
-			fn.Policy = g.byName[parent[name]].decl.CallPolicies[name]
+			fn.Policy = g.byName[tree[call.parent].name].decl.CallPolicies[name]
 		}
-		cn := &causalNode{policies: n.decl.CallPolicies, leaf: n.kind.leaf, server: n.kind.serverSpan}
+		fn.AddCallTime = n.decl.AddCallTime
+		cn := &causalNode{addCallTime: fn.AddCallTime, policies: n.decl.CallPolicies, leaf: n.kind.leaf, server: n.kind.serverSpan}
+		if u := n.decl.RuleAfterCalls; u != "" {
+			r, err := resolve(u)
+			if err != nil || r.Kind != causal.KindRule || !slices.Contains(n.decl.Uses, u) {
+				return nil, fmt.Errorf("app service %q: rule_after_calls %q must name a rule in uses", name, u)
+			}
+			cn.afterRule = r.Name
+			fn.RuleAfterCalls = r.Name
+		}
 		seen, lit := map[string]bool{}, map[string]bool{}
 		add := func(r causal.Resource) {
 			if !seen[r.Name] {
@@ -290,6 +322,9 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 			if name == p.entry && (r.Kind == causal.KindDependency || r.Kind == causal.KindCredential) {
 				return nil, fmt.Errorf("app service %q: uses %q: a %s applies to the call into a service, and nothing calls the entry; put it on the called service", name, u, r.Kind)
 			}
+			if r.Name == cn.afterRule {
+				continue
+			}
 			add(r)
 			if r.Kind == causal.KindDependency {
 				for _, cr := range s.CredentialsOf(r.Name) {
@@ -306,17 +341,13 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 				continue
 			}
 			usesCapacity = true
-			var pol causal.CallPolicy
-			if name != p.entry {
-				pol = g.byName[parent[name]].decl.CallPolicies[name]
-			}
 			share := 1.0
 			if r.Demand != nil && r.Demand.From == "" {
 				peakSum[r.Name] += peak
 				offSum[r.Name] += off
 				share = peak / r.Demand.PeakRPS
 			}
-			p.loads = append(p.loads, causal.Load{Resource: r.Name, Share: share, Policy: pol, Flow: flow, Node: i})
+			p.loads = append(p.loads, causal.Load{Resource: r.Name, Share: share, Policy: fn.Policy, Flow: flow, Node: i})
 		}
 		// The node's own work and its own failure, as serve draws them (baseMS, hopCause): the
 		// model counts an attempt that outlasts the caller's timeout, or fails on its own, as a
@@ -341,6 +372,7 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 		fn.Uses = cn.uses
 		p.nodes[name] = cn
 	}
+	p.additiveTimeline = flow.AdditiveTimeline()
 	names := make([]string, 0, len(peakSum))
 	for n := range peakSum {
 		names = append(names, n)
@@ -358,8 +390,12 @@ func bindCausal(cfg *Config, g *graph, env string, s causal.Set) (*causalPlan, e
 	if usesCapacity && (cfg.ShapeProfile != nil || g.entry.decl.ShapeProfile != nil) {
 		return nil, fmt.Errorf("app: a shape_profile on the request path cannot drive traffic through a capacity resource, whose demand follows the environment curve")
 	}
-	if n := expansion(g, p.entry, map[string]bool{p.entry: true}); n > maxCausalCalls {
-		return nil, fmt.Errorf("app: call_policies retries expand a request to %d calls in the worst case, more than %d", n, maxCausalCalls)
+	for _, call := range tree[1:] {
+		caller := tree[call.parent].name
+		cn := p.nodes[caller]
+		if held := p.res[cn.durRes].HeldAcross; cn.addCallTime && held != "" && held == p.nodes[call.name].durRes {
+			return nil, fmt.Errorf("app service %q: add_call_time would count held_across %q twice", caller, held)
+		}
 	}
 	return p, nil
 }
@@ -377,21 +413,6 @@ func declaredRates(res map[string]causal.Resource, r causal.Resource) (peak, off
 		r = res[dm.From]
 	}
 	return 0, 0, fmt.Errorf("queue %q has no declared demand to bound its served rate", r.Name)
-}
-
-// expansion is the worst-case number of calls under a node with every retry taken, over the
-// spanning tree.
-func expansion(g *graph, name string, visited map[string]bool) int {
-	total := 0
-	n := g.byName[name]
-	for _, c := range n.decl.Calls {
-		if visited[c] { // the minter's DFS reaches each node once, from its first caller
-			continue
-		}
-		visited[c] = true
-		total += (n.decl.CallPolicies[c].Retries + 1) * (1 + expansion(g, c, visited))
-	}
-	return total
 }
 
 func sortedPolicyKeys(m map[string]causal.CallPolicy) []string {
@@ -654,8 +675,8 @@ func (ev *evaluator) baseMS(name, path string, legacyMS float64, fresh bool, li 
 			// service's own time is the rest, at least the work before its first call.
 			f := spread / math.Exp(causalDurationSigma*causalDurationSigma/2)
 			bd.covered, bd.dep = true, r.HeldAcross
-			bd.pre = r.HoldMS * f
-			bd.own = math.Max(r.HoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*r.HoldMS) * f
+			bd.pre = st.BaselineHoldMS * f
+			bd.own = math.Max(st.BaselineHoldMS-ev.p.res[r.HeldAcross].LatencyMS, preWorkFraction*st.BaselineHoldMS) * f
 		}
 	}
 	for _, dep := range cn.extraDeps {
@@ -711,7 +732,15 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 	// Explicit binary64 conversions are rounding barriers under the Go spec: without them
 	// arm64 may fuse multiply-adds that baseline amd64 rounds separately. The timeline feeds
 	// integer nanosecond timestamps (and shipped digests), so even a last-bit difference matters.
-	cursor := start + wait + float64(preWorkFraction*pre0)
+	pre := float64(preWorkFraction * pre0)
+	// Round relative work before shifting it along an additive timeline.
+	// Otherwise a previous sibling's fractional nanosecond can change the
+	// difference between this child's rounded start and end by a nanosecond.
+	if ev.p.additiveTimeline {
+		pre = causal.RoundTimelineMS(pre)
+		wait = causal.RoundTimelineMS(wait)
+	}
+	cursor := start + wait + pre
 	childStart := cursor
 	firstChild := len(ev.out)
 	heldSpan := 0.0 // elapsed time of the calls that run the held dependency
@@ -742,12 +771,24 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 		}
 	}
 	res.ok = true
-	if bd.covered {
+	if cn.addCallTime {
+		res.durMS = wait + d0 + (cursor - childStart)
+	} else if bd.covered {
 		// The hold is the service's own time plus the held call, so the slowed dependency counts
 		// once, inside that call; the hold still spans every other call.
-		res.durMS = wait + math.Max(bd.own+heldSpan, float64(preWorkFraction*pre0)+(cursor-childStart))
+		res.durMS = wait + math.Max(bd.own+heldSpan, pre+(cursor-childStart))
 	} else {
-		res.durMS = wait + math.Max(d0, float64(preWorkFraction*pre0)+(cursor-childStart))
+		res.durMS = wait + math.Max(d0, pre+(cursor-childStart))
+	}
+	// A handled rejection consumes the same elapsed work as a success, including
+	// every completed child attempt. A failed child has already returned above.
+	if u := cn.afterRule; u != "" {
+		if e := ev.p.model.Apply(u, ev.now, ev.draw.Scope(path+"/"+u)); e.Fail {
+			ev.touched = true
+			res.ok, res.ownRule = false, true
+			res.class, res.status, res.fault = e.Class, e.Status, faultOf(e)
+			return res
+		}
 	}
 	if li >= 0 {
 		if cause := ev.hopCause(li, path, name, fresh); cause != "" {
@@ -764,9 +805,13 @@ func (ev *evaluator) serve(name, path string, hop, li int, start, legacyMS float
 // legacy path, a hash redraw on a resend path.
 func (ev *evaluator) hopCause(li int, path, name string, fresh bool) string {
 	if !fresh {
-		return ev.causes[li]
+		if ev.causes[li] == "error_spike" || len(ev.p.tree) == 0 || !ev.p.tree[li+1].repeated {
+			return ev.causes[li]
+		}
+		// Only the first visit owns the service-wide legacy error_rate draw.
+		// Later visits use the same independent path draws as retries.
 	}
-	if active, inten := ev.eng.Eval(ev.now, "error_spike", name); active && ev.draw(path+"/error_spike/fail") < 0.6*inten {
+	if active, inten := ev.eng.Eval(ev.now, "error_spike", name); fresh && active && ev.draw(path+"/error_spike/fail") < 0.6*inten {
 		return "error_spike"
 	}
 	for _, d := range ev.m.downstream {
@@ -785,10 +830,20 @@ func (ev *evaluator) edge(parentOut, li int, parentPath string, start float64, f
 	for k := 0; ; k++ {
 		if k > 0 {
 			ev.touched = true
-			t += float64(pol.BackoffMS * math.Pow(2, float64(k-1)))
+			backoff := float64(pol.BackoffMS * math.Pow(2, float64(k-1)))
+			if ev.p.additiveTimeline {
+				backoff = causal.RoundTimelineMS(backoff)
+			}
+			t += backoff
 		}
 		path := parentPath + ">" + target + "#" + strconv.Itoa(k)
+		idx := len(ev.out)
 		a := ev.attempt(parentOut, li, k, path, t, fresh || k > 0, pol)
+		// An additive caller waits for the whole observable CLIENT span,
+		// including the timeline's 1 ms minimum on a short attempt.
+		if ev.p.additiveTimeline {
+			a.durMS = msOf(ev.out[idx].Duration)
+		}
 		t += a.durMS
 		// A rule rejection is never resent by the service that calls the rule's node; a caller
 		// further up sees only the mapped status and resends it like any other.

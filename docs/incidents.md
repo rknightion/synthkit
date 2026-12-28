@@ -34,6 +34,71 @@ scenarios:
       - { mode: oom_kill,      target: mine-prod-use1, intensity: 0.3 }
 ```
 
+### Acme scenario ledger
+
+Activate one scenario in `acme-ai-platform` and inspect the first request tick, then the next.
+Join the service's Loki line to its SERVER span by `trace_id` and `span_id`. Read
+`fault_resource`, `fault_mode` and `error_message` on that line. An HTTP 500 names the rule in
+the span status message. A slow success shows a longer span and a throttle shows HTTP 429.
+Both leave SERVER status unset. Clear the scenario to restore normal operation on the next
+tick. An overlapping scheduled slowdown can still be active.
+
+Request targets use base names across environments. The log identifies the actual resource,
+for example `generation-work-prd`. A database or cluster effect with a PRD suffix stays local
+to production.
+
+| Scenario | Request evidence and scope |
+| --- | --- |
+| `backend_latency_storm` | Generation work takes 3.4 times as long. Auth and editor calls keep their durations. |
+| `assist_outage` | Generation work takes 2.5 times as long. The generation rule rejects about 35% of completed operations with HTTP 500. |
+| `bad_deploy_major` | Generation work takes 2.8 times as long and the rule rejects about 30%. CPU, heap and pod failures remain separate because request rules cannot change process or cluster state. |
+| `knowledge_retrieval_meltdown` | The same document read slows for all five callers in each environment. Only live assistance checks the retrieval rule after the read and rejects about 25%. Vector search is unaffected. |
+| `db_collab_saturation` | The editor holds a connection across the slower Aurora call. The separate production database effects model saturation, locks and slow queries. |
+| `ai_gateway_brownout` and `agentcore_capacity_constraint` | Content generation loses runtime capacity. The frontend retries a 429 once after 200 ms. The brownout also models gateway fallback. |
+| Recurring generation slowdown | For two minutes every twenty minutes, generation work takes 1.36 times as long. |
+
+#### Latency and capacity assumptions
+
+These are synthetic means. Published experiments give a scale for comparison. Their hardware,
+queries and models differ from the blueprint.
+
+* **Generation.** Assume four seconds of work per request. The
+  [AWS inference comparison](https://aws.amazon.com/blogs/machine-learning/accelerating-llm-inference-with-post-training-weight-and-activation-using-awq-and-gptq-on-amazon-sagemaker-ai/)
+  reports 3.33 to 8.65 seconds for Llama 3.1 8B variants at concurrency one. At the existing
+  peak of eight requests per second, 32 of 128 slots are busy on average, rising to about 109
+  in the latency storm. The two capacity scenarios withdraw 95% of slots and stretch work to
+  8.8 seconds. Even one request per second offers more work than the remaining 6.4 effective
+  slots. This is an application budget, independent of the cloud throttle percentage.
+* **Document retrieval.** Assume a warm indexed read takes 5 ms, rising to 22.5 ms in the
+  scenario. [AWS DocumentDB query examples](https://aws.amazon.com/blogs/database/turbocharge-your-applications-with-amazon-documentdb-8-0/)
+  span 6 to 619 ms on version 8.0 across different queries. The simple lookup sits near the low end.
+* **Editing.** Assume a 50 ms transaction and 10 ms of driver work. The query rises to
+  150 ms during the scenario. An [Aurora PostgreSQL experiment](https://aws.amazon.com/blogs/database/performance-impact-of-excessive-logging-in-amazon-aurora-postgresql/)
+  measured roughly 49 to 158 ms under different logging settings. At peak the editor needs
+  0.48 connections normally and 1.28 during the slowdown. Four connections leave headroom.
+
+At baseline, generation and editor spans now follow those service budgets in place of fractions
+of the entry span. Caller durations cover the work. The editor and live assistant also write
+application logs. Content generation adds the span join to its existing line. Fault fields
+appear only when there is a cause. Entry rates and the background error draw stay unchanged.
+
+#### Effects that keep their own controls
+
+* Database effects in both storage scenarios and recurring database incidents operate on
+  unbound instances. They retain CloudWatch and database monitoring signals such as lock waits
+  that a longer app call alone cannot produce.
+* The regional AgentCore control still drives cloud telemetry. Gateway retries and fallback
+  refer to in-process model activity outside the frontend call policy. The evaluation scores
+  in `ai_quality_regression` and poller lag in `portkey_gateway_degraded` have no corresponding
+  request resource. Their retry effects still produce rate-only warnings.
+* `frontend_vitals_degraded` changes browser rendering independently of backend work.
+  `eks_node_cascade`, `eks_pod_crashloop_dev2`, `eks_node_not_ready_tst1`,
+  `eks_oom_kill_dev1` and recurring cluster events in Acme and its evaluation blueprints
+  describe Kubernetes state outside the request graph.
+* Provider errors and evaluation regressions in `grafana-ai-o11y` belong to agent workloads.
+  Discovery, spoke, walker and device faults in `netobs-global`, `netobs-enterprise` and
+  `netobs-spoke` belong to the network integration. Neither uses the Acme app call graph.
+
 ### Effect target addressing
 
 The `target` field on an effect resolves to a specific declared instance:
@@ -331,6 +396,22 @@ duration field; `reserved_concurrency` and `zero_valued_samples` still apply. It
 says: `aws_lambda_errors` is that share at baseline and the model's failures are added to it during an
 incident, never exceeding `aws_lambda_invocations`. Each family drains back to the baseline once the
 incident ends.
+
+#### Share regional Lambda concurrency
+
+Give each unreserved function its own `concurrency` resource. Add the same
+`shared_concurrency: {group: regional, limit: 100}` to each of those resources.
+Set the limit to the capacity available after reservations. The group name is local
+to the environment. Each member must bind to one Lambda function there. The same
+name in another environment has its own limit. Omit the field for a dedicated limit.
+
+A function can use spare group capacity up to its own `size`. A surge or a slow
+dependency can make its neighbours throttle too. For example, if two functions
+would occupy 90 and 35 slots after their local limits, a group of 100 admits 80%
+of each function's locally admitted attempts. Retries add to the next demand
+estimate in the same model step. This proportional split is a modelling assumption.
+[AWS documents regional sharing](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html)
+without specifying that allocation policy.
 
 ### queue axis (Solace)
 

@@ -25,6 +25,7 @@ const (
 	AttrServiceName               = "service.name"
 	AttrServiceNamespace          = "service.namespace"
 	AttrServiceVersion            = "service.version"
+	AttrK8sNodeName               = "k8s.node.name"
 )
 
 // Application label canon — FLAT keys (not dotted OTEL semconv), identical on the metric-label and

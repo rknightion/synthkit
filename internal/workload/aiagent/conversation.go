@@ -71,7 +71,7 @@ type turnArtifacts struct {
 func sessionDraw(r *ledger.Request) string     { return cmp.Or(r.AgentShapeSeed, r.SessionID) }
 func generationDraw(g sigil.Generation) string { return cmp.Or(g.ShapeSeed, g.ID) }
 
-// buildConversation builds all three lanes for one conversation Request. It is the per-conversation
+// buildConversationWithFailures builds all three lanes for one conversation Request. It is the per-conversation
 // fan-out core (R-B2): it derives the turn count deterministically from the session draw, assembles the
 // content via sigil.AssembleConversation, mints a per-turn trace_id + root span_id from the ledger,
 // and slots per-turn timestamps within [r.RenderStart(), r.RenderStart()+r.Duration] so the LAST
@@ -81,7 +81,7 @@ func generationDraw(g sigil.Generation) string { return cmp.Or(g.ShapeSeed, g.ID
 //
 // The archetype layer (archetypes.go) post-processes the Generations/WorkflowSteps in place for
 // per-archetype behaviour (parent_generation_ids, codex metadata, terminal verdict, single-shot).
-func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens []sigil.Generation, steps []sigil.WorkflowStep, spans []otlp.Resource, obs []metricObs) {
+func buildConversationWithFailures(res ResourceID, agent AgentDecl, r *ledger.Request, fc failCtx) (gens []sigil.Generation, steps []sigil.WorkflowStep, spans []otlp.Resource, obs []metricObs) {
 	turns := TurnCount(agent, sessionDraw(r))
 	seed := seedHash(sessionDraw(r), "assemble")
 	assembled := sigil.AssembleConversation(seed, agent.Archetype, turns)
@@ -106,48 +106,36 @@ func buildConversation(res ResourceID, agent AgentDecl, r *ledger.Request) (gens
 		addAgentTool(agent, r, assembled, arts)
 	}
 
-	gens = make([]sigil.Generation, 0, len(assembled))
-	allObs := make([]metricObs, 0, len(assembled))
-
+	gens = make([]sigil.Generation, len(assembled))
 	for i, at := range assembled {
-		art := arts[i]
-		gen := buildGeneration(agent, r, at, art, op, mode, i, len(assembled))
-		gens = append(gens, gen)
-		allObs = append(allObs, observeForTurn(agent, gen, art, op, sessionDraw(r)))
+		gens[i] = buildGeneration(agent, r, at, arts[i], op, mode, i, len(assembled))
 	}
 
 	// Per-archetype layer: stamp metadata, wire workflow steps, enforce single-shot / terminal-verdict
 	// invariants (in place on gens; may append steps).
 	steps = applyArchetype(agent, r, gens, arts)
 
-	// Lane B span tree for the orchestrator / normal turns — built from the same per-turn artifacts +
-	// generations (after the archetype layer so parent_generation_ids land on the spans too).
+	// Observe the final output, including terminal verdicts and version overrides.
+	obs = make([]metricObs, len(gens))
+	for i := range gens {
+		obs[i] = observeForTurn(agent, gens[i], arts[i], op, sessionDraw(r))
+		applyProviderError(fc, &gens[i], &obs[i])
+	}
 	spans = buildTraceResources(res, agent, r, gens, arts)
 
-	// True orchestration fan-out (general_orchestration): spawn sub-agent generations under distinct
-	// agent_names, parented to the orchestrator turn that delegates to them, with their own Lane B
-	// spans (sigil.<peer> scope) + Lane C observations. No-op for every other archetype (R-orch1).
-	if subs := buildOrchestrationFanout(agent, r, gens, arts); len(subs) > 0 {
-		spans = append(spans, subAgentResources(res, agent, r, subs)...)
-		for i := range subs {
-			gens = append(gens, subs[i].gen)
-			allObs = append(allObs, subs[i].obs)
-		}
+	// Delegated calls share their parent's trace, but each has its own failure draw.
+	subs := buildOrchestrationFanout(agent, r, gens, arts)
+	if len(subs) == 0 {
+		subs = buildCodingSubagentFanout(agent, r, gens, arts)
 	}
-
-	// Coding sub-agent fan-out (coding_claude_code): the same mechanism as orchestration fan-out
-	// above, attributing claude-code's declared Subagents under distinct `claude-code/<subagent>`
-	// agent_names so their activity is attributable (SKT-0001 AC#2). No-op for every other
-	// archetype, or when the agent declares no Subagents.
-	if subs := buildCodingSubagentFanout(agent, r, gens, arts); len(subs) > 0 {
-		spans = append(spans, subAgentResources(res, agent, r, subs)...)
-		for i := range subs {
-			gens = append(gens, subs[i].gen)
-			allObs = append(allObs, subs[i].obs)
-		}
+	for i := range subs {
+		sub := &subs[i]
+		applyProviderError(fc, &sub.gen, &sub.obs)
+		gens = append(gens, sub.gen)
+		obs = append(obs, sub.obs)
 	}
-
-	return gens, steps, spans, allObs
+	spans = append(spans, subAgentResources(res, agent, r, subs)...)
+	return gens, steps, spans, obs
 }
 
 // slotTurns computes per-turn time windows + per-turn id triples within the conversation's backdated
@@ -328,7 +316,7 @@ func tokenLaw(agent AgentDecl, convID string, turnIdx, totalTurns int, at sigil.
 func observeForTurn(agent AgentDecl, gen sigil.Generation, art turnArtifacts, op, draw string) metricObs {
 	o := metricObs{
 		agentName:       agent.Name,
-		agentVersion:    agent.Version,
+		agentVersion:    gen.AgentVersion,
 		operation:       op,
 		provider:        gen.Provider,
 		model:           gen.Model,

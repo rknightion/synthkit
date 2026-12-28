@@ -11,18 +11,19 @@ import (
 )
 
 // Flow is one workload's declared request tree, so the model can derive how much of a resource's
-// demand the workload's requests actually deliver to it. Nodes are the services in the order the
-// workload walks them (depth-first pre-order of its spanning tree): Nodes[0] is the entry, every
+// demand the workload's requests actually deliver to it. Nodes are invocations in the order the
+// workload walks them (depth-first pre-order of its request tree): Nodes[0] is the entry, every
 // caller precedes its callees, and a caller's callees appear in call order.
 //
 // A request meets a node's Uses in order and stops at the first rejection; it then calls the
 // node's callees one after another under each call's Policy and stops at the first call that
-// fails once its retries are spent; a node that gets that far can still fail on its own
+// fails once its retries are spent. Only after all calls succeed does it check RuleAfterCalls,
+// then it can still fail on its own
 // (HopError). A callee's failure reaches its caller mapped by CallerStatus. Only the service that
 // calls the rule's node never resends a rule rejection; a caller further up sees the mapped status
 // and resends it like any other. A call with a timeout (Policy.TimeoutMS) also fails as a timeout
 // when the attempt runs past it (see timedOut). A healthy tree (no resource rejecting, no hop
-// error, no timeout declared) delivers exactly one arrival per request to every resource it uses.
+// error, no timeout declared) delivers one arrival per invocation to each resource it uses.
 //
 // Every attempt of a call re-runs the callee's whole subtree, so a resource receives one arrival
 // per evaluation of its node that gets past the node's earlier uses: a caller resending a
@@ -33,6 +34,18 @@ type Flow struct {
 	// Legacy supplies the app minter's existing shared request-duration budget for nodes
 	// without Duration. Nil means this flow declares no fallback-duration distribution.
 	Legacy *LegacyTiming
+}
+
+// AdditiveTimeline reports whether every attempt advances the clock by its
+// visible CLIENT span length. Only the services that set AddCallTime sum
+// their own work and child time, but nested calls share that same clock.
+func (f *Flow) AdditiveTimeline() bool {
+	return slices.ContainsFunc(f.Nodes, func(n FlowNode) bool { return n.AddCallTime })
+}
+
+// RoundTimelineMS rounds milliseconds to the nanosecond grid of the request ledger.
+func RoundTimelineMS(ms float64) float64 {
+	return math.Round(ms*float64(time.Millisecond)) / float64(time.Millisecond)
 }
 
 // LegacyTiming describes the existing app timing sampler, not a new blueprint option. The
@@ -54,6 +67,10 @@ type FlowNode struct {
 	Policy CallPolicy
 	// Uses are the declared resource names the node meets on arrival, in order.
 	Uses []string
+	// RuleAfterCalls is a rule removed from arrival Uses and evaluated on child success.
+	RuleAfterCalls string
+	// AddCallTime adds the completed child sequence to independent own work.
+	AddCallTime bool
 	// Duration names the use (pool, concurrency or dependency) whose effective hold or latency is
 	// the mean of the node's own work, drawn lognormal with DurationSigma; "" when the node's
 	// work uses Flow.Legacy's existing app duration sampler, if supplied.
@@ -148,6 +165,9 @@ func validateFlow(f *Flow, byName map[string]Resource) error {
 			if slices.Contains(n.Uses[:j], u) {
 				return fmt.Errorf("flow node %d uses %q twice", i, u)
 			}
+		}
+		if u := n.RuleAfterCalls; u != "" && (byName[u].Kind != KindRule || slices.Contains(n.Uses, u)) {
+			return fmt.Errorf("flow node %d: rule_after_calls %q must be a rule outside arrival uses", i, u)
 		}
 		if n.Duration != "" {
 			switch r, ok := byName[n.Duration]; {
@@ -269,14 +289,16 @@ func (d *dist) add(k outcomeKey, p float64) {
 }
 
 type flowNode struct {
-	policy  CallPolicy
-	uses    []*compiled
-	kids    []int
-	dur     *compiled   // the Duration use; nil = none
-	extra   []*compiled // used dependencies other than dur and dur's held_across (their slowing adds to the work)
-	stretch FaultScale
-	hopErr  HopError
-	hopKey  outcomeKey
+	addCallTime bool
+	policy      CallPolicy
+	uses        []*compiled
+	afterRule   *compiled
+	kids        []int
+	dur         *compiled   // the Duration use; nil = none
+	extra       []*compiled // used dependencies other than dur and dur's held_across (their slowing adds to the work)
+	stretch     FaultScale
+	hopErr      HopError
+	hopKey      outcomeKey
 
 	// Per step (prepare): the mean of the node's own work, the slowed extra dependencies' added
 	// latency, the stretch factor and the hop error share.
@@ -294,6 +316,7 @@ type flowNode struct {
 
 // cflow is a compiled Flow, shared by every load that names it.
 type cflow struct {
+	additiveTimeline     bool
 	nodes                []flowNode
 	legacy               *LegacyTiming
 	needsLegacy          bool
@@ -339,7 +362,7 @@ type legacyCacheEntry struct {
 }
 
 func compileFlow(f *Flow, byName map[string]*compiled) *cflow {
-	cf := &cflow{nodes: make([]flowNode, len(f.Nodes))}
+	cf := &cflow{nodes: make([]flowNode, len(f.Nodes)), additiveTimeline: f.AdditiveTimeline()}
 	if f.Legacy != nil {
 		legacy := *f.Legacy
 		cf.legacy = &legacy
@@ -357,7 +380,9 @@ func compileFlow(f *Flow, byName map[string]*compiled) *cflow {
 	}
 	for i, n := range f.Nodes {
 		fn := &cf.nodes[i]
+		fn.addCallTime = n.AddCallTime
 		fn.policy = n.Policy
+		fn.afterRule = byName[n.RuleAfterCalls]
 		for _, u := range n.Uses {
 			fn.uses = append(fn.uses, byName[u])
 		}
@@ -531,6 +556,11 @@ func (cf *cflow) serve(n int, rej rejectFn) dist {
 	tau = 0 // completed work (and a hop error after it) takes the whole own work
 	if timeout > 0 {
 		tau = fn.over(timeout, 0, 1)
+	}
+	if rule := fn.afterRule; rule != nil {
+		p := rej(rule)
+		fail(rule.key, float64(out.ok*p), tau)
+		out.ok *= 1 - p
 	}
 	if fn.hop > 0 {
 		fail(fn.hopKey, float64(out.ok*fn.hop), tau)
@@ -844,8 +874,16 @@ func probabilityCell(i, bins int) float64 {
 func (cf *cflow) elapsedInputs(n int, rej rejectFn, in []float64) []float64 {
 	fn := &cf.nodes[n]
 	in = append(in, fn.mean, fn.shift, fn.storm, fn.hop)
+	// A slowdown can offset a shorter baseline in mean. Covered calls
+	// still use the baseline separately for their pre-call and own work.
+	if fn.covered >= 0 && fn.dur != nil && fn.dur.r.HoldMSIdle != nil {
+		in = append(in, fn.dur.baseline())
+	}
 	for _, u := range fn.uses {
 		in = append(in, rej(u), u.waitMS())
+	}
+	if fn.afterRule != nil {
+		in = append(in, rej(fn.afterRule))
 	}
 	for _, k := range fn.kids {
 		in = cf.elapsedInputs(k, rej, in)
@@ -906,9 +944,10 @@ func (cf *cflow) computeTimed(n int, rej rejectFn, bins int, materialize bool, l
 	}
 	pre, preShift, own := work, fn.shift, work
 	if fn.covered >= 0 {
-		pre = fn.dur.r.HoldMS * fn.storm
+		base := fn.dur.baseline()
+		pre = base * fn.storm
 		preShift = 0
-		own = math.Max(fn.dur.r.HoldMS-fn.dur.ref.r.LatencyMS, PreWorkFraction*fn.dur.r.HoldMS) * fn.storm
+		own = math.Max(base-fn.dur.ref.r.LatencyMS, PreWorkFraction*base) * fn.storm
 	}
 	var children *timedChildren
 	if legacy != nil {
@@ -936,8 +975,17 @@ func (cf *cflow) computeTimed(n int, rej rejectFn, bins int, materialize bool, l
 			{own, fn.shift + path.held},
 			{PreWorkFraction * pre, float64(PreWorkFraction*preShift) + path.ms},
 		}
-		out = emit(out, outcomeKey{}, path.p*(1-fn.hop), terms, fn.policy.TimeoutMS, false, materialize, bins)
-		out = emit(out, fn.hopKey, path.p*fn.hop, terms, fn.policy.TimeoutMS, false, materialize, bins)
+		if fn.addCallTime {
+			terms = []durationTerm{{own, fn.shift + path.ms}}
+		}
+		p := path.p
+		if rule := fn.afterRule; rule != nil {
+			reject := rej(rule)
+			out = emit(out, rule.key, p*reject, terms, fn.policy.TimeoutMS, false, materialize, bins)
+			p *= 1 - reject
+		}
+		out = emit(out, outcomeKey{}, p*(1-fn.hop), terms, fn.policy.TimeoutMS, false, materialize, bins)
+		out = emit(out, fn.hopKey, p*fn.hop, terms, fn.policy.TimeoutMS, false, materialize, bins)
 	}
 	return scratch.compact(out, bins)
 }
@@ -994,10 +1042,18 @@ func (cf *cflow) computeEdge(n int, rej rejectFn, bins int, legacy *legacyEval, 
 		backoff := 0.0
 		if j > 0 {
 			backoff = pol.BackoffMS * math.Pow(2, float64(j-1))
+			if cf.additiveTimeline {
+				backoff = RoundTimelineMS(backoff)
+			}
 		}
 		ni, next := scratch.take()
 		for _, prefix := range active {
 			for _, a := range attempt {
+				// Match the app evaluator after applying this attempt's own
+				// timeout. Its caller waits for at least the 1 ms CLIENT span.
+				if cf.additiveTimeline {
+					a.ms = math.Max(1, RoundTimelineMS(a.ms))
+				}
 				e := elapsed{key: a.key, p: prefix.p * a.p, ms: prefix.ms + backoff + a.ms}
 				if j < pol.Retries && a.key != (outcomeKey{}) && !a.key.rule && pol.Retryable(a.key.class.Class(), a.key.status) {
 					e.key = outcomeKey{}
@@ -1386,6 +1442,9 @@ func (g *gate) visitUses(boundary gateVisitBoundary, visit func(*compiled)) {
 		}
 		for _, k := range cf.nodes[n].kids {
 			subtree(k)
+		}
+		if rule := cf.nodes[n].afterRule; rule != nil {
+			visit(rule)
 		}
 	}
 	for i, n := range g.path {
