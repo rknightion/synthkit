@@ -165,6 +165,26 @@ func TestLoadRedactsRejectedYAMLDecodeValues(t *testing.T) {
 		}
 	})
 
+	t.Run("every value in a flattened multi-error message is redacted", func(t *testing.T) {
+		// WorkloadDecl wraps the decode error, so both entries reach the redactor as one message.
+		// The first mismatch carries no value.
+		_, err := Load([]byte("name: n\nenvironments: [{name: office}]\nworkloads:\n  - calls: [{db: [a]}, s3cr3t]\n"), reg)
+		if err == nil {
+			t.Fatal("invalid document unexpectedly loaded")
+		}
+		if strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), "cannot construct") {
+			t.Fatal("blueprint Load did not redact every rejected YAML value")
+		}
+	})
+
+	t.Run("map keys imitating a construction message are redacted", func(t *testing.T) {
+		var target any
+		err := yaml.Unmarshal([]byte("? [\"s3cr3t cannot construct !!str `a` into \"]\n: 1\n"), &target)
+		if got := RedactYAMLDecodeError(err); err == nil || strings.Contains(got.Error(), "s3cr3t") || !strings.Contains(got.Error(), "invalid map key") {
+			t.Fatal("crafted unhashable map key was not redacted")
+		}
+	})
+
 	t.Run("required values invalid shape and strict unknown fields still fail", func(t *testing.T) {
 		if _, err := Load([]byte("name: !!null ~\nenvironments: [{name: office}]\n"), reg); err == nil || !strings.Contains(err.Error(), "`name` is required") {
 			t.Fatal("null required name did not fail validation")

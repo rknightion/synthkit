@@ -372,24 +372,29 @@ func redactYAMLLoadErrors(le *yaml.LoadErrors) (*yaml.LoadErrors, bool) {
 }
 
 func redactYAMLDecodeMessage(msg string) string {
-	// "cannot construct !!tag `value` into T" or "... `value` as a !!tag". The value
-	// is arbitrary text, so cut from its opening backtick to the last closing form.
-	const constructMarker = "cannot construct "
-	if idx := strings.Index(msg, constructMarker); idx >= 0 {
-		rest := msg[idx+len(constructMarker):]
-		open := strings.Index(rest, " `")
-		if open > 0 && !strings.ContainsAny(rest[:open], " \t\r\n") {
-			end := max(strings.LastIndex(rest, "` into "), strings.LastIndex(rest, "` as a "))
-			if end >= open+2 {
-				return msg[:idx+len(constructMarker)] + rest[:open] + rest[end+len("`"):]
-			}
-		}
+	// An unhashable map key is printed in full and may imitate any other message, so
+	// drop everything from it first.
+	if idx := strings.Index(msg, "cannot use '"); idx >= 0 {
+		msg = msg[:idx] + "invalid map key"
 	}
-	const mapKeyMarker = "cannot use '"
-	if idx := strings.Index(msg, mapKeyMarker); idx >= 0 && strings.Contains(msg[idx:], "' as a map key") {
-		return msg[:idx] + "invalid map key"
+	// "cannot construct !!tag `value` into T" or "... `value` as a !!tag". A custom
+	// UnmarshalYAML that wraps a decode error flattens several of these into one
+	// message, and values are arbitrary text. Cut everything from the first opening
+	// backtick to the last closing form, or to the end if there is none.
+	idx := strings.Index(msg, "cannot construct ")
+	if idx < 0 {
+		return msg
 	}
-	return msg
+	open := strings.Index(msg[idx:], " `")
+	if open < 0 {
+		return msg
+	}
+	open += idx
+	end := max(strings.LastIndex(msg, "` into "), strings.LastIndex(msg, "` as a "))
+	if end < open+2 {
+		return msg[:open]
+	}
+	return msg[:open] + msg[end+len("`"):]
 }
 
 // ValidateSet enforces cross-blueprint identity uniqueness for everything that

@@ -557,18 +557,18 @@ The blueprint YAML document. Strict-decoded: any key not listed here fails to lo
 | `environments[].cloud.region` | string |  |  |
 | `environments[].cloud.vpc_id` | string |  |  |
 | `environments[].cloud.nat_gateways` | int |  |  |
-| `environments[].cloud.cloudwatch` | object |  | cw_infra sub-family toggles (raw; decoded via registry) |
-| `environments[].cloud.aoss` | object |  | OpenSearch Serverless config (collections:); absent ⇒ not emitted |
-| `environments[].cloud.mwaa` | object |  | Managed Workflows for Apache Airflow (environments:); absent ⇒ not emitted |
-| `environments[].cloud.glue` | object |  | AWS Glue ETL (jobs:); absent ⇒ not emitted |
-| `environments[].cloud.bedrock` | object |  | AWS Bedrock CloudWatch (models:/sub_signals:); absent ⇒ not emitted |
-| `environments[].cloud.agentcore` | object |  | AWS Bedrock-AgentCore CloudWatch (agents:/sub_signals:); absent ⇒ not emitted |
-| `environments[].cloud.lambda` | object |  | FunctionName-only CloudWatch (functions:); remote-write only; absent ⇒ not emitted |
-| `environments[].cloud.sqs` | object |  | Ordinary CloudWatch queue metrics (queues:); remote-write only; absent ⇒ not emitted |
-| `environments[].cloud.dynamodb` | object |  | Provisioned CloudWatch table metrics (tables:); remote-write only; absent ⇒ not emitted |
-| `environments[].cloud.redshift` | object |  | Provisioned cluster snapshots and sparse I/O (clusters:); remote-write only; absent ⇒ not emitted |
-| `environments[].cloud.cloudwatch_logs` | object |  | Log-group intake metrics (log_groups:); remote-write only; absent ⇒ not emitted |
-| `environments[].cloud.scheduler` | object |  | EventBridge Scheduler fixed-rate schedules (schedules:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.cloudwatch` | raw yaml (see per-kind config sections) |  | cw_infra sub-family toggles (raw; decoded via registry) |
+| `environments[].cloud.aoss` | raw yaml (see per-kind config sections) |  | OpenSearch Serverless config (collections:); absent ⇒ not emitted |
+| `environments[].cloud.mwaa` | raw yaml (see per-kind config sections) |  | Managed Workflows for Apache Airflow (environments:); absent ⇒ not emitted |
+| `environments[].cloud.glue` | raw yaml (see per-kind config sections) |  | AWS Glue ETL (jobs:); absent ⇒ not emitted |
+| `environments[].cloud.bedrock` | raw yaml (see per-kind config sections) |  | AWS Bedrock CloudWatch (models:/sub_signals:); absent ⇒ not emitted |
+| `environments[].cloud.agentcore` | raw yaml (see per-kind config sections) |  | AWS Bedrock-AgentCore CloudWatch (agents:/sub_signals:); absent ⇒ not emitted |
+| `environments[].cloud.lambda` | raw yaml (see per-kind config sections) |  | FunctionName-only CloudWatch (functions:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.sqs` | raw yaml (see per-kind config sections) |  | Ordinary CloudWatch queue metrics (queues:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.dynamodb` | raw yaml (see per-kind config sections) |  | Provisioned CloudWatch table metrics (tables:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.redshift` | raw yaml (see per-kind config sections) |  | Provisioned cluster snapshots and sparse I/O (clusters:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.cloudwatch_logs` | raw yaml (see per-kind config sections) |  | Log-group intake metrics (log_groups:); remote-write only; absent ⇒ not emitted |
+| `environments[].cloud.scheduler` | raw yaml (see per-kind config sections) |  | EventBridge Scheduler fixed-rate schedules (schedules:); remote-write only; absent ⇒ not emitted |
 | `environments[].cloud.pipelines[]` | object |  | Pipelines declares the env's batch data pipelines once (internal/pipelinerun). The resolver hands them to every consuming cloud-service construct (glue, mwaa) and adds each stage as a pipeline_stage failure target named <pipeline>.<stage>. Pipeline names must be unique across all blueprint environments. A glue stage needs a glue block; an orchestrating environment needs an mwaa block that lists it. |
 | `environments[].cloud.pipelines[].name` | string |  | Name is the pipeline identity (the Airflow DAG id when MWAA orchestrates it). It must be unique across all blueprint environments, not only this consumer's pipeline list. |
 | `environments[].cloud.pipelines[].environment` | string |  | Environment is the MWAA environment orchestrating the pipeline; "" when none does. |
@@ -614,10 +614,10 @@ The blueprint YAML document. Strict-decoded: any key not listed here fails to lo
 | `environments[].cluster.k8s_monitoring.control_plane.kubelet_probes` | bool |  |  |
 | `environments[].cluster.k8s_monitoring.pod_logs_method` | string |  | PodLogsMethod selects the pod-log CHART FEATURE and therefore the TRANSPORT, cluster-wide. "opentelemetry" (the default when "" and pod_logs is on) is podLogsViaOpenTelemetry: OTLP log records to /v1/logs, with the destination promoting an allowlisted subset of the resource attributes to Loki stream labels. "kubernetes_api"/"loki" is podLogsViaLoki: a Loki-native push carrying stream labels and structured metadata on the wire. "none"/"objects" emit nothing (objects deferred). Absent pod_logs ⇒ "none". Both transports carry identical content; only the observable shape differs. See signals/k8s.md [slug: k8s-pod-logs]. |
 | `environments[].cluster.k8s_monitoring.pod_logs_collector` | string |  | PodLogsCollector selects the cluster-level native-OTLP pod-log resource-attribute profile. It sits beside PodLogsMethod because transport and resource shape are one pod-log concern: a second struct would split it. ""/"k8s_monitoring" retain today's Alloy shape; "otel_collector" models the separately captured OTel-receiver shape. |
-| `environments[].cluster.otel` | object |  | k8s_cluster receiver-native emission switches; decoded via registry |
+| `environments[].cluster.otel` | raw yaml (see per-kind config sections) |  | k8s_cluster receiver-native emission switches; decoded via registry |
 | `environments[].cluster.otel_collector_prom` | bool |  | OTelCollectorProm selects the exclusive captured Collector Prometheus envelope. |
-| `environments[].cluster.prometheus_operator_remote_write` | object |  | PrometheusOperatorRemoteWrite selects the observed Prometheus Operator collector envelope; decoded through the k8s_cluster registry config. |
-| `environments[].cluster.default_allow_lists` | object |  | DefaultAllowLists selects the version-pinned k8s-monitoring chart family projection; decoded through the k8s_cluster registry config. |
+| `environments[].cluster.prometheus_operator_remote_write` | raw yaml (see per-kind config sections) |  | PrometheusOperatorRemoteWrite selects the observed Prometheus Operator collector envelope; decoded through the k8s_cluster registry config. |
+| `environments[].cluster.default_allow_lists` | raw yaml (see per-kind config sections) |  | DefaultAllowLists selects the version-pinned k8s-monitoring chart family projection; decoded through the k8s_cluster registry config. |
 | `environments[].cluster.series_churn_per_minute` | int |  | SeriesChurnPerMinute rotates bounded pod identities through the same declarative seam used by network_topology. Zero preserves the resolved cluster identity set. |
 | `environments[].cluster.observability` | object | yes | gates the per-node ec2 CloudWatch lane |
 | `environments[].cluster.observability.cloudwatch` | bool | yes | emit the CloudWatch lane (default true) |
@@ -715,7 +715,7 @@ The blueprint YAML document. Strict-decoded: any key not listed here fails to lo
 | `hosts[].metrics_profile` | string |  | MetricsProfile selects the kept metric set: integration (cost-controlled GC integration allowlist) \| full (broad default-Alloy surface). Default: integration. |
 | `hosts[].os_version` | string |  | OSVersion feeds *_os_info (e.g. "22.04" / "Server 2022" / "14.5"). Optional; sensible default per OS. |
 | `hosts[].kernel` | string |  | Kernel feeds node_uname_info (linux/macos, e.g. "6.8.0-40-generic"). Optional; sensible default per OS. |
-| `hosts[].otel` | object |  | OTel carries the optional hostmetricsreceiver-shaped native OTLP metrics switch. It is decoded into the registered host construct config during resolution. |
+| `hosts[].otel` | raw yaml (see per-kind config sections) |  | OTel carries the optional hostmetricsreceiver-shaped native OTLP metrics switch. It is decoded into the registered host construct config during resolution. |
 | `hosts[].observability` | object | yes | Observability gates the docker lane and host logs. |
 | `hosts[].observability.docker` | bool | yes | Docker emits the Docker cadvisor metric lane + container log streams. Default: false. |
 | `hosts[].observability.logs` | bool | yes | Logs emits the host log streams (journal/winevent/file). Default: true. |
