@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/core/coretest"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const nowGaugeDoc = `

@@ -15,7 +15,7 @@ import (
 	"github.com/rknightion/synthkit/internal/runner"
 	"github.com/rknightion/synthkit/internal/shape"
 	"github.com/rknightion/synthkit/internal/sink/otlp"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestRuleAfterCalls(t *testing.T) {

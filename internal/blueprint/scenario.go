@@ -13,7 +13,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/pipelinerun"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // replicaMin/replicaMax bound a workload's live-scalable replica dimension. The max is deliberately

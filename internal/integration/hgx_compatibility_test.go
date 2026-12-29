@@ -9,7 +9,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 	"os"
 	"strings"
 	"testing"

@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/rknightion/synthkit/internal/config"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func chartPath(t *testing.T) string {

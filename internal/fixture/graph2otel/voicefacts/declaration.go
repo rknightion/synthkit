@@ -7,7 +7,7 @@ import (
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/callfacts"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Ordinal is an integer selector. Its valid range depends on the resolved site.

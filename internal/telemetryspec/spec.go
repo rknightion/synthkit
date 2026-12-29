@@ -11,7 +11,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/highcard"
 	"github.com/rknightion/synthkit/internal/shape"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Instrument kinds (the `instrument` key on a metric).

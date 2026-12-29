@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/grafana/grafana-foundation-sdk/go/folderv1"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/rknightion/synthkit/dashboard"
 	"github.com/rknightion/synthkit/internal/dashgen"

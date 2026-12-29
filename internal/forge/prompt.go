@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // BuildPrompt produces a single self-contained prompt: the deterministic skeleton (as YAML), the
