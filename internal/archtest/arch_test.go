@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/rknightion/synthkit/internal/genai"
 	"github.com/rknightion/synthkit/internal/semconv"
@@ -36,7 +36,7 @@ func TestNoArchivedYAMLImports(t *testing.T) {
 					t.Fatalf("%s: %v", file, err)
 				}
 				if path == "gopkg.in/yaml.v3" {
-					t.Errorf("%s: use go.yaml.in/yaml/v3 instead of %s", file, path)
+					t.Errorf("%s: use go.yaml.in/yaml/v4 instead of %s", file, path)
 				}
 			}
 		}

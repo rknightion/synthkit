@@ -7,20 +7,20 @@ import (
 
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/callfacts"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Ordinal is an integer selector. Its valid range depends on the resolved site.
 type Ordinal int
 
-// UnmarshalYAML checks the scalar type before yaml.v3 can coerce a float to int.
+// UnmarshalYAML checks the scalar type before the decoder can coerce a float to int.
 func (o *Ordinal) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!int" {
 		return fmt.Errorf("line %d: voice ordinal must be a YAML integer", node.Line)
 	}
 	var value int
 	if err := node.Decode(&value); err != nil {
-		// yaml.v3 can include the raw scalar on malformed explicit tags.
+		// yaml.v4 can include the raw scalar on malformed explicit tags.
 		return fmt.Errorf("line %d: voice ordinal must be a YAML integer representable as int", node.Line)
 	}
 	*o = Ordinal(value)

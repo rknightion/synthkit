@@ -453,7 +453,7 @@ incidents:
 
 1. **Direct-config constructs** (cluster add-ons, plus the two top-level sections —
    `features:` for Grafana Cloud products and `integrations:` for external sources GC ingests):
-   the YAML node decodes straight into `ConstructReg.NewConfig()`'s struct via strict `yaml.v3`
+   the YAML node decodes straight into `ConstructReg.NewConfig()`'s struct via strict `yaml.v4`
    decoding (unknown field = error). `features:` and `integrations:` share one decode path; the
    construct's declared `Group` (feature|integration) must match the section, so a mis-bucketed
    declaration (a GC product under `integrations:`, an external source under `features:`, or a

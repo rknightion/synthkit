@@ -5,7 +5,7 @@ package blueprint
 import (
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // cfgNode parses a workload-config YAML string into the mapping *yaml.Node that rumDeclared receives.

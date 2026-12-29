@@ -73,7 +73,7 @@ func Registration() core.ConstructReg {
 // ── Config ────────────────────────────────────────────────────────────────────
 
 // Config is the YAML config struct for the csp_azure construct.
-// Unknown fields are rejected by strict yaml.v3 decoding at blueprint load.
+// Unknown fields are rejected by strict yaml.v4 decoding at blueprint load.
 type Config struct {
 	// Subscriptions is the number of synthetic Azure subscriptions to emit (default 2).
 	Subscriptions int `yaml:"subscriptions"`

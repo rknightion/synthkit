@@ -136,7 +136,7 @@ func TestBedrockProfileClaimPreservesDeclarationValidation(t *testing.T) {
 		{"excluded profiles still claim identity", "sub_signals: [application_profiles]", "sub_signals: [agents]", "profile identity collision"},
 		{"unknown field on excluded profiles", "sub_signals: [application_profiles]", "sub_signals: [agents]\n        unsupported_profile_field: true", "unsupported_profile_field"},
 		{"invalid model on excluded profiles", "model: anthropic.claude-sonnet-4-6", "model: syndrafter01", "model"},
-		{"malformed profile list", "application_profiles:", "application_profiles: invalid\n        ignored_profiles:", "cannot unmarshal"},
+		{"malformed profile list", "application_profiles:", "application_profiles: invalid\n        ignored_profiles:", "cannot construct"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := bedrockProfileEnvironments(t, func(s string) string {

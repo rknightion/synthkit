@@ -25,7 +25,7 @@ import (
 	"github.com/rknightion/synthkit/internal/smstate"
 	"github.com/rknightion/synthkit/internal/smstore"
 	"github.com/rknightion/synthkit/internal/smstore/smstoretest"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/proto"
 )
 

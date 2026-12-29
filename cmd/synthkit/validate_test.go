@@ -115,7 +115,7 @@ integrations:
 		{"invalid Teams workload", workloadDir, "voice", "teams_call_workload: Teams workload rates must be non-negative and finite", false},
 		{"unknown voice site", workloadDir, "unresolved-site", "voice.numbers[0].site must name a resolved site", false},
 		{"bad tagged ordinal", workloadDir, "malformed-ordinal", "voice ordinal must be a YAML integer representable as int", false},
-		{"bad tagged null", workloadDir, "malformed-null", "cannot decode", false},
+		{"bad tagged null", workloadDir, "malformed-null", "cannot construct", false},
 		{"null required slot", workloadDir, "null-required-slot", "voice.numbers[0].slot is outside", false},
 		{"bad tagged workload number", workloadDir, "malformed-numeric", "teams_call_workload value must be a YAML number", false},
 		{"optional null and merge override", workloadDir, "optional-null-merge", "", true},

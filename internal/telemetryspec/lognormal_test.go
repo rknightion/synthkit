@@ -8,7 +8,7 @@ import (
 	"sort"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestLognormalHitsMedianAndP95: a lognormal value model decoded from YAML reproduces its

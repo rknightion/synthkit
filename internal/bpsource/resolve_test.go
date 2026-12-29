@@ -337,7 +337,7 @@ func TestResolveNameScanDiagnostic(t *testing.T) {
 	if strings.Contains(d.Detail, marker) {
 		t.Fatal("name scan diagnostic includes the rejected YAML value")
 	}
-	if !strings.Contains(d.Detail, "cannot decode") || !strings.Contains(d.Detail, "!!null") {
+	if !strings.Contains(d.Detail, "cannot construct") || !strings.Contains(d.Detail, "!!null") {
 		t.Fatal("name scan diagnostic lost the decode reason or tag")
 	}
 }

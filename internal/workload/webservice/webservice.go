@@ -70,7 +70,7 @@ const (
 )
 
 // Config is the YAML config struct for the web_service workload. Unknown fields are
-// rejected by strict yaml.v3 decoding at blueprint load (control-plane JSON round-trips
+// rejected by strict yaml.v4 decoding at blueprint load (control-plane JSON round-trips
 // zero/false — no omitempty on knobs, I24).
 type Config struct {
 	// Tracing enables the OTLP trace lane. Default true (see NewConfig).

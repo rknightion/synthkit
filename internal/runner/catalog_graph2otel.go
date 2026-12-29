@@ -48,7 +48,7 @@ import (
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/devicefacts"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/directoryfacts"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type graph2otelWorkloadNumber float64
