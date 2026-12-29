@@ -6,34 +6,38 @@
 #
 # Format: <package directory relative to the module root> <seconds> [isolated] [race-only]
 # An "isolated" line weighs that package's isolated invocation (race-isolated.txt) instead.
-# Each number is the slowest hosted ubuntu-latest run seen of that invocation: race with atomic
-# coverage from the combined run (its pull request run 46167673242 and main runs 46169325534,
-# 46176460530 and 46182507088, and this change's pull request run 46189315191), or race alone,
-# marked race-only, for the race-nocover.txt packages (main runs 45883908729, 45901180036 and
-# 45925887250, before the combined run, and run 46189315191). The check requires the race-only
-# mark exactly on the race-nocover.txt packages. Packages under 10 s are left out.
-internal/workload/app 408 race-only
-internal/agento11yprovision 330 isolated race-only
-cmd/synthkit 290
-internal/agento11yprovision 278 race-only
-cmd/synthkit-control-dash 250
-cmd/synthkit-dash 173
-internal/causal 170 race-only
-internal/graph2otelcoverage 162 # run 47037443972, job 144017145741: 161.309 s rounded up
-internal/archtest 126
+# Each number is the slowest hosted ubuntu-latest run seen of that invocation (refreshed from main
+# runs 52372751160 and 52399217989 on 2026-12-28). Packages under 10 s are left out.
+# The check requires the race-only mark exactly on the race-nocover.txt packages.
+internal/workload/app 408 race-only # tracked in #1493: hosted runs reached 555 s; needs test split
+cmd/synthkit-control-dash 402
+internal/agento11yprovision 338 isolated race-only
+cmd/synthkit 290 race-only # moved to race-nocover.txt after hitting 507 s with atomic coverage
+internal/fixture 235
+internal/graph2otelcoverage 220
+internal/agento11yprovision 198 race-only
+internal/archtest 186
+internal/runner 134
+cmd/synthkit-dash 112
+internal/causal 98 race-only
 cmd/sm-provision 89
-internal/blueprint 86
-internal/construct/nettopo 74
-charts/synthkit/tests 61
-internal/runner 39
-internal/capture 36
-internal/inventory 24
-internal/workload/webservice 24
-internal/dashgen 23
-internal/workload/aiagent 21
-internal/construct/k8scluster 21
-cmd/synthkit 19 isolated
-cmd/agento11y-provision 19
-internal/construct/lambda 16
-internal/fixture 13
-internal/construct/sqs 12
+internal/construct/nettopo 68
+internal/construct/graph2otel/intune-devices 48
+internal/blueprint 45
+cmd/agento11y-provision 38
+internal/capture 37
+internal/workload/webservice 32
+internal/bpsource 26
+internal/construct/graph2otel/teams-calls 25
+internal/construct/k8scluster 24
+internal/workload/aiagent 23
+internal/inventory 22
+charts/synthkit/tests 21
+cmd/synthkit 19 isolated race-only
+internal/construct/lambda 19
+internal/construct/graph2otel/entra-signin 15
+internal/construct/graph2otel/defender-alerts 13
+internal/sink/otlp 12
+internal/fixture/graph2otel/identity 11
+internal/construct/sqs 11
+charts/synthkit/tests 10 isolated
