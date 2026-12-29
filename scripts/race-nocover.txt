@@ -25,3 +25,5 @@ internal/workload/app
 # race 197-275 s (sweep) and 206-258 s (isolated); race+cover up to 377 s (sweep) and
 # 449 s and 470 s (isolated, 75% and 78% of the timeout); cover 192-235 s.
 internal/agento11yprovision
+# race+cover 416-507 s on hosted ubuntu-latest (runs 52372751160 and 52399217989, >= 450 s admission rule).
+cmd/synthkit
