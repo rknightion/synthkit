@@ -76,9 +76,12 @@ func ciWorkflowProblems(t *testing.T, root string, data []byte, render bool) []s
 	jobs := mapping(workflow["jobs"])
 	// The reusable's concurrency group is shared by sibling calls. A dependency
 	// prevents the HA invocation from cancelling the still-running non-HA one.
-	// changes is the fast-path classifier both schema jobs are gated on.
-	if !reflect.DeepEqual(mapping(jobs["helm-validate-ha"])["needs"], []any{"changes", "helm-validate"}) {
-		fail("schema invocations serialized: helm-validate-ha needs %#v, want [changes helm-validate]", mapping(jobs["helm-validate-ha"])["needs"])
+	// changes and scope gate when the schema jobs run.
+	if !reflect.DeepEqual(mapping(jobs["helm-validate"])["needs"], []any{"changes", "scope"}) {
+		fail("schema gate: helm-validate needs %#v, want [changes scope]", mapping(jobs["helm-validate"])["needs"])
+	}
+	if !reflect.DeepEqual(mapping(jobs["helm-validate-ha"])["needs"], []any{"changes", "scope", "helm-validate"}) {
+		fail("schema invocations serialized: helm-validate-ha needs %#v, want [changes scope helm-validate]", mapping(jobs["helm-validate-ha"])["needs"])
 	}
 	covered := map[string]int{}
 	needs := list(mapping(jobs["ci-success"])["needs"])
@@ -107,10 +110,14 @@ func ciWorkflowProblems(t *testing.T, root string, data []byte, render bool) []s
 		if !found {
 			fail("aggregator omits %s", name)
 		}
-		// The only skip allowed is the fast path (rknightion/.github docs/changes/README.md):
-		// skipped when changes found nothing the application suites read, and still run
-		// when the helm-validate.yml pin itself moves.
-		if (job["if"] != nil && job["if"] != schemaFastPath) || job["continue-on-error"] != nil {
+		// The only skip allowed is the fast path (rknightion/.github docs/changes/README.md)
+		// or the checkout-free scope classifier when helm_validate is false; both still run
+		// when the helm-validate.yml pin itself moves, and HA waits for non-HA to succeed.
+		wantIf := schemaFastPath
+		if name == "helm-validate-ha" {
+			wantIf = haSchemaFastPath
+		}
+		if (job["if"] != nil && job["if"] != wantIf) || job["continue-on-error"] != nil {
 			fail("schema job may not skip or tolerate errors: %s", name)
 		}
 		if job["if"] == nil {
@@ -193,8 +200,11 @@ func usesComment(doc *yaml.Node, job string) string {
 	return ""
 }
 
-// schemaFastPath is the condition each schema job carries, as YAML folds it.
-const schemaFastPath = "(needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true') || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')"
+// schemaFastPath and haSchemaFastPath are the conditions each schema job carries, as YAML folds them.
+const (
+	schemaFastPath   = "!cancelled() && needs.changes.result == 'success' && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true') || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"'))"
+	haSchemaFastPath = "!cancelled() && needs.changes.result == 'success' && needs.helm-validate.result == 'success' && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true') || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"'))"
+)
 
 func TestCIReusablePinContract(t *testing.T) {
 	root := filepath.Clean(filepath.Join(chartPath(t), "../.."))
@@ -216,9 +226,10 @@ func TestCIReusablePinContract(t *testing.T) {
 	pinned := " # " + version
 	workflow := string(data)
 	mutate := func(from, to string) []byte { return []byte(strings.ReplaceAll(workflow, from, to)) }
-	const fastPathIf = "    if: >-\n      (needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true')\n      || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')\n"
-	const schemaGate = "  helm-validate:\n    needs: changes\n" + fastPathIf
-	const haGate = "  helm-validate-ha:\n    needs: [changes, helm-validate]\n" + fastPathIf
+	const fastPathIf = "    if: >-\n      !cancelled()\n      && needs.changes.result == 'success'\n      && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true')\n      || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"'))\n"
+	const haFastPathIf = "    if: >-\n      !cancelled()\n      && needs.changes.result == 'success'\n      && needs.helm-validate.result == 'success'\n      && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true')\n      || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"'))\n"
+	const schemaGate = "  helm-validate:\n    needs: [changes, scope]\n" + fastPathIf
+	const haGate = "  helm-validate-ha:\n    needs: [changes, scope, helm-validate]\n" + haFastPathIf
 	const reusable = "rknightion/.github/.github/workflows/helm-validate.yml@"
 	for _, tc := range []struct {
 		name    string
@@ -234,10 +245,16 @@ func TestCIReusablePinContract(t *testing.T) {
 		{"wrong workflow path", mutate("workflows/helm-validate.yml@"+sha, "workflows/other.yml@"+sha), "40-hex"},
 		{"missing version comment", mutate(pinned, ""), "release version"},
 		{"split pin", []byte(strings.Replace(workflow, reusable+sha, reusable+other, 1)), "different reusable commits"},
-		{"parallel HA call", mutate("    needs: [changes, helm-validate]\n", "    needs: [changes]\n"), "serialized"},
-		{"HA skipped on a hub pin bump", mutate(haGate, "  helm-validate-ha:\n    needs: [changes, helm-validate]\n    if: needs.changes.outputs.app == 'true'\n"), "may not skip"},
-		{"schema job skipped on push", mutate(schemaGate, "  helm-validate:\n    needs: changes\n    if: github.event_name == 'pull_request'\n"), "may not skip"},
-		{"schema job ungated", mutate(schemaGate, "  helm-validate:\n    needs: changes\n"), "not gated on the changes verdict"},
+		{"parallel HA call", mutate("    needs: [changes, scope, helm-validate]\n", "    needs: [changes, scope]\n"), "serialized"},
+		{"schema omits scope need", mutate("  helm-validate:\n    needs: [changes, scope]\n", "  helm-validate:\n    needs: [changes]\n"), "schema gate"},
+		{"HA omits scope need", mutate("    needs: [changes, scope, helm-validate]\n", "    needs: [changes, helm-validate]\n"), "serialized"},
+		{"HA skipped on a hub pin bump", mutate(haGate, "  helm-validate-ha:\n    needs: [changes, scope, helm-validate]\n    if: needs.changes.outputs.app == 'true'\n"), "may not skip"},
+		{"schema job skipped on push", mutate(schemaGate, "  helm-validate:\n    needs: [changes, scope]\n    if: github.event_name == 'pull_request'\n"), "may not skip"},
+		{"schema job ungated", mutate(schemaGate, "  helm-validate:\n    needs: [changes, scope]\n"), "not gated on the changes verdict"},
+		{"schema drops scope result check", mutate(" && needs.scope.result == 'success'", ""), "may not skip"},
+		{"schema drops helm_validate output check", mutate(" && needs.scope.outputs.helm_validate == 'true'", ""), "may not skip"},
+		{"HA drops helm-validate success check", mutate("      && needs.helm-validate.result == 'success'\n", ""), "may not skip"},
+		{"schema drops not-cancelled guard", mutate("      !cancelled()\n      && needs.changes.result == 'success'\n", "      needs.changes.result == 'success'\n"), "may not skip"},
 		{"aggregator omits HA", mutate("helm-validate, helm-validate-ha]", "helm-validate]"), "aggregator omits helm-validate-ha"},
 		{"wrong non-HA floor", mutate(`kubernetes-versions: "1.25.0"`, `kubernetes-versions: "1.31.0"`), "API floor"},
 		{"wrong HA floor", mutate(`kubernetes-versions: "1.31.0"`, `kubernetes-versions: "1.25.0"`), "API floor"},

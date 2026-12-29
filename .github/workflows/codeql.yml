@@ -2,6 +2,24 @@ name: CodeQL
 on:
   push:
     branches: [main]
+    # Covers all three declared languages (go, actions, javascript-typescript).
+    # The weekly schedule below remains the unconditional full sweep.
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - 'internal/control/ui/**'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.mjs'
+      - '**/*.cjs'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.mts'
+      - '**/*.cts'
+      - '**/*.html'
   schedule:
     - cron: '7 4 * * 1'
 permissions: {}

@@ -166,13 +166,13 @@ typecheck:
 # full Go test suite plus the shell and Python helper suites
 [group('check')]
 [no-exit-message]
-test filter="": test-helpers test-deploy test-docs test-covermerge test-skill-metadata
+test filter="": test-helpers test-deploy test-docs test-covermerge test-ci-scope test-skill-metadata
     go test ./... {{ if filter != "" { "-run " + quote(filter) } else { "" } }}
 
 # Go test suite with an atomic coverage profile -> coverage.out (superset of `test`)
 [group('check')]
 [no-exit-message]
-cover: test-helpers test-deploy test-docs test-covermerge test-skill-metadata
+cover: test-helpers test-deploy test-docs test-covermerge test-ci-scope test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage.out ./...
 
 # build selected packages while independent catalog lanes are being edited
@@ -208,7 +208,7 @@ race-cover shard="1" shards="1":
 # coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), the tests behind //go:build !race (which -race cannot compile) run without -race, the scripts/race-nocover.txt packages without -race (race-cover runs them under -race uncovered), plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
 [group('check')]
 [no-exit-message]
-cover-integration: test-helpers test-deploy test-docs test-covermerge test-skill-metadata
+cover-integration: test-helpers test-deploy test-docs test-covermerge test-ci-scope test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage-integration.out ./internal/integration
     uv run --locked python scripts/race_split.py norace --coverprofile coverage-norace.out
     uv run --locked python scripts/race_split.py plaincover --coverprofile coverage-plain.out
@@ -230,6 +230,12 @@ race-split-check: test-covermerge
 [no-exit-message]
 test-covermerge:
     uv run --locked python -m unittest scripts/test_covermerge.py
+
+# CI path-scope classifier and ci-success gate tests
+[group('check')]
+[no-exit-message]
+test-ci-scope:
+    uv run --locked python -m unittest scripts/test_ci_scope.py
 
 # deployment and operational dashboard helper tests
 [group('check')]
