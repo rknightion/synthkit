@@ -3,6 +3,7 @@
 package blueprint
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/netip"
@@ -13,11 +14,13 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/failuremode"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
-// yaml.v3 otherwise truncates fractional scalars when decoding into integer
-// fields. Inspect the raw GPU subtree against the frozen typed declaration first
+// errGPUFraction marks a fractional value in an integer GPU field.
+var errGPUFraction = errors.New("must be a finite whole integer, not fractional ownership/capacity")
+
+// validateGPUIntegerInput inspects the raw GPU subtree against the frozen typed declaration first
 // and require explicit operating assumptions; outer decoding owns unknown fields.
 func validateGPUIntegerInput(data []byte) error {
 	var root yaml.Node
@@ -86,7 +89,7 @@ func validateGPUIntegerInput(data []byte) error {
 					return err
 				}
 				if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
-					return fmt.Errorf("%s: must be a finite whole integer, not fractional ownership/capacity", path)
+					return fmt.Errorf("%s: %w", path, errGPUFraction)
 				}
 			}
 		}

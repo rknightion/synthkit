@@ -75,7 +75,7 @@ func Registration() core.ConstructReg {
 // ── Config ────────────────────────────────────────────────────────────────────
 
 // Config is the YAML config struct for the cw_infra construct.
-// Unknown fields are rejected by strict yaml.v3 decoding at blueprint load.
+// Unknown fields are rejected by strict yaml.v4 decoding at blueprint load.
 //
 // # Every family is independently disableable (ALBs/S3Buckets via *int, the rest via *bool)
 //

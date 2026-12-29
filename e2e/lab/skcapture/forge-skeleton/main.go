@@ -13,7 +13,7 @@ import (
 	"github.com/rknightion/synthkit/internal/capture"
 	"github.com/rknightion/synthkit/internal/forge"
 	"github.com/rknightion/synthkit/internal/runner"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func main() {

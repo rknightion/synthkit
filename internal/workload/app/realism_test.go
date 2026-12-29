@@ -13,7 +13,7 @@ import (
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/core/coretest"
 	"github.com/rknightion/synthkit/internal/sink/promrw"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // decodeStrict decodes an app config exactly as the blueprint loader does (unknown keys fail).

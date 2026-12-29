@@ -7,7 +7,7 @@ import (
 
 	"github.com/rknightion/synthkit/internal/failuremode"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // appDecl parses one `app` workload (with a service graph) into a Decl for target enumeration.

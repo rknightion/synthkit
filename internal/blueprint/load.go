@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/rknightion/synthkit/internal/core"
 )
@@ -22,7 +22,7 @@ func Load(data []byte, reg *core.Registry, runtimeLimits ...RuntimeLimits) (*Res
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", RedactYAMLDecodeError(err))
+		return nil, blueprintDecodeError(d.Name, data, err)
 	}
 	if err := validateGPUIntegerInput(data); err != nil {
 		return nil, fmt.Errorf("blueprint %q: %w", d.Name, RedactYAMLDecodeError(err))
@@ -39,7 +39,7 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("blueprint: %w", RedactYAMLDecodeError(err))
+		return nil, blueprintDecodeError(d.Name, data, err)
 	}
 	if nsPrefix != "" {
 		d.Name = nsPrefix + "/" + d.Name
@@ -51,6 +51,16 @@ func LoadNamespaced(data []byte, nsPrefix string, reg *core.Registry, runtimeLim
 		return nil, fmt.Errorf("blueprint %q: %w", d.Name, RedactYAMLDecodeError(err))
 	}
 	return loadDecl(&d, data, reg, effectiveRuntimeLimits(runtimeLimits))
+}
+
+// blueprintDecodeError reports a failed strict decode. The decoder rejects a fractional
+// GPU count before validateGPUIntegerInput normally runs, so prefer that check's
+// diagnostic, which names the declaration path.
+func blueprintDecodeError(name string, data []byte, err error) error {
+	if gpuErr := validateGPUIntegerInput(data); errors.Is(gpuErr, errGPUFraction) {
+		return fmt.Errorf("blueprint %q: %w", name, gpuErr)
+	}
+	return fmt.Errorf("blueprint: %w", RedactYAMLDecodeError(err))
 }
 
 // loadDecl is the shared tail of Load and LoadNamespaced: validate, resolve, stamp Source.
@@ -304,7 +314,7 @@ func validateDecl(d *Decl) error {
 }
 
 // strictDecode re-decodes a yaml.Node into out with unknown fields rejected
-// (yaml.v3 only enforces KnownFields on a Decoder, so the node round-trips through
+// (yaml.v4 only enforces KnownFields on a Decoder, so the node round-trips through
 // bytes). An empty/absent node is a valid empty config.
 func strictDecode(node *yaml.Node, out any, where string) error {
 	if node == nil || node.Kind == 0 || (node.Kind == yaml.MappingNode && len(node.Content) == 0) {
@@ -322,23 +332,23 @@ func strictDecode(node *yaml.Node, out any, where string) error {
 	return nil
 }
 
-// RedactYAMLDecodeError strips backtick-quoted scalar values that go.yaml.in/yaml/v3
-// embeds in decode and type errors while keeping locations, field names, tags and
-// target types intact.
+// RedactYAMLDecodeError strips the scalar values that go.yaml.in/yaml/v4 embeds in
+// construction errors while keeping locations, field names, tags and target types intact.
 func RedactYAMLDecodeError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var te *yaml.TypeError
-	if errors.As(err, &te) {
-		redacted, changed := redactYAMLTypeError(te)
+	// LoadErrors also answers errors.As for a synthesized *TypeError whose text differs
+	// from its own, so it must be matched first.
+	if le, ok := errors.AsType[*yaml.LoadErrors](err); ok {
+		redacted, changed := redactYAMLLoadErrors(le)
 		if !changed {
 			return err
 		}
-		if err.Error() == te.Error() {
+		if err.Error() == le.Error() {
 			return redacted
 		}
-		return errors.New(strings.Replace(err.Error(), te.Error(), redacted.Error(), 1))
+		return errors.New(strings.Replace(err.Error(), le.Error(), redacted.Error(), 1))
 	}
 	msg := err.Error()
 	redacted := redactYAMLDecodeMessage(msg)
@@ -348,63 +358,43 @@ func RedactYAMLDecodeError(err error) error {
 	return errors.New(redacted)
 }
 
-func redactYAMLTypeError(te *yaml.TypeError) (*yaml.TypeError, bool) {
-	if te == nil {
-		return nil, false
-	}
-	out := make([]string, len(te.Errors))
+// redactYAMLLoadErrors rebuilds the entries from their exported fields, so the
+// unredacted cause is not reachable through Unwrap.
+func redactYAMLLoadErrors(le *yaml.LoadErrors) (*yaml.LoadErrors, bool) {
+	out := make([]*yaml.LoadError, len(le.Errors))
 	changed := false
-	for i, entry := range te.Errors {
-		r := redactYAMLDecodeMessage(redactYAMLUnmarshalEntry(entry))
-		if r != entry {
-			changed = true
-		}
-		out[i] = r
+	for i, e := range le.Errors {
+		r := redactYAMLDecodeMessage(e.Message)
+		changed = changed || r != e.Message
+		out[i] = &yaml.LoadError{Stage: e.Stage, Message: r, Mark: e.Mark, ContextMark: e.ContextMark, ContextMsg: e.ContextMsg}
 	}
-	if !changed {
-		return te, false
-	}
-	return &yaml.TypeError{Errors: out}, true
-}
-
-func redactYAMLUnmarshalEntry(entry string) string {
-	const marker = ": cannot unmarshal "
-	idx := strings.Index(entry, marker)
-	if idx < 0 {
-		return entry
-	}
-	after := entry[idx+len(marker):]
-	open := strings.Index(after, " `")
-	if open <= 0 || strings.ContainsAny(after[:open], " \t\r\n") {
-		return entry
-	}
-	close := strings.LastIndex(after, "` into ")
-	if close < open+2 {
-		return entry
-	}
-	return entry[:idx+len(marker)] + after[:open] + " into " + after[close+len("` into "):]
+	return &yaml.LoadErrors{Errors: out}, changed
 }
 
 func redactYAMLDecodeMessage(msg string) string {
-	const decodeMarker = "yaml: cannot decode "
-	if idx := strings.Index(msg, decodeMarker); idx >= 0 {
-		rest := msg[idx+len(decodeMarker):]
-		open := strings.Index(rest, " `")
-		if open > 0 && !strings.ContainsAny(rest[:open], " \t\r\n") {
-			close := strings.LastIndex(rest, "` as a ")
-			if close >= open+2 {
-				target := rest[close+len("` as a "):]
-				if target != "" && !strings.ContainsAny(target, " \t\r\n") {
-					return msg[:idx+len(decodeMarker)] + rest[:open] + " as a " + target
-				}
-			}
-		}
+	// An unhashable map key is printed in full and may imitate any other message, so
+	// drop everything from it first.
+	if idx := strings.Index(msg, "cannot use '"); idx >= 0 {
+		msg = msg[:idx] + "invalid map key"
 	}
-	const mapKeyMarker = "yaml: invalid map key: "
-	if idx := strings.Index(msg, mapKeyMarker); idx >= 0 {
-		return msg[:idx] + "yaml: invalid map key"
+	// "cannot construct !!tag `value` into T" or "... `value` as a !!tag". A custom
+	// UnmarshalYAML that wraps a decode error flattens several of these into one
+	// message, and values are arbitrary text. Cut everything from the first opening
+	// backtick to the last closing form, or to the end if there is none.
+	idx := strings.Index(msg, "cannot construct ")
+	if idx < 0 {
+		return msg
 	}
-	return msg
+	open := strings.Index(msg[idx:], " `")
+	if open < 0 {
+		return msg
+	}
+	open += idx
+	end := max(strings.LastIndex(msg, "` into "), strings.LastIndex(msg, "` as a "))
+	if end < open+2 {
+		return msg[:open]
+	}
+	return msg[:open] + msg[end+len("`"):]
 }
 
 // ValidateSet enforces cross-blueprint identity uniqueness for everything that

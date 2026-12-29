@@ -7,7 +7,7 @@ go 1.27.5
 //   go.opentelemetry.io/proto/otlp        — trace ResourceSpans proto types (NOT the metrics/trace SDK)
 //   google.golang.org/protobuf            — proto marshal
 //   github.com/joho/godotenv              — optional .env loader
-//   go.yaml.in/yaml/v3                     — YAML blueprint/config decoding
+//   go.yaml.in/yaml/v4                     — YAML blueprint/config decoding
 //   github.com/grafana/grafana-foundation-sdk/go  — Grafana dashboard builder (GA v2 schema), TOOLING ONLY (cmd/synthkit-dash; never the emit binary)
 
 require (
@@ -32,7 +32,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.opentelemetry.io/proto/otlp v1.12.0
-	go.yaml.in/yaml/v3 v3.0.6
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
@@ -108,6 +108,7 @@ require (
 	go.opentelemetry.io/otel/metric/x v0.70.0 // indirect
 	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect

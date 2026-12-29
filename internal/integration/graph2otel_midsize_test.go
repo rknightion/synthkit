@@ -14,7 +14,7 @@ import (
 	common "github.com/rknightion/synthkit/internal/fixture/graph2otel"
 	"github.com/rknightion/synthkit/internal/fixture/graph2otel/voicefacts"
 	"github.com/rknightion/synthkit/internal/runner"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestGraph2otelMidsizeBusinessDay(t *testing.T) {

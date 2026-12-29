@@ -24,6 +24,8 @@ import (
 	"sort"
 	"strings"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/rknightion/synthkit/internal/blueprint"
 	"github.com/rknightion/synthkit/internal/core"
 	"github.com/rknightion/synthkit/internal/failuremode"
@@ -272,8 +274,12 @@ func isObject(t reflect.Type) bool {
 
 // rawType reports types we render opaquely rather than recurse into.
 func rawType(t reflect.Type) bool {
+	// yaml.Node is an alias for an internal type, so its PkgPath is not the public one.
+	if t == reflect.TypeFor[yaml.Node]() {
+		return true
+	}
 	switch t.PkgPath() + "." + t.Name() {
-	case "time.Time", "time.Duration", "go.yaml.in/yaml/v3.Node":
+	case "time.Time", "time.Duration":
 		return true
 	}
 	return false

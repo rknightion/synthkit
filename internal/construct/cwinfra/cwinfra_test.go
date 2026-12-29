@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/rknightion/synthkit/internal/construct/cwinfra"
 	"github.com/rknightion/synthkit/internal/core"
@@ -115,7 +115,7 @@ func TestDefaultCounts(t *testing.T) {
 }
 
 // TestConfigDecode_NilVsExplicitZero locks the crux of the disable feature on the real
-// blueprint path: yaml.v3 decodes an OMITTED key to a nil pointer (→ default) and an
+// blueprint path: yaml.v4 decodes an OMITTED key to a nil pointer (→ default) and an
 // EXPLICIT "albs: 0" to a non-nil *int(0) (→ disabled). This is what lets a blueprint
 // author actually turn the family off.
 func TestConfigDecode_NilVsExplicitZero(t *testing.T) {

@@ -36,7 +36,7 @@ const (
 
 // Config is the construct config struct (empty — all identity comes from fixtures).
 // NewConfig returns a pointer to a zero Config; the blueprint loader decodes the
-// construct's YAML section into it (unknown fields are an error per strict yaml.v3).
+// construct's YAML section into it (unknown fields are an error per strict yaml.v4).
 type Config struct{}
 
 // Construct is one ec2 instance covering all EKS worker nodes in a single Cluster.

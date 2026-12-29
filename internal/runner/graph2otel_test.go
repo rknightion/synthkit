@@ -498,7 +498,7 @@ func TestGraph2otelStrictLoading(t *testing.T) {
 		{"    unknown_family: {enabled: true}\n", "unknown_family"},
 		{"    teams_calls: {enabled: false, data_rate: 5}\n", "data_rate"},
 		{"    tenant: {unknown_name: test}\n", "unknown_name"},
-		{"    teams_calls: true\n", "cannot unmarshal !!bool"},
+		{"    teams_calls: true\n", "cannot construct !!bool"},
 	} {
 		_, err := blueprint.Load([]byte(graph2otelDecl+tc.config), reg)
 		if err == nil || !strings.Contains(err.Error(), tc.field) {

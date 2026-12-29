@@ -10,7 +10,7 @@ import (
 	"github.com/rknightion/synthkit/internal/construct/inferenceserving"
 	"github.com/rknightion/synthkit/internal/core/coretest"
 	"github.com/rknightion/synthkit/internal/fixture"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestVLLMMinuteAccountingAndAdmission(t *testing.T) {

@@ -51,7 +51,7 @@ func versionOr(v string) string {
 }
 
 // Config is the YAML config for the app workload: a service graph + an entry traffic envelope.
-// Unknown fields are rejected by strict yaml.v3 decoding at blueprint load.
+// Unknown fields are rejected by strict yaml.v4 decoding at blueprint load.
 type Config struct {
 	AgentPipeline *AgentPipeline `yaml:"agent_pipeline"`
 	// RecordedChats shares fictional questions and capture mode across recorded_chat services.

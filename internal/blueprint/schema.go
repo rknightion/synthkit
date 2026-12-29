@@ -13,7 +13,7 @@ import (
 	"github.com/rknightion/synthkit/internal/causal"
 	"github.com/rknightion/synthkit/internal/fixture"
 	"github.com/rknightion/synthkit/internal/pipelinerun"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // RegionDecl declares one geographic contributor to a follow-the-sun composite load curve.

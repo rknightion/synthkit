@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	p "github.com/rknightion/synthkit/internal/agento11yprovision"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // AgentObservabilityDecl is manual management authoring only, never runtime admission.
