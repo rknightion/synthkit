@@ -194,7 +194,7 @@ func usesComment(doc *yaml.Node, job string) string {
 }
 
 // schemaFastPath is the condition each schema job carries, as YAML folds it.
-const schemaFastPath = "needs.changes.outputs.app == 'true' || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')"
+const schemaFastPath = "(needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true') || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')"
 
 func TestCIReusablePinContract(t *testing.T) {
 	root := filepath.Clean(filepath.Join(chartPath(t), "../.."))
@@ -216,7 +216,7 @@ func TestCIReusablePinContract(t *testing.T) {
 	pinned := " # " + version
 	workflow := string(data)
 	mutate := func(from, to string) []byte { return []byte(strings.ReplaceAll(workflow, from, to)) }
-	const fastPathIf = "    if: >-\n      needs.changes.outputs.app == 'true'\n      || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')\n"
+	const fastPathIf = "    if: >-\n      (needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true')\n      || contains(needs.changes.outputs.hub_workflows, '\"helm-validate.yml\"')\n"
 	const schemaGate = "  helm-validate:\n    needs: changes\n" + fastPathIf
 	const haGate = "  helm-validate-ha:\n    needs: [changes, helm-validate]\n" + fastPathIf
 	const reusable = "rknightion/.github/.github/workflows/helm-validate.yml@"
