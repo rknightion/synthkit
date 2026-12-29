@@ -48,9 +48,274 @@ jobs:
         ci-success
         go
 
-  go:
+  # Checkout-free path classifier for pull requests. Emits one boolean output per suite group and
+  # fails closed (all seven outputs 'true') on push/dispatch, invalid metadata, API errors,
+  # >=300 changed files, mismatched counts, empty lists, or any unrecognized path (including
+  # previous_filename on renames). scripts/test_ci_scope.py executes this exact inline script.
+  scope:
     needs: changes
     if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.classify.outputs.go }}
+      ui: ${{ steps.classify.outputs.ui }}
+      docker: ${{ steps.classify.outputs.docker }}
+      e2e: ${{ steps.classify.outputs.e2e }}
+      signal_fidelity: ${{ steps.classify.outputs.signal_fidelity }}
+      helm: ${{ steps.classify.outputs.helm }}
+      helm_validate: ${{ steps.classify.outputs.helm_validate }}
+    steps:
+      - name: Classify changed paths
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import urllib.parse
+          import urllib.request
+
+          SUITES = ("go", "ui", "docker", "e2e", "signal_fidelity", "helm", "helm_validate")
+          ALL = frozenset(SUITES)
+          NONE = frozenset()
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+          COUNT_RE = re.compile(r"^[0-9]+$")
+          TOP_LEVEL_WORKFLOW_RE = re.compile(r"^\.github/workflows/[^/]+\.yml$")
+
+          SHARED_ALL = frozenset({
+              ".github/workflows/ci.yml",
+              "justfile",
+              ".env.example",
+              "pyproject.toml",
+              "uv.lock",
+              ".python-version",
+          })
+          GO_MOD_FILES = frozenset({"go.mod", "go.sum"})
+          UI_AND_GO_FILES = frozenset({"internal/control/ui/index.html"})
+          GO_ONLY_FILES = frozenset({
+              "BLUEPRINT-SCHEMA.md",
+              ".golangci.yml",
+              "docs/blueprints.md",
+              "docs/fault-catalogue.md",
+              "examples/chat/backend-latency.chat.yaml",
+              "examples/chat/bindings.example.yaml",
+          })
+          GO_ONLY_PREFIXES = (
+              "signals/",
+              "scripts/",
+              "dashboards/",
+              "plugins/",
+              ".github/python/",
+          )
+          GO_APP_PREFIXES = (
+              "internal/",
+              "cmd/",
+              "dashboard/",
+              "blueprints/",
+          )
+          DOCKER_AND_E2E_FILES = frozenset({"Dockerfile", ".dockerignore"})
+          DOCKER_ONLY_FILES = frozenset({"Dockerfile.skcapture", "docker-compose.build.yml"})
+          GO_AND_DOCKER_FILES = frozenset({"docker-compose.yml", "scripts/synthkit-deploy.py"})
+          NON_APP_FILES = frozenset({
+              "docs.toml",
+              "LICENSE",
+              "control-state.example.json",
+              ".betterleaks.toml",
+              ".gitignore",
+              ".gitattributes",
+              ".vended.json",
+              ".worktreeinclude",
+              "orca.yaml",
+              "renovate.json",
+              "release-please-config.json",
+              ".release-please-manifest.json",
+              ".github/actionlint.yaml",
+              ".github/docs-style.md",
+              ".github/pull_request_template.md",
+          })
+          NON_APP_PREFIXES = (
+              "docs/",
+              "design/",
+              "examples/",
+              "deploy/",
+              "provisioning/",
+              "quickstart/",
+              ".agents/",
+              ".claude/",
+              ".claude-plugin/",
+              ".forgejo/",
+              ".grafana/",
+              ".github/ISSUE_TEMPLATE/",
+              ".github/privacy/",
+              ".github/tracker/",
+          )
+
+
+          def is_safe_repo_path(path):
+              if not isinstance(path, str) or not path:
+                  return False
+              if path.startswith("/") or "\\" in path or "\x00" in path or "//" in path:
+                  return False
+              return all(part not in ("", ".", "..") for part in path.split("/"))
+
+
+          def classify_path(path):
+              if not is_safe_repo_path(path):
+                  return None
+              if path in SHARED_ALL:
+                  return ALL
+              if path in GO_MOD_FILES:
+                  return frozenset({"go", "docker", "e2e", "signal_fidelity"})
+              if path.startswith("internal/control/ui/dist/") or path in UI_AND_GO_FILES:
+                  return frozenset({"go", "ui", "docker", "e2e"})
+              if path.startswith("internal/control/ui/"):
+                  return frozenset({"ui", "docker", "e2e"})
+              if path == "internal/construct/k8scluster/conformance.go":
+                  return frozenset({"go", "docker", "e2e", "signal_fidelity", "helm"})
+              if path.startswith(GO_APP_PREFIXES):
+                  return frozenset({"go", "docker", "e2e", "signal_fidelity"})
+              if path.startswith("charts/"):
+                  return frozenset({"go", "helm", "helm_validate"})
+              if path.startswith("reality-corpus/"):
+                  return frozenset({"go", "signal_fidelity"})
+              if path == "e2e/receiver/receiver.go":
+                  return frozenset({"go", "e2e", "helm"})
+              if path.startswith("e2e/lab/"):
+                  return frozenset({"go", "helm"})
+              if path.startswith("e2e/"):
+                  return frozenset({"go", "e2e"})
+              if path in DOCKER_AND_E2E_FILES:
+                  return frozenset({"docker", "e2e"})
+              if path in DOCKER_ONLY_FILES:
+                  return frozenset({"docker"})
+              if path in GO_AND_DOCKER_FILES or path.startswith("scripts/lib/"):
+                  return frozenset({"go", "docker"})
+              if path == ".github/workflows/chart-e2e.yml":
+                  return frozenset({"go", "e2e"})
+              if path in GO_ONLY_FILES or path.startswith(GO_ONLY_PREFIXES):
+                  return frozenset({"go"})
+              if path in NON_APP_FILES or path.startswith(NON_APP_PREFIXES):
+                  return NONE
+              if "/" not in path and path.endswith(".md"):
+                  return NONE
+              if TOP_LEVEL_WORKFLOW_RE.match(path):
+                  return NONE
+              return None
+
+
+          def write_outputs(selected, reason):
+              output_path = os.environ["GITHUB_OUTPUT"]
+              lines = [f"{name}={'true' if name in selected else 'false'}\n" for name in SUITES]
+              with open(output_path, "a", encoding="utf-8") as handle:
+                  handle.writelines(lines)
+              flags = " ".join(f"{name}={'true' if name in selected else 'false'}" for name in SUITES)
+              print(f"ci-scope: {reason} -> {flags}")
+
+
+          def fetch_compare_files(api_url, repo, base_sha, head_sha, token):
+              parsed = urllib.parse.urlsplit(api_url)
+              if not parsed.netloc:
+                  raise ValueError("malformed GITHUB_API_URL")
+              if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "::1", "localhost"):
+                  raise ValueError("refusing non-HTTPS GITHUB_API_URL")
+              url = f"{api_url.rstrip('/')}/repos/{repo}/compare/{base_sha}...{head_sha}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "synthkit-ci-scope",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  if resp.status != 200:
+                      raise ValueError(f"compare returned HTTP {resp.status}")
+                  payload = json.loads(resp.read().decode("utf-8"))
+              if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
+                  raise ValueError("compare response missing files list")
+              return payload["files"]
+
+
+          def resolve():
+              event = os.environ.get("EVENT_NAME", "")
+              if event != "pull_request":
+                  return ALL, f"event '{event}' always runs all suites"
+              token = os.environ.get("GH_TOKEN", "")
+              api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+              repo = os.environ.get("REPO", "")
+              base_sha = os.environ.get("BASE_SHA", "")
+              head_sha = os.environ.get("HEAD_SHA", "")
+              raw_count = os.environ.get("CHANGED_FILES", "")
+              if not token:
+                  return ALL, "fail-closed: missing GH_TOKEN"
+              if not REPO_RE.match(repo):
+                  return ALL, f"fail-closed: invalid repository '{repo}'"
+              if not (SHA_RE.match(base_sha) and SHA_RE.match(head_sha)):
+                  return ALL, "fail-closed: invalid base or head SHA"
+              if not COUNT_RE.match(raw_count):
+                  return ALL, f"fail-closed: invalid changed_files '{raw_count}'"
+              changed_files = int(raw_count)
+              if changed_files == 0:
+                  return ALL, "fail-closed: empty changed_files"
+              if changed_files >= 300:
+                  return ALL, f"fail-closed: changed_files {changed_files} >= 300 compare cap"
+              try:
+                  files = fetch_compare_files(api_url, repo, base_sha, head_sha, token)
+              except Exception as exc:
+                  return ALL, f"fail-closed: compare API error ({type(exc).__name__})"
+              if not files:
+                  return ALL, "fail-closed: empty compare file list"
+              if len(files) != changed_files:
+                  return ALL, f"fail-closed: compare returned {len(files)} files, expected {changed_files}"
+              selected = set()
+              for entry in files:
+                  if not isinstance(entry, dict):
+                      return ALL, "fail-closed: malformed file entry"
+                  paths = []
+                  filename = entry.get("filename")
+                  if not isinstance(filename, str) or not filename:
+                      return ALL, "fail-closed: missing filename"
+                  paths.append(filename)
+                  if "previous_filename" in entry and entry["previous_filename"] is not None:
+                      prev = entry["previous_filename"]
+                      if not isinstance(prev, str) or not prev:
+                          return ALL, "fail-closed: malformed previous_filename"
+                      paths.append(prev)
+                  for path in paths:
+                      matched = classify_path(path)
+                      if matched is None:
+                          return ALL, f"fail-closed: unrecognized path '{path}'"
+                      selected.update(matched)
+              return frozenset(selected), f"classified {len(files)} changed file(s)"
+
+
+          def main():
+              selected, reason = resolve()
+              write_outputs(selected, reason)
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
+
+  go:
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -99,8 +364,8 @@ jobs:
   # -race with atomic coverage took them to go test's 600 s timeout, and so did sharing one call.
   # The go job covers them without -race. Four shards spread the race work across GitHub runners.
   go-race:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -190,8 +455,8 @@ jobs:
       trufflehog_exclude_detectors: URI
 
   ui:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -209,8 +474,8 @@ jobs:
       - run: just ui-check
 
   docker:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -226,8 +491,8 @@ jobs:
       - run: just skcapture-image linux/amd64
 
   e2e:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest   # must be docker-capable (automount socket or DinD on Forgejo)
     timeout-minutes: 30
     # No `needs: [go]`: e2e starts at once instead of waiting on the Go tests. It restores the
@@ -252,8 +517,8 @@ jobs:
   # substrate-scoped reality corpus. Unexempted contradictions fail; coverage gaps and visible,
   # reasoned exemptions remain report-only evidence.
   signal-fidelity:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.signal_fidelity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -271,8 +536,8 @@ jobs:
   # Helm chart: lint plus the credential and exposure render permutations. helm is preinstalled on
   # GitHub's ubuntu images, so no third-party action is needed — which also keeps this mirror-safe.
   helm:
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'
+    needs: [changes, scope]
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.outputs.helm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -308,10 +573,12 @@ jobs:
   # cluster would reject. -ignore-missing-schemas stays off, per this repo's own
   # long-standing argument that the flag can pass while validating nothing.
   helm-validate:
-    needs: changes
+    needs: [changes, scope]
     if: >-
-      (needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true')
-      || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
+      !cancelled()
+      && needs.changes.result == 'success'
+      && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true')
+      || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"'))
     permissions:
       contents: read
     uses: rknightion/.github/.github/workflows/helm-validate.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
@@ -326,10 +593,13 @@ jobs:
   # HA requires the stable AlwaysAllow PDB behavior introduced in Kubernetes 1.31.
   # Serialize calls: the reusable shares a concurrency group and cancels siblings.
   helm-validate-ha:
-    needs: [changes, helm-validate]
+    needs: [changes, scope, helm-validate]
     if: >-
-      (needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true')
-      || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"')
+      !cancelled()
+      && needs.changes.result == 'success'
+      && needs.helm-validate.result == 'success'
+      && ((needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true' && needs.scope.result == 'success' && needs.scope.outputs.helm_validate == 'true')
+      || contains(needs.changes.outputs.hub_workflows, '"helm-validate.yml"'))
     permissions:
       contents: read
     uses: rknightion/.github/.github/workflows/helm-validate.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
@@ -380,7 +650,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [changes, go, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, helm-validate, helm-validate-ha]
+    needs: [changes, scope, go, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, helm-validate, helm-validate-ha]
     # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
@@ -394,8 +664,9 @@ jobs:
           echo "A required job failed or was cancelled: ${RESULTS}"
           exit 1
       # A skipped job reports success. It counts as a pass only when changes succeeded and said the
-      # suites need not run: app 'false', or, on a push, tested_tree 'true'. The coverage merge never
-      # runs on a pull request.
+      # suites need not run (app 'false', or, on a push, tested_tree 'true'), or on a pull request
+      # when scope succeeded and marked that suite 'false'. On a push every suite (including
+      # coverage) must still succeed whenever must_run is true.
       - name: Fail if an application suite was skipped without a verdict
         env:
           EVENT: ${{ github.event_name }}
@@ -403,7 +674,23 @@ jobs:
           COVERAGE: ${{ needs.coverage.result }}
           CHANGES: ${{ needs.changes.result }}
           APP: ${{ needs.changes.outputs.app }}
-          SUITES: ${{ needs.go.result }} ${{ needs.go-race.result }} ${{ needs.ui.result }} ${{ needs.docker.result }} ${{ needs.e2e.result }} ${{ needs.signal-fidelity.result }} ${{ needs.helm.result }} ${{ needs.helm-validate.result }} ${{ needs.helm-validate-ha.result }}
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SCOPE_GO: ${{ needs.scope.outputs.go }}
+          SCOPE_UI: ${{ needs.scope.outputs.ui }}
+          SCOPE_DOCKER: ${{ needs.scope.outputs.docker }}
+          SCOPE_E2E: ${{ needs.scope.outputs.e2e }}
+          SCOPE_SIGNAL_FIDELITY: ${{ needs.scope.outputs.signal_fidelity }}
+          SCOPE_HELM: ${{ needs.scope.outputs.helm }}
+          SCOPE_HELM_VALIDATE: ${{ needs.scope.outputs.helm_validate }}
+          GO_RESULT: ${{ needs.go.result }}
+          GO_RACE_RESULT: ${{ needs.go-race.result }}
+          UI_RESULT: ${{ needs.ui.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          SIGNAL_FIDELITY_RESULT: ${{ needs.signal-fidelity.result }}
+          HELM_RESULT: ${{ needs.helm.result }}
+          HELM_VALIDATE_RESULT: ${{ needs.helm-validate.result }}
+          HELM_VALIDATE_HA_RESULT: ${{ needs.helm-validate-ha.result }}
         run: |
           if [[ "$CHANGES" != success || ( "$APP" != true && "$APP" != false ) ]]; then
             echo "::error::changes gave no verdict (result $CHANGES, app '$APP')"
@@ -417,15 +704,64 @@ jobs:
           if [[ "$EVENT" == push && "$TESTED" == true ]]; then
             must_run=false
           fi
-          if [[ "$EVENT" != pull_request ]]; then
-            SUITES="$SUITES $COVERAGE"
+          if [[ "$must_run" != true ]]; then
+            exit 0
           fi
-          for result in $SUITES; do
-            if [[ "$must_run" == true && "$result" != success ]]; then
-              echo "::error::the application suites had to run, and one ended $result"
+          if [[ "$SCOPE_RESULT" != success ]]; then
+            echo "::error::scope gave no verdict (result $SCOPE_RESULT)"
+            exit 1
+          fi
+          check_flag() {
+            local name="$1" flag="$2"
+            if [[ "$flag" != true && "$flag" != false ]]; then
+              echo "::error::scope gave no verdict for $name ('$flag')"
               exit 1
             fi
-          done
+          }
+          check_suite() {
+            local name="$1" flag="$2" result="$3"
+            if [[ "$flag" == true && "$result" != success ]]; then
+              echo "::error::suite $name had to run, and ended $result"
+              exit 1
+            fi
+          }
+          check_flag go "$SCOPE_GO"
+          check_flag ui "$SCOPE_UI"
+          check_flag docker "$SCOPE_DOCKER"
+          check_flag e2e "$SCOPE_E2E"
+          check_flag signal_fidelity "$SCOPE_SIGNAL_FIDELITY"
+          check_flag helm "$SCOPE_HELM"
+          check_flag helm_validate "$SCOPE_HELM_VALIDATE"
+          if [[ "$EVENT" == pull_request ]]; then
+            check_suite go "$SCOPE_GO" "$GO_RESULT"
+            check_suite go-race "$SCOPE_GO" "$GO_RACE_RESULT"
+            check_suite ui "$SCOPE_UI" "$UI_RESULT"
+            check_suite docker "$SCOPE_DOCKER" "$DOCKER_RESULT"
+            check_suite e2e "$SCOPE_E2E" "$E2E_RESULT"
+            check_suite signal-fidelity "$SCOPE_SIGNAL_FIDELITY" "$SIGNAL_FIDELITY_RESULT"
+            check_suite helm "$SCOPE_HELM" "$HELM_RESULT"
+            check_suite helm-validate "$SCOPE_HELM_VALIDATE" "$HELM_VALIDATE_RESULT"
+            check_suite helm-validate-ha "$SCOPE_HELM_VALIDATE" "$HELM_VALIDATE_HA_RESULT"
+          else
+            for entry in \
+              "go:$GO_RESULT" \
+              "go-race:$GO_RACE_RESULT" \
+              "coverage:$COVERAGE" \
+              "ui:$UI_RESULT" \
+              "docker:$DOCKER_RESULT" \
+              "e2e:$E2E_RESULT" \
+              "signal-fidelity:$SIGNAL_FIDELITY_RESULT" \
+              "helm:$HELM_RESULT" \
+              "helm-validate:$HELM_VALIDATE_RESULT" \
+              "helm-validate-ha:$HELM_VALIDATE_HA_RESULT"; do
+              name="${entry%%:*}"
+              result="${entry#*:}"
+              if [[ "$result" != success ]]; then
+                echo "::error::the application suites had to run, and $name ended $result"
+                exit 1
+              fi
+            done
+          fi
       # A skipped job reports success, so on a pull request the pull request checks must have
       # actually run and passed. Off a pull request they are skipped by design.
       - name: Fail if a pull request check did not run
