@@ -688,7 +688,7 @@ a side effect outside the tick:
 
 ## State persistence
 
-Control state (volume multiplier, active scenarios, scaling, disabled blueprints/constructs/kinds, and the live-applied blueprint set with its owner labels) persists across restarts in the snapshot file at `CONFIG_SNAPSHOT_PATH`. The file is written lazily on the first mutation — it is normal for it not to exist on a fresh deploy.
+Control state (volume multiplier, active scenarios, scaling, disabled blueprints/constructs/kinds, and the live-applied blueprint set with its owner labels) persists across restarts in the snapshot file at `CONFIG_SNAPSHOT_PATH`. Startup probes persistence by writing the current snapshot; the leader does so on acquisition in lease mode.
 
 State is **not** written on a clean shutdown (it is already in the file from the last persisted mutation). A [Graph2otel runtime area override](#pause-a-graph2otel-area) never writes the snapshot.
 

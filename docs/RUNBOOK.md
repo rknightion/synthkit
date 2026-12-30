@@ -146,10 +146,9 @@ compose port mapping. Control state persists to the mounted `/data` volume
 (`CONFIG_SNAPSHOT_PATH=/data/control-state.json`, set in compose); the bind mount must be a
 **directory** owned by uid 65532 (distroless nonroot) — a single-file mount breaks the atomic save.
 
-> **No `control-state.json` yet?** That's normal until the first control-plane change — the snapshot
-> is written lazily on the first mutation, not at startup. If a change you make in the operator UI
-> doesn't stick across a restart, check `persist.last_error` in `/control/status` (§5.1): a
-> `permission denied` there means the bind-mount dir isn't owned by uid 65532 — run the `chown` above.
+> **State write failed?** Startup probes the snapshot write. Check `persist.last_error` in
+> `/control/status`: a `permission denied` can mean the bind-mount directory is not writable by
+> uid 65532. Follow the [volume setup](deployment.md#the-data-volume-contract) before restarting.
 > State reset is destructive maintenance. Stop the container and take a retained integrity snapshot
 > first; never delete the file or directory contents as part of an upgrade.
 

@@ -15,6 +15,9 @@ Set it to a comma-separated list of exact runtime identities to load only those 
 `*` to explicitly load the complete available catalog; unselected files are not fully decoded or validated.
 Decoding remains strict for every selected blueprint: any unknown top-level key, unknown construct
 kind, or unknown field inside a construct's config is a loud load error, not a silent ignore.
+Integer fields reject fractional values instead of truncating them. Before upgrading, replace any
+fractional value in an integer field with the intended whole number; otherwise the selected blueprint
+fails to load. Some fields, such as voice ordinals, require a YAML integer even for a whole value.
 
 !!! warning "The high-DPM reference is intentionally cost-bearing"
     `high-dpm-churn` is a small detector-test blueprint, not a normal fidelity example. It projects

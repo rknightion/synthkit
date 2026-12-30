@@ -207,7 +207,7 @@ docker run --rm --volume "$PWD/control-state-data:/data" --entrypoint /bin/sh \
 docker compose restart
 ```
 
-**Fix — single-file mount:** Remove the single-file bind mount from `docker-compose.yml` and replace it with a directory bind as shown in [deployment.md](deployment.md). A state file absent at startup is normal; it is created lazily on the first mutation.
+**Fix — single-file mount:** Remove the single-file bind mount from `docker-compose.yml` and replace it with a directory bind as shown in [deployment.md](deployment.md). Startup probes the snapshot write; a failed probe is reported in persisted-state readiness.
 
 ---
 
