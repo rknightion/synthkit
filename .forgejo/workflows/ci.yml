@@ -11,7 +11,7 @@
 # GitHub URLs, and uv disables the GitHub-hosted cache. Forgejo omits the GitHub secret-scan job.
 # GitHub shards the race tier into go-race and merges coverage in a `coverage` job; Forgejo keeps
 # the serial `just cover` then `just race` (same tests,
-# same recipes). The GitHub-only `ac-evidence`, `privacy-sweep` and
+# same recipes). The GitHub-only `ac-evidence`, `pr-metadata` and
 # `backlog-freeze` pull request jobs (and the `ci-success` sentinel that waits on them) are omitted too.
 # The `docker` job needs a docker-capable runner (DinD or
 # a mounted socket) — drop it if your runner can't build images.

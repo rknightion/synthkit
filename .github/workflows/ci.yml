@@ -22,8 +22,8 @@ jobs:
   # (go, go-cover, go-race, coverage, ui, docker, e2e, signal-fidelity, helm, helm-validate,
   # helm-validate-ha)
   # skip on a Renovate pull request that only moves hub reusable workflow pins, a release-please pull
-  # request and a vend-sync pull request; hygiene, secret-scan, zizmor, ac-evidence, privacy-sweep
-  # and ci-success always run, and the helm-validate jobs also run when that reusable's pin moves.
+  # request and a vend-sync pull request; hygiene, secret-scan, ac-evidence, pr-metadata
+  # and ci-success always run (zizmor runs on push), and the helm-validate jobs also run when that reusable's pin moves.
   # On a push it answers app: 'true', and the suites are skipped only when tested_tree says the merged
   # pull request already passed them on the same tree. GitHub-only: the Forgejo mirror has no
   # classifier and runs every job. No version-files: release-type simple with no
@@ -476,7 +476,7 @@ jobs:
   secret-scan:
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
     with:
       config_path: .betterleaks.toml
       trufflehog_exclude_detectors: URI
@@ -707,16 +707,29 @@ jobs:
       pull-requests: read
     uses: rknightion/.github/.github/workflows/ac-evidence.yml@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
 
-  # The lines a pull request adds carry no identifier, email address, public address or credential
-  # shape. Pull requests only, like ac-evidence. Check run: `privacy-sweep / Privacy sweep`.
-  privacy-sweep:
+  # Consolidated pull request checks (privacy sweep, actionlint, enforcing Zizmor with annotations,
+  # and dependency review) in one job with one checkout. Pull requests only.
+  pr-metadata:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+    with:
+      runs-on: ubuntu-latest
+      skip-docs-only-lint: true
+      skip-actionlint-without-workflow-changes: true
+      check-acceptance: false
+      check-privacy: true
+      check-actionlint: true
+      check-zizmor: true
+      check-dependency-review: true
 
-  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
+  # Pull requests run enforcing Zizmor with annotations inside pr-metadata; keep this
+  # push caller on main so Code Scanning continues receiving Zizmor SARIF uploads.
   zizmor:
+    if: github.event_name == 'push'
     permissions:
       contents: read
       security-events: write
@@ -728,13 +741,13 @@ jobs:
   # Single aggregator the branch ruleset gates on (`ci-success` required status check). Keeping the
   # ruleset pinned to one check means the job list above can change without touching branch
   # protection. GitHub-only — not mirrored to .forgejo (no fleet ruleset there; documented divergence). The
-  # GitHub-only pull request jobs ac-evidence and privacy-sweep, and the folded backlog freeze step, are not mirrored either.
+  # GitHub-only pull request jobs ac-evidence and pr-metadata, and the folded backlog freeze step, are not mirrored either.
   ci-success:
     name: ci-success
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [changes, scope, go, go-cover, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, privacy-sweep, helm-validate, helm-validate-ha]
+    needs: [changes, scope, go, go-cover, go-race, coverage, hygiene, secret-scan, ui, docker, e2e, signal-fidelity, helm, zizmor, ac-evidence, pr-metadata, helm-validate, helm-validate-ha]
     # contents/pull-requests read: the folded backlog freeze step below lists the pull request's files.
     permissions:
       contents: read
@@ -855,10 +868,10 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         env:
           AC_EVIDENCE: ${{ needs.ac-evidence.result }}
-          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
+          PR_METADATA: ${{ needs.pr-metadata.result }}
         run: |
-          if [[ "$AC_EVIDENCE" != "success" || "$PRIVACY_SWEEP" != "success" ]]; then
-            echo "ac-evidence: ${AC_EVIDENCE}, privacy-sweep: ${PRIVACY_SWEEP}; both must pass on a pull request"
+          if [[ "$AC_EVIDENCE" != "success" || "$PR_METADATA" != "success" ]]; then
+            echo "ac-evidence: ${AC_EVIDENCE}, pr-metadata: ${PR_METADATA}; both must pass on a pull request"
             exit 1
           fi
       # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
