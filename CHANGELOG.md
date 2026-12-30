@@ -2,6 +2,32 @@
 
 All notable changes to synthkit. Generated from Conventional Commits.
 
+## [3.1.2](https://github.com/rknightion/synthkit/compare/v3.1.1...v3.1.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** move go.yaml.in/yaml to v4 ([#1490](https://github.com/rknightion/synthkit/issues/1490)) ([4dc2af9](https://github.com/rknightion/synthkit/commit/4dc2af92ed2b0b0553ad47d77458fe5dc9ef45bb))
+
+
+### Performance
+
+* **ci:** build e2e images once per commit and split go coverage job ([#1525](https://github.com/rknightion/synthkit/issues/1525)) ([ce0ef66](https://github.com/rknightion/synthkit/commit/ce0ef665078f603864a22d7c8e0f56c2876b2262))
+
+
+### Documentation
+
+* refresh documentation for changes since v3.1.1 ([#1528](https://github.com/rknightion/synthkit/issues/1528)) ([5d41ed6](https://github.com/rknightion/synthkit/commit/5d41ed63511fba41f772c6e562179906ea6bfeff))
+
+
+### Build & CI
+
+* add fail-closed subsystem path scoping and scope CodeQL push triggers ([#1495](https://github.com/rknightion/synthkit/issues/1495)) ([16127e9](https://github.com/rknightion/synthkit/commit/16127e997b55eb8ae24f2db47f17182dac0b26b1))
+* combine small PR checks via rknightion/.github v1.72.0 ([#1527](https://github.com/rknightion/synthkit/issues/1527)) ([1daf79b](https://github.com/rknightion/synthkit/commit/1daf79b3648d9c9c7646b28807a37c472e7d79d3))
+* drop the coverage merge from pull requests and reuse tested trees ([#1491](https://github.com/rknightion/synthkit/issues/1491)) ([86ca35e](https://github.com/rknightion/synthkit/commit/86ca35e88d3ced7f743d0ac3b3deaa372244593c))
+* move cmd/synthkit to race-nocover and refresh go-race shard weights ([#1494](https://github.com/rknightion/synthkit/issues/1494)) ([bf9c9e1](https://github.com/rknightion/synthkit/commit/bf9c9e13fb20e243e144dcb4331e3129ef397bb8))
+* update peter-evans/repository-dispatch to v4.0.2 ([#1522](https://github.com/rknightion/synthkit/issues/1522)) ([67da5fd](https://github.com/rknightion/synthkit/commit/67da5fdbe2eb3fa8e19b7827d7e93b1d50c41013))
+
 ## [3.1.1](https://github.com/rknightion/synthkit/compare/v3.1.0...v3.1.1) (2026-12-28)
 
 
