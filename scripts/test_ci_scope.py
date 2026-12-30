@@ -160,6 +160,7 @@ class ScopeWorkflowContractTest(unittest.TestCase):
         self.assertIn("tested-check: |\n        ci-success\n        go", changes)
 
         coverage = "\n".join(job_header("coverage"))
+        self.assertIn("needs: [changes, go, go-cover, go-race]", coverage)
         self.assertIn("github.event_name != 'pull_request'", coverage)
         self.assertIn(
             "&& needs.changes.outputs.app == 'true' && needs.changes.outputs.tested_tree != 'true'",
@@ -169,12 +170,28 @@ class ScopeWorkflowContractTest(unittest.TestCase):
         aggregator = "\n".join(job_header("ci-success"))
         self.assertRegex(
             aggregator,
-            r"needs: \[[^\]]*\bscope\b[^\]]*, helm-validate, helm-validate-ha\]",
+            r"needs: \[[^\]]*\bscope\b[^\]]*\bgo\b[^\]]*\bgo-cover\b[^\]]*\bgo-race\b[^\]]*, helm-validate, helm-validate-ha\]",
         )
+
+    def test_e2e_builds_commit_tagged_images_once_with_layer_cache(self) -> None:
+        e2e_job = "\n".join(jobs_map()["e2e"])
+        self.assertIn("tags: synthkit-e2e:${{ github.sha }}", e2e_job)
+        self.assertIn("tags: synthkit-e2e-receiver:${{ github.sha }}", e2e_job)
+        self.assertIn("SYNTHKIT_E2E_IMAGE: synthkit-e2e:${{ github.sha }}", e2e_job)
+        self.assertIn(
+            "SYNTHKIT_E2E_RECEIVER_IMAGE: synthkit-e2e-receiver:${{ github.sha }}", e2e_job
+        )
+        self.assertIn("SYNTHKIT_E2E_EXPECTED_REVISION: ${{ github.sha }}", e2e_job)
+        self.assertIn(
+            "cache-from: type=registry,ref=ghcr.io/rknightion/synthkit:buildcache-linux-amd64",
+            e2e_job,
+        )
+        self.assertIn("cache-from: type=gha,scope=e2e-receiver", e2e_job)
 
     def test_every_application_suite_gates_on_scope(self) -> None:
         mapping = {
             "go": "go",
+            "go-cover": "go",
             "go-race": "go",
             "ui": "ui",
             "docker": "docker",
@@ -474,6 +491,7 @@ class CISuccessGateTest(unittest.TestCase):
             "SCOPE_HELM": "false",
             "SCOPE_HELM_VALIDATE": "false",
             "GO_RESULT": "skipped",
+            "GO_COVER_RESULT": "skipped",
             "GO_RACE_RESULT": "skipped",
             "UI_RESULT": "skipped",
             "DOCKER_RESULT": "skipped",
@@ -535,6 +553,7 @@ class CISuccessGateTest(unittest.TestCase):
                     "SCOPE_HELM": "true",
                     "SCOPE_HELM_VALIDATE": "true",
                     "GO_RESULT": "success",
+                    "GO_COVER_RESULT": "success",
                     "GO_RACE_RESULT": "success",
                     "UI_RESULT": "success",
                     "DOCKER_RESULT": "success",
@@ -554,8 +573,13 @@ class CISuccessGateTest(unittest.TestCase):
             ("pr empty scope flag rejected", {"SCOPE_HELM": ""}, 1),
             ("pr go true but go skipped rejected", {"SCOPE_GO": "true"}, 1),
             (
+                "pr go true but go-cover skipped rejected",
+                {"SCOPE_GO": "true", "GO_RESULT": "success", "GO_RACE_RESULT": "success"},
+                1,
+            ),
+            (
                 "pr go true but go-race skipped rejected",
-                {"SCOPE_GO": "true", "GO_RESULT": "success"},
+                {"SCOPE_GO": "true", "GO_RESULT": "success", "GO_COVER_RESULT": "success"},
                 1,
             ),
             (
@@ -575,6 +599,7 @@ class CISuccessGateTest(unittest.TestCase):
                     "SCOPE_RESULT": "skipped",
                     "COVERAGE": "success",
                     "GO_RESULT": "success",
+                    "GO_COVER_RESULT": "success",
                     "GO_RACE_RESULT": "success",
                     "UI_RESULT": "success",
                     "DOCKER_RESULT": "success",
@@ -599,6 +624,32 @@ class CISuccessGateTest(unittest.TestCase):
                     "SCOPE_HELM": "true",
                     "SCOPE_HELM_VALIDATE": "true",
                     "GO_RESULT": "success",
+                    "GO_COVER_RESULT": "success",
+                    "GO_RACE_RESULT": "success",
+                    "UI_RESULT": "success",
+                    "DOCKER_RESULT": "success",
+                    "E2E_RESULT": "success",
+                    "SIGNAL_FIDELITY_RESULT": "success",
+                    "HELM_RESULT": "success",
+                    "HELM_VALIDATE_RESULT": "success",
+                    "HELM_VALIDATE_HA_RESULT": "success",
+                },
+                1,
+            ),
+            (
+                "push missing go-cover rejected",
+                {
+                    "EVENT": "push",
+                    "COVERAGE": "success",
+                    "SCOPE_GO": "true",
+                    "SCOPE_UI": "true",
+                    "SCOPE_DOCKER": "true",
+                    "SCOPE_E2E": "true",
+                    "SCOPE_SIGNAL_FIDELITY": "true",
+                    "SCOPE_HELM": "true",
+                    "SCOPE_HELM_VALIDATE": "true",
+                    "GO_RESULT": "success",
+                    "GO_COVER_RESULT": "skipped",
                     "GO_RACE_RESULT": "success",
                     "UI_RESULT": "success",
                     "DOCKER_RESULT": "success",
@@ -623,6 +674,7 @@ class CISuccessGateTest(unittest.TestCase):
                     "SCOPE_HELM": "true",
                     "SCOPE_HELM_VALIDATE": "true",
                     "GO_RESULT": "success",
+                    "GO_COVER_RESULT": "success",
                     "GO_RACE_RESULT": "success",
                     "UI_RESULT": "skipped",
                     "DOCKER_RESULT": "success",

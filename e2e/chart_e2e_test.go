@@ -62,14 +62,14 @@ func TestChartE2E(t *testing.T) {
 		}
 	})
 
-	chartCommand(t, ctx, "docker", "build", "-t", "synthkit-chart-e2e:local", "-f", filepath.Join(repoRoot, "Dockerfile"), repoRoot)
-	chartCommand(t, ctx, "docker", "build", "-t", "synthkit-receiver-e2e:local", "-f", filepath.Join(repoRoot, "e2e/receiver/Dockerfile"), repoRoot)
-	chartCommand(t, ctx, "k3d", "image", "import", "synthkit-chart-e2e:local", "synthkit-receiver-e2e:local", "-c", chartE2ECluster)
+	synthkitImg := e2eSynthkitImage(t, ctx)
+	receiverImg := e2eReceiverImage(t, ctx)
+	chartCommand(t, ctx, "k3d", "image", "import", synthkitImg.Ref, receiverImg.Ref, "-c", chartE2ECluster)
 
 	tlsMaterial := newTestTLS(t)
 	chartCommand(t, ctx, "kubectl", "create", "secret", "generic", "receiver-tls", "--from-file=tls.crt="+tlsMaterial.certPath, "--from-file=tls.key="+tlsMaterial.keyPath)
 	chartCommand(t, ctx, "kubectl", "create", "configmap", "receiver-ca", "--from-file=ca.crt="+tlsMaterial.caPath)
-	chartCommandInput(t, ctx, receiverManifest, "kubectl", "apply", "-f", "-")
+	chartCommandInput(t, ctx, receiverManifestForImage(receiverImg.Ref), "kubectl", "apply", "-f", "-")
 	chartCommand(t, ctx, "kubectl", "rollout", "status", "deployment/receiver", "--timeout=3m")
 	chartCommand(t, ctx, "kubectl", "create", "secret", "generic", "synthkit-data",
 		"--from-literal=GC_TOKEN=e2e",
@@ -81,7 +81,7 @@ func TestChartE2E(t *testing.T) {
 		"--from-literal=GC_LOKI_USER=3")
 
 	values := filepath.Join(t.TempDir(), "chart-e2e-values.yaml")
-	if err := os.WriteFile(values, []byte(chartE2EValues), 0o600); err != nil {
+	if err := os.WriteFile(values, []byte(chartE2EValuesForImage(synthkitImg.Repo, synthkitImg.Tag)), 0o600); err != nil {
 		t.Fatalf("write chart values: %v", err)
 	}
 	chartCommand(t, ctx, "helm", "upgrade", "--install", "synthkit", filepath.Join(repoRoot, "charts/synthkit"), "--values", values)
@@ -320,7 +320,8 @@ func chartPortForward(t *testing.T, parent context.Context, port int) (context.C
 	return ctx, func() { cancel(); _ = cmd.Wait() }
 }
 
-const receiverManifest = `apiVersion: apps/v1
+func receiverManifestForImage(image string) string {
+	return fmt.Sprintf(`apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: receiver
@@ -332,7 +333,7 @@ spec:
     spec:
       containers:
         - name: receiver
-          image: synthkit-receiver-e2e:local
+          image: %q
           imagePullPolicy: Never
           env:
             - {name: RECEIVER_TLS_CERT_FILE, value: /tls/tls.crt}
@@ -346,11 +347,13 @@ metadata: {name: receiver}
 spec:
   selector: {app: receiver}
   ports: [{port: 9099, targetPort: 9099}]
-`
+`, image)
+}
 
-const chartE2EValues = `image:
-  repository: synthkit-chart-e2e
-  tag: local
+func chartE2EValuesForImage(repo, tag string) string {
+	return fmt.Sprintf(`image:
+  repository: %q
+  tag: %q
   digest: ""
   pullPolicy: Never
 config:
@@ -375,4 +378,5 @@ extraVolumeMounts:
   - name: receiver-ca
     mountPath: /receiver-ca
     readOnly: true
-`
+`, repo, tag)
+}
