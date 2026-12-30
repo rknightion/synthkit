@@ -126,7 +126,7 @@ NO_RACE_BUILD = re.compile(r"^//go:build\b.*!race\b", re.MULTILINE)
 def norace_tests():
     """{package dir: [Test names]} for every test file whose //go:build line excludes the race detector.
 
-    -race never compiles these files, so the race tier cannot run them; `just cover-integration`
+    -race never compiles these files, so the race tier cannot run them; `just cover-nonrace`
     runs them without -race (`norace` mode) and the check proves none is dropped.
     """
     found = {}
@@ -449,36 +449,94 @@ def margin_tests():
     return found
 
 
+def workflow_job(workflow_text, name):
+    match = re.search(
+        r"^  " + re.escape(name) + r":\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+        workflow_text,
+        re.MULTILINE | re.DOTALL,
+    )
+    return match.group(1) if match else None
+
+
 def check(_args):
     config = load_config()
     problems = []
+    workflow_text = (ROOT / ".github/workflows/ci.yml").read_text()
 
-    # Tests behind //go:build !race never compile under -race, so the sweep cannot run them. They must
-    # run without -race in CI: the cover-integration recipe delegates to `norace`, the go job runs that
-    # recipe, and every such test must be listed and selected by the command `norace` builds.
+    # ./internal/integration stays out of -race (OOMs a 16 GB runner); `just cover-integration`
+    # in the go job measures its coverage and uploads coverage-integration.out for `coverage`.
+    integration_recipe = subprocess.run(
+        ["just", "--show", "cover-integration"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    integration_profile = re.search(
+        r"go test -covermode=atomic -coverprofile=(\S+) \./internal/integration",
+        integration_recipe,
+    )
+    go_job = workflow_job(workflow_text, "go")
+    if not integration_profile:
+        problems.append(
+            "the cover-integration recipe does not run ./internal/integration with -coverprofile, "
+            "so integration coverage is dropped"
+        )
+    elif not go_job or not re.search(
+        r"^\s*- run: just cover-integration\s*$", go_job, re.MULTILINE
+    ):
+        problems.append(
+            "the ci.yml go job does not run `just cover-integration`, so ./internal/integration "
+            "never runs in CI"
+        )
+    elif not re.search(
+        r"^\s+(?:path:\s+)?" + re.escape(integration_profile.group(1)) + r"\s*$",
+        go_job,
+        re.MULTILINE,
+    ):
+        problems.append(
+            f"the ci.yml go job does not upload {integration_profile.group(1)}, so the "
+            "coverage job never merges ./internal/integration"
+        )
+
+    # Tests behind //go:build !race never compile under -race, so the sweep cannot run them. They
+    # run without -race in CI: `just cover-nonrace` delegates to `norace`, the go-cover job runs
+    # that recipe and uploads its profile, and every such test must be listed and selected by the
+    # command `norace` builds.
+    nonrace_recipe = subprocess.run(
+        ["just", "--show", "cover-nonrace"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    go_cover_job = workflow_job(workflow_text, "go-cover")
+    runs_nonrace = bool(
+        go_cover_job and re.search(r"^\s*- run: just cover-nonrace\s*$", go_cover_job, re.MULTILINE)
+    )
     tests = norace_tests()
     if tests:
-        recipe_text = subprocess.run(
-            ["just", "--show", "cover-integration"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-        if "scripts/race_split.py norace" not in recipe_text:
-            problems.append(
-                "the cover-integration recipe does not call scripts/race_split.py norace, so !race tests never run in CI"
-            )
-        job = re.search(
-            r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)",
-            (ROOT / ".github/workflows/ci.yml").read_text(),
-            re.MULTILINE | re.DOTALL,
+        norace_profile = re.search(
+            r"scripts/race_split\.py norace --coverprofile (\S+)", nonrace_recipe
         )
-        if not job or not re.search(
-            r"^\s*- run: just cover-integration\s*$", job.group(1), re.MULTILINE
+        if not norace_profile:
+            problems.append(
+                "the cover-nonrace recipe does not call scripts/race_split.py norace "
+                "--coverprofile FILE, so !race tests never run in CI"
+            )
+        elif not runs_nonrace:
+            problems.append(
+                "the ci.yml go-cover job does not run `just cover-nonrace`, so !race tests "
+                "never run in CI"
+            )
+        elif go_cover_job is None or not re.search(
+            r"^\s+(?:path:\s+)?" + re.escape(norace_profile.group(1)) + r"\s*$",
+            go_cover_job,
+            re.MULTILINE,
         ):
             problems.append(
-                "the ci.yml go job does not run `just cover-integration`, so !race tests never run in CI"
+                f"the ci.yml go-cover job does not upload {norace_profile.group(1)}, so the "
+                "coverage job never merges !race tests"
             )
         for package, names in tests.items():
             universe = listed(package)
@@ -496,46 +554,50 @@ def check(_args):
 
     # race-nocover.txt packages take no coverage in the race tier (a coverage run only),
     # so their coverage must come from `plaincover`, run without -race by the
-    # cover-integration recipe in the go job, whose artifact must carry that profile to
+    # cover-nonrace recipe in the go-cover job, whose artifact must carry that profile to
     # the coverage job.
     nocover = load_nocover()
     packages = module_packages("/internal/integration$")
     prefix = module_prefix(packages)
     if nocover:
-        recipe_text = subprocess.run(
-            ["just", "--show", "cover-integration"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-        profile = re.search(r"scripts/race_split\.py plaincover --coverprofile (\S+)", recipe_text)
-        job = re.search(
-            r"^  go:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)",
-            (ROOT / ".github/workflows/ci.yml").read_text(),
-            re.MULTILINE | re.DOTALL,
-        )
-        runs_recipe = job and re.search(
-            r"^\s*- run: just cover-integration\s*$", job.group(1), re.MULTILINE
+        profile = re.search(
+            r"scripts/race_split\.py plaincover --coverprofile (\S+)", nonrace_recipe
         )
         if not profile:
             problems.append(
-                "the cover-integration recipe does not call scripts/race_split.py "
+                "the cover-nonrace recipe does not call scripts/race_split.py "
                 "plaincover --coverprofile FILE, so the race-nocover packages lose "
                 "their coverage"
             )
-        elif not runs_recipe:
+        elif not runs_nonrace:
             problems.append(
-                "the ci.yml go job does not run `just cover-integration`, so the "
+                "the ci.yml go-cover job does not run `just cover-nonrace`, so the "
                 "race-nocover packages lose their coverage"
             )
-        elif not re.search(
-            r"^\s+" + re.escape(profile.group(1)) + r"\s*$", job.group(1), re.MULTILINE
+        elif go_cover_job is None or not re.search(
+            r"^\s+(?:path:\s+)?" + re.escape(profile.group(1)) + r"\s*$",
+            go_cover_job,
+            re.MULTILINE,
         ):
             problems.append(
-                f"the ci.yml go job does not upload {profile.group(1)}, so the "
+                f"the ci.yml go-cover job does not upload {profile.group(1)}, so the "
                 "coverage job never merges the race-nocover packages"
             )
+
+    coverage_job = workflow_job(workflow_text, "coverage")
+    coverage_needs = (
+        re.search(r"^\s+needs:\s*\[([^\]]+)\]\s*$", coverage_job, re.MULTILINE)
+        if coverage_job
+        else None
+    )
+    coverage_deps = (
+        {item.strip() for item in coverage_needs.group(1).split(",")} if coverage_needs else set()
+    )
+    if not {"go", "go-cover", "go-race"} <= coverage_deps:
+        problems.append(
+            "the ci.yml coverage job must need go, go-cover and go-race so every split "
+            "coverage profile is merged"
+        )
     for package in nocover:
         if prefix + package not in packages:
             problems.append(

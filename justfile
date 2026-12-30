@@ -199,17 +199,22 @@ vet-packages *packages:
 race:
     CGO_ENABLED=1 uv run --locked python scripts/race_split.py run --exclude '/internal/integration$'
 
-# race tier plus a merged atomic coverage profile, one balanced slice of it per call (CI runs the slices on separate runners and merges them with `just cover-merge`); the scripts/race-nocover.txt packages run under -race without coverage, and cover-integration covers them
+# race tier plus a merged atomic coverage profile, one balanced slice of it per call (CI runs the slices on separate runners and merges them with `just cover-merge`); the scripts/race-nocover.txt packages run under -race without coverage, and cover-nonrace covers them
 [group('check')]
 [no-exit-message]
 race-cover shard="1" shards="1":
     CGO_ENABLED=1 uv run --locked python scripts/race_split.py run --exclude '/internal/integration$' --shard {{ shard }} --shards {{ shards }} --coverprofile coverage-race-{{ shard }}.out
 
-# coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race), the tests behind //go:build !race (which -race cannot compile) run without -race, the scripts/race-nocover.txt packages without -race (race-cover runs them under -race uncovered), plus the shell and Python helper suites; with `race-cover` this is everything `cover` ran
+# coverage for the one package `race` leaves out (OOMs a 16 GB runner under -race) plus the shell and Python helper suites; paired with `cover-nonrace` and `race-cover`, this is everything `cover` ran
 [group('check')]
 [no-exit-message]
 cover-integration: test-helpers test-deploy test-docs test-covermerge test-ci-scope test-skill-metadata
     go test -covermode=atomic -coverprofile=coverage-integration.out ./internal/integration
+
+# coverage without -race for tests behind //go:build !race (which -race cannot compile) and packages in scripts/race-nocover.txt (which race-cover runs under -race uncovered)
+[group('check')]
+[no-exit-message]
+cover-nonrace:
     uv run --locked python scripts/race_split.py norace --coverprofile coverage-norace.out
     uv run --locked python scripts/race_split.py plaincover --coverprofile coverage-plain.out
 

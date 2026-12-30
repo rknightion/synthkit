@@ -223,12 +223,13 @@ func startPublishedReceiver(t *testing.T, ctx context.Context, files generatedTL
 		t.Fatalf("create receiver network: %v", err)
 	}
 	testcontainers.CleanupNetwork(t, net)
+	receiverImage := e2eReceiverImage(t, ctx)
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{
-		FromDockerfile: testcontainers.FromDockerfile{Context: "..", Dockerfile: "e2e/receiver/Dockerfile", KeepImage: true},
-		ExposedPorts:   []string{"9099/tcp"},
-		Env:            map[string]string{"RECEIVER_TLS_CERT_FILE": "/tmp/receiver.crt", "RECEIVER_TLS_KEY_FILE": "/tmp/receiver.key"},
-		Files:          []testcontainers.ContainerFile{{HostFilePath: files.certPath, ContainerFilePath: "/tmp/receiver.crt", FileMode: 0o644}, {HostFilePath: files.keyPath, ContainerFilePath: "/tmp/receiver.key", FileMode: 0o604}},
-		Networks:       []string{net.Name}, NetworkAliases: map[string][]string{net.Name: {"receiver"}},
+		Image:        receiverImage.Ref,
+		ExposedPorts: []string{"9099/tcp"},
+		Env:          map[string]string{"RECEIVER_TLS_CERT_FILE": "/tmp/receiver.crt", "RECEIVER_TLS_KEY_FILE": "/tmp/receiver.key"},
+		Files:        []testcontainers.ContainerFile{{HostFilePath: files.certPath, ContainerFilePath: "/tmp/receiver.crt", FileMode: 0o644}, {HostFilePath: files.keyPath, ContainerFilePath: "/tmp/receiver.key", FileMode: 0o604}},
+		Networks:     []string{net.Name}, NetworkAliases: map[string][]string{net.Name: {"receiver"}},
 		WaitingFor: wait.ForListeningPort("9099/tcp").WithStartupTimeout(2 * time.Minute),
 	}, Started: true})
 	if err != nil {

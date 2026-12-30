@@ -5,9 +5,11 @@
 // Package e2e is the Docker-level integration test for synthkit.
 //
 // It:
-//  1. Builds and starts the receiver sidecar (e2e/receiver/Dockerfile).
-//  2. Builds and starts a synthkit container (Dockerfile) in -once mode, wired to the
-//     receiver over a shared Docker network, running ONLY the otlp-native blueprint.
+//  1. Starts the receiver sidecar (prebuilt via SYNTHKIT_E2E_RECEIVER_IMAGE, or built once from
+//     e2e/receiver/Dockerfile).
+//  2. Starts a synthkit container (prebuilt via SYNTHKIT_E2E_IMAGE, or built once from Dockerfile)
+//     in -once mode, wired to the receiver over a shared Docker network, running ONLY the
+//     otlp-native blueprint.
 //  3. Waits for the synthkit container to exit (RunOnce flushes the delivery queue before
 //     returning, so exit = all pushes complete).
 //  4. Fetches the receiver's /__inventory, builds the expected schema from `go run -once -dump`
@@ -73,16 +75,12 @@ func TestDockerE2E(t *testing.T) {
 	testcontainers.CleanupNetwork(t, net)
 
 	// ── 1. Receiver sidecar ────────────────────────────────────────────────────
-	// Build from e2e/receiver/Dockerfile; context is repo root (build needs the
-	// full Go module). KeepImage=true avoids a rebuild on every test run.
+	// Reuse the commit-tagged prebuilt receiver image in CI, or build once per test run locally.
 	t.Log("starting receiver sidecar…")
+	receiverImage := e2eReceiverImage(t, ctx)
 	receiverC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			FromDockerfile: testcontainers.FromDockerfile{
-				Context:    "..",
-				Dockerfile: "e2e/receiver/Dockerfile",
-				KeepImage:  true,
-			},
+			Image:        receiverImage.Ref,
 			ExposedPorts: []string{"9099/tcp"},
 			Env: map[string]string{
 				"RECEIVER_TLS_CERT_FILE": "/tmp/receiver.crt",
@@ -142,14 +140,11 @@ func TestDockerE2E(t *testing.T) {
 		})
 	}
 
-	t.Log("building synthkit image and running -once…")
+	t.Log("starting synthkit image in -once mode…")
+	synthkitImage := e2eSynthkitImage(t, ctx)
 	synthC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			FromDockerfile: testcontainers.FromDockerfile{
-				Context:    "..",
-				Dockerfile: "Dockerfile",
-				KeepImage:  true,
-			},
+			Image:    synthkitImage.Ref,
 			Networks: []string{net.Name},
 			Env: map[string]string{
 				"DRY_RUN":            "false",

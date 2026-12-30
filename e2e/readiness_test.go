@@ -294,15 +294,10 @@ func startReadinessSynthkitForBlueprint(
 		env[key] = value
 	}
 
+	synthkitImage := e2eSynthkitImage(t, ctx)
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			FromDockerfile: testcontainers.FromDockerfile{
-				Context:    "..",
-				Dockerfile: "Dockerfile",
-				Repo:       "synthkit-readiness-e2e",
-				Tag:        "latest",
-				KeepImage:  true,
-			},
+			Image:        synthkitImage.Ref,
 			ExposedPorts: []string{"8088/tcp"},
 			HostConfigModifier: func(hostConfig *container.HostConfig) {
 				hostConfig.PortBindings = dockernetwork.PortMap{
@@ -356,13 +351,10 @@ func startReadinessReceiver(t *testing.T, ctx context.Context) (*testcontainers.
 	}
 	testcontainers.CleanupNetwork(t, net)
 
+	receiverImage := e2eReceiverImage(t, ctx)
 	receiverC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			FromDockerfile: testcontainers.FromDockerfile{
-				Context:    "..",
-				Dockerfile: "e2e/receiver/Dockerfile",
-				KeepImage:  true,
-			},
+			Image:        receiverImage.Ref,
 			ExposedPorts: []string{"9099/tcp"},
 			Env: map[string]string{
 				"RECEIVER_TLS_CERT_FILE": "/tmp/receiver.crt",
