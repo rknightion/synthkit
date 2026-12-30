@@ -37,13 +37,16 @@ COPY --from=trust /selected-certs/ /etc/ssl/certs-patched/
 COPY --from=trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs-patched/ca-certificates.crt
 ENV SSL_CERT_FILE=/etc/ssl/certs-patched/ca-certificates.crt SSL_CERT_DIR=/etc/ssl/certs-patched
 COPY --from=trust /ca-certificates.status /var/lib/dpkg/status.d/ca-certificates
-WORKDIR /app
+# Populate /app via COPY (root:root, 0755) before WORKDIR /app: BuildKit creates a missing
+# WORKDIR owned by the active USER (distroless nonroot uid 65532), whereas an existing /app
+# stays root-owned so binaries stay immutable and unmounted ./control-state.json fails closed.
 COPY --from=build /out/synthkit /app/synthkit
 COPY --from=build /out/sm-provision /app/sm-provision
 COPY --from=build /out/synthkit-experiment /app/synthkit-experiment
 COPY --from=build /out/synthkit-dash /app/synthkit-dash
 COPY --from=build /out/synthkit-chat /app/synthkit-chat
 COPY blueprints/ /app/blueprints/
+WORKDIR /app
 # Control-plane state (Phase 6) persists under /data — mount a DIRECTORY owned by
 # uid 65532 (distroless nonroot); a single-FILE mount breaks atomic save (I25).
 VOLUME ["/data"]
