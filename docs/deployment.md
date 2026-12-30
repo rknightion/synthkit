@@ -102,11 +102,19 @@ the same ownership requirement is met without a manual `install -d`; see [Kubern
 
 The `/data` directory holds:
 
-- `control-state.json` — live control-plane state (volume multiplier, active scenarios, scaling overrides). Written lazily on the first mutation; absent at startup is normal.
+- `control-state.json` - live control-plane state (volume multiplier, active scenarios, scaling overrides). Startup probes persistence by writing the current snapshot.
 - `blueprints/` — staged custom and git-sourced blueprints (subdirectories `custom/`, `git/<id>/`, `.boot-manifest.json`).
 - `runtime/` — owner-only Synthetic Monitoring snapshot, activation registration, durable ownership
   ledger, adoption-preview marker, lock, and pending journal used by the version-matched one-shot
   provisioner.
+
+For a direct container deployment using file state, set `CONFIG_SNAPSHOT_PATH` to a file inside a
+retained writable directory mount, such as `/data/control-state.json`, and set `BLUEPRINT_DATA_DIR`
+to a directory on the mount, such as `/data/blueprints`. Their relative defaults resolve inside
+`/app`, which is root-owned and not writable by uid 65532. If you are upgrading a direct deployment
+that stored state under `/app`, preserve its snapshot, related state and staged blueprints in the
+retained directory before replacing the container, then set both paths to the preserved locations.
+Otherwise the snapshot write probe fails and blueprint staging cannot write there.
 
 The container image runs as **uid 65532** (distroless nonroot). The bind-mount directory must be owned by this uid or state saves fail. Use the pinned helper command in the [Docker Quick Start](quickstart.md#2-prepare-private-storage-and-preview-offline), which avoids `sudo` and works when Docker owns the bind-mount filesystem:
 
