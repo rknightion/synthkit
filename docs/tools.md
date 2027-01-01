@@ -429,5 +429,5 @@ just docs-check
 
 The validator uses Python 3.15's standard-library `tomllib`. uv prepares the locked
 Python environment; the validator does not contact the documentation hub. Run it before
-opening a documentation change. The same check runs in `.github/workflows/trigger-docs-sync.yml` before the
-cross-repository sync is dispatched.
+opening a documentation change. The same check runs in `.github/workflows/ci.yml`. The documentation
+hub picks up changes on `main` on its hourly scheduled run.
